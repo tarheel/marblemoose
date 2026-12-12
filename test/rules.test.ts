@@ -1,0 +1,56 @@
+import { expect, test } from 'vitest';
+import { Run, DEMO_RUN } from '../src/core/run';
+import { PIECES } from '../src/core/pieces';
+
+test('a run always begins with the start piece and cannot lose it', () => {
+  const run = new Run();
+  expect(run.ids).toEqual(['start']);
+  expect(run.undo()).toBe(false);
+  expect(run.check('start').ok).toBe(false);
+});
+
+test('height runs out, and a lift buys it back', () => {
+  const run = new Run();
+  expect(run.append('spiral-l').ok).toBe(true);
+  expect(run.check('spiral-l')).toEqual({ ok: false, why: 'low' });
+  expect(run.append('lift').ok).toBe(true);
+  expect(run.check('spiral-l').ok).toBe(true);
+});
+
+test('pieces may not run into what is already built', () => {
+  // Two U-turns the same way bring the track back underneath the start. A lift there would
+  // rise straight through the first U-turn.
+  const run = new Run(['start', 'uturn-l', 'uturn-l']);
+  expect(run.check('lift')).toEqual({ ok: false, why: 'blocked' });
+  expect(run.check('curve-r').ok).toBe(true);
+});
+
+test('a track may cross over one far enough below it', () => {
+  const run = new Run(['start', 'curve-l', 'curve-l', 'curve-l']);
+  expect(run.check('long').ok).toBe(true);
+});
+
+test('nothing goes on after the finish, and undo reopens the run', () => {
+  const run = new Run(['start', 'straight', 'finish']);
+  expect(run.ended).toBe(true);
+  for (const p of PIECES) expect(run.check(p.id).ok).toBe(false);
+  expect(run.check('straight')).toEqual({ ok: false, why: 'ended' });
+  run.undo();
+  expect(run.check('straight').ok).toBe(true);
+});
+
+test('the finish tub needs room underneath', () => {
+  const run = new Run(['start', 'spiral-l', 'straight', 'straight']);
+  expect(run.check('finish')).toEqual({ ok: false, why: 'low' });
+});
+
+test('rebuilding from saved ids gives the same run', () => {
+  const a = new Run(['start', 'chute', 'uturn-r', 'lift', 'wave', 'finish']);
+  const b = new Run(a.ids);
+  expect(b.ids).toEqual(a.ids);
+  expect(Array.from(b.path.P)).toEqual(Array.from(a.path.P));
+});
+
+test('the demo run obeys the rules', () => {
+  expect(new Run(DEMO_RUN).ids).toEqual(DEMO_RUN);
+});

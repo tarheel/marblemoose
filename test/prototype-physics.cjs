@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const html = fs.readFileSync(process.argv[2] || path.join(__dirname, '..', 'index.html'), 'utf8');
+const html = fs.readFileSync(process.argv[2] || path.join(__dirname, '..', 'public', 'prototype', 'index.html'), 'utf8');
 const src = html.match(/<script id="physics">([\s\S]*?)<\/script>/)[1];
 const m = { exports: {} };
 new Function('module', src)(m);

@@ -1,0 +1,251 @@
+import RAPIER from '@dimforge/rapier3d-compat';
+import type * as THREE from 'three';
+import './style.css';
+import { Run, DEMO_RUN, WHY } from './core/run';
+import { Sim, Marble, STEP } from './core/sim';
+import { PIECES, pieceGeom } from './core/pieces';
+import { WORLDS, WorldName, G0 } from './core/constants';
+import { View } from './view';
+import { loadCurrent, saveCurrent, listSlots, addSlot, removeSlot } from './save';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const MAX_MARBLES = 60;
+const TAG: Record<string, string> = { low: 'too low', blocked: 'no room', ended: 'done', high: 'too high', unknown: '' };
+
+/** A small line drawing of a piece, made from its own centerline. */
+function icon(id: string): string {
+  const g = pieceGeom(id), top = g.def.icon === 'top';
+  const pts = g.samples.map(s => (top ? [s.x, s.z] : [s.x, -s.y]));
+  const tub = g.finish ? { x: g.finish.x, y: 0, r: g.finish.r } : null;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const [x, y] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  if (tub) { x1 = Math.max(x1, tub.x + tub.r); y0 = Math.min(y0, -tub.r); y1 = Math.max(y1, tub.r); }
+  const k = 42 / Math.max(x1 - x0, y1 - y0, 0.001), ox = 28 - ((x0 + x1) / 2) * k, oy = 28 - ((y0 + y1) / 2) * k;
+  const d = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${(x * k + ox).toFixed(1)} ${(y * k + oy).toFixed(1)}`).join('');
+  const dot = `<circle class="dot" cx="${(pts[0][0] * k + ox).toFixed(1)}" cy="${(pts[0][1] * k + oy).toFixed(1)}" r="5"/>`;
+  const bowl = tub ? `<circle class="tub" cx="${(tub.x * k + ox).toFixed(1)}" cy="${(tub.y * k + oy).toFixed(1)}" r="${(tub.r * k).toFixed(1)}"/>` : '';
+  return `<svg viewBox="0 0 56 56" aria-hidden="true">${bowl}<path class="line" d="${d}"/>${dot}</svg>`;
+}
+
+async function boot() {
+  await RAPIER.init();
+  const canvas = $<HTMLCanvasElement>('scene');
+  const view = new View(canvas), sim = new Sim(RAPIER);
+  const saved = loadCurrent();
+  let run = new Run(saved?.ids?.length ? saved.ids : DEMO_RUN);
+  let world: WorldName = saved && WORLDS[saved.world] ? saved.world : 'earth';
+  let count = Math.min(10, Math.max(1, saved?.count || 5));
+  let total = 0, clock = 0, lastQueued = -1e9, follow = true, touched = !!saved;
+  const queue: number[] = [];
+  const looks = new Map<Marble, { mesh: THREE.Mesh; shrink: number }>();
+  const hint = $('hint');
+  let hintTimer = 0;
+
+  function say(text: string, hold = 2400) {
+    hint.textContent = text; hint.hidden = false;
+    clearTimeout(hintTimer);
+    if (hold) hintTimer = window.setTimeout(() => { hint.hidden = true; }, hold);
+  }
+  const persist = () => saveCurrent({ ids: run.ids, world, count });
+
+  /* The piece strip */
+  const palette = $('palette'), cards = new Map<string, HTMLButtonElement>();
+  for (const p of PIECES) {
+    if (p.role === 'start') continue;
+    const b = document.createElement('button');
+    b.className = 'piece'; b.type = 'button';
+    b.innerHTML = `${icon(p.id)}<span>${p.name}</span>`;
+    b.addEventListener('click', () => {
+      const v = run.append(p.id);
+      if (!v.ok) {
+        say(WHY[v.why]);
+        b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake');
+        return;
+      }
+      touched = true; hint.hidden = true;
+      rebuilt(true); persist();
+    });
+    palette.appendChild(b); cards.set(p.id, b);
+  }
+  function refreshPalette() {
+    for (const [id, b] of cards) {
+      const v = run.check(id);
+      b.classList.toggle('no', !v.ok);
+      b.querySelector('.why')?.remove();
+      if (!v.ok && TAG[v.why]) { const t = document.createElement('i'); t.className = 'why'; t.textContent = TAG[v.why]; b.appendChild(t); }
+      b.setAttribute('aria-disabled', String(!v.ok));
+    }
+  }
+
+  /** Call after the run changes: redraw it, hand it to the physics, and update what may be added next. */
+  function rebuilt(lookAtEnd: boolean) {
+    view.setRun(run);
+    sim.setTrack(run.swept, run.extras, run.finish);
+    refreshPalette();
+    if (lookAtEnd) { const e = run.end; view.focus.set(e.x, e.y, e.z); }
+  }
+
+  function setWorld(name: WorldName) {
+    world = name;
+    document.body.dataset.world = name;
+    sim.setGravity(WORLDS[name].g); view.setWorld(name);
+    document.querySelectorAll<HTMLElement>('.world').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.world === name)));
+  }
+  function setCount(n: number) { count = Math.min(10, Math.max(1, Math.round(n) || 1)); $('count').textContent = String(count); }
+  function dropAllMarbles() {
+    for (const [, l] of looks) view.removeMarble(l.mesh);
+    looks.clear(); sim.clearMarbles(); queue.length = 0; total = 0;
+  }
+  function load(ids: string[], w: WorldName, n: number) {
+    dropAllMarbles();
+    run = new Run(ids);
+    setWorld(WORLDS[w] ? w : 'earth'); setCount(n);
+    rebuilt(false);
+    view.frame(run);
+    persist();
+  }
+
+  /* Buttons */
+  $('undo').addEventListener('click', () => { if (run.undo()) { touched = true; rebuilt(true); persist(); } });
+  let clearTimer = 0;
+  $('clear').addEventListener('click', () => {
+    const b = $('clear');
+    if (!b.classList.contains('ask')) {
+      b.classList.add('ask'); b.textContent = 'Sure?';
+      clearTimer = window.setTimeout(() => { b.classList.remove('ask'); b.textContent = 'Clear'; }, 2500);
+      return;
+    }
+    clearTimeout(clearTimer); b.classList.remove('ask'); b.textContent = 'Clear';
+    touched = true;
+    load(['start'], world, count);
+    say('Add a piece.', 0);
+  });
+  $('less').addEventListener('click', () => { setCount(count - 1); persist(); });
+  $('more').addEventListener('click', () => { setCount(count + 1); persist(); });
+  document.querySelectorAll<HTMLElement>('.world').forEach(b => b.addEventListener('click', () => { setWorld(b.dataset.world as WorldName); persist(); }));
+  function setFollow(on: boolean) { follow = on; $('follow').setAttribute('aria-pressed', String(on)); }
+  $('follow').addEventListener('click', () => setFollow(!follow));
+  $('go').addEventListener('click', () => {
+    if (run.ids.length < 2) { say('Add a piece first.'); return; }
+    hint.hidden = true;
+    if (!sim.marbles.length && !queue.length) { sim.home = 0; total = 0; }
+    const n = Math.min(count, MAX_MARBLES - sim.marbles.length - queue.length);
+    if (n <= 0) { say('Wait for some marbles to finish.'); return; }
+    const gap = 0.5 * Math.sqrt(G0 / sim.g), t0 = Math.max(clock, lastQueued + gap);
+    for (let i = 0; i < n; i++) queue.push(t0 + i * gap);
+    lastQueued = t0 + (n - 1) * gap;
+    total += n;
+  });
+
+  /* Saved runs */
+  const sheet = $('saves'), slotList = $('slots');
+  function drawSlots() {
+    const slots = listSlots();
+    $('slots-empty').hidden = slots.length > 0;
+    slotList.textContent = '';
+    for (const s of slots) {
+      const li = document.createElement('li');
+      const name = document.createElement('span'); name.className = 'name';
+      name.textContent = s.name;
+      const small = document.createElement('small'); small.textContent = `${s.ids.length - 1} pieces, ${WORLDS[s.world]?.label ?? 'Earth'}`;
+      name.appendChild(small);
+      const open = document.createElement('button'); open.className = 'toy'; open.textContent = 'Open';
+      open.addEventListener('click', () => { touched = true; load(s.ids, s.world, s.count); sheet.hidden = true; });
+      const del = document.createElement('button'); del.className = 'toy'; del.textContent = 'Delete';
+      del.addEventListener('click', () => { removeSlot(s.savedAt); drawSlots(); });
+      li.append(name, open, del); slotList.appendChild(li);
+    }
+  }
+  $('saves-open').addEventListener('click', () => { drawSlots(); sheet.hidden = false; });
+  $('saves-close').addEventListener('click', () => { sheet.hidden = true; });
+  sheet.addEventListener('click', e => { if (e.target === sheet) sheet.hidden = true; });
+  $('save-now').addEventListener('click', () => {
+    if (!addSlot({ ids: run.ids, world, count })) say('No more room. Delete one first.');
+    drawSlots();
+  });
+
+  /* Camera: one finger turns it; two fingers pinch, twist and slide. */
+  const touches = new Map<number, { x: number; y: number }>();
+  let g0: { cx: number; cy: number; dist: number; ang: number } | null = null;
+  const gesture = () => {
+    const [a, b] = [...touches.values()];
+    return { cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, dist: Math.hypot(b.x - a.x, b.y - a.y), ang: Math.atan2(b.y - a.y, b.x - a.x) };
+  };
+  canvas.addEventListener('pointerdown', e => {
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* fine without capture */ }
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    g0 = touches.size === 2 ? gesture() : null;
+    e.preventDefault();
+  });
+  canvas.addEventListener('pointermove', e => {
+    const p = touches.get(e.pointerId); if (!p) return;
+    const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+    if (touches.size === 1) view.orbit(dx, dy);
+    else if (touches.size === 2) {
+      const g1 = gesture();
+      if (g0) {
+        view.zoom(g0.dist / Math.max(1, g1.dist));
+        let da = g1.ang - g0.ang; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI;
+        view.twist(da);
+        if (Math.hypot(g1.cx - g0.cx, g1.cy - g0.cy) > 0.5) { view.pan(g1.cx - g0.cx, g1.cy - g0.cy); if (follow) setFollow(false); }
+      }
+      g0 = g1;
+    }
+  });
+  const lift = (e: PointerEvent) => { touches.delete(e.pointerId); g0 = null; };
+  canvas.addEventListener('pointerup', lift);
+  canvas.addEventListener('pointercancel', lift);
+  canvas.addEventListener('wheel', e => { view.zoom(Math.exp(e.deltaY * 0.001)); e.preventDefault(); }, { passive: false });
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  window.addEventListener('resize', () => view.resize());
+
+  /* Frame loop */
+  let acc = 0, last = 0;
+  const shown = { home: -1, total: -1 };
+  function frame(now: number) {
+    const dt = Math.min(0.05, (now - last) / 1000 || 0); last = now;
+    clock += dt; acc += dt;
+    while (queue.length && queue[0] <= clock) {
+      queue.shift();
+      const m = sim.spawn();
+      if (!m) { total = Math.max(0, total - 1); continue; }
+      looks.set(m, { mesh: view.addMarble(), shrink: 1 });
+    }
+    let steps = 0;
+    while (acc >= STEP && steps < 8) { sim.step(); acc -= STEP; steps++; }
+    if (steps === 8) acc = 0;
+
+    let lead: Marble | null = null;
+    const slow = Math.sqrt(G0 / sim.g);
+    for (const m of [...sim.marbles]) {
+      const l = looks.get(m); if (!l) continue;
+      const p = m.body.translation(), r = m.body.rotation();
+      const stray = !m.home && m.at < 0;
+      if ((m.home && m.homeFor > 2.5 * slow) || (stray && m.rest > 3) || m.rest > 12 || m.age > 400 * slow || p.y < -10 || !(p.x === p.x)) l.shrink -= dt * 3.5;
+      if (l.shrink <= 0) { view.removeMarble(l.mesh); looks.delete(m); sim.remove(m); continue; }
+      l.mesh.position.set(p.x, p.y, p.z); l.mesh.quaternion.set(r.x, r.y, r.z, r.w);
+      if (l.shrink < 1) l.mesh.scale.setScalar(l.shrink);
+      if (!m.home && m.at >= 0 && (!lead || m.at > lead.at)) lead = m;
+    }
+    if (follow && lead) { const p = lead.body.translation(); view.focus.set(p.x, p.y, p.z); }
+
+    if (shown.home !== sim.home || shown.total !== total) {
+      shown.home = sim.home; shown.total = total;
+      $('home').textContent = String(sim.home); $('total').textContent = String(total);
+      $('score').classList.toggle('win', total > 0 && sim.home >= total);
+    }
+    view.render(dt);
+    requestAnimationFrame(frame);
+  }
+
+  load(run.ids, world, count);
+  if (!touched) say('Press GO. Press Clear to build your own.', 0);
+  else if (run.ids.length < 2) say('Add a piece.', 0);
+  requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
+}
+
+boot().catch(err => {
+  const hint = document.getElementById('hint');
+  if (hint) { hint.textContent = 'The game could not start on this device.'; hint.hidden = false; }
+  console.error(err);
+});

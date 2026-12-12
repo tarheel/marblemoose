@@ -1,0 +1,56 @@
+import { describe, expect, test } from 'vitest';
+import { play } from './helpers';
+import { PIECES } from '../src/core/pieces';
+import { Run } from '../src/core/run';
+import { WORLDS } from '../src/core/constants';
+
+const gravities = Object.values(WORLDS).map(w => w.g);
+const middle = PIECES.filter(p => !p.role).map(p => p.id);
+
+/** "Pieces just work": every piece must carry every marble through, however fast the marble arrives. */
+describe('every piece carries marbles to the finish', () => {
+  const lead: Record<string, string[]> = {
+    'from a slow start': [],
+    'after a fast chute': ['chute', 'chute'],
+    'after a lift': ['straight', 'lift'],
+    'after a spiral': ['spiral-r'],
+  };
+  for (const id of middle) for (const [label, before] of Object.entries(lead)) {
+    test(`${id} ${label}`, async () => {
+      for (const g of gravities) {
+        const out = await play(['start', ...before, id, 'straight', 'finish'], g);
+        expect(out, `${id} ${label} at g=${g}`).toMatchObject({ home: out.of, bad: false, strays: 0 });
+      }
+    });
+  }
+});
+
+function lcg(seed: number) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+
+/** Builds a run the way a player would: only ever adding a piece the rules allow. */
+function randomRun(seed: number, length: number): string[] {
+  const rnd = lcg(seed), run = new Run();
+  for (let guard = 0; guard < 80 && !run.ended; guard++) {
+    const wantFinish = run.ids.length >= length;
+    if (wantFinish && run.append('finish').ok) break;
+    const ok = middle.filter(id => run.check(id).ok && (!wantFinish || id === 'lift' || id === 'straight'));
+    if (!ok.length) { if (!run.append('finish').ok) run.undo(); continue; }
+    run.append(ok[Math.floor(rnd() * ok.length)]);
+  }
+  // Boxed in: back up until a finish fits.
+  while (!run.ended && !run.append('finish').ok) { if (!run.undo()) break; }
+  return run.ids;
+}
+
+describe('random valid runs', () => {
+  for (let seed = 1; seed <= 24; seed++) {
+    test(`run ${seed}`, async () => {
+      const ids = randomRun(seed * 7919, 6 + (seed % 9));
+      expect(ids[ids.length - 1], ids.join(' ')).toBe('finish');
+      for (const g of gravities) {
+        const out = await play(ids, g, 4, 10);
+        expect(out, `${ids.join(' ')} at g=${g}`).toMatchObject({ home: out.of, bad: false, strays: 0 });
+      }
+    });
+  }
+});

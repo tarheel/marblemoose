@@ -1,0 +1,38 @@
+/** Shared sizes and tuning. Lengths are in board units; a marble is 0.44 across. */
+export const R = 0.5;            // inner radius of the track trough
+export const WALL = 0.07;        // trough wall thickness
+export const MR = 0.22;          // marble radius
+export const DS = 0.2;           // spacing of samples along the track
+export const G0 = 9.81;          // Earth gravity, the reference for everything scaled by gravity
+export const STD_SLOPE = 0.15;   // every piece starts and ends at this downhill slope, so joints line up
+export const DEG = Math.PI / 180;
+export const OPEN_MAX = 65 * DEG;   // half-angle of the open top of a plain trough
+export const OPEN_SLOT = 20 * DEG;  // half-angle left open under a full cover (too narrow for a marble)
+export const BANK_MAX = 60 * DEG;
+export const WALL_ARC = Math.PI - OPEN_MAX;   // the solid trough reaches this far round from its bottom
+
+/** Marble drag at Earth gravity (1/s). Scaled by sqrt(g / G0) so runs behave the same on every world. */
+export const LIN_DAMP = 0.12;
+export const ANG_DAMP = 0.26;
+/** A rolling ball loses speed at (5/7) * linear + (2/7) * angular damping. */
+export const K_DRAG = (5 / 7) * LIN_DAMP + (2 / 7) * ANG_DAMP;
+
+export const SPAWN_SPEED = 1.2;                       // at Earth gravity
+export const Q_START = (SPAWN_SPEED * SPAWN_SPEED) / G0;
+export const Q_SETTLE = Q_START;                      // v*v/g handed on by a lift
+
+export const START_HEIGHT = 10;   // where a run begins
+export const GROUND_CLEAR = 0.3;  // lowest a trough may hang above the ground
+export const MAX_HEIGHT = 40;
+export const LIFT_RISE = 8;
+
+export const FLOW_NONE = 0, FLOW_RISE = 1, FLOW_SETTLE = 2;
+export const BLOWER_SPEED = 9;    // air speed in a lift tube: fixed, so gravity changes how fast marbles rise
+export const BLOWER_GRIP = 8;     // 1/s, how hard the air drags a marble toward its speed
+
+export const WORLDS = {
+  earth: { g: 9.81, label: 'Earth', shown: 10 },
+  moon: { g: 1.62, label: 'Moon', shown: 2 },
+  jupiter: { g: 24.79, label: 'Jupiter', shown: 25 },
+} as const;
+export type WorldName = keyof typeof WORLDS;

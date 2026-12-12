@@ -1,0 +1,227 @@
+import * as THREE from 'three';
+import { Run } from './core/run';
+import { troughMesh, coverMesh } from './core/sweep';
+import { R, WALL, MR, WorldName } from './core/constants';
+
+const LOOK: Record<WorldName, { sky: number; ground: number; hemi: number; bounce: number }> = {
+  earth: { sky: 0x8fd0ff, ground: 0x58b973, hemi: 0xffffff, bounce: 0x9fd8ae },
+  moon: { sky: 0x0a0d1c, ground: 0x9097a6, hemi: 0xd5dcff, bounce: 0x555b6a },
+  jupiter: { sky: 0xe6c49c, ground: 0xb9674b, hemi: 0xffe9cf, bounce: 0xb9774a },
+};
+const TRACK_COLORS = [0xffd23f, 0xff4f9a, 0x2ec4ff, 0xfdfdfd, 0x9a6bff, 0xff8a1f, 0x3ddc84];
+const MARBLE_COLORS = [0xff3b30, 0x1e90ff, 0xffe14d, 0x2fd36b, 0xff7ad9, 0xffffff, 0x7a4dff, 0xff9f1a];
+const INK = 0x1b2238;
+const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
+
+/** Everything drawn: the ground, the track, marbles, and a camera that orbits a point it glides toward. */
+export class View {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(42, 1, 0.1, 2600);
+  cam = { theta: 0.65, phi: 0.98, radius: 30 };
+  readonly target = new THREE.Vector3(0, 6, 0);
+  readonly focus = new THREE.Vector3(0, 6, 0);
+
+  private hemi = new THREE.HemisphereLight(0xffffff, 0x9fd8ae, 1.9);
+  private sun = new THREE.DirectionalLight(0xffffff, 2.3);
+  private groundMat: THREE.MeshStandardMaterial;
+  private stars: THREE.Points;
+  private track = new THREE.Group();
+  private marker: THREE.Mesh;
+  private marbleGeo = new THREE.SphereGeometry(MR, 28, 20);
+  private marbleMats: THREE.MeshStandardMaterial[];
+  private time = 0;
+
+  constructor(private canvas: HTMLCanvasElement) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.scene.fog = new THREE.Fog(0x8fd0ff, 140, 560);
+    this.scene.add(this.hemi);
+
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    const sc = this.sun.shadow.camera;
+    sc.left = -55; sc.right = 55; sc.top = 55; sc.bottom = -55; sc.near = 1; sc.far = 200;
+    this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.04;
+    this.scene.add(this.sun, this.sun.target);
+
+    // Ground with no edge: one huge plane with a repeating grid, fading into the sky.
+    const tile = document.createElement('canvas'); tile.width = tile.height = 128;
+    const c = tile.getContext('2d')!;
+    c.fillStyle = '#fff'; c.fillRect(0, 0, 128, 128);
+    c.strokeStyle = 'rgba(0,0,0,0.13)'; c.lineWidth = 3; c.strokeRect(0, 0, 128, 128);
+    const grid = new THREE.CanvasTexture(tile);
+    grid.wrapS = grid.wrapT = THREE.RepeatWrapping; grid.repeat.set(1200, 1200);
+    grid.colorSpace = THREE.SRGBColorSpace; grid.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+    this.groundMat = new THREE.MeshStandardMaterial({ color: 0x58b973, map: grid, roughness: 0.95 });
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), this.groundMat);
+    ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
+    this.scene.add(ground);
+
+    const sp = new Float32Array(900 * 3);
+    for (let i = 0; i < 900; i++) {
+      const a = Math.random() * Math.PI * 2, h = Math.random() * 0.95 + 0.03, r = Math.sqrt(1 - h * h);
+      sp[3 * i] = Math.cos(a) * r * 1800; sp[3 * i + 1] = h * 1800; sp[3 * i + 2] = Math.sin(a) * r * 1800;
+    }
+    const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(sp, 3));
+    this.stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 2.2, sizeAttenuation: false, fog: false }));
+    this.stars.visible = false; this.scene.add(this.stars);
+
+    const mt = document.createElement('canvas'); mt.width = 128; mt.height = 64;
+    const x = mt.getContext('2d')!;
+    x.fillStyle = '#fff'; x.fillRect(0, 0, 128, 64);
+    x.fillStyle = 'rgba(0,0,0,0.4)';
+    x.beginPath(); x.moveTo(0, 18); x.bezierCurveTo(40, -4, 88, 66, 128, 38); x.lineTo(128, 54); x.bezierCurveTo(88, 82, 40, 12, 0, 34); x.fill();
+    const swirl = new THREE.CanvasTexture(mt); swirl.colorSpace = THREE.SRGBColorSpace;
+    this.marbleMats = MARBLE_COLORS.map(color => new THREE.MeshStandardMaterial({ color, map: swirl, roughness: 0.2, metalness: 0.05 }));
+
+    this.marker = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.9, 20), new THREE.MeshStandardMaterial({ color: INK, roughness: 0.5 }));
+    this.scene.add(this.track, this.marker);
+    this.setWorld('earth');
+    this.resize();
+  }
+
+  setWorld(name: WorldName) {
+    const w = LOOK[name];
+    this.scene.background = new THREE.Color(w.sky);
+    (this.scene.fog as THREE.Fog).color.setHex(w.sky);
+    this.groundMat.color.setHex(w.ground);
+    this.hemi.color.setHex(w.hemi); this.hemi.groundColor.setHex(w.bounce);
+    this.stars.visible = name === 'moon';
+  }
+
+  /** Rebuilds the drawn track from a run. */
+  setRun(run: Run) {
+    for (const o of [...this.track.children]) {
+      this.track.remove(o);
+      const m = o as THREE.Mesh;
+      m.geometry?.dispose();
+      (Array.isArray(m.material) ? m.material : [m.material]).forEach(mat => mat?.dispose());
+    }
+    const sw = run.swept;
+
+    const t = troughMesh(sw), colors = new Float32Array(t.positions.length), col = new THREE.Color();
+    for (let i = 0; i < t.pieceOf.length; i++) {
+      col.setHex(TRACK_COLORS[t.pieceOf[i] % TRACK_COLORS.length]);
+      colors[3 * i] = col.r; colors[3 * i + 1] = col.g; colors[3 * i + 2] = col.b;
+    }
+    const tg = new THREE.BufferGeometry();
+    tg.setAttribute('position', new THREE.BufferAttribute(t.positions, 3));
+    tg.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    tg.setIndex(new THREE.BufferAttribute(t.indices, 1)); tg.computeVertexNormals();
+    const trough = new THREE.Mesh(tg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, side: THREE.DoubleSide }));
+    trough.castShadow = true; trough.receiveShadow = true;
+    this.track.add(trough);
+
+    const cv = coverMesh(sw);
+    if (cv.indices.length) {
+      const cg = new THREE.BufferGeometry();
+      cg.setAttribute('position', new THREE.BufferAttribute(cv.positions, 3));
+      cg.setIndex(new THREE.BufferAttribute(cv.indices, 1)); cg.computeVertexNormals();
+      this.track.add(new THREE.Mesh(cg, new THREE.MeshStandardMaterial({ color: 0xcdeeff, transparent: true, opacity: 0.3, roughness: 0.08, side: THREE.DoubleSide, depthWrite: false })));
+    }
+
+    for (const e of run.extras) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(e.verts, 3));
+      g.setIndex(e.idx); g.computeVertexNormals();
+      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: e.color, roughness: 0.5, side: THREE.DoubleSide }));
+      m.castShadow = true;            // no self-shadowing: it shows as stripes on the thin tub wall
+      this.track.add(m);
+    }
+
+    // Support posts under the open track, skipping any that would spear something lower down.
+    const dummy = new THREE.Object3D(), posts: THREE.Matrix4[] = [], rings: THREE.Matrix4[] = [];
+    const zAxis = new THREE.Vector3(0, 0, 1), dir = new THREE.Vector3();
+    for (let i = 4; i < sw.n; i++) {
+      const c = 3 * i;
+      if (sw.tube[i]) {
+        if (i % 4 === 0) {
+          dummy.position.set(sw.P[c], sw.P[c + 1], sw.P[c + 2]);
+          dummy.quaternion.setFromUnitVectors(zAxis, dir.set(sw.T[c], sw.T[c + 1], sw.T[c + 2]));
+          dummy.scale.set(1, 1, 1); dummy.updateMatrix(); rings.push(dummy.matrix.clone());
+        }
+        continue;
+      }
+      if (i % 12 !== 4 || Math.abs(sw.T[c + 1]) > 0.5) continue;
+      const h = sw.P[c + 1] - (R + WALL);
+      if (h < 0.3 || run.postBlocked(sw.P[c], sw.P[c + 2], h, i)) continue;
+      dummy.position.set(sw.P[c], h / 2, sw.P[c + 2]); dummy.quaternion.identity(); dummy.scale.set(1, h, 1); dummy.updateMatrix();
+      posts.push(dummy.matrix.clone());
+    }
+    const instanced = (geo: THREE.BufferGeometry, mat: THREE.Material, list: THREE.Matrix4[]) => {
+      if (!list.length) return;
+      const im = new THREE.InstancedMesh(geo, mat, list.length);
+      list.forEach((m, i) => im.setMatrixAt(i, m));
+      im.castShadow = true; this.track.add(im);
+    };
+    instanced(new THREE.CylinderGeometry(0.06, 0.06, 1, 8), new THREE.MeshStandardMaterial({ color: 0xf4f1e8, roughness: 0.6 }), posts);
+    instanced(new THREE.TorusGeometry(R + WALL + 0.02, 0.05, 8, 28), new THREE.MeshStandardMaterial({ color: 0x2ec4ff, roughness: 0.4 }), rings);
+
+    // A cap closing the top end of the track.
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(R + WALL + 0.02, 20, 14), new THREE.MeshStandardMaterial({ color: INK, roughness: 0.5 }));
+    cap.position.set(sw.P[0] - sw.T[0] * 0.05, sw.P[1] - sw.T[1] * 0.05, sw.P[2] - sw.T[2] * 0.05);
+    cap.castShadow = true; this.track.add(cap);
+
+    // The arrow that shows where the next piece will go.
+    const e = run.end;
+    this.marker.visible = !run.ended;
+    this.marker.position.set(e.x + Math.cos(e.yaw) * 0.7, e.y, e.z + Math.sin(e.yaw) * 0.7);
+    this.marker.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(Math.cos(e.yaw), -0.15, Math.sin(e.yaw)).normalize());
+  }
+
+  addMarble(): THREE.Mesh {
+    const m = new THREE.Mesh(this.marbleGeo, this.marbleMats[Math.floor(Math.random() * this.marbleMats.length)]);
+    m.castShadow = true; this.scene.add(m);
+    return m;
+  }
+  removeMarble(m: THREE.Mesh) { this.scene.remove(m); }
+
+  resize() {
+    const w = this.canvas.clientWidth || window.innerWidth, h = this.canvas.clientHeight || window.innerHeight;
+    if (!w || !h) return;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    // The piece strip hides the bottom of the screen, so center the view in what is left above it.
+    const strip = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--strip')) || 0;
+    this.camera.setViewOffset(w, h, 0, strip / 2, w, h);
+    this.camera.updateProjectionMatrix();
+  }
+
+  /** Pulls back far enough to see the whole run. */
+  frame(run: Run) {
+    const P = run.swept.P;
+    let x0 = Infinity, x1 = -Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let i = 0; i < P.length; i += 3) {
+      x0 = Math.min(x0, P[i]); x1 = Math.max(x1, P[i]); y1 = Math.max(y1, P[i + 1]);
+      z0 = Math.min(z0, P[i + 2]); z1 = Math.max(z1, P[i + 2]);
+    }
+    this.focus.set((x0 + x1) / 2, y1 * 0.4, (z0 + z1) / 2);
+    this.target.copy(this.focus);
+    this.cam.radius = clamp(Math.hypot(x1 - x0, z1 - z0, y1) * 1.15 + 6, 16, 150);
+  }
+
+  orbit(dx: number, dy: number) { this.cam.theta -= dx * 0.006; this.cam.phi = clamp(this.cam.phi - dy * 0.005, 0.12, 1.5); }
+  zoom(factor: number) { this.cam.radius = clamp(this.cam.radius * factor, 6, 160); }
+  twist(angle: number) { this.cam.theta += angle; }
+  pan(dx: number, dy: number) {
+    const k = this.cam.radius * 0.0016, st = Math.sin(this.cam.theta), ct = Math.cos(this.cam.theta);
+    this.focus.x += -ct * dx * k - st * dy * k;
+    this.focus.z += st * dx * k - ct * dy * k;
+  }
+
+  render(dt: number) {
+    this.time += dt;
+    this.target.lerp(this.focus, 1 - Math.exp(-dt * 4));
+    const { theta, phi, radius } = this.cam, sp = Math.sin(phi);
+    this.camera.position.set(this.target.x + radius * sp * Math.sin(theta), Math.max(0.6, this.target.y + radius * Math.cos(phi)), this.target.z + radius * sp * Math.cos(theta));
+    this.camera.lookAt(this.target);
+    this.sun.position.set(this.target.x + 22, this.target.y + 60, this.target.z + 26);
+    this.sun.target.position.copy(this.target);
+    this.stars.position.copy(this.camera.position);
+    if (this.marker.visible) this.marker.scale.setScalar(1 + 0.15 * Math.sin(this.time * 5));
+    this.renderer.render(this.scene, this.camera);
+  }
+}

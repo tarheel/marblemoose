@@ -1,0 +1,144 @@
+import { PieceGeom, pieceGeom, pieceDef, MeshData, Blob, FinishZone } from './pieces';
+import { PathData, Swept, sweep } from './sweep';
+import { R, WALL, START_HEIGHT, GROUND_CLEAR, MAX_HEIGHT } from './constants';
+
+export interface Pose { x: number; y: number; z: number; yaw: number }
+export interface Placement { geom: PieceGeom; at: Pose; from: number; to: number }
+export type Verdict = { ok: true } | { ok: false; why: 'ended' | 'low' | 'high' | 'blocked' | 'unknown' };
+
+export const WHY: Record<string, string> = {
+  ended: 'The run is finished.',
+  low: 'Too low. Add a lift.',
+  high: 'Too high.',
+  blocked: 'No room. Try a turn.',
+  unknown: 'That piece is missing.',
+};
+
+/** The run a first-time player sees: one of most things, already finished, so GO does something. */
+export const DEMO_RUN = ['start', 'curve-l', 'chute', 'uturn-r', 'lift', 'spiral-l', 'straight', 'finish'];
+
+/** Space a track sample takes up for the no-overlap rule. Two tracks need 1.5 between their centers. */
+const TRACK_BLOB = 0.75;
+
+function place(p: { x: number; y: number; z: number }, at: Pose) {
+  const c = Math.cos(at.yaw), s = Math.sin(at.yaw);
+  return { x: at.x + p.x * c - p.z * s, y: at.y + p.y, z: at.z + p.x * s + p.z * c };
+}
+
+/** An ordered chain of pieces. Each new piece snaps onto the end of the last one. */
+export class Run {
+  ids: string[] = [];
+  placements: Placement[] = [];
+  private pts: number[] = [];
+  private tube: number[] = [];
+  private flow: number[] = [];
+  private pieceIx: number[] = [];
+  private blobs: (Blob & { piece: number })[] = [];
+  private sweptCache: Swept | null = null;
+  startHeight: number;
+
+  constructor(ids: string[] = ['start'], startHeight = START_HEIGHT) {
+    this.startHeight = startHeight;
+    for (const id of ids) if (!this.append(id).ok) break;
+    if (!this.ids.length) this.append('start');
+  }
+
+  get end(): Pose {
+    const last = this.placements[this.placements.length - 1];
+    if (!last) return { x: 0, y: this.startHeight, z: 0, yaw: 0 };
+    const e = place(last.geom.exit, last.at);
+    return { ...e, yaw: last.at.yaw + last.geom.exit.yaw };
+  }
+  get ended() { const last = this.placements[this.placements.length - 1]; return !!last && last.geom.def.role === 'finish'; }
+  get finish(): FinishZone | null {
+    const last = this.placements[this.placements.length - 1];
+    if (!last || !last.geom.finish) return null;
+    const f = last.geom.finish, c = place(f, last.at);
+    return { x: c.x, y: c.y, z: c.z, r: f.r, rim: last.at.y + f.rim };
+  }
+
+  /** May this piece go on the end? Checks height, room, and whether the run is already finished. */
+  check(id: string): Verdict {
+    const def = pieceDef(id);
+    if (!def) return { ok: false, why: 'unknown' };
+    if (def.role === 'start') return this.ids.length ? { ok: false, why: 'unknown' } : { ok: true };
+    if (!this.ids.length) return { ok: false, why: 'unknown' };
+    if (this.ended) return { ok: false, why: 'ended' };
+    const geom = pieceGeom(id), at = this.end;
+    if (at.y + geom.lowest < GROUND_CLEAR) return { ok: false, why: 'low' };
+    let top = -Infinity;
+    for (const s of geom.samples) top = Math.max(top, at.y + s.y);
+    if (top > MAX_HEIGHT) return { ok: false, why: 'high' };
+    // Room: compare against everything already built, except the stretch right behind the joint.
+    const skipFrom = this.pts.length / 3 - 8, mine: Blob[] = [];
+    geom.samples.forEach((s, i) => { if (i >= 8 && i % 2 === 0) mine.push({ ...place(s, at), r: TRACK_BLOB }); });
+    for (const b of geom.blobs) mine.push({ ...place(b, at), r: b.r });
+    for (const m of mine) {
+      for (let i = 0; i < skipFrom; i += 2) {
+        const dx = m.x - this.pts[3 * i], dy = m.y - this.pts[3 * i + 1], dz = m.z - this.pts[3 * i + 2], rr = m.r + TRACK_BLOB;
+        if (dx * dx + dy * dy + dz * dz < rr * rr) return { ok: false, why: 'blocked' };
+      }
+      for (const b of this.blobs) {
+        const dx = m.x - b.x, dy = m.y - b.y, dz = m.z - b.z, rr = m.r + b.r;
+        if (dx * dx + dy * dy + dz * dz < rr * rr) return { ok: false, why: 'blocked' };
+      }
+    }
+    return { ok: true };
+  }
+
+  append(id: string): Verdict {
+    const v = this.check(id);
+    if (!v.ok) return v;
+    const geom = pieceGeom(id), at = this.end, ix = this.placements.length, from = this.pts.length / 3;
+    geom.samples.forEach((s, i) => {
+      if (i === 0 && ix > 0) return;                  // shares its first sample with the piece before
+      const w = place(s, at);
+      this.pts.push(w.x, w.y, w.z); this.tube.push(s.tube ? 1 : 0); this.flow.push(s.flow); this.pieceIx.push(ix);
+    });
+    for (const b of geom.blobs) this.blobs.push({ ...place(b, at), r: b.r, piece: ix });
+    this.placements.push({ geom, at, from, to: this.pts.length / 3 - 1 });
+    this.ids.push(id);
+    this.sweptCache = null;
+    return v;
+  }
+
+  /** Takes the last piece off. The start piece stays. */
+  undo(): boolean {
+    if (this.placements.length <= 1) return false;
+    const last = this.placements.pop()!, ix = this.placements.length;
+    this.ids.pop();
+    this.pts.length = last.from * 3; this.tube.length = last.from; this.flow.length = last.from; this.pieceIx.length = last.from;
+    this.blobs = this.blobs.filter(b => b.piece !== ix);
+    this.sweptCache = null;
+    return true;
+  }
+
+  get path(): PathData {
+    return { n: this.pts.length / 3, P: Float32Array.from(this.pts), tube: Uint8Array.from(this.tube), flow: Uint8Array.from(this.flow), piece: Uint16Array.from(this.pieceIx) };
+  }
+  get swept(): Swept { return (this.sweptCache ??= sweep(this.path)); }
+
+  /** Solid extras (the finish tub) in world coordinates. */
+  get extras(): MeshData[] {
+    const out: MeshData[] = [];
+    for (const p of this.placements) for (const m of p.geom.extras) {
+      const verts: number[] = [];
+      for (let i = 0; i < m.verts.length; i += 3) { const w = place({ x: m.verts[i], y: m.verts[i + 1], z: m.verts[i + 2] }, p.at); verts.push(w.x, w.y, w.z); }
+      out.push({ verts, idx: m.idx, color: m.color });
+    }
+    return out;
+  }
+
+  /** Is there something built in the way of a support post at this spot, below this height? */
+  postBlocked(x: number, z: number, below: number, ownIndex: number): boolean {
+    for (let i = 0; i < this.pts.length / 3; i += 2) {
+      if (Math.abs(i - ownIndex) < 6) continue;
+      const y = this.pts[3 * i + 1];
+      if (y > below - 0.3) continue;
+      const dx = x - this.pts[3 * i], dz = z - this.pts[3 * i + 2];
+      if (dx * dx + dz * dz < (R + WALL + 0.12) ** 2) return true;
+    }
+    for (const b of this.blobs) { const dx = x - b.x, dz = z - b.z; if (b.y < below && dx * dx + dz * dz < b.r * b.r) return true; }
+    return false;
+  }
+}
