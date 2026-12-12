@@ -121,8 +121,9 @@ export function colliderMesh(sw: Swept, K = 14): TriMesh {
 }
 
 /** The solid, colored trough: an inner and outer skin joined at the rims. Tube stretches have none. */
-export function troughMesh(sw: Swept, K = 16): { positions: Float32Array; indices: Uint32Array; pieceOf: Uint16Array } {
+export function troughMesh(sw: Swept, K = 16): { positions: Float32Array; indices: Uint32Array; pieceOf: Uint16Array; segStart: Uint32Array } {
   const n = sw.n, PN = 2 * (K + 1), positions = new Float32Array(n * PN * 3), pieceOf = new Uint16Array(n * PN), idx: number[] = [];
+  const segStart = new Uint32Array(n + 1);              // segStart[i] is where the triangles joining ring i to ring i+1 begin
   let o = 0;
   for (let i = 0; i < n; i++) for (let k = 0; k < PN; k++, o += 3) {
     const inner = k <= K, j = inner ? k : PN - 1 - k;
@@ -130,13 +131,15 @@ export function troughMesh(sw: Swept, K = 16): { positions: Float32Array; indice
     pieceOf[i * PN + k] = sw.piece[i];
   }
   for (let i = 0; i < n - 1; i++) {
+    segStart[i] = idx.length;
     if (sw.tube[i] && sw.tube[i + 1]) continue;
     for (let k = 0; k < PN; k++) {
       const p = i * PN + k, s = i * PN + ((k + 1) % PN);
       idx.push(p, s, p + PN, s, s + PN, p + PN);
     }
   }
-  return { positions, indices: Uint32Array.from(idx), pieceOf };
+  for (let i = Math.max(0, n - 1); i <= n; i++) segStart[i] = idx.length;
+  return { positions, indices: Uint32Array.from(idx), pieceOf, segStart };
 }
 
 /** The clear covers and tubes. */

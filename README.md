@@ -39,7 +39,8 @@ A piece is a centerline drawn with a small turtle (`src/core/pieces.ts`). Adding
 | Path | What it holds |
 |---|---|
 | `src/core/` | No rendering. Pieces, run layout and rules, track sweep (frames, expected speed, banking, covers), and the Rapier physics world. Runs in Node for tests. |
-| `src/view.ts` | three.js scene: ground, track, marbles, camera. |
+| `src/core/vantage.ts` | Works out whether built pieces hide the followed marble from the camera, and which nearby angle is clear. |
+| `src/view.ts` | three.js scene: ground, see-through track, marbles, camera. |
 | `src/main.ts` | Controls, piece strip, frame loop. |
 | `src/save.ts` | Local saves. Versioned format (`v: 2`), a run is a list of piece ids. |
 | `public/prototype/` | The first single-file prototype with freehand track drawing, served at `/prototype/`. |

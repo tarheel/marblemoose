@@ -129,6 +129,9 @@ export class Run {
     return out;
   }
 
+  /** Solid things besides the track that can hide a marble from the camera (the finish tub). */
+  get occluders(): Blob[] { return this.blobs; }
+
   /** Is there something built in the way of a support post at this spot, below this height? */
   postBlocked(x: number, z: number, below: number, ownIndex: number): boolean {
     for (let i = 0; i < this.pts.length / 3; i += 2) {

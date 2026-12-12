@@ -6,6 +6,7 @@ import { Sim, Marble, STEP } from './core/sim';
 import { PIECES, pieceGeom } from './core/pieces';
 import { WORLDS, WorldName, G0 } from './core/constants';
 import { View } from './view';
+import { blocked, pickVantage, eyeAt } from './core/vantage';
 import { loadCurrent, saveCurrent, listSlots, addSlot, removeSlot } from './save';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -200,7 +201,7 @@ async function boot() {
   window.addEventListener('resize', () => view.resize());
 
   /* Frame loop */
-  let acc = 0, last = 0;
+  let acc = 0, last = 0, hidden = 0, sinceLook = 0, handsOff = 10;
   const shown = { home: -1, total: -1 };
   function frame(now: number) {
     const dt = Math.min(0.05, (now - last) / 1000 || 0); last = now;
@@ -228,6 +229,19 @@ async function boot() {
       if (!m.home && m.at >= 0 && (!lead || m.at > lead.at)) lead = m;
     }
     if (follow && lead) { const p = lead.body.translation(); view.focus.set(p.x, p.y, p.z); }
+
+    // If built pieces stand between the camera and the marble it is following, swing round to a clear view.
+    handsOff = touches.size ? 0 : handsOff + dt;
+    sinceLook += dt;
+    if (follow && lead && sinceLook > 0.2) {
+      const p = lead.body.translation(), sw = run.swept, angles = view.goal ?? view.cam;
+      hidden = blocked(sw, run.occluders, eyeAt(p, angles, view.cam.radius), p, lead.at) ? hidden + sinceLook : 0;
+      sinceLook = 0;
+      if (hidden > 0.35 && handsOff > 1.5) {
+        const better = pickVantage(sw, run.occluders, p, lead.at, angles, view.cam.radius);
+        if (better) { view.goal = better; hidden = 0; }
+      }
+    } else if (!follow || !lead) hidden = 0;
 
     if (shown.home !== sim.home || shown.total !== total) {
       shown.home = sim.home; shown.total = total;

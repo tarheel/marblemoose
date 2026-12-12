@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Run } from './core/run';
 import { troughMesh, coverMesh } from './core/sweep';
 import { R, WALL, MR, WorldName } from './core/constants';
+import type { Angles } from './core/vantage';
 
 const LOOK: Record<WorldName, { sky: number; ground: number; hemi: number; bounce: number }> = {
   earth: { sky: 0x8fd0ff, ground: 0x58b973, hemi: 0xffffff, bounce: 0x9fd8ae },
@@ -11,6 +12,7 @@ const LOOK: Record<WorldName, { sky: number; ground: number; hemi: number; bounc
 const TRACK_COLORS = [0xffd23f, 0xff4f9a, 0x2ec4ff, 0xfdfdfd, 0x9a6bff, 0xff8a1f, 0x3ddc84];
 const MARBLE_COLORS = [0xff3b30, 0x1e90ff, 0xffe14d, 0x2fd36b, 0xff7ad9, 0xffffff, 0x7a4dff, 0xff9f1a];
 const INK = 0x1b2238;
+const TROUGH_OPACITY = 0.4;
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 
 /** Everything drawn: the ground, the track, marbles, and a camera that orbits a point it glides toward. */
@@ -31,6 +33,11 @@ export class View {
   private marbleGeo = new THREE.SphereGeometry(MR, 28, 20);
   private marbleMats: THREE.MeshStandardMaterial[];
   private time = 0;
+  /** See-through parts and where each one is, for drawing them far to near. */
+  private glass: { mesh: THREE.Mesh; at: THREE.Vector3 }[] = [];
+  private cover: THREE.Mesh | null = null;
+  /** Angles the camera is easing toward, when it is moving itself to a clearer view. */
+  goal: Angles | null = null;
 
   constructor(private canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -102,34 +109,50 @@ export class View {
     }
     const sw = run.swept;
 
+    // The trough is see-through so marbles show inside it. Blending only looks right when the far
+    // parts are drawn first, so each piece gets its own mesh and they are ordered every frame.
+    this.glass = []; this.cover = null;
     const t = troughMesh(sw), colors = new Float32Array(t.positions.length), col = new THREE.Color();
     for (let i = 0; i < t.pieceOf.length; i++) {
       col.setHex(TRACK_COLORS[t.pieceOf[i] % TRACK_COLORS.length]);
       colors[3 * i] = col.r; colors[3 * i + 1] = col.g; colors[3 * i + 2] = col.b;
     }
-    const tg = new THREE.BufferGeometry();
-    tg.setAttribute('position', new THREE.BufferAttribute(t.positions, 3));
-    tg.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    tg.setIndex(new THREE.BufferAttribute(t.indices, 1)); tg.computeVertexNormals();
-    const trough = new THREE.Mesh(tg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, side: THREE.DoubleSide }));
-    trough.castShadow = true; trough.receiveShadow = true;
-    this.track.add(trough);
+    const whole = new THREE.BufferGeometry();
+    whole.setAttribute('position', new THREE.BufferAttribute(t.positions, 3));
+    whole.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    whole.setIndex(new THREE.BufferAttribute(t.indices, 1)); whole.computeVertexNormals();
+    const troughMat = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, side: THREE.DoubleSide, transparent: true, opacity: TROUGH_OPACITY, depthWrite: false });
+    run.placements.forEach((p, ix) => {
+      const from = t.segStart[ix ? p.from - 1 : 0], to = t.segStart[p.to];
+      if (to <= from) return;
+      const g = new THREE.BufferGeometry();
+      for (const name of ['position', 'color', 'normal']) g.setAttribute(name, whole.getAttribute(name));
+      g.setIndex(new THREE.BufferAttribute(t.indices.subarray(from, to), 1));
+      const mesh = new THREE.Mesh(g, troughMat());
+      mesh.castShadow = true;
+      this.track.add(mesh);
+      const mid = 3 * Math.floor((p.from + p.to) / 2);
+      this.glass.push({ mesh, at: new THREE.Vector3(sw.P[mid], sw.P[mid + 1], sw.P[mid + 2]) });
+    });
 
     const cv = coverMesh(sw);
     if (cv.indices.length) {
       const cg = new THREE.BufferGeometry();
       cg.setAttribute('position', new THREE.BufferAttribute(cv.positions, 3));
       cg.setIndex(new THREE.BufferAttribute(cv.indices, 1)); cg.computeVertexNormals();
-      this.track.add(new THREE.Mesh(cg, new THREE.MeshStandardMaterial({ color: 0xcdeeff, transparent: true, opacity: 0.3, roughness: 0.08, side: THREE.DoubleSide, depthWrite: false })));
+      this.cover = new THREE.Mesh(cg, new THREE.MeshStandardMaterial({ color: 0xcdeeff, transparent: true, opacity: 0.22, roughness: 0.08, side: THREE.DoubleSide, depthWrite: false }));
+      this.track.add(this.cover);
     }
 
     for (const e of run.extras) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(e.verts, 3));
       g.setIndex(e.idx); g.computeVertexNormals();
-      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: e.color, roughness: 0.5, side: THREE.DoubleSide }));
-      m.castShadow = true;            // no self-shadowing: it shows as stripes on the thin tub wall
+      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: e.color, roughness: 0.5, side: THREE.DoubleSide, transparent: true, opacity: 0.55, depthWrite: false }));
+      m.castShadow = true;
       this.track.add(m);
+      g.computeBoundingSphere();
+      this.glass.push({ mesh: m, at: g.boundingSphere!.center.clone() });
     }
 
     // Support posts under the open track, skipping any that would spear something lower down.
@@ -203,9 +226,9 @@ export class View {
     this.cam.radius = clamp(Math.hypot(x1 - x0, z1 - z0, y1) * 1.15 + 6, 16, 150);
   }
 
-  orbit(dx: number, dy: number) { this.cam.theta -= dx * 0.006; this.cam.phi = clamp(this.cam.phi - dy * 0.005, 0.12, 1.5); }
+  orbit(dx: number, dy: number) { this.goal = null; this.cam.theta -= dx * 0.006; this.cam.phi = clamp(this.cam.phi - dy * 0.005, 0.12, 1.5); }
   zoom(factor: number) { this.cam.radius = clamp(this.cam.radius * factor, 6, 160); }
-  twist(angle: number) { this.cam.theta += angle; }
+  twist(angle: number) { this.goal = null; this.cam.theta += angle; }
   pan(dx: number, dy: number) {
     const k = this.cam.radius * 0.0016, st = Math.sin(this.cam.theta), ct = Math.cos(this.cam.theta);
     this.focus.x += -ct * dx * k - st * dy * k;
@@ -215,6 +238,11 @@ export class View {
   render(dt: number) {
     this.time += dt;
     this.target.lerp(this.focus, 1 - Math.exp(-dt * 4));
+    if (this.goal) {
+      const k = 1 - Math.exp(-dt * 2.5), dth = this.goal.theta - this.cam.theta, dph = this.goal.phi - this.cam.phi;
+      this.cam.theta += dth * k; this.cam.phi += dph * k;
+      if (Math.abs(dth) < 0.01 && Math.abs(dph) < 0.01) this.goal = null;
+    }
     const { theta, phi, radius } = this.cam, sp = Math.sin(phi);
     this.camera.position.set(this.target.x + radius * sp * Math.sin(theta), Math.max(0.6, this.target.y + radius * Math.cos(phi)), this.target.z + radius * sp * Math.cos(theta));
     this.camera.lookAt(this.target);
@@ -222,6 +250,9 @@ export class View {
     this.sun.target.position.copy(this.target);
     this.stars.position.copy(this.camera.position);
     if (this.marker.visible) this.marker.scale.setScalar(1 + 0.15 * Math.sin(this.time * 5));
+    this.glass.sort((a, b) => b.at.distanceToSquared(this.camera.position) - a.at.distanceToSquared(this.camera.position));
+    this.glass.forEach((g, i) => { g.mesh.renderOrder = i + 1; });
+    if (this.cover) this.cover.renderOrder = this.glass.length + 2;
     this.renderer.render(this.scene, this.camera);
   }
 }

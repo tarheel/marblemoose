@@ -1,0 +1,56 @@
+import { Swept } from './sweep';
+import { Blob } from './pieces';
+import { R, WALL } from './constants';
+
+export interface Vec { x: number; y: number; z: number }
+export interface Angles { theta: number; phi: number }
+
+/** Where the camera sits for the given angles: on a sphere of `radius` around `target`, never underground. */
+export function eyeAt(target: Vec, a: Angles, radius: number): Vec {
+  const sp = Math.sin(a.phi);
+  return { x: target.x + radius * sp * Math.sin(a.theta), y: Math.max(0.6, target.y + radius * Math.cos(a.phi)), z: target.z + radius * sp * Math.cos(a.theta) };
+}
+
+function hits(eye: Vec, at: Vec, cx: number, cy: number, cz: number, r: number): boolean {
+  const dx = at.x - eye.x, dy = at.y - eye.y, dz = at.z - eye.z, len2 = dx * dx + dy * dy + dz * dz;
+  let t = ((cx - eye.x) * dx + (cy - eye.y) * dy + (cz - eye.z) * dz) / (len2 || 1);
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  const px = eye.x + dx * t - cx, py = eye.y + dy * t - cy, pz = eye.z + dz * t - cz;
+  return px * px + py * py + pz * pz < r * r;
+}
+
+/**
+ * Is the straight line from the camera to a marble blocked by track or a tub?
+ * `near` is the marble's own track sample: the stretch it is rolling in does not count.
+ */
+export function blocked(sw: Swept, blobs: Blob[], eye: Vec, at: Vec, near: number): boolean {
+  const r = R + WALL + 0.05;
+  for (let i = 0; i < sw.n; i += 2) {
+    if (Math.abs(i - near) < 14) continue;
+    if (hits(eye, at, sw.P[3 * i], sw.P[3 * i + 1], sw.P[3 * i + 2], r)) return true;
+  }
+  for (const b of blobs) if (hits(eye, at, b.x, b.y, b.z, b.r)) return true;
+  return false;
+}
+
+/**
+ * Finds camera angles with a clear view of the marble, changing as little as possible.
+ * A view that is also clear of the spot the marble is heading for is preferred, so the camera
+ * does not have to move again a moment later. Returns null if no angle is clear.
+ */
+export function pickVantage(sw: Swept, blobs: Blob[], at: Vec, near: number, now: Angles, radius: number): Angles | null {
+  const ahead = Math.min(sw.n - 1, near + 20);
+  const next: Vec = { x: sw.P[3 * ahead], y: sw.P[3 * ahead + 1] - R * 0.5, z: sw.P[3 * ahead + 2] };
+  let best: Angles | null = null, bestCost = Infinity;
+  for (const phi of [now.phi, 0.8, 0.55, 0.3]) {
+    if (phi > now.phi + 1e-6) continue;                   // only ever look from higher up, not lower
+    for (let k = 0; k <= 9; k++) for (const sign of k === 0 ? [1] : [1, -1]) {
+      const a = { theta: now.theta + sign * k * 0.35, phi };
+      const eye = eyeAt(at, a, radius);
+      if (blocked(sw, blobs, eye, at, near)) continue;
+      const cost = k * 0.35 + (now.phi - phi) * 1.5 + (blocked(sw, blobs, eye, next, ahead) ? 1.2 : 0);
+      if (cost < bestCost) { bestCost = cost; best = a; }
+    }
+  }
+  return best;
+}
