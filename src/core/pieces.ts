@@ -1,18 +1,30 @@
 import { Turtle, RawPt } from './turtle';
-import { STD_SLOPE, R, WALL, LIFT_RISE, FLOW_RISE, FLOW_SETTLE, FLOW_NONE } from './constants';
+import { STD_SLOPE, R, MR, WALL, LIFT_RISE, FLOW_RISE, FLOW_SETTLE, FLOW_NONE } from './constants';
 import { sweep } from './sweep';
 
-export interface MeshData { verts: number[]; idx: number[]; color: number }
+/** A solid shape. `hidden` shapes are felt but not drawn (the view draws something nicer in their place). `bounce` makes a springy, slippery surface. */
+export interface MeshData { verts: number[]; idx: number[]; color: number; hidden?: boolean; bounce?: boolean }
 export interface Vec { x: number; y: number; z: number }
+
+/** A funnel-shaped bowl whose drain is closed by a plug. `c` is on the bowl's axis at rim height. */
+interface Bowl { c: Vec; rimR: number; plugY: number; plugR: number }
+
+/**
+ * A feeder at the end of a stretch of track (see FEED). `wait` is where the middle of a marble
+ * sits when it is over the trapdoor, `wall` is a point further on in the same direction (it
+ * gives the heading), and `floorY` is the height of the floor.
+ */
+interface Feed { wait: Vec; wall: Vec; floorY: number }
 
 /**
  * The moving part of a mechanism piece, in the piece's own coordinates.
  * `out` is the sample where the track picks up again after the mechanism.
  */
 export type MachineSpec =
-  | { kind: 'toilet'; c: Vec; rimR: number; plugY: number; need: number; out: number }
-  | { kind: 'drums'; lip: Vec; pads: (Vec & { r: number })[]; land: Vec; out: number }
-  | { kind: 'wheel'; c: Vec; radius: number; seats: number; dock: Vec; land: Vec; out: number };
+  | ({ kind: 'toilet'; out: number } & Bowl)
+  | ({ kind: 'drums'; pads: (Vec & { r: number; tilt: number })[]; out: number } & Feed)
+  | ({ kind: 'wheel'; c: Vec; radius: number; seats: number; out: number } & Feed);
+
 export interface Blob { x: number; y: number; z: number; r: number }
 export interface FinishZone { x: number; y: number; z: number; r: number; rim: number }
 
@@ -91,15 +103,128 @@ function box(x0: number, x1: number, y0: number, y1: number, z0: number, z1: num
   return { verts, idx, color };
 }
 
-/* Toilet: marbles pour over the rim into the bowl and sit on a plug until there are enough to flush. */
+/** A springy drum head: a round dish, very slightly hollow so marbles are steered back toward its middle. `tilt` leans it forward. */
+function dish(cx: number, cy: number, cz: number, r: number, tilt: number): MeshData {
+  // A leaning head is left flat, so every marble leaves it the same way wherever it lands on it.
+  const RINGS = 5, SEG = 20, HOLLOW = tilt ? 0 : 0.06, verts: number[] = [], idx: number[] = [], ca = Math.cos(tilt), sa = Math.sin(tilt);
+  const put = (x: number, y: number, z: number) => verts.push(cx + x * ca + y * sa, cy - x * sa + y * ca, cz + z);
+  put(0, 0, 0);
+  for (let i = 1; i <= RINGS; i++) for (let k = 0; k < SEG; k++) {
+    const rr = (r * i) / RINGS, a = (k / SEG) * Math.PI * 2;
+    put(Math.cos(a) * rr, HOLLOW * rr * rr, Math.sin(a) * rr);
+  }
+  const at = (i: number, k: number) => 1 + (i - 1) * SEG + (k % SEG);
+  for (let k = 0; k < SEG; k++) {
+    idx.push(0, at(1, k + 1), at(1, k));
+    for (let i = 1; i < RINGS; i++) idx.push(at(i, k), at(i, k + 1), at(i + 1, k), at(i, k + 1), at(i + 1, k + 1), at(i + 1, k));
+  }
+  return { verts, idx, color: 0xfff6e0, hidden: true, bounce: true };
+}
+
+/**
+ * A catching tray running forward from x0 to x1: a shallow V that gathers marbles to its middle
+ * line and slopes down to the open front end, with walls on the other three sides.
+ */
+function tray(x0: number, x1: number, zc: number, halfW: number, y0: number, y1: number, color: number): MeshData {
+  const N = 6, V = 0.32, WALL = 0.55, verts: number[] = [], idx: number[] = [];
+  for (let i = 0; i <= N; i++) {
+    const x = x0 + ((x1 - x0) * i) / N, y = y0 + ((y1 - y0) * i) / N;
+    verts.push(x, y + V + WALL, zc - halfW, x, y + V, zc - halfW, x, y, zc, x, y + V, zc + halfW, x, y + V + WALL, zc + halfW);
+  }
+  for (let i = 0; i < N; i++) for (let k = 0; k < 4; k++) {
+    const a = i * 5 + k, b = a + 1, c = a + 5, d = c + 1;
+    idx.push(a, c, b, b, c, d);
+  }
+  const wall = (x: number, za: number, zb: number, yFloor: number) => {
+    const base = verts.length / 3;
+    verts.push(x, yFloor + V + WALL, za, x, yFloor + V + WALL, zb, x, yFloor - 0.05, za, x, yFloor - 0.05, zb);
+    idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+  };
+  wall(x0, zc - halfW, zc + halfW, y0);                        // back
+  wall(x1, zc - halfW, zc - 0.5, y1);                          // front, either side of the mouth
+  wall(x1, zc + 0.5, zc + halfW, y1);
+  return { verts, idx, color };
+}
+
+/* The toilet's bowl, whose drain is closed by a plug. */
 const BOWL_R = 1.3, BOWL_DEEP = 0.9, THROAT = 0.5, TOILET_DROP = R + WALL + 0.05 + BOWL_DEEP + THROAT + 0.1;
-export const TOILET_NEED = 3;
-/* Drum set: marbles bounce from drum to drum, then into the track again. Pads are placed relative to the lip they leave from. */
-const DRUM_PADS = [{ x: 1.6, y: -1.2, z: 0, r: 0.75 }, { x: 3.5, y: -1.6, z: 0.9, r: 0.62 }, { x: 5.3, y: -2.0, z: -0.8, r: 0.62 }, { x: 7.1, y: -2.0, z: 0.55, r: 0.7 }];
-const DRUM_REACH = 9.0, DRUM_DROP = 3.0;
-/* Ferris wheel: stands beside the track, picks marbles up at the bottom and sets them down at the top. */
-const WHEEL_R = 3.45, WHEEL_SIDE = 1.25;
+
+/*
+ * Drum set. A feeder (see FEED) lets marbles go one at a time. Each drops from rest onto the
+ * first drum (which leans forward) and bounces on down the line. Pads are placed relative to
+ * the spot the marble drops from, at the feeder's floor height. The x positions are where
+ * the physics engine actually lands a marble (test/drums.test.ts re-measures them and fails
+ * if they drift).
+ */
+export const DRUM_PADS = [
+  { x: 0, y: -0.99, r: 0.72, tilt: 0.3 },
+  { x: 1.47, y: -1.13, r: 0.56, tilt: 0 },
+  { x: 2.85, y: -1.27, r: 0.6, tilt: 0 },
+  { x: 4.11, y: -1.41, r: 0.52, tilt: 0 },
+  { x: 5.29, y: -1.55, r: 0.5, tilt: 0 },
+  { x: 6.38, y: -1.69, r: 0.5, tilt: 0 },
+];
+/** The catch tray after the last pad: where it starts and ends (x, relative to the waiting spot), how far below the last pad its floor starts, and how far it falls along its length. */
+export const DRUM_TRAY = { from: 6.95, to: 9.55, below: 0.75, fall: 0.6 };
+
+/*
+ * The feeder: how marbles are handed to a mechanism one at a time, each from a standstill in
+ * the same spot. The track ends at an upright drum with two marble-sized slots cut in its
+ * lower half. The marble at the front of the queue rolls into the slot facing it; the drum
+ * makes a half turn and carries it round to a trapdoor; the trapdoor opens. Marbles queueing
+ * behind can push and pile up as they like: the drum just turns past them.
+ */
+export const FEED = {
+  ahead: 0.83,       // from the end of the track to the middle of the marble waiting over the trapdoor
+  floor: R + 0.09,   // the floor's depth below the track's axis, measured at the trapdoor's near edge
+  slope: 0.12,       // the fixed half of the floor slopes down toward the trapdoor, so a marble never stops short of the slot
+  rest: MR - 0.02,   // height of that marble's middle above the floor (the trapdoor leans a little toward the wall, so it settles there)
+  drumR: 0.5, high: 1.0,
+  slotAt: 0.28, slotHalf: 0.23,   // where a marble sits in a slot, and half the slot's width
+  slotHigh: 0.76,                 // slots are open to this height: enough for a marble riding high on its neighbors to get in, too little for a second one on top
+  wallR: 0.53, wallT: 0.06, dropAt: 0.31, tip: 0.06,
+};
+
+/** The fixed parts of a feeder: the floor on the near side, and a wall round the drum. `ux, uz` is the way the track is heading at its end, E. */
+function feederShell(E: Vec, ux: number, uz: number, floorY: number): MeshData[] {
+  const F = FEED, mid = F.ahead - F.dropAt, cx = E.x + ux * mid, cz = E.z + uz * mid, out = F.wallR + F.wallT;
+  const slab = (a0: number, a1: number, s0: number, s1: number, y0: number, y1: number, hidden: boolean): MeshData => {
+    // a along the heading from E, s across it
+    const xs = [E.x + ux * a0 - uz * s0, E.x + ux * a1 - uz * s1], zs = [E.z + uz * a0 + ux * s0, E.z + uz * a1 + ux * s1];
+    return { ...box(Math.min(...xs), Math.max(...xs), y0, y1, Math.min(...zs), Math.max(...zs), 0xfdfdfd), hidden };
+  };
+  // The far half of the wall is a half cylinder. Only its inside face matters.
+  const SEG = 16, h = Math.atan2(uz, ux), verts: number[] = [], idx: number[] = [];
+  for (let k = 0; k <= SEG; k++) {
+    const a = h - HALF + (Math.PI * k) / SEG, x = cx + Math.cos(a) * F.wallR, z = cz + Math.sin(a) * F.wallR;
+    verts.push(x, floorY - 0.06, z, x, floorY + F.high, z);
+    if (k < SEG) idx.push(2 * k, 2 * k + 2, 2 * k + 1, 2 * k + 1, 2 * k + 2, 2 * k + 3);
+  }
+  // The fixed half of the floor: a slab whose top slopes down toward the trapdoor.
+  // (It and the side walls reach back under the end of the track, which is cut off at a slant, so there is no gap to fall through.)
+  const ramp = slab(-0.45, mid - 0.02, -out, out, floorY - 0.06, floorY, false);
+  for (let i = 0; i < 8; i++) {
+    const along = (ramp.verts[3 * i] - E.x) * ux + (ramp.verts[3 * i + 2] - E.z) * uz;
+    ramp.verts[3 * i + 1] += (mid - 0.02 - along) * F.slope;
+  }
+  return [
+    ramp,
+    slab(-0.45, mid, -out, -F.wallR, floorY - 0.06, floorY + F.high, true),
+    slab(-0.45, mid, F.wallR, out, floorY - 0.06, floorY + F.high, true),
+    { verts, idx, color: 0xfdfdfd, hidden: true },
+  ];
+}
+
+/*
+ * Ferris wheel. The track turns right into the bottom of the wheel and stops over the path of
+ * the buckets. The wheel turns in the upright plane that runs along the piece's heading, so its
+ * top moves forward. Buckets tip marbles out sideways at the top into a tray, and the track
+ * carries on from there.
+ */
+const WHEEL_R = 4.0, WHEEL_ASIDE = 1.2;      // the track out runs this far to the side of the wheel, clear of the buckets
 export const WHEEL_SEATS = 8;
+/** Half-sizes of a bucket's inside (along the wheel, across it), its wall height, and how far its floor hangs below the pivot. */
+export const BUCKET = { halfLen: 0.5, halfWide: 0.4, wall: 0.48, floor: 0.28 };
 
 /** In along a trough, up a clear tube on a stream of air, over the top, and out along a trough. */
 function liftPath(t: Turtle, h: number) {
@@ -138,10 +263,23 @@ export const PIECES: PieceDef[] = [
     draw: t => { t.run(1.4).jump(BOWL_R, -TOILET_DROP, 0, 0.3); t.tube = true; t.pitchArc(1.0, -HALF, P_STD).run(0.5); t.tube = false; t.run(1.4); } },
   { id: 'drums', name: 'Drum set', icon: 'side', machine: 'drums',
     glyph: '<ellipse class="line" cx="28" cy="24" rx="17" ry="6"/><path class="line" d="M11 24v14c0 5 34 5 34 0V24M43 6l-10 14M13 6l10 14"/><circle class="dot" cx="28" cy="12" r="4"/>',
-    draw: t => { t.run(1.2).jump(DRUM_REACH, -DRUM_DROP, 0, 0.25).run(1.8); } },
+    draw: t => {
+      const last = DRUM_PADS[DRUM_PADS.length - 1], mouth = -FEED.floor + last.y - DRUM_TRAY.below - DRUM_TRAY.fall + R;
+      t.run(0.4); t.tube = true; t.run(0.5).run(0.5, STD_SLOPE, 0.45); t.tube = false;   // marbles queue in a clear tube, which steepens so the one in front rolls into the feeder briskly
+      t.jump(FEED.ahead + DRUM_TRAY.to, mouth, 0, 0.3).run(1.4);
+    } },
   { id: 'wheel', name: 'Ferris wheel', icon: 'side', machine: 'wheel',
     glyph: '<circle class="line" cx="28" cy="24" r="17"/><path class="line" d="M28 7v34M11 24h34M16 12l24 24M40 12L16 36M28 24L16 50M28 24l12 26"/><circle class="dot" cx="28" cy="41" r="4"/>',
-    draw: t => { t.run(0.5); t.tube = true; t.run(1.1); t.tube = false; t.jump(0.9, 2 * WHEEL_R - 0.35, 0, 0.2).run(1.8); } },   // marbles queue in a clear tube
+    draw: t => {
+      // In along the piece's heading, then a right turn into the bottom of the wheel, in a clear tube marbles queue in.
+      t.run(0.6); t.tube = true; t.turn(-HALF, 1.0, 0.2, 0.5).run(0.5, 0.2, 0.45); t.tube = false;
+      // The track picks up beside the top of the wheel, facing the original way again.
+      // (Heading is now "right", so "forward" here is across the wheel and "side" is back along the piece.)
+      const rise = -FEED.floor - 0.4 + 2 * WHEEL_R - 1.52;
+      t.jump(FEED.ahead - WHEEL_ASIDE, rise, -1.5, 0.3);
+      t.yaw -= HALF;
+      t.run(1.8);
+    } },
   { id: 'finish', name: 'Finish', role: 'finish', icon: 'top', draw: t => { t.run(1.6); } },
 ];
 
@@ -190,26 +328,42 @@ export function pieceGeom(id: string): PieceGeom {
     low = Math.min(low, rim - TUB_DEPTH - 0.12);
   }
   if (def.machine) {
-    const out = samples.findIndex(s => s.brk), E = samples[out - 1];
-    const land = { x: samples[out + 2].x, y: samples[out + 2].y - (R - 0.22 - 0.02), z: samples[out + 2].z };
+    const out = samples.findIndex(s => s.brk), E = samples[out - 1], X = samples[out];
     if (def.machine === 'toilet') {
       const cx = E.x + BOWL_R, rim = E.y - (R + WALL) - 0.05, plugY = rim - BOWL_DEEP - THROAT;
       // Rim wall with a gap where the track pours in, the funnel, and the throat the plug closes.
       geom.extras.push(revolve([[BOWL_R, rim + 0.3], [BOWL_R, rim], [0.5, rim - BOWL_DEEP], [0.5, plugY - 0.12]], cx, 0, 0xfdfdfd,
         (a, row) => row === 0 && Math.abs(a - Math.PI) < 0.5));
       geom.extras.push(box(cx + BOWL_R, cx + BOWL_R + 0.6, rim - 0.3, rim + 2.3, -1.15, 1.15, 0xfdfdfd));   // the tank, which also stops fast marbles
-      geom.machine = { kind: 'toilet', c: { x: cx, y: rim, z: 0 }, rimR: BOWL_R, plugY, need: TOILET_NEED, out };
-      geom.blobs.push({ x: cx, y: rim - 0.5, z: 0, r: 1.5 }, { x: cx + BOWL_R + 0.3, y: rim + 1.0, z: 0, r: 1.4 }, { x: cx, y: rim + 0.9, z: 0, r: 1.2 });
+      geom.machine = { kind: 'toilet', c: { x: cx, y: rim, z: 0 }, rimR: BOWL_R, plugY, plugR: 0.52, out };
+      geom.blobs.push({ x: cx, y: rim - 0.5, z: 0, r: 1.5 }, { x: cx + BOWL_R + 0.3, y: rim + 1.0, z: 0, r: 1.4 }, { x: cx, y: rim + 0.9, z: 0, r: 1.2 }, { x: cx + BOWL_R + 0.3, y: rim + 2.8, z: 0, r: 1.0 });
     } else if (def.machine === 'drums') {
-      const pads = DRUM_PADS.map(p => ({ x: E.x + p.x, y: E.y + p.y, z: p.z, r: p.r }));
-      geom.machine = { kind: 'drums', lip: { x: E.x, y: E.y - (R - 0.22), z: 0 }, pads, land, out };
-      for (const p of pads) { geom.blobs.push({ x: p.x, y: p.y - 0.2, z: p.z, r: p.r + 0.2 }, { x: p.x, y: p.y + 1.0, z: p.z, r: 0.7 }); low = Math.min(low, p.y - 0.55); }
+      const floorY = E.y - FEED.floor, wait = { x: E.x + FEED.ahead, y: floorY + FEED.rest, z: 0 }, wall = { ...wait, x: wait.x + 0.25 };
+      geom.extras.push(...feederShell(E, 1, 0, floorY));
+      geom.blobs.push({ x: wait.x - FEED.dropAt, y: floorY + 0.5, z: 0, r: 0.8 });
+      const pads = DRUM_PADS.map(p => ({ x: wait.x + p.x, y: floorY + p.y, z: 0, r: p.r, tilt: p.tilt }));
+      for (const p of pads) {
+        geom.extras.push(dish(p.x, p.y, p.z, p.r, p.tilt));
+        geom.blobs.push({ x: p.x, y: p.y - 0.25, z: p.z, r: p.r + 0.15 }, { x: p.x, y: p.y + 0.9, z: p.z, r: 0.8 });
+        low = Math.min(low, p.y - 0.6);
+      }
+      const last = pads[pads.length - 1], y0 = last.y - DRUM_TRAY.below;
+      geom.extras.push(tray(wait.x + DRUM_TRAY.from, wait.x + DRUM_TRAY.to, 0, 0.95, y0, y0 - DRUM_TRAY.fall, 0xfdfdfd));
+      for (let x = DRUM_TRAY.from; x <= DRUM_TRAY.to; x += 0.9) geom.blobs.push({ x: wait.x + x, y: y0 + 0.2, z: 0, r: 1.0 });
+      geom.machine = { kind: 'drums', wait, wall, floorY, pads, out };
     } else {
-      const c = { x: E.x + 0.45, y: E.y + 0.15 + WHEEL_R, z: WHEEL_SIDE };
-      geom.machine = { kind: 'wheel', c, radius: WHEEL_R, seats: WHEEL_SEATS, dock: { x: E.x - 0.32, y: E.y - (R - 0.22) + 0.32 * STD_SLOPE, z: 0 }, land, out };      // where the first marble in the queue waits
-      for (let k = 0; k < 14; k++) { const a = (k / 14) * Math.PI * 2; geom.blobs.push({ x: c.x + Math.cos(a) * WHEEL_R, y: c.y + Math.sin(a) * WHEEL_R, z: c.z, r: 0.85 }); }
-      geom.blobs.push({ x: c.x, y: c.y, z: c.z, r: 1.6 });
-      low = Math.min(low, c.y - WHEEL_R - 0.5);
+      // E is the end of the queue tube, heading right (+z). The floor that holds the waiting marble is just past it.
+      const floorY = E.y - FEED.floor, wait = { x: E.x, y: floorY + FEED.rest, z: E.z + FEED.ahead }, wall = { ...wait, z: wait.z + 0.25 };
+      const c = { x: E.x, y: floorY - 0.4 + WHEEL_R, z: wait.z }, top = c.y + WHEEL_R;
+      geom.extras.push(...feederShell(E, 0, 1, floorY));
+      geom.blobs.push({ x: E.x, y: floorY + 0.5, z: wait.z - FEED.dropAt, r: 0.8 });
+      // The tray at the top, beside and partly under the buckets, leading into the track again.
+      geom.extras.push(tray(c.x - 1.1, X.x, c.z - WHEEL_ASIDE, 0.95, top - 1.5, X.y - R, 0xfdfdfd));
+      geom.machine = { kind: 'wheel', c, radius: WHEEL_R, seats: WHEEL_SEATS, wait, wall, floorY, out };
+      // Keep other track out of the buckets' way, but let it pass close beside the wheel.
+      for (let k = 0; k < 44; k++) { const a = (k / 44) * Math.PI * 2; geom.blobs.push({ x: c.x + Math.cos(a) * WHEEL_R, y: c.y + Math.sin(a) * WHEEL_R, z: c.z, r: 0.45 }); }
+      geom.blobs.push({ x: c.x, y: c.y, z: c.z + 0.4, r: 1.2 }, { x: c.x - 0.2, y: top - 1.2, z: c.z - WHEEL_ASIDE, r: 1.1 });
+      low = Math.min(low, c.y - WHEEL_R - 0.45);
     }
   }
   geom.lowest = low;
@@ -217,3 +371,6 @@ export function pieceGeom(id: string): PieceGeom {
   cache.set(id, geom);
   return geom;
 }
+
+/** Forgets worked-out piece shapes. For tests that try different layouts. */
+export function resetPieceCache() { cache.clear(); }

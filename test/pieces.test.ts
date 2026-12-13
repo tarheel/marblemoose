@@ -61,7 +61,7 @@ describe('random valid runs', () => {
       const ids = randomRun(seed * 7919, 6 + (seed % 9));
       expect(ids[ids.length - 1], ids.join(' ')).toBe('finish');
       for (const g of gravities) {
-        const out = await play(ids, g, 6, 10);      // six, so a toilet (which flushes in threes) empties
+        const out = await play(ids, g, 6, 10);
         expect(clean(out), `${ids.join(' ')} at g=${g}: ${JSON.stringify(out)}`).toEqual(CLEAN(out.of));
       }
     });

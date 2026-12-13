@@ -9,7 +9,7 @@ Status: early. Not yet tested on an iPad.
 ```sh
 npm install
 npm run dev      # local server with reload
-npm test         # physics certification and rule tests
+npm test         # physics certification and rule tests (about three minutes)
 npm run build    # typecheck and production build into dist/
 ```
 
@@ -26,7 +26,7 @@ Two promises, kept by different parts of the code:
 |---|---|---|
 | Height: a run starts 10 up, every piece uses some, and nothing may dip to the ground | too low | Add an air lift (+8) |
 | Room: a piece may not pass through anything already built; crossing over needs 1.5 of clearance | no room | Turn, or build elsewhere |
-| A finish tub ends the run, and it needs about 2.2 of height under it | done / too low | Undo, or lift first |
+| A finish tub ends the run, and it needs about 2.2 of height under it | done / too low | Delete, or lift first |
 | Speed: a loop only works if marbles arrive fast enough. One chute is not enough; two are | too slow | Add a chute first |
 
 ## Paint
@@ -39,18 +39,17 @@ Pick a paint pot on the left, then add a piece or tap any piece already built. T
 
 A track piece is a centerline drawn with a small turtle (`src/core/pieces.ts`). Adding one usually takes a few lines there plus nothing else: the icon, mesh, collider, banking, and tests all come from the centerline.
 
-**Mechanisms** (`src/core/machines.ts`). The track stops at one end of the piece and starts again at the other; the mechanism moves marbles across the gap.
+**Mechanisms** (`src/core/machines.ts`). The track stops at one end of the piece and starts again at the other. In between, marbles are on their own: a mechanism only ever moves its own parts (a plug, a trapdoor, a drum, a bucket), and what the marbles do is up to the physics engine. Nothing carries, steers, or places a marble.
 
-| Piece | Kind | What it does | Height |
-|---|---|---|---|
-| Toilet | Hold and release | Marbles wait on a plug in the bowl. When three have gathered it flushes them down the drain. It waits as long as it takes. | Uses 3.6 |
-| Drum set | Hop | Marbles are thrown from drum to drum to cymbal and set back down in the track. | Uses 3.5 |
-| Ferris wheel | Carrier | Buckets take marbles from a queue tube at the bottom and set them down at the top. Motor-driven, so its pace is the same on every world. | Gains 6 |
+| Piece | What it does | Height |
+|---|---|---|
+| Toilet | Marbles pour into the bowl and sit on a plug. One marble sitting still is enough: a hand comes out of the tank, pushes the handle, the plug opens, and everything in the bowl goes down the drain. | Uses 3.6 |
+| Drum set | A feeder drops marbles one at a time onto the first drum, and they bounce down six pads into a tray. The bounces are real. They land where they do because every marble starts the same way: from a standstill, in the same spot. | Uses 3.6 |
+| Ferris wheel | A feeder holds a marble over the buckets' path and opens its trapdoor when a bucket is coming. Buckets hang level, tip over sideways at the top, and pour into a tray. Plays a fairground tune while it has riders. | Gains 4.5 |
 
-Two shortcuts keep mechanisms dependable:
+**The feeder** is how the drum set and the Ferris wheel take marbles one at a time. The track ends at an upright drum with two marble-sized slots. The marble at the front rolls into the slot facing it, the drum makes a half turn and carries it round to a trapdoor, and it settles there against the wall. Marbles queueing behind push and pile up as they like; the drum turns past them. When a crowd is pushing, the marbles in front sit side by side and hold each other out of the slot, so a drum that gets no marble points its slot at one side, then the other.
 
-- A marble in the air between drums, or riding a bucket, touches nothing. Its flight is plain gravity, but it cannot be knocked off course.
-- A marble riding the wheel is carried, not simulated.
+The drum pads sit where the engine actually lands a marble. `test/drums.test.ts` checks that and fails if the engine or the tuning moves; `VITE_CALIBRATE=1 npx vitest run test/drums.test.ts` prints fresh numbers for `DRUM_PADS`.
 
 ## Layout
 
@@ -60,7 +59,7 @@ Two shortcuts keep mechanisms dependable:
 | `src/core/vantage.ts` | Works out whether built pieces hide the followed marble from the camera, and which nearby angle is clear. |
 | `src/view.ts` | three.js scene: ground, see-through track, marbles, camera. |
 | `src/machines3d.ts` | The moving and decorative parts of mechanisms. |
-| `src/audio.ts` | Sound, synthesized with Web Audio. No sound files. |
+| `src/audio.ts` | Sound, synthesized with Web Audio. No sound files. The Ferris wheel's tune is an original waltz, written as note strings in the format the white-elephant game uses (`pitch/length`, lengths in sixteenths, `r` rests, `+` chords). |
 | `src/main.ts` | Controls, piece strip, frame loop. |
 | `src/save.ts` | Local saves. Versioned format (`v: 2`), a run is a list of piece ids. |
 | `public/prototype/` | The first single-file prototype with freehand track drawing, served at `/prototype/`. |
@@ -74,8 +73,8 @@ Two shortcuts keep mechanisms dependable:
 
 ## Known limits
 
-- Only the last piece can be removed (Undo). No swapping or inserting in the middle yet.
-- Sound exists but was written without being heard; the mix needs a listen on a real device.
-- A toilet strands marbles when fewer than three reach it. That is the chosen behavior for now.
+- Only the last piece can be removed (Delete). No swapping or inserting in the middle yet.
+- Sound and music were written without being heard; the mix and the tune need a listen on a real device.
+- Feeders take one marble at a time (about one every two seconds on Earth), so a burst of marbles queues behind them. A long queue backs up along the track, and marbles arriving fast into the back of it can be knocked off open track. A queue that backs up into a loop falls out of the loop.
+- The Ferris wheel and the feeders are motor-driven, and their motors run faster on heavier worlds, so each run plays out the same way on every world, only faster or slower.
 - Saves live in `localStorage` on the device only.
-- The bundle is about 1.8 MB gzipped, most of it the physics engine.

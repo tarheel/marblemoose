@@ -1,6 +1,6 @@
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import { Swept, colliderMesh } from './sweep';
-import { MeshData, FinishZone, Vec } from './pieces';
+import { MeshData, FinishZone } from './pieces';
 import type { PlacedMachine } from './run';
 import { Machine, MachineEvent, buildMachine } from './machines';
 import { R, MR, G0, LIN_DAMP, ANG_DAMP, SPAWN_SPEED, FLOW_RISE, BLOWER_SPEED, BLOWER_GRIP, ROLL_LOSS } from './constants';
@@ -17,14 +17,12 @@ export interface Marble {
   homeFor: number;
   energy: number;    // inside a loop: the marble's rolling energy on the way in (as q + 10/7 * height), else NaN
   held: boolean;     // waiting in a mechanism on purpose (so it is not tidied away for sitting still)
-  /** In the air between two parts of a mechanism: where it will land, how long is left, and what happens then. */
-  hop: { to: Vec; left: number; then: () => void } | null;
-  /** Being carried by a mechanism. */
-  ride: { machine: Machine; seat: number; blend: number; from: Vec } | null;
   tag: number;       // free for the renderer
 }
 
 export const STEP = 1 / 120;
+/** How springy a drum head is: the share of a marble's speed it gives back. */
+export const BOUNCE = 0.9;
 
 /** The physics world: ground, one track, marbles. No rendering in here, so tests can run it in Node. */
 export class Sim {
@@ -56,44 +54,8 @@ export class Sim {
   /** Adds a fixed solid that belongs to the current track (and goes when the track is rebuilt). */
   addFixed(desc: RAPIER_NS.ColliderDesc): RAPIER_NS.Collider { return this.world.createCollider(desc, this.track!); }
 
-  private ghost(m: Marble, on: boolean) {
-    m.body.collider(0).setEnabled(!on);
-    m.body.setGravityScale(on && m.ride ? 0 : 1, true);
-    m.body.setLinearDamping(on ? 0 : LIN_DAMP * this.scale);
-  }
-
-  /**
-   * Throws a marble through the air to land exactly at `to`, peaking `rise` above the higher end.
-   * It touches nothing on the way, so it cannot be knocked off course; the flight itself is plain gravity.
-   */
-  launch(m: Marble, to: Vec, rise: number, then: () => void) {
-    const p = m.body.translation(), g = this.g, apex = Math.max(p.y, to.y) + rise;
-    const vy = Math.sqrt(2 * g * (apex - p.y)), t = vy / g + Math.sqrt((2 * (apex - to.y)) / g);
-    m.hop = { to, left: t, then };
-    this.ghost(m, true);
-    m.body.setLinvel({ x: (to.x - p.x) / t, y: vy, z: (to.z - p.z) / t }, true);
-  }
-
-  /** Hands a marble to a mechanism to carry. */
-  carry(m: Marble, ride: NonNullable<Marble['ride']>) { m.ride = ride; this.ghost(m, true); }
-
-  /** Puts a marble back on the track at a sample, rolling gently forward. */
-  setDown(m: Marble, at: number) {
-    const sw = this.swept;
-    m.hop = null; m.ride = null; this.ghost(m, false);
-    if (!sw || at >= sw.n) return;
-    // If another marble is still sitting on the spot, set this one down a little further along.
-    const d = R - MR - 0.02;
-    for (let tries = 0; tries < 6 && at + 2 < sw.n; tries++, at += 2) {
-      const c0 = 3 * at, x = sw.P[c0] - sw.N[c0] * d, y = sw.P[c0 + 1] - sw.N[c0 + 1] * d, z = sw.P[c0 + 2] - sw.N[c0 + 2] * d;
-      if (!this.marbles.some(o => { if (o === m || o.hop || o.ride) return false; const p = o.body.translation(); return (p.x - x) ** 2 + (p.y - y) ** 2 + (p.z - z) ** 2 < (2 * MR + 0.03) ** 2; })) break;
-    }
-    const c = 3 * at, v = SPAWN_SPEED * this.scale;
-    m.body.setTranslation({ x: sw.P[c] - sw.N[c] * d, y: sw.P[c + 1] - sw.N[c + 1] * d, z: sw.P[c + 2] - sw.N[c + 2] * d }, true);
-    m.body.setLinvel({ x: sw.T[c] * v, y: sw.T[c + 1] * v, z: sw.T[c + 2] * v }, true);
-    m.body.setAngvel({ x: -sw.S[c] * v / MR, y: -sw.S[c + 1] * v / MR, z: -sw.S[c + 2] * v / MR }, true);
-    m.at = at; m.lost = 0;
-  }
+  /** Which piece a track sample belongs to. */
+  pieceOf(at: number): number { return this.swept && at >= 0 && at < this.swept.n ? this.swept.piece[at] : -1; }
 
   setGravity(g: number) {
     this.g = g;
@@ -110,7 +72,11 @@ export class Sim {
     const mesh = colliderMesh(swept);
     if (mesh.indices.length) this.world.createCollider(RAPIER.ColliderDesc.trimesh(mesh.vertices, mesh.indices, flags).setFriction(0.6).setRestitution(0.15), this.track);
     for (const e of extras) {
-      this.world.createCollider(RAPIER.ColliderDesc.trimesh(Float32Array.from(e.verts), Uint32Array.from(e.idx), flags).setFriction(0.7).setRestitution(0.2), this.track);
+      const d = RAPIER.ColliderDesc.trimesh(Float32Array.from(e.verts), Uint32Array.from(e.idx), flags);
+      // A drum head: springy, and slippery so a bounce does not turn sideways speed into spin.
+      if (e.bounce) d.setRestitution(BOUNCE).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max).setFriction(0).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
+      else d.setFriction(0.7).setRestitution(0.2);
+      this.world.createCollider(d, this.track);
     }
     this.swept = swept; this.finish = finish;
     this.loopFloor = new Float32Array(swept.n);
@@ -121,12 +87,9 @@ export class Sim {
       for (let k = i; k <= end; k++) top = Math.max(top, swept.P[3 * k + 1]);
       for (let k = i; k <= end; k++) this.loopFloor[k] = (10 / 7) * top + 0.7;
     }
-    // Marbles in mid-air or on a ride belong to mechanisms that are about to be rebuilt: let them go.
-    for (const m of this.marbles) {
-      if (m.hop || m.ride) { m.hop = null; m.ride = null; this.ghost(m, false); }
-      m.at = -1; m.lost = 1; m.held = false; m.body.wakeUp();
-    }
+    for (const m of this.marbles) { m.at = -1; m.lost = 1; m.held = false; m.body.wakeUp(); }
     const old = this.machines;
+    for (const o of old) o.dispose?.(this);
     this.machines = machines.map(spec => {
       const made = buildMachine(spec, this), was = old.find(o => o.piece === made.piece && o.kind === made.kind);
       if (was && made.adopt) made.adopt(was);
@@ -147,7 +110,7 @@ export class Sim {
       .setCcdEnabled(true).setCanSleep(false);
     const body = this.world.createRigidBody(desc);
     this.world.createCollider(RAPIER.ColliderDesc.ball(MR).setDensity(2.5).setFriction(0.6).setRestitution(0.3), body);
-    const m: Marble = { body, at: 2, lost: 0, rest: 0, age: 0, home: false, homeFor: 0, energy: NaN, held: false, hop: null, ride: null, tag: 0 };
+    const m: Marble = { body, at: 2, lost: 0, rest: 0, age: 0, home: false, homeFor: 0, energy: NaN, held: false, tag: 0 };
     this.marbles.push(m);
     return m;
   }
@@ -185,14 +148,6 @@ export class Sim {
     for (const m of this.marbles) {
       const p = m.body.translation(), v = m.body.linvel();
       m.age += STEP;
-      if (m.hop) {
-        // Land exactly on target when the flight time is up.
-        m.hop.left -= STEP;
-        if (m.hop.left <= 0) { const h = m.hop; m.hop = null; this.ghost(m, false); m.body.setTranslation(h.to, true); h.then(); }
-        m.rest = 0;
-        continue;
-      }
-      if (m.ride) { m.rest = 0; continue; }
       this.locate(m, p);
       if (sw && m.at >= 0 && sw.flow[m.at]) {
         // Air in a lift tube drags the marble toward the air's own speed along the tube.

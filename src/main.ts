@@ -3,6 +3,7 @@ import type * as THREE from 'three';
 import './style.css';
 import { Run, DEMO_RUN, WHY } from './core/run';
 import { Sim, Marble, STEP } from './core/sim';
+import { Wheel } from './core/machines';
 import { PIECES, pieceGeom } from './core/pieces';
 import { WORLDS, WorldName, G0, PAINTS } from './core/constants';
 import { View } from './view';
@@ -34,6 +35,7 @@ async function boot() {
   await RAPIER.init();
   const canvas = $<HTMLCanvasElement>('scene');
   const view = new View(canvas), sim = new Sim(RAPIER), sound = new Sound();
+  if (import.meta.env.DEV) (window as unknown as { marblemoose: unknown }).marblemoose = { view, sim };      // for poking at it while developing; not in the built site
   try { sound.muted = localStorage.getItem('marblemoose.sound') === 'off'; } catch { /* storage is optional */ }
   // Browsers only allow sound after a touch, so the first touch anywhere switches it on.
   window.addEventListener('pointerdown', () => sound.unlock(), { capture: true });
@@ -262,22 +264,23 @@ async function boot() {
 
     // Sounds for what the mechanisms just did.
     for (const e of sim.events) {
-      if (e.type === 'drum') sound.drum(e.which ?? 0);
+      if (e.type === 'drum') sound.drum(e.which ?? 0, e.strength);
       else if (e.type === 'flush') sound.flush();
       else if (e.type === 'plop') sound.plop();
-      else sound.ding(e.type === 'unload');
+      else if (e.type === 'feed') sound.tick();
+      else sound.ding();
     }
     sim.events.length = 0;
 
-    let lead: Marble | null = null, rolling = 0, clacks = 0;
+    let lead: Marble | null = null, inside: Marble | null = null, rolling = 0, clacks = 0;
     const slow = Math.sqrt(G0 / sim.g);
     for (const m of [...sim.marbles]) {
       const l = looks.get(m); if (!l) continue;
       const p = m.body.translation(), r = m.body.rotation(), v = m.body.linvel();
-      const stray = !m.home && m.at < 0, busy = m.held || !!m.hop || !!m.ride;
+      const stray = !m.home && m.at < 0, busy = m.held;
       // A sudden change of speed is a knock. Steady speed in the track is the rolling rumble.
       const jolt = Math.hypot(v.x - l.vx, v.y - l.vy, v.z - l.vz) * slow;
-      if (!m.hop && !m.ride && steps > 0 && jolt > 1.6 && clacks < 4) { sound.clack((jolt - 1.2) / 7); clacks++; }
+      if (steps > 0 && jolt > 1.6 && clacks < 4) { sound.clack((jolt - 1.2) / 7); clacks++; }
       l.vx = v.x; l.vy = v.y; l.vz = v.z;
       if (!busy && m.at >= 0) rolling += Math.min(1, (Math.hypot(v.x, v.y, v.z) * slow) / 7);
       if (!busy && ((m.home && m.homeFor > 2.5 * slow) || (stray && m.rest > 3) || m.rest > 12 || m.age > 400 * slow || p.y < -10 || !(p.x === p.x))) l.shrink -= dt * 3.5;
@@ -285,13 +288,15 @@ async function boot() {
       l.mesh.position.set(p.x, p.y, p.z); l.mesh.quaternion.set(r.x, r.y, r.z, r.w);
       if (l.shrink < 1) l.mesh.scale.setScalar(l.shrink);
       if (!m.home && m.at >= 0 && (!lead || m.at > lead.at)) lead = m;
+      if (!m.home && m.at < 0 && p.y > 0.6) inside ??= m;           // in a mechanism (or in the air), not on the track
     }
+    lead ??= inside;                                                // with nothing left on the track, watch the mechanisms finish
     if (follow && lead) { const p = lead.body.translation(); view.focus.set(p.x, p.y, p.z); }
 
     // If built pieces stand between the camera and the marble it is following, swing round to a clear view.
     handsOff = touches.size ? 0 : handsOff + dt;
     sinceLook += dt;
-    if (follow && lead && sinceLook > 0.2) {
+    if (follow && lead && lead.at >= 0 && sinceLook > 0.2) {
       const p = lead.body.translation(), sw = run.swept, angles = view.goal ?? view.cam;
       hidden = blocked(sw, run.occluders, eyeAt(p, angles, view.cam.radius), p, lead.at) ? hidden + sinceLook : 0;
       sinceLook = 0;
@@ -307,6 +312,8 @@ async function boot() {
       $('score').classList.toggle('win', total > 0 && sim.home >= total);
     }
     sound.roll(Math.min(1, rolling / 3));
+    // The Ferris wheel has its own tune, which plays while marbles are waiting for it or riding it.
+    sound.music(sim.machines.some(m => m instanceof Wheel && m.busy), dt, 1 / slow);
     view.render(dt, sim.clock);
     requestAnimationFrame(frame);
   }

@@ -2,161 +2,351 @@ import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import type { Sim, Marble } from './sim';
 import type { PlacedMachine } from './run';
 import type { Vec } from './pieces';
+import { BUCKET, FEED } from './pieces';
 import { MR, G0 } from './constants';
 
 /** Something a mechanism did that the game may want to make a noise or a picture for. */
-export interface MachineEvent { type: 'plop' | 'flush' | 'drum' | 'load' | 'unload'; piece: number; which?: number }
+export interface MachineEvent { type: 'plop' | 'flush' | 'drum' | 'feed' | 'load'; piece: number; which?: number; strength?: number }
 
+/**
+ * A mechanism only ever moves its own parts: a plug, a trapdoor, a drum, a bucket. Marbles are never
+ * steered. What they do next is up to the physics engine.
+ */
 export interface Machine {
   readonly kind: PlacedMachine['kind'];
   readonly piece: number;
   step(sim: Sim, dt: number): void;
   /** Lets a rebuilt machine carry on from where the old one was (a wheel keeps its angle). */
   adopt?(old: Machine): void;
+  /** Removes anything the machine added to the world besides fixed solids. */
+  dispose?(sim: Sim): void;
 }
 
-const near = (p: Vec, q: Vec, r: number) => (p.x - q.x) ** 2 + (p.y - q.y) ** 2 + (p.z - q.z) ** 2 < r * r;
+type BowlSpec = Extract<PlacedMachine, { kind: 'toilet' }>;
+type FeedSpec = Extract<PlacedMachine, { kind: 'drums' | 'wheel' }>;
 
-/** Marbles pour into the bowl and wait on a plug. When enough have gathered, it flushes them down the drain. */
+/**
+ * The solid parts of the feeder's drum, as seen from its own middle: a full cylinder for the
+ * upper half, and below it two side pieces and a thin web, which leave a slot at each end just
+ * big enough for one marble. All solid shapes, so a marble squeezed against the drum is pushed
+ * out of it, never through it.
+ */
+function drumParts(R: typeof RAPIER_NS): RAPIER_NS.ColliderDesc[] {
+  const F = FEED, y0 = 0.08, mouth = Math.asin(F.slotHalf / F.drumR), lowMid = (y0 + F.slotHigh) / 2, lowHalf = (F.slotHigh - y0) / 2;
+  const web = F.slotAt - MR;                                    // a marble against the web sits at slotAt
+  const parts = [
+    R.ColliderDesc.cylinder((F.high - F.slotHigh) / 2, F.drumR).setTranslation(0, (F.high + F.slotHigh) / 2, 0),
+    R.ColliderDesc.cuboid(web, lowHalf, F.slotHalf).setTranslation(0, lowMid, 0),
+  ];
+  for (const side of [1, -1]) {
+    const pts: number[] = [];
+    for (let i = 0; i <= 16; i++) {
+      const a = mouth + ((Math.PI - 2 * mouth) * i) / 16, x = Math.cos(a) * F.drumR, z = side * Math.sin(a) * F.drumR;
+      pts.push(x, y0, z, x, F.slotHigh, z);
+    }
+    const hull = R.ColliderDesc.convexHull(Float32Array.from(pts));
+    if (hull) parts.push(hull);
+  }
+  return parts;
+}
+
+/**
+ * Hands marbles on one at a time, each from a standstill in the same spot, so each takes the
+ * same path afterwards. Two moving parts: the slotted drum, and the trapdoor on its far side.
+ */
+export class Feeder {
+  /** The trapdoor is open. */
+  open = false;
+  /** How far the drum has turned. It rests at whole half turns, with one slot facing the queue and one over the trapdoor. */
+  phase = 0;
+  /** Which way the track is heading here, and the middle of the drum. */
+  readonly ux: number; readonly uz: number; readonly cx: number; readonly cz: number;
+  private static readonly LEAN = 0.38;          // how far it turns a slot toward one side of the queue
+  private static readonly DWELL = 1.0;          // seconds (on Earth) it holds each aim before trying the next
+  private static readonly TURN = 0.7;           // seconds for a half turn, on Earth
+  private drum: RAPIER_NS.RigidBody;
+  private door: RAPIER_NS.Collider;
+  private rest = 0;          // the phase it last stopped at
+  private turning = 0;       // 0 when stopped, else how far through a half turn (0..1)
+  private from = 0;
+  private stuck = 0;         // how long marbles have been waiting without one going into the slot
+  private side = 0;          // which way the drum was leaning when the last marble went in (-1, 0 or 1)
+
+  constructor(private s: FeedSpec, sim: Sim) {
+    const R = sim.RAPIER, F = FEED, dx = s.wall.x - s.wait.x, dz = s.wall.z - s.wait.z, len = Math.hypot(dx, dz);
+    this.ux = dx / len; this.uz = dz / len;
+    this.cx = s.wait.x - this.ux * F.dropAt; this.cz = s.wait.z - this.uz * F.dropAt;
+    this.drum = sim.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(this.cx, s.floorY, this.cz));
+    for (const part of drumParts(R)) sim.world.createCollider(part.setFriction(0.3).setRestitution(0.05), this.drum);
+    // The trapdoor is the far half of the floor. It leans a little toward the wall, so a marble on it settles against the wall.
+    const half = -Math.atan2(this.uz, this.ux) / 2, a = Math.sin(half), b = Math.cos(half), c = Math.sin(-F.tip / 2), d = Math.cos(-F.tip / 2), mid = 0.28;
+    this.door = sim.addFixed(R.ColliderDesc.cuboid(0.3, 0.03, F.wallR + F.wallT).setTranslation(this.cx + this.ux * mid, s.floorY - 0.03 - 0.3 * Math.sin(F.tip), this.cz + this.uz * mid)
+      .setRotation({ x: a * c, y: d * a, z: b * c, w: b * d }).setFriction(0.6).setRestitution(0.05));
+    this.place(true);
+  }
+
+  adopt(old: Feeder) { this.phase = this.rest = Math.round(old.phase / Math.PI) * Math.PI; this.place(true); }
+  dispose(sim: Sim) { sim.world.removeRigidBody(this.drum); }
+
+  private place(jump: boolean) {
+    const half = -(this.phase + Math.atan2(this.uz, this.ux)) / 2, q = { x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) };
+    if (jump) this.drum.setRotation(q, true); else this.drum.setNextKinematicRotation(q);
+  }
+
+  /** Works the drum and the trapdoor. Returns the marble over the trapdoor once it is standing still there. */
+  update(sim: Sim, dt: number): Marble | null {
+    const s = this.s, F = FEED, slow = Math.sqrt(G0 / sim.g), lean = this.phase - this.rest;
+    // Where the middle of the near slot is right now (the drum may be rocking), along and across the heading.
+    const na = -Math.cos(lean) * F.slotAt, nc = -Math.sin(lean) * F.slotAt;
+    let seated = false, queued = false, below = false, far: Marble | null = null, ready: Marble | null = null;
+    for (const m of sim.marbles) {
+      const p = m.body.translation(), ex = p.x - this.cx, ez = p.z - this.cz, dy = p.y - s.wait.y;
+      const a = ex * this.ux + ez * this.uz, c = -ex * this.uz + ez * this.ux;
+      if (Math.abs(c) > 0.9 || a < -1.6 || a > 0.9 || dy > 1.2 || dy < -0.7) continue;
+      if (dy < -0.04) { if (a > -0.1) below = true; continue; }                    // on its way down through the trapdoor
+      m.held = true;                                                             // being handled, not stuck
+      const low = dy < 0.14, v = m.body.linvel(), v2 = (v.x * v.x + v.y * v.y + v.z * v.z) / (sim.scale * sim.scale);
+      if (low && v2 < 1 && (a - na) ** 2 + (c - nc) ** 2 < 0.07 * 0.07) seated = true;
+      else if (low && (a - F.slotAt) ** 2 + c * c < 0.1 * 0.1) {
+        far = m;
+        if ((a - F.dropAt) ** 2 + c * c < 0.03 * 0.03 && v2 < 0.0009) ready = m;
+      } else if (a < -0.5 && a > -1.0 && v2 < 0.25) queued = true;                 // up against the drum, going nowhere
+    }
+    if (this.turning > 0) {
+      this.turning = Math.min(1, this.turning + dt / (Feeder.TURN * slow));
+      const u = this.turning, ease = u * u * (3 - 2 * u), to = this.rest + Math.PI;
+      this.phase = this.from + (to - this.from) * ease;
+      if (this.turning >= 1) { this.phase = this.rest = to; this.turning = 0; }
+      this.place(false);
+      return null;
+    }
+    if (this.open && !below && !far) { this.open = false; this.door.setEnabled(true); }
+    const busy = this.open || far !== null;                                       // the far slot still has its marble
+    if (seated && !busy) {
+      this.side = Math.abs(lean) > 0.1 ? Math.sign(lean) : 0;
+      this.from = this.phase; this.turning = 1e-6; this.stuck = 0;
+      sim.emit({ type: 'feed', piece: s.piece });
+      return null;
+    }
+    // With a crowd pushing from behind, the marbles in front sit side by side, one each side of the slot, and
+    // hold each other out. So if none goes in, point the slot at one side for a while, then the other, then
+    // straight ahead again. (Under a steady crowd they come from alternate sides, so start opposite to last time.)
+    this.stuck = seated || busy ? 0 : queued ? this.stuck + dt : Math.max(0, this.stuck - dt);
+    const first = this.side ? -this.side : 0, tries = first ? [first, -first, 0] : [0, 1, -1];
+    const want = this.stuck > 0 ? Feeder.LEAN * tries[Math.floor(this.stuck / (Feeder.DWELL * slow)) % 3] : 0;
+    if (want !== lean) {
+      const most = (3 * dt) / slow;                                             // never jerk the drum: it may be touching marbles
+      this.phase = this.rest + lean + Math.max(-most, Math.min(most, want - lean));
+      this.place(false);
+    }
+    return !this.open && lean === 0 ? ready : null;
+  }
+
+  drop(m: Marble) { this.open = true; this.door.setEnabled(false); m.body.wakeUp(); }
+}
+
+/** The plug in the drain of a bowl, and the marbles sitting on it. */
+class Plug {
+  open = false;
+  private solid: RAPIER_NS.Collider;
+  constructor(private s: BowlSpec, sim: Sim) {
+    this.solid = sim.addFixed(sim.RAPIER.ColliderDesc.cylinder(0.04, s.plugR).setTranslation(s.c.x, s.plugY, s.c.z).setFriction(0.6).setRestitution(0.05));
+  }
+  /** Marbles in the bowl, and which of them (if any) has come to rest on the plug. */
+  look(sim: Sim) {
+    const s = this.s, inBowl: Marble[] = [];
+    let resting: Marble | null = null, inDrain = false;
+    for (const m of sim.marbles) {
+      const p = m.body.translation(), dx = p.x - s.c.x, dz = p.z - s.c.z, d2 = dx * dx + dz * dz;
+      if (d2 > s.rimR * s.rimR || p.y < s.plugY - 0.3 || p.y > s.c.y + 0.7) continue;
+      inBowl.push(m);
+      if (d2 > s.plugR * s.plugR) continue;
+      if (Math.abs(p.y - s.plugY) < MR + 0.05) inDrain = true;          // overlapping where the plug goes
+      const v = m.body.linvel();
+      if (Math.abs(p.y - (s.plugY + 0.04 + MR)) < 0.1 && v.x * v.x + v.y * v.y + v.z * v.z < 0.04 * sim.scale * sim.scale) resting = m;
+    }
+    return { inBowl, resting, inDrain };
+  }
+  set(open: boolean) { this.open = open; this.solid.setEnabled(!open); }
+}
+
+/** Marbles pour into the bowl and sit on a plug. A hand comes out of the tank, pulls the handle, and they go down the drain. */
 export class Toilet implements Machine {
   readonly kind = 'toilet';
   readonly piece: number;
-  count = 0;                 // marbles waiting in the bowl
-  flushing = 0;              // seconds of flush left; 0 when the plug is shut
-  flushes = 0;
-  private plug: RAPIER_NS.Collider;
+  /** 0 when idle. Otherwise how far through its visit the hand is, 0..1: it pulls the handle at PULL. */
+  reach = 0;
+  flushing = 0;                // seconds of flush left; 0 when the plug is shut
+  static readonly PULL = 0.62;
+  private static readonly VISIT = 1.5;      // seconds for the hand to come out, pull, and go back in
+  private plug: Plug;
+  private settled = 0;
   private inside = new Set<Marble>();
 
-  constructor(readonly spec: Extract<PlacedMachine, { kind: 'toilet' }>, sim: Sim) {
-    this.piece = spec.piece;
-    this.plug = sim.addFixed(sim.RAPIER.ColliderDesc.cylinder(0.04, 0.52).setTranslation(spec.c.x, spec.plugY, spec.c.z).setFriction(0.6).setRestitution(0.1));
-  }
+  constructor(readonly spec: Extract<PlacedMachine, { kind: 'toilet' }>, sim: Sim) { this.piece = spec.piece; this.plug = new Plug(spec, sim); }
 
   step(sim: Sim, dt: number) {
-    const s = this.spec, now = new Set<Marble>();
-    let atPlug = false;
-    for (const m of sim.marbles) {
-      if (m.ride || m.hop) continue;
-      const p = m.body.translation(), dx = p.x - s.c.x, dz = p.z - s.c.z;
-      if (dx * dx + dz * dz > s.rimR * s.rimR || p.y < s.plugY - 0.15 || p.y > s.c.y + 0.7) continue;
-      now.add(m);
-      if (!this.inside.has(m)) sim.emit({ type: 'plop', piece: this.piece });
-      if (Math.abs(p.y - s.plugY) < MR + 0.12) atPlug = true;
-      if (!this.flushing) m.held = true;
-    }
-    this.inside = now; this.count = now.size;
+    const { inBowl, resting, inDrain } = this.plug.look(sim);
+    for (const m of inBowl) { if (!this.inside.has(m)) sim.emit({ type: 'plop', piece: this.piece }); if (!this.plug.open) m.held = true; }
+    this.inside = new Set(inBowl);
     if (this.flushing > 0) {
       this.flushing -= dt;
-      if (this.flushing <= 0) {
-        if (atPlug) this.flushing = 0.05;                       // never shut the plug on a marble
-        else { this.flushing = 0; this.plug.setEnabled(true); }
+      if (this.flushing <= 0) { if (inDrain) this.flushing = 0.05; else { this.flushing = 0; this.plug.set(false); } }   // never shut the plug on a marble
+    }
+    if (this.reach > 0) {
+      const before = this.reach;
+      this.reach = Math.min(1, this.reach + dt / Toilet.VISIT);
+      if (before < Toilet.PULL && this.reach >= Toilet.PULL) {
+        this.flushing = 0.9 * Math.sqrt(G0 / sim.g);
+        this.plug.set(true);
+        for (const m of inBowl) m.body.wakeUp();
+        sim.emit({ type: 'flush', piece: this.piece });
       }
-    } else if (this.count >= s.need) {
-      this.flushing = 0.9 * Math.sqrt(G0 / sim.g); this.flushes++;
-      this.plug.setEnabled(false);
-      for (const m of now) m.body.wakeUp();
-      sim.emit({ type: 'flush', piece: this.piece });
+      if (this.reach >= 1) this.reach = 0;
+    } else if (!this.flushing) {
+      // One marble sitting still on the plug is enough to bring the hand out.
+      this.settled = resting ? this.settled + dt : 0;
+      if (this.settled > 0.3 * Math.sqrt(G0 / sim.g)) { this.settled = 0; this.reach = 0.001; }
     }
   }
 }
 
-/** Marbles leave the lip of the track, bounce across the drums and a cymbal, and drop back into the track. */
+/**
+ * A feeder drops marbles one at a time onto the first drum, and they bounce on down the line
+ * into a tray. Starting each one from rest in the same spot is what makes every marble take
+ * the same path. The bounces themselves are the physics engine's.
+ */
 export class Drums implements Machine {
   readonly kind = 'drums';
   readonly piece: number;
   /** When each pad was last hit, by the simulation clock. For the bounce animation. */
   hitAt: number[];
+  feed: Feeder;
+  private settled = 0;
+  private sinceDrop = 10;
+  private falling = new Map<Marble, number>();     // marbles among the drums, and their last upward speed
 
   constructor(readonly spec: Extract<PlacedMachine, { kind: 'drums' }>, sim: Sim) {
-    this.piece = spec.piece;
+    this.piece = spec.piece; this.feed = new Feeder(spec, sim);
     this.hitAt = spec.pads.map(() => -10);
-    for (const p of spec.pads) sim.addFixed(sim.RAPIER.ColliderDesc.cylinder(0.15, p.r).setTranslation(p.x, p.y - 0.15, p.z).setFriction(0.6).setRestitution(0.5));
   }
 
-  step(sim: Sim) {
-    const s = this.spec, hx = Math.cos(s.yaw), hz = Math.sin(s.yaw);
+  adopt(old: Machine) { if (old instanceof Drums) this.feed.adopt(old.feed); }
+  dispose(sim: Sim) { this.feed.dispose(sim); }
+
+  step(sim: Sim, dt: number) {
+    const s = this.spec, slow = Math.sqrt(G0 / sim.g);
+    for (const m of sim.marbles) if (m.at >= 0 && m.at < s.out && sim.pieceOf(m.at) === s.piece) m.held = true;    // queueing is not being stuck
+    this.sinceDrop += dt;
+    // Let the next one go only once it has stood still for a moment, and the one before has had time to get clear.
+    const m = this.feed.update(sim, dt);
+    this.settled = m ? this.settled + dt : 0;
+    if (m && this.settled > 0.1 * slow && this.sinceDrop > 0.8 * slow) { this.feed.drop(m); this.settled = 0; this.sinceDrop = 0; }
+    // Hear the hits: a marble over a pad whose fall has just turned into a rise.
+    const first = s.pads[0], last = s.pads[s.pads.length - 1], hx = Math.cos(s.yaw), hz = Math.sin(s.yaw);
+    const reach = (last.x - first.x) * hx + (last.z - first.z) * hz + 1.2;
     for (const m of sim.marbles) {
-      if (m.ride || m.hop || m.at < 0 || m.at >= s.out) continue;
-      const p = m.body.translation(), along = (p.x - s.lip.x) * hx + (p.z - s.lip.z) * hz;
-      if (along < -0.12 || !near(p, s.lip, 0.6)) continue;
-      this.bounce(sim, m, 0);
+      const p = m.body.translation(), along = (p.x - first.x) * hx + (p.z - first.z) * hz;
+      if (p.y > s.floorY - 0.1 || p.y < last.y - 0.3 || along < -1 || along > reach) { this.falling.delete(m); continue; }
+      const vy = m.body.linvel().y, was = this.falling.get(m) ?? 0;
+      if (was < -0.4 * sim.scale && vy > 0) {
+        let which = -1, best = Infinity;
+        s.pads.forEach((pad, i) => { const d = (p.x - pad.x) ** 2 + (p.z - pad.z) ** 2; if (d < best) { best = d; which = i; } });
+        if (which >= 0 && best < (s.pads[which].r + 0.25) ** 2) { this.hitAt[which] = sim.clock; sim.emit({ type: 'drum', piece: this.piece, which, strength: Math.min(1, -was / (4 * sim.scale)) }); }
+      }
+      this.falling.set(m, vy);
     }
-  }
-
-  private bounce(sim: Sim, m: Marble, leg: number) {
-    const s = this.spec;
-    if (leg < s.pads.length) {
-      const pad = s.pads[leg];
-      sim.launch(m, { x: pad.x, y: pad.y + MR, z: pad.z }, leg === 0 ? 0.35 : 0.8, () => {
-        this.hitAt[leg] = sim.clock;
-        sim.emit({ type: 'drum', piece: this.piece, which: leg });
-        this.bounce(sim, m, leg + 1);
-      });
-    } else sim.launch(m, s.land, 0.7, () => sim.setDown(m, s.out + 2));
+    for (const m of this.falling.keys()) if (!sim.marbles.includes(m)) this.falling.delete(m);
   }
 }
 
-/** Buckets on a turning wheel pick marbles up at the bottom and set them down at the top. */
+/**
+ * Solid buckets go round on a wheel. A feeder holds a marble over the buckets' path; its
+ * trapdoor opens when a bucket is coming, and the marble falls in. At the top each bucket tips sideways
+ * and pours its marble into a tray.
+ */
 export class Wheel implements Machine {
   readonly kind = 'wheel';
   readonly piece: number;
-  angle = 0;                                   // turns clockwise seen from the right of the track, so the top moves forward
-  riders: (Marble | null)[];
-  static readonly SPEED = 0.55;                // radians a second: a motor, so the same on every world
-  private static readonly RELEASE = 1.47;      // just past the top
-  private stop: RAPIER_NS.Collider;
+  angle = 0;                                   // seat 0's place on the rim; the wheel turns so its top moves forward
+  /** How far each bucket is tipped, in radians. For drawing. */
+  tip: number[];
+  /** True while marbles are waiting for, or riding in, the buckets. */
+  busy = false;
+  static readonly SPEED = 0.42;                // radians a second on Earth; scaled with gravity so the timing holds on every world
+  feed: Feeder;
+  private buckets: RAPIER_NS.RigidBody[] = [];
+  private quiet = 0;
 
   constructor(readonly spec: Extract<PlacedMachine, { kind: 'wheel' }>, sim: Sim) {
-    this.piece = spec.piece;
-    this.riders = Array.from({ length: spec.seats }, () => null);
-    // A stop at the end of the track, so marbles wait for a bucket.
-    const hx = Math.cos(spec.yaw), hz = Math.sin(spec.yaw);
-    this.stop = sim.addFixed(sim.RAPIER.ColliderDesc.cuboid(0.05, 0.6, 0.6)
-      .setTranslation(spec.dock.x + hx * 0.28, spec.dock.y + 0.25, spec.dock.z + hz * 0.28)
-      .setRotation({ x: 0, y: Math.sin(-spec.yaw / 2), z: 0, w: Math.cos(-spec.yaw / 2) }).setFriction(0.6).setRestitution(0.05));
+    const R = sim.RAPIER, s = spec, B = BUCKET;
+    this.piece = s.piece;
+    this.tip = Array.from({ length: s.seats }, () => 0);
+    this.feed = new Feeder(spec, sim);
+    for (let k = 0; k < s.seats; k++) {
+      const body = sim.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased());
+      const part = (hx: number, hy: number, hz: number, x: number, y: number, z: number) =>
+        sim.world.createCollider(R.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setFriction(0.7).setRestitution(0.05), body);
+      const wy = B.wall / 2 - B.floor;                              // walls run from the floor up
+      part(B.halfLen + 0.05, 0.03, B.halfWide + 0.05, 0, -B.floor - 0.03, 0);            // floor
+      part(0.03, B.wall / 2, B.halfWide + 0.05, B.halfLen + 0.03, wy, 0);                // front and back
+      part(0.03, B.wall / 2, B.halfWide + 0.05, -B.halfLen - 0.03, wy, 0);
+      part(B.halfLen + 0.05, B.wall / 2, 0.03, 0, wy, B.halfWide + 0.03);                // sides
+      part(B.halfLen + 0.05, B.wall / 2, 0.03, 0, wy, -B.halfWide - 0.03);
+      this.buckets.push(body);
+    }
+    this.place(true);
   }
 
-  adopt(old: Machine) { if (old instanceof Wheel) this.angle = old.angle; }
+  adopt(old: Machine) { if (old instanceof Wheel) { this.angle = old.angle; this.place(true); this.feed.adopt(old.feed); } }
+  dispose(sim: Sim) { for (const b of this.buckets) sim.world.removeRigidBody(b); this.buckets = []; this.feed.dispose(sim); }
 
-  /** Where seat `k` is: on the wheel's rim, in the upright plane that runs along the track. */
+  /** Where seat `k` is on the rim, and its angle round from "straight ahead" (so the top is at a quarter turn). */
   seat(k: number): Vec & { phi: number } {
-    const s = this.spec, phi = this.angle + (k / s.seats) * Math.PI * 2, c = Math.cos(phi) * s.radius;
+    const s = this.spec, TAU = Math.PI * 2;
+    const phi = (((this.angle + (k / s.seats) * TAU) % TAU) + TAU) % TAU, c = Math.cos(phi) * s.radius;
     return { x: s.c.x + Math.cos(s.yaw) * c, y: s.c.y + Math.sin(phi) * s.radius, z: s.c.z + Math.sin(s.yaw) * c, phi };
   }
 
+  /** How far a bucket at angle phi is tipped: level all the way round, except a pour just after the top. */
+  private static tipAt(phi: number): number {
+    const top = Math.PI / 2, ease = (u: number) => { const t = Math.min(1, Math.max(0, u)); return t * t * (3 - 2 * t); };
+    const going = ease((top + 0.2 - phi) / 0.22), back = ease((top - 0.35 - phi) / 0.35);
+    return 2.1 * going * (1 - back);            // well past a right angle, so the side wall becomes a chute
+  }
+
+  private place(jump: boolean) {
+    const s = this.spec, half = -s.yaw / 2, qy = { x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) };
+    this.buckets.forEach((b, k) => {
+      const at = this.seat(k), t = (this.tip[k] = Wheel.tipAt(at.phi));
+      // Tip toward the open side (the left of the piece's heading), about the line of travel.
+      const qx = { x: Math.sin(-t / 2), y: 0, z: 0, w: Math.cos(-t / 2) };
+      const q = { w: qy.w * qx.w - qy.y * 0 - 0, x: qy.w * qx.x, y: qy.y * qx.w, z: -qy.y * qx.x };       // qy * qx
+      if (jump) { b.setTranslation(at, true); b.setRotation(q, true); }
+      else { b.setNextKinematicTranslation(at); b.setNextKinematicRotation(q); }
+    });
+  }
+
   step(sim: Sim, dt: number) {
-    const s = this.spec, TAU = Math.PI * 2;
-    this.angle = (((this.angle - Wheel.SPEED * dt) % TAU) + TAU) % TAU;
-    for (let k = 0; k < s.seats; k++) {
-      const at = this.seat(k), phi = ((at.phi % TAU) + TAU) % TAU, m = this.riders[k];
-      if (m) {
-        if (!m.ride) { this.riders[k] = null; continue; }
-        m.ride.blend = Math.min(1, m.ride.blend + dt * 4);
-        const b = m.ride.blend * m.ride.blend * (3 - 2 * m.ride.blend), f = m.ride.from;
-        m.body.setTranslation({ x: f.x + (at.x - f.x) * b, y: f.y + (at.y + 0.08 - f.y) * b, z: f.z + (at.z - f.z) * b }, true);
-        m.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
-        if (phi <= Wheel.RELEASE && phi > Wheel.RELEASE - 0.25) {
-          this.riders[k] = null; m.ride = null;
-          sim.emit({ type: 'unload', piece: this.piece });
-          sim.launch(m, s.land, 0.35, () => sim.setDown(m, s.out + 2));
-        }
-      } else if (Math.abs(phi - 1.5 * Math.PI) < 0.13) {
-        // An empty bucket at the bottom takes the marble waiting nearest the stop.
-        let pick: Marble | null = null, best = 0.75 * 0.75;
-        for (const c of sim.marbles) {
-          if (c.ride || c.hop || c.at < 0 || c.at >= s.out) continue;
-          const p = c.body.translation(), d = (p.x - s.dock.x) ** 2 + (p.y - s.dock.y) ** 2 + (p.z - s.dock.z) ** 2;
-          if (d < best) { best = d; pick = c; }
-        }
-        if (pick) {
-          const p = pick.body.translation();
-          sim.carry(pick, { machine: this, seat: k, blend: 0, from: { x: p.x, y: p.y, z: p.z } });
-          this.riders[k] = pick;
-          sim.emit({ type: 'load', piece: this.piece });
-        }
-      }
+    const s = this.spec, TAU = Math.PI * 2, slow = Math.sqrt(G0 / sim.g), speed = Wheel.SPEED / slow;
+    this.angle = (((this.angle - speed * dt) % TAU) + TAU) % TAU;
+    this.place(false);
+
+    let riders = 0, queued = 0;
+    for (const m of sim.marbles) {
+      const p = m.body.translation();
+      if (m.at >= 0 && m.at < s.out && sim.pieceOf(m.at) === s.piece) { m.held = true; queued++; }
+      const along = (p.x - s.c.x) * Math.cos(s.yaw) + (p.z - s.c.z) * Math.sin(s.yaw), across = -(p.x - s.c.x) * Math.sin(s.yaw) + (p.z - s.c.z) * Math.cos(s.yaw);
+      if (Math.abs(Math.hypot(along, p.y - s.c.y) - s.radius) < 0.9 && Math.abs(across) < 0.6) { riders++; m.held = true; }
     }
-    void this.stop;
+    // The floor gives way when a bucket will be underneath by the time the marble has fallen into it.
+    const fall = Math.sqrt((2 * (0.4 + BUCKET.floor + 0.02)) / sim.g), lead = speed * fall;
+    const m = this.feed.update(sim, dt);
+    let coming = false;
+    for (let k = 0; k < s.seats; k++) if (Math.abs(this.seat(k).phi - (1.5 * Math.PI + lead)) < speed * dt * 0.75 + 1e-4) coming = true;
+    if (m && coming) { this.feed.drop(m); sim.emit({ type: 'load', piece: this.piece }); }
+    this.quiet = riders + queued > 0 ? 0 : this.quiet + dt;
+    this.busy = this.quiet < 1.5 * slow;
   }
 }
 

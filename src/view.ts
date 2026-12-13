@@ -151,6 +151,7 @@ export class View {
     }
 
     for (const e of run.extras) {
+      if (e.hidden) continue;                        // a solid the mechanism's own view draws
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(e.verts, 3));
       g.setIndex(e.idx); g.computeVertexNormals();
