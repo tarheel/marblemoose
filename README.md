@@ -4,6 +4,8 @@ A 3D marble run builder for the browser. Pick a piece from the strip and it snap
 
 Status: early. Not yet tested on an iPad.
 
+Working notes, what has and has not been checked, and the plan for trains are in [docs/HANDOFF.md](docs/HANDOFF.md).
+
 ## Run
 
 ```sh

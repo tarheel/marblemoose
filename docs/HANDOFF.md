@@ -1,0 +1,159 @@
+# Handoff: where marblemoose stands
+
+Written 2026-12-12 (Pacific) at commit `5e733af`, at the end of a long working session, so a new session can pick up without the conversation. The README describes how the game works; this file covers what the README does not: how the owner wants the work done, why things are the way they are, what was tried and dropped, what has never been checked, and what was agreed for the next piece of work (trains).
+
+Statements here are facts unless marked **(speculation)** or **(proposed)**.
+
+## 1. What this is
+
+A marble run builder for a young child to play on an iPad, as a web page. Live at https://tarheel.github.io/marblemoose/, deployed by GitHub Actions from `main` (test, build, deploy to Pages).
+
+The child it is for likes simulations of marble runs, weather and natural disasters, trains and other transit, and space (planets, black holes). Reading or math content would be a bonus and is not required. He already has a 3D marble run app (Pocket Marble Runs), which is the bar: this has to be 3D, and better or more customizable.
+
+What exists and works today:
+- Piece-based builder: pick a piece from the strip, it is added to the end of the run. Delete removes the last piece. Clear, Saves (on the device), Sound.
+- 19 pieces: start, straight, long, left and right curves, U-turns, S-bends and spirals, chute, bumps, loop, air lift, toilet, drum set, Ferris wheel, finish.
+- Rules that refuse a piece that cannot work (ended, too low, too high, no room, too slow for a loop).
+- Three gravities (Earth, Moon, Jupiter), per-piece paint, a follow camera that moves to a clear view, see-through track.
+- Sound synthesized on the spot, including an original waltz for the Ferris wheel.
+- 171 tests that run real physics, about three minutes.
+
+## 2. How the owner wants the work done
+
+Standing instructions, in his words where quoted:
+
+- **Merge straight to `main` whenever the tests pass, and say what went out.** No pull request step.
+- **The repository is public.** No names or personal details of the child or family in any committed file. This file follows that.
+- **Ask before building anything big or ambiguous** ("clarify before approximating"). For new pieces he has twice asked to discuss details before any code. Small, clear requests: just do them.
+- **Reports**: blunt, short, precise. Label fact versus speculation. Say what was checked and what was not. American spelling. When referring back to an earlier term, re-explain it briefly. No recap of steps.
+- **Delegate to a cheaper model when appropriate.** Tightly coupled physics tuning is not a fit. Models, sounds, README updates and other well-specified, checkable work are.
+- **Nothing copyrighted.** Music is original; characters and machines are generic (the toilet's hand is a plain white glove, the planned steam engine has no face).
+- Commit messages are plain sentences about what changed. Each session supplies its own attribution lines to end them with.
+
+## 3. Design principles he has set
+
+- "Each 'piece' should just work... You shouldn't have to do a lot of trial and error to get the angles just right." So every piece is certified by tests in every context it can be placed in, on all three gravities.
+- "I do want the user to have to put some thought into connecting things in a valid way." So there are rules, and they are about real constraints (height, speed, room).
+- **Real physics.** He rejected scripted motion twice: marbles that "teleport" between drums, and Ferris wheel loading that "isn't realistic". The rule now in the code: a mechanism only ever moves its own parts (a plug, a trapdoor, a drum, a bucket). Nothing carries, steers or places a marble. The air lift is the one place a force acts on marbles directly (moving air).
+- Freeform drawing "gets repetitive quickly": the builder is pieces, appended to the end. The board is unbounded.
+- Later, in his order of mention: terrain and natural disasters, server-side saves, trains as "a significant part".
+
+## 4. Things worth knowing that the README does not say
+
+### The feeder took most of a session, and why
+
+The drum set and Ferris wheel need marbles one at a time, each from rest in the same spot. Getting one marble out of a queue is the hard part: **a queue under pressure packs two abreast in the track and wedges itself in front of any single-marble opening.** Two marbles lean on each other across the opening, or one rides up the wall on another's shoulder, and nothing moves. This is static, so it never clears on its own.
+
+Tried and dropped, so nobody tries them again:
+- Bowl with a narrow drain and a plug: marbles bridge the drain.
+- Narrow cage with a bar gate and a trapdoor floor: perfect for single-file arrivals, wedges at the cage mouth under a crowd.
+- A wide flare on the slot mouth: more marbles intrude, more kicks, more jams.
+- Rocking the drum a fixed amount, or trying left, right, center in turn on a timer: works but slow (2.3 to 4.9 seconds a marble) and erratic.
+
+What works (shipped): a slotted drum that **looks where the nearest waiting marble is and points the slot at it**, holds still once a marble is part way in, and sweeps slowly if nothing goes in. Details that each fixed a real failure:
+- The drum is built from solid convex shapes. As a hollow mesh, marbles were pushed through its wall and ended up inside it.
+- Slots are open to 0.76 high, not 0.5: a marble riding high on its neighbors has to rest on the moving drum, not on a fixed ledge above the slot.
+- The floor under the near slot slopes toward the drum, and reaches back under the slanted end of the track. A level floor let the last marble stop short; a gap there let marbles be squeezed through.
+- Side walls beside the drum are no wider than the track, so a marble cannot tuck in where no slot can reach.
+- The drum never moves more than a small step per tick. A one-step snap back to center once threw a whole queue backward at 8 units a second.
+- The marble over the trapdoor drops from wherever the drum stopped (it settles in the corner between slot and wall), so loading the next one overlaps with dropping this one.
+
+Ideas not built, if more speed is ever wanted **(speculation)**: two lanes with a divider and a two-pocket drum (no narrowing at all, maybe 0.85 seconds a marble); a spinning-floor bowl with a tangential exit (marbles that cannot enter go round again instead of pushing).
+
+### Friction
+
+Marble on track is 0.6. Marble on marble is 0.09 (was 0.6 until `5e733af`). With grippy marbles a queue wedged solid across open track and stayed there after the way ahead cleared. Rapier takes one number per solid, so marbles carry 0.3 with the Multiply rule and every other solid's number goes through `grip()` in `src/core/sim.ts`. Use `grip()` for any new solid.
+
+### Drum pads are measured, not designed
+
+`DRUM_PADS` x positions are where the engine lands a marble on Earth. Any change to the drop (feeder floor, trapdoor lean, friction, restitution) moves them. After such a change run `VITE_CALIBRATE=1 npx vitest run test/drums.test.ts`, copy the printed numbers into `DRUM_PADS`, and set `DRUM_TRAY.from` about 0.6 before the printed tray landing point. The ordinary drum tests fail if this is forgotten.
+
+### Queues back up, and that is physics
+
+Feeders pass about one marble every 1.5 seconds on Earth; the Ferris wheel one per bucket (1.87 seconds). GO can drop up to 10 marbles half a second apart, and can be pressed again (cap 60 in play). So queues form. A long queue backs up along open track, fast arrivals can knock marbles off it, and a queue that backs into a loop falls out of the loop. Seen in stress runs with 20 to 30 marbles. Not fixed; faster service is the only real cure.
+
+### Working tips
+
+- `window.marblemoose = { view, sim }` exists in dev builds only (`npm run dev`), for poking at the camera and mechanisms from a browser script.
+- Headless Chrome with software rendering runs the sim at about half speed. Good for "does it draw, are there script errors", not for watching a whole run.
+- `test/helpers.ts` has `play()` (did every marble get home, any strays, event counts) and `pace()` (seconds between marbles through a feeder). Most diagnosis this session was a throwaway test printing marble positions relative to a mechanism.
+- Kinematic bodies (drum, buckets) push with unlimited force. Anything that can trap a marble between a moving part and a fixed one will fire it out or through. Check every new moving part for pinch points.
+- The Ferris wheel's exit track runs 1.2 to the side of the wheel because the buckets are solid; at 0.75 they swept through the track.
+
+## 5. Never verified
+
+- **Sound and music have never been heard.** Everything in `src/audio.ts` was written blind, including the waltz. Needs a listen on a real device.
+- **Never run on an iPad or in Safari.** Touch gestures (drag to orbit, pinch to zoom) are untested on a real device.
+- The live page was not loaded after the last two deploys; the workflow reported success.
+- The hand on the toilet was seen in one close-up screenshot. It may be too small to notice from the default camera **(speculation)**.
+- No browser check was done after the faster-feeder change (`5e733af`); it changed timing and the glass side panes, not the models.
+
+## 6. Trains: agreed design, nothing built
+
+The owner's brief: a train station is a piece; the player then builds a rail line from rail pieces until it ends at another station; a steam engine is waiting to carry the marble; the destination station connects back to ordinary pieces.
+
+### Decisions he has made
+
+| Question | Decision |
+|---|---|
+| How trains run | Several trains on a loop: double track, a turnaround at each station |
+| Hills | Yes, gentle hills. Trains are a third way to gain height (after the air lift and the Ferris wheel) |
+| Strip | Rail pieces replace the strip while the run is on rails; it switches back after the far station |
+| Stops | A train stops only when it is at a station, and takes everything waiting. Trains between stations keep rolling |
+
+### Still open
+
+- **Who sets the number of trains.** Recommended and not yet answered: automatic from line length. The alternative is a control for the player.
+
+### The design as proposed to him (he has read it; only the table above is confirmed)
+
+Building a line **(proposed)**:
+- The player builds one path: Station, rail pieces, Station. The game lays two tracks along it, out and back, and a turnaround loop inside each station.
+- Rail strip: Rail, Long rail, Left, Right, Hill up, Hill down, Station. Tunnels wait for terrain.
+- Sizes, none tested: tracks 1.6 apart; stations about 3.4 wide by 4.5 long; curves wide enough that the inner track's radius stays above 1.4.
+- Rules: the whole corridor (both tracks, both turnarounds) needs room; rails stay clear of the ground; a hill climbs at most about 1 in 4.
+- Height: the first station uses about 2, the far station about 1.2, each Hill up gains about 1.5.
+
+Trains **(proposed)**:
+- A steam engine pulling one open car. Both are solid moving bodies that follow the rail; marbles ride in the car as real marbles, the way they ride in the Ferris wheel's buckets.
+- An even number of trains, roughly one per 10 units of loop, evenly spaced. The stations are at opposite ends of the loop, so one train reaches the first station as another reaches the far one, and they stop as a pair for about a second.
+- A train between stations keeps moving while others are stopped. It closes about 2 units on the one ahead, and the gap opens again when it makes its own stop. This needs a minimum gap, which one train per 10 units gives.
+- About 2 units a second on Earth, scaled with gravity like the wheel.
+
+Stations **(proposed)**:
+- Loading: marbles collect in a hopper with a plug (the toilet's bowl and plug, without the hand). When a car is stopped underneath, the plug opens and everything waiting drops in. No feeder: nothing here needs marbles one at a time. A car holds about six in one layer.
+- Unloading: the car tips sideways into a tray, as the wheel's buckets do, and ordinary track carries on from the tray.
+- Loading and unloading are at the outer ends of the loop, so marbles come straight in at one end of the line and straight out at the other.
+
+Look and sound **(proposed)**: a generic steam engine (boiler, funnel, cab, wheels with rods, smoke puffs), each train a different paint color, no faces. Chuff in time with the wheels, whistle on leaving, bell on arriving.
+
+Build order **(proposed)**:
+1. Rail pieces, strip switching, rules, and trains circling an empty loop.
+2. Stations: hopper loading and tip unloading, with every marble home on all three gravities.
+3. Hills and curves, certified the same way.
+4. Looks and sounds (a good candidate to delegate).
+
+### How it could fit the code (speculation, not designed in detail)
+
+- A rail piece can be a centerline drawn by the same `Turtle` as track pieces, flagged as rail so the sweep builds rails and ties instead of a trough and no marble collider. The two tracks are that centerline offset to each side.
+- `Run.check` needs a notion of "on rails": after a station only rail pieces and a station are allowed; after the far station, ordinary pieces again. The strip reads the same state.
+- Cars are kinematic boxes like `Wheel`'s buckets, placed each tick from distance along the loop; tipping is the same sideways rotation.
+- The hopper can reuse the `Plug` class from the toilet.
+- Risks: marbles sloshing out when a car starts, stops, turns or climbs (limit acceleration, tall walls, test at Jupiter gravity); the corridor's size making lines hard to place; the hopper dropping more than a car holds; a marble pinched between a moving car and a platform.
+
+## 7. Backlog
+
+- **Pieces he approved as a list, not yet built**: trebuchet, trampoline, rubber duck, gondola, rollercoaster, bullfrog, lazy Susan, jack-in-the-box, hamster wheel, black hole and white hole, volcano, tornado, rocket, claw crane, gumball machine, dominoes. The detailed ideas for each were discussed earlier in the session and are not recorded; ask him again before building one.
+- Holding pieces: he chose "wait indefinitely" for pieces that hold marbles until something happens, then changed the toilet to flush for a single marble. Ask per piece.
+- Terrain and natural disasters.
+- Server-side saves (today: `localStorage`, key `marblemoose.v2`).
+- Deleting or swapping a piece in the middle of a run (today: end only).
+- Ferris wheel throughput is capped by bucket spacing; more buckets or a faster wheel would raise it.
+- Educational content, if a natural place for it turns up.
+
+## 8. Suggested first steps for the next session
+
+1. Read the README, then this file.
+2. `npm install`, `npm test` (171 pass at `5e733af`), `npm run dev`.
+3. Ask the owner the open train question (who sets the number of trains), and whether anything from section 5 has been checked on a real iPad since.
+4. Start trains at build-order step 1.
