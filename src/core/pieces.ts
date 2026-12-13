@@ -160,29 +160,30 @@ export const DRUM_PADS = [
   { x: 0, y: -0.99, r: 0.72, tilt: 0.3 },
   { x: 1.47, y: -1.13, r: 0.56, tilt: 0 },
   { x: 2.85, y: -1.27, r: 0.6, tilt: 0 },
-  { x: 4.11, y: -1.41, r: 0.52, tilt: 0 },
-  { x: 5.29, y: -1.55, r: 0.5, tilt: 0 },
-  { x: 6.38, y: -1.69, r: 0.5, tilt: 0 },
+  { x: 4.1, y: -1.41, r: 0.52, tilt: 0 },
+  { x: 5.27, y: -1.55, r: 0.5, tilt: 0 },
+  { x: 6.33, y: -1.69, r: 0.5, tilt: 0 },
 ];
 /** The catch tray after the last pad: where it starts and ends (x, relative to the waiting spot), how far below the last pad its floor starts, and how far it falls along its length. */
-export const DRUM_TRAY = { from: 6.95, to: 9.55, below: 0.75, fall: 0.6 };
+export const DRUM_TRAY = { from: 6.9, to: 9.5, below: 0.75, fall: 0.6 };
 
 /*
- * The feeder: how marbles are handed to a mechanism one at a time, each from a standstill in
- * the same spot. The track ends at an upright drum with two marble-sized slots cut in its
- * lower half. The marble at the front of the queue rolls into the slot facing it; the drum
- * makes a half turn and carries it round to a trapdoor; the trapdoor opens. Marbles queueing
- * behind can push and pile up as they like: the drum just turns past them.
+ * The feeder: how marbles are handed to a mechanism one at a time, each from a standstill. The
+ * track ends at an upright drum with two marble-sized slots cut in its lower half. The marble
+ * at the front of the queue rolls into the slot facing it; the drum makes a half turn and
+ * carries it round to a trapdoor; the trapdoor opens. Marbles queueing behind can push and
+ * pile up as they like: the drum just turns past them.
  */
 export const FEED = {
   ahead: 0.83,       // from the end of the track to the middle of the marble waiting over the trapdoor
   floor: R + 0.09,   // the floor's depth below the track's axis, measured at the trapdoor's near edge
   slope: 0.12,       // the fixed half of the floor slopes down toward the trapdoor, so a marble never stops short of the slot
-  rest: MR - 0.02,   // height of that marble's middle above the floor (the trapdoor leans a little toward the wall, so it settles there)
+  rest: MR - 0.04,   // height of that marble's middle above the floor (the trapdoor leans toward the wall, so it settles there)
   drumR: 0.5, high: 1.0,
   slotAt: 0.28, slotHalf: 0.23,   // where a marble sits in a slot, and half the slot's width
+  ease: 0.035,                    // how much wider each side of a slot's mouth is at the rim
   slotHigh: 0.76,                 // slots are open to this height: enough for a marble riding high on its neighbors to get in, too little for a second one on top
-  wallR: 0.53, wallT: 0.06, dropAt: 0.31, tip: 0.06,
+  wallR: 0.53, wallT: 0.06, dropAt: 0.31, tip: 0.12,
 };
 
 /** The fixed parts of a feeder: the floor on the near side, and a wall round the drum. `ux, uz` is the way the track is heading at its end, E. */
@@ -209,8 +210,11 @@ function feederShell(E: Vec, ux: number, uz: number, floorY: number): MeshData[]
   }
   return [
     ramp,
-    slab(-0.45, mid, -out, -F.wallR, floorY - 0.06, floorY + F.high, true),
-    slab(-0.45, mid, F.wallR, out, floorY - 0.06, floorY + F.high, true),
+    // Side walls, no wider apart than the track, so a marble cannot tuck in beside the drum where no slot can reach it.
+    slab(-0.45, mid - 0.17, -out, -F.drumR, floorY - 0.06, floorY + F.high, true),
+    slab(-0.45, mid - 0.17, F.drumR, out, floorY - 0.06, floorY + F.high, true),
+    slab(mid - 0.17, mid, -out, -F.wallR, floorY - 0.06, floorY + F.high, true),
+    slab(mid - 0.17, mid, F.wallR, out, floorY - 0.06, floorY + F.high, true),
     { verts, idx, color: 0xfdfdfd, hidden: true },
   ];
 }

@@ -7,6 +7,15 @@ import { R, MR, G0, LIN_DAMP, ANG_DAMP, SPAWN_SPEED, FLOW_RISE, BLOWER_SPEED, BL
 
 type Rapier = typeof RAPIER_NS;
 
+/*
+ * Friction. A marble grips whatever it rolls on (0.6 on the track), but glass on glass is slippery.
+ * The engine gives each solid one number, so marbles carry a small one that multiplies the other
+ * solid's: two marbles get its square (0.09), and every other solid's number is scaled up to suit.
+ * `grip(0.6)` reads as "a marble finds 0.6 here".
+ */
+const MARBLE_FRICTION = 0.3;
+export const grip = (mu: number) => mu / MARBLE_FRICTION;
+
 export interface Marble {
   body: RAPIER_NS.RigidBody;
   at: number;        // nearest track sample, or -1 once it has left the track
@@ -44,7 +53,7 @@ export class Sim {
     this.world = new RAPIER.World({ x: 0, y: -G0, z: 0 });
     this.world.timestep = STEP;
     const ground = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, -1, 0));
-    this.world.createCollider(RAPIER.ColliderDesc.cuboid(5000, 1, 5000).setFriction(0.9).setRestitution(0.3), ground);
+    this.world.createCollider(RAPIER.ColliderDesc.cuboid(5000, 1, 5000).setFriction(grip(0.9)).setRestitution(0.3), ground);
   }
 
   get scale() { return Math.sqrt(this.g / G0); }
@@ -70,12 +79,12 @@ export class Sim {
     this.track = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
     const flags = RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES_TWO_SIDED;
     const mesh = colliderMesh(swept);
-    if (mesh.indices.length) this.world.createCollider(RAPIER.ColliderDesc.trimesh(mesh.vertices, mesh.indices, flags).setFriction(0.6).setRestitution(0.15), this.track);
+    if (mesh.indices.length) this.world.createCollider(RAPIER.ColliderDesc.trimesh(mesh.vertices, mesh.indices, flags).setFriction(grip(0.6)).setRestitution(0.15), this.track);
     for (const e of extras) {
       const d = RAPIER.ColliderDesc.trimesh(Float32Array.from(e.verts), Uint32Array.from(e.idx), flags);
       // A drum head: springy, and slippery so a bounce does not turn sideways speed into spin.
       if (e.bounce) d.setRestitution(BOUNCE).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max).setFriction(0).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
-      else d.setFriction(0.7).setRestitution(0.2);
+      else d.setFriction(grip(0.7)).setRestitution(0.2);
       this.world.createCollider(d, this.track);
     }
     this.swept = swept; this.finish = finish;
@@ -109,7 +118,7 @@ export class Sim {
       .setLinearDamping(LIN_DAMP * this.scale).setAngularDamping(ANG_DAMP * this.scale)
       .setCcdEnabled(true).setCanSleep(false);
     const body = this.world.createRigidBody(desc);
-    this.world.createCollider(RAPIER.ColliderDesc.ball(MR).setDensity(2.5).setFriction(0.6).setRestitution(0.3), body);
+    this.world.createCollider(RAPIER.ColliderDesc.ball(MR).setDensity(2.5).setFriction(MARBLE_FRICTION).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply).setRestitution(0.3), body);
     const m: Marble = { body, at: 2, lost: 0, rest: 0, age: 0, home: false, homeFor: 0, energy: NaN, held: false, tag: 0 };
     this.marbles.push(m);
     return m;

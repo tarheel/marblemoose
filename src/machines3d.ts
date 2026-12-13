@@ -40,7 +40,7 @@ function feederView(f: Feeder, floorY: number, color: number): MachineView {
   const outer = F.wallR + 0.03, back = F.ahead - F.dropAt + 0.45, pane = glass();
   const round = new THREE.Mesh(new THREE.CylinderGeometry(outer, outer, F.high, 24, 1, true, 0, Math.PI), pane); round.position.y = F.high / 2;
   group.add(drum, round);
-  for (const z of [outer, -outer]) { const side = new THREE.Mesh(new THREE.PlaneGeometry(back, F.high), pane); side.position.set(-back / 2, F.high / 2, z); group.add(side); }
+  for (const z of [F.drumR + 0.03, -F.drumR - 0.03]) { const side = new THREE.Mesh(new THREE.PlaneGeometry(back - 0.17, F.high), pane); side.position.set(-(back + 0.17) / 2, F.high / 2, z); group.add(side); }
   // The trapdoor: the far half of the floor. It slides away forward, like a drawer.
   const door = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.05, 2 * F.wallR), mat(INK));
   door.rotation.z = -F.tip; door.castShadow = true; group.add(door);

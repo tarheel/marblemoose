@@ -39,3 +39,25 @@ export async function play(ids: string[], g: number, marbles = 6, startHeight = 
 /** What a clean run looks like: every marble got home, none fell off, nothing blew up. */
 export function clean(out: Outcome) { return { home: out.home, strays: out.strays, bad: out.bad }; }
 export const CLEAN = (of: number) => ({ home: of, strays: 0, bad: false });
+
+/**
+ * How fast a feeder works through a burst of marbles: the average and the longest gap between
+ * marbles going through its trapdoor, in seconds as they would be on Earth.
+ */
+export async function pace(ids: string[], g: number, marbles: number) {
+  const R = await rapier(), run = new Run(ids, 26), sim = new Sim(R);
+  if (run.ids.length !== ids.length) throw new Error('Run rejected: ' + ids.join(' '));
+  sim.setGravity(g);
+  sim.setTrack(run.swept, run.extras, run.finish, run.machines);
+  const scale = Math.sqrt(G0 / g), drops: number[] = [];
+  const feed = (sim.machines.find(m => 'feed' in m) as unknown as { feed: { open: boolean } }).feed;
+  let spawned = 0, t = 0, was = false;
+  while (t < (40 + marbles * 8) * scale && sim.home < marbles) {
+    if (spawned < marbles && t >= spawned * 0.5 * scale) { sim.spawn(); spawned++; }
+    sim.step(); t += STEP; sim.events.length = 0;
+    if (feed.open && !was) drops.push(t / scale);
+    was = feed.open;
+  }
+  const gaps = drops.slice(1).map((d, i) => d - drops[i]);
+  return { home: sim.home, mean: +(gaps.reduce((a, b) => a + b, 0) / Math.max(1, gaps.length)).toFixed(2), worst: +Math.max(0, ...gaps).toFixed(2) };
+}

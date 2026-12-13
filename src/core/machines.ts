@@ -1,5 +1,6 @@
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import type { Sim, Marble } from './sim';
+import { grip } from './sim';
 import type { PlacedMachine } from './run';
 import type { Vec } from './pieces';
 import { BUCKET, FEED } from './pieces';
@@ -32,7 +33,7 @@ type FeedSpec = Extract<PlacedMachine, { kind: 'drums' | 'wheel' }>;
  * out of it, never through it.
  */
 function drumParts(R: typeof RAPIER_NS): RAPIER_NS.ColliderDesc[] {
-  const F = FEED, y0 = 0.08, mouth = Math.asin(F.slotHalf / F.drumR), lowMid = (y0 + F.slotHigh) / 2, lowHalf = (F.slotHigh - y0) / 2;
+  const F = FEED, y0 = 0.08, mouth = Math.asin((F.slotHalf + F.ease) / F.drumR), lowMid = (y0 + F.slotHigh) / 2, lowHalf = (F.slotHigh - y0) / 2;
   const web = F.slotAt - MR;                                    // a marble against the web sits at slotAt
   const parts = [
     R.ColliderDesc.cylinder((F.high - F.slotHigh) / 2, F.drumR).setTranslation(0, (F.high + F.slotHigh) / 2, 0),
@@ -44,6 +45,9 @@ function drumParts(R: typeof RAPIER_NS): RAPIER_NS.ColliderDesc[] {
       const a = mouth + ((Math.PI - 2 * mouth) * i) / 16, x = Math.cos(a) * F.drumR, z = side * Math.sin(a) * F.drumR;
       pts.push(x, y0, z, x, F.slotHigh, z);
     }
+    // The corners of each slot's mouth are cut back a little, so a marble that is nearly lined up slides in.
+    const corner = Math.cos(Math.asin(F.slotHalf / F.drumR)) * F.drumR - 3 * F.ease;
+    for (const x of [corner, -corner]) pts.push(x, y0, side * F.slotHalf, x, F.slotHigh, side * F.slotHalf);
     const hull = R.ColliderDesc.convexHull(Float32Array.from(pts));
     if (hull) parts.push(hull);
   }
@@ -61,31 +65,32 @@ export class Feeder {
   phase = 0;
   /** Which way the track is heading here, and the middle of the drum. */
   readonly ux: number; readonly uz: number; readonly cx: number; readonly cz: number;
-  private static readonly LEAN = 0.38;          // how far it turns a slot toward one side of the queue
-  private static readonly DWELL = 1.0;          // seconds (on Earth) it holds each aim before trying the next
-  private static readonly TURN = 0.7;           // seconds for a half turn, on Earth
+  private static readonly LEAN = 0.48;          // the furthest it turns a slot toward one side of the queue (a marble against the side wall is about 0.4 round)
+  private static readonly TURN = 0.5;           // seconds for a half turn, on Earth
   private drum: RAPIER_NS.RigidBody;
   private door: RAPIER_NS.Collider;
-  private rest = 0;          // the phase it last stopped at
+  private rest = 0;          // the whole half turn it is at
+  private aim = 0;           // how far the slot facing the queue is turned to one side, to point at the marble that is next
+  private base = 0;          // the same, before any sweeping to and fro
   private turning = 0;       // 0 when stopped, else how far through a half turn (0..1)
   private from = 0;
-  private stuck = 0;         // how long marbles have been waiting without one going into the slot
-  private side = 0;          // which way the drum was leaning when the last marble went in (-1, 0 or 1)
+  private waited = 0;        // how long marbles have been waiting at this aim without one going in
+  private idle = 0;          // how long nothing has been waiting
 
   constructor(private s: FeedSpec, sim: Sim) {
     const R = sim.RAPIER, F = FEED, dx = s.wall.x - s.wait.x, dz = s.wall.z - s.wait.z, len = Math.hypot(dx, dz);
     this.ux = dx / len; this.uz = dz / len;
     this.cx = s.wait.x - this.ux * F.dropAt; this.cz = s.wait.z - this.uz * F.dropAt;
     this.drum = sim.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(this.cx, s.floorY, this.cz));
-    for (const part of drumParts(R)) sim.world.createCollider(part.setFriction(0.3).setRestitution(0.05), this.drum);
+    for (const part of drumParts(R)) sim.world.createCollider(part.setFriction(grip(0.3)).setRestitution(0.05), this.drum);
     // The trapdoor is the far half of the floor. It leans a little toward the wall, so a marble on it settles against the wall.
     const half = -Math.atan2(this.uz, this.ux) / 2, a = Math.sin(half), b = Math.cos(half), c = Math.sin(-F.tip / 2), d = Math.cos(-F.tip / 2), mid = 0.28;
     this.door = sim.addFixed(R.ColliderDesc.cuboid(0.3, 0.03, F.wallR + F.wallT).setTranslation(this.cx + this.ux * mid, s.floorY - 0.03 - 0.3 * Math.sin(F.tip), this.cz + this.uz * mid)
-      .setRotation({ x: a * c, y: d * a, z: b * c, w: b * d }).setFriction(0.6).setRestitution(0.05));
+      .setRotation({ x: a * c, y: d * a, z: b * c, w: b * d }).setFriction(grip(0.6)).setRestitution(0.05));
     this.place(true);
   }
 
-  adopt(old: Feeder) { this.phase = this.rest = Math.round(old.phase / Math.PI) * Math.PI; this.place(true); }
+  adopt(old: Feeder) { this.phase = this.rest = Math.round(old.phase / Math.PI) * Math.PI; this.aim = this.base = 0; this.place(true); }
   dispose(sim: Sim) { sim.world.removeRigidBody(this.drum); }
 
   private place(jump: boolean) {
@@ -93,53 +98,74 @@ export class Feeder {
     if (jump) this.drum.setRotation(q, true); else this.drum.setNextKinematicRotation(q);
   }
 
-  /** Works the drum and the trapdoor. Returns the marble over the trapdoor once it is standing still there. */
+  /**
+   * Works the drum and the trapdoor. Returns the marble over the trapdoor once it is standing still there.
+   *
+   * The drum does not stop square. With a crowd pushing from behind, the marbles in front sit side by side,
+   * one each side of the middle, and hold each other out of a slot that points between them. So the feeder
+   * looks where the marble nearest the drum is and stops with the slot pointing at it. The slot over the
+   * trapdoor is then off to one side by the same amount, which is fine: a marble there still settles into
+   * the corner between the slot and the wall, and drops from rest.
+   */
   update(sim: Sim, dt: number): Marble | null {
-    const s = this.s, F = FEED, slow = Math.sqrt(G0 / sim.g), lean = this.phase - this.rest;
-    // Where the middle of the near slot is right now (the drum may be rocking), along and across the heading.
-    const na = -Math.cos(lean) * F.slotAt, nc = -Math.sin(lean) * F.slotAt;
-    let seated = false, queued = false, below = false, far: Marble | null = null, ready: Marble | null = null;
+    const s = this.s, F = FEED, slow = Math.sqrt(G0 / sim.g), lean = this.phase - this.rest, cl = Math.cos(lean), sl = Math.sin(lean);
+    let seated = false, caught = false, below = false, far: Marble | null = null, ready: Marble | null = null, next = NaN, nearest = 1.05;
     for (const m of sim.marbles) {
       const p = m.body.translation(), ex = p.x - this.cx, ez = p.z - this.cz, dy = p.y - s.wait.y;
       const a = ex * this.ux + ez * this.uz, c = -ex * this.uz + ez * this.ux;
       if (Math.abs(c) > 0.9 || a < -1.6 || a > 0.9 || dy > 1.2 || dy < -0.7) continue;
-      if (dy < -0.04) { if (a > -0.1) below = true; continue; }                    // on its way down through the trapdoor
+      if (dy < -0.04) { if (a > -0.1 && dy > -0.52) below = true; continue; }     // on its way down through the trapdoor, not yet clear of it
       m.held = true;                                                             // being handled, not stuck
       const low = dy < 0.14, v = m.body.linvel(), v2 = (v.x * v.x + v.y * v.y + v.z * v.z) / (sim.scale * sim.scale);
-      if (low && v2 < 1 && (a - na) ** 2 + (c - nc) ** 2 < 0.07 * 0.07) seated = true;
-      else if (low && (a - F.slotAt) ** 2 + c * c < 0.1 * 0.1) {
+      if (low && v2 < 1 && (a + cl * F.slotAt) ** 2 + (c + sl * F.slotAt) ** 2 < 0.07 * 0.07) seated = true;
+      else if (low && (a - cl * F.slotAt) ** 2 + (c - sl * F.slotAt) ** 2 < 0.1 * 0.1) {
         far = m;
-        if ((a - F.dropAt) ** 2 + c * c < 0.03 * 0.03 && v2 < 0.0009) ready = m;
-      } else if (a < -0.5 && a > -1.0 && v2 < 0.25) queued = true;                 // up against the drum, going nowhere
+        if ((a - cl * F.dropAt) ** 2 + (c - sl * F.dropAt) ** 2 < 0.04 * 0.04 && v2 < 0.0009) ready = m;
+      } else if (low && Math.abs(c * cl - a * sl) < 0.07 && -(a * cl + c * sl) < F.drumR + 0.05 && -(a * cl + c * sl) > 0) {
+        caught = true;                                                           // in the mouth of the slot, but not all the way in
+      } else if (a < -0.3) {
+        // Waiting on the queue side. The one nearest the drum is next; note which way it lies.
+        const d = Math.hypot(a, c) + Math.max(0, dy - 0.1);                      // one riding high on its neighbors is further from getting in
+        if (d < nearest) { nearest = d; next = Math.max(-Feeder.LEAN, Math.min(Feeder.LEAN, Math.atan2(-c, -a))); }
+      }
     }
     if (this.turning > 0) {
       this.turning = Math.min(1, this.turning + dt / (Feeder.TURN * slow));
-      const u = this.turning, ease = u * u * (3 - 2 * u), to = this.rest + Math.PI;
+      const u = this.turning, ease = u * u * (3 - 2 * u), to = this.rest + Math.PI + this.aim;
       this.phase = this.from + (to - this.from) * ease;
-      if (this.turning >= 1) { this.phase = this.rest = to; this.turning = 0; }
+      if (this.turning >= 1) { this.phase = to; this.rest += Math.PI; this.turning = 0; }
       this.place(false);
       return null;
     }
     if (this.open && !below && !far) { this.open = false; this.door.setEnabled(true); }
-    const busy = this.open || far !== null;                                       // the far slot still has its marble
+    const busy = far !== null || (this.open && below);                            // the far slot's marble is not out of the drum's way yet
     if (seated && !busy) {
-      this.side = Math.abs(lean) > 0.1 ? Math.sign(lean) : 0;
-      this.from = this.phase; this.turning = 1e-6; this.stuck = 0;
+      // Off it goes, stopping with the other slot pointing at whichever marble is next (straight ahead if none is in sight).
+      this.aim = this.base = next === next ? next : 0; this.from = this.phase; this.turning = 1e-6; this.waited = 0;
       sim.emit({ type: 'feed', piece: s.piece });
       return null;
     }
-    // With a crowd pushing from behind, the marbles in front sit side by side, one each side of the slot, and
-    // hold each other out. So if none goes in, point the slot at one side for a while, then the other, then
-    // straight ahead again. (Under a steady crowd they come from alternate sides, so start opposite to last time.)
-    this.stuck = seated || busy ? 0 : queued ? this.stuck + dt : Math.max(0, this.stuck - dt);
-    const first = this.side ? -this.side : 0, tries = first ? [first, -first, 0] : [0, 1, -1];
-    const want = this.stuck > 0 ? Feeder.LEAN * tries[Math.floor(this.stuck / (Feeder.DWELL * slow)) % 3] : 0;
-    if (want !== lean) {
-      const most = (3 * dt) / slow;                                             // never jerk the drum: it may be touching marbles
-      this.phase = this.rest + lean + Math.max(-most, Math.min(most, want - lean));
-      this.place(false);
+    if (!busy && !seated) {
+      if (caught || next === next) {
+        // Follow the next marble as the ones in front shuffle about, but hold still once one is part way in.
+        // If it still does not go in, sweep slowly to and fro across it.
+        this.idle = 0; this.waited += dt;
+        if (!caught && Math.abs(next - this.base) > 0.04) this.base = next;
+        const u = (this.waited / slow - 0.8) / 1.4, sweep = u > 0 ? 0.14 * (4 * Math.abs(u - Math.floor(u + 0.75) + 0.25) - 1) : 0;
+        this.aim = this.base + sweep;
+      } else {
+        // Nothing waiting: a marble arriving on its own comes down the middle.
+        this.waited = 0; this.idle += dt;
+        if (this.idle > 0.4 * slow) this.aim = this.base = 0;
+      }
+      const target = this.rest + this.aim;
+      if (this.phase !== target) {
+        const most = (3 * dt) / slow;                                           // never jerk the drum: it may be touching marbles
+        this.phase += Math.max(-most, Math.min(most, target - this.phase));
+        this.place(false);
+      }
     }
-    return !this.open && lean === 0 ? ready : null;
+    return !this.open && this.phase === this.rest + this.aim ? ready : null;
   }
 
   drop(m: Marble) { this.open = true; this.door.setEnabled(false); m.body.wakeUp(); }
@@ -150,7 +176,7 @@ class Plug {
   open = false;
   private solid: RAPIER_NS.Collider;
   constructor(private s: BowlSpec, sim: Sim) {
-    this.solid = sim.addFixed(sim.RAPIER.ColliderDesc.cylinder(0.04, s.plugR).setTranslation(s.c.x, s.plugY, s.c.z).setFriction(0.6).setRestitution(0.05));
+    this.solid = sim.addFixed(sim.RAPIER.ColliderDesc.cylinder(0.04, s.plugR).setTranslation(s.c.x, s.plugY, s.c.z).setFriction(grip(0.6)).setRestitution(0.05));
   }
   /** Marbles in the bowl, and which of them (if any) has come to rest on the plug. */
   look(sim: Sim) {
@@ -241,7 +267,7 @@ export class Drums implements Machine {
     // Let the next one go only once it has stood still for a moment, and the one before has had time to get clear.
     const m = this.feed.update(sim, dt);
     this.settled = m ? this.settled + dt : 0;
-    if (m && this.settled > 0.1 * slow && this.sinceDrop > 0.8 * slow) { this.feed.drop(m); this.settled = 0; this.sinceDrop = 0; }
+    if (m && this.settled > 0.08 * slow && this.sinceDrop > 0.7 * slow) { this.feed.drop(m); this.settled = 0; this.sinceDrop = 0; }
     // Hear the hits: a marble over a pad whose fall has just turned into a rise.
     const first = s.pads[0], last = s.pads[s.pads.length - 1], hx = Math.cos(s.yaw), hz = Math.sin(s.yaw);
     const reach = (last.x - first.x) * hx + (last.z - first.z) * hz + 1.2;
@@ -286,7 +312,7 @@ export class Wheel implements Machine {
     for (let k = 0; k < s.seats; k++) {
       const body = sim.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased());
       const part = (hx: number, hy: number, hz: number, x: number, y: number, z: number) =>
-        sim.world.createCollider(R.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setFriction(0.7).setRestitution(0.05), body);
+        sim.world.createCollider(R.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setFriction(grip(0.7)).setRestitution(0.05), body);
       const wy = B.wall / 2 - B.floor;                              // walls run from the floor up
       part(B.halfLen + 0.05, 0.03, B.halfWide + 0.05, 0, -B.floor - 0.03, 0);            // floor
       part(0.03, B.wall / 2, B.halfWide + 0.05, B.halfLen + 0.03, wy, 0);                // front and back

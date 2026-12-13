@@ -47,7 +47,7 @@ A track piece is a centerline drawn with a small turtle (`src/core/pieces.ts`). 
 | Drum set | A feeder drops marbles one at a time onto the first drum, and they bounce down six pads into a tray. The bounces are real. They land where they do because every marble starts the same way: from a standstill, in the same spot. | Uses 3.6 |
 | Ferris wheel | A feeder holds a marble over the buckets' path and opens its trapdoor when a bucket is coming. Buckets hang level, tip over sideways at the top, and pour into a tray. Plays a fairground tune while it has riders. | Gains 4.5 |
 
-**The feeder** is how the drum set and the Ferris wheel take marbles one at a time. The track ends at an upright drum with two marble-sized slots. The marble at the front rolls into the slot facing it, the drum makes a half turn and carries it round to a trapdoor, and it settles there against the wall. Marbles queueing behind push and pile up as they like; the drum turns past them. When a crowd is pushing, the marbles in front sit side by side and hold each other out of the slot, so a drum that gets no marble points its slot at one side, then the other.
+**The feeder** is how the drum set and the Ferris wheel take marbles one at a time. The track ends at an upright drum with two marble-sized slots. The marble at the front rolls into the slot facing it, the drum makes a half turn and carries it round to a trapdoor, and it settles there in the corner between the slot and the wall. Marbles queueing behind push and pile up as they like; the drum turns past them. When a crowd is pushing, the marbles in front sit side by side and hold each other out of a slot that points between them, so the feeder looks where the nearest marble is and stops with the slot pointing at it. Through a burst of marbles it passes one about every 1.5 seconds on Earth.
 
 The drum pads sit where the engine actually lands a marble. `test/drums.test.ts` checks that and fails if the engine or the tuning moves; `VITE_CALIBRATE=1 npx vitest run test/drums.test.ts` prints fresh numbers for `DRUM_PADS`.
 
@@ -67,6 +67,7 @@ The drum pads sit where the engine actually lands a marble. `test/drums.test.ts`
 ## Notes on the physics
 
 - Marbles are Rapier rigid bodies rolling on a triangle-mesh collider built from the same sweep as the visible track.
+- Marbles grip the track (friction 0.6) but slide on each other (0.09), as glass does. With grippy marbles, a queue wedges itself solid across the track and stays put even when the way ahead clears.
 - Marble drag scales with the square root of gravity, so a run plays out identically on every world, only faster or slower. The air lift is the exception: its blower has a fixed strength, so marbles rise fastest on the Moon and slowest on Jupiter.
 - A speed forecast along the run (`q = v*v/g`, the same number in every gravity) drives the banking and the "too slow" rule. Its loss terms are fitted to the engine, and `test/model.test.ts` fails if forecast and engine drift apart.
 - A tight loop built from flat facets and fixed time steps loses far more speed in the engine than a real one would. Marbles inside a loop are topped back up to plain rolling, with a floor that always clears the top. This is a correction for the engine, not extra physics.
@@ -75,6 +76,6 @@ The drum pads sit where the engine actually lands a marble. `test/drums.test.ts`
 
 - Only the last piece can be removed (Delete). No swapping or inserting in the middle yet.
 - Sound and music were written without being heard; the mix and the tune need a listen on a real device.
-- Feeders take one marble at a time (about one every two seconds on Earth), so a burst of marbles queues behind them. A long queue backs up along the track, and marbles arriving fast into the back of it can be knocked off open track. A queue that backs up into a loop falls out of the loop.
+- Feeders take one marble at a time (about one every 1.5 seconds on Earth; the Ferris wheel one per bucket, about every 2), so a burst of marbles queues behind them. A long queue backs up along the track, and marbles arriving fast into the back of it can be knocked off open track. A queue that backs up into a loop falls out of the loop.
 - The Ferris wheel and the feeders are motor-driven, and their motors run faster on heavier worlds, so each run plays out the same way on every world, only faster or slower.
 - Saves live in `localStorage` on the device only.
