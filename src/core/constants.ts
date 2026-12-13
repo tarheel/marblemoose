@@ -36,3 +36,6 @@ export const WORLDS = {
   jupiter: { g: 24.79, label: 'Jupiter', shown: 25 },
 } as const;
 export type WorldName = keyof typeof WORLDS;
+
+/** Colors a piece can be painted. With no paint chosen, pieces cycle through these in order. */
+export const PAINTS = [0xffd23f, 0xff4f9a, 0x2ec4ff, 0xfdfdfd, 0x9a6bff, 0xff8a1f, 0x3ddc84, 0xff4a3d];

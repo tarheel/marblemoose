@@ -1,7 +1,8 @@
 import type { WorldName } from './core/constants';
 
 /** What gets stored. `v` lets a later version (or a server) read old saves and convert them. */
-export interface SavedRun { ids: string[]; world: WorldName; count: number }
+/** `colors` runs alongside `ids`: a paint color per piece, or null for the automatic rainbow. Older saves have none. */
+export interface SavedRun { ids: string[]; colors?: (number | null)[]; world: WorldName; count: number }
 export interface Slot extends SavedRun { name: string; savedAt: number }
 interface Store { v: 2; current: SavedRun | null; slots: Slot[]; next: number }
 
@@ -23,7 +24,7 @@ export const listSlots = () => read().slots;
 export function addSlot(run: SavedRun): Slot | null {
   const s = read();
   if (s.slots.length >= MAX_SLOTS) return null;
-  const slot: Slot = { ...run, ids: [...run.ids], name: 'Run ' + s.next, savedAt: Date.now() };
+  const slot: Slot = { ...run, ids: [...run.ids], colors: [...(run.colors ?? [])], name: 'Run ' + s.next, savedAt: Date.now() };
   s.next++; s.slots.push(slot); write(s);
   return slot;
 }

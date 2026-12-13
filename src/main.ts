@@ -4,7 +4,7 @@ import './style.css';
 import { Run, DEMO_RUN, WHY } from './core/run';
 import { Sim, Marble, STEP } from './core/sim';
 import { PIECES, pieceGeom } from './core/pieces';
-import { WORLDS, WorldName, G0 } from './core/constants';
+import { WORLDS, WorldName, G0, PAINTS } from './core/constants';
 import { View } from './view';
 import { blocked, pickVantage, eyeAt } from './core/vantage';
 import { loadCurrent, saveCurrent, listSlots, addSlot, removeSlot } from './save';
@@ -33,7 +33,8 @@ async function boot() {
   const canvas = $<HTMLCanvasElement>('scene');
   const view = new View(canvas), sim = new Sim(RAPIER);
   const saved = loadCurrent();
-  let run = new Run(saved?.ids?.length ? saved.ids : DEMO_RUN);
+  let run = new Run(saved?.ids?.length ? saved.ids : DEMO_RUN, undefined, saved?.colors);
+  let paint: number | null = null;       // the chosen paint pot; null is the rainbow
   let world: WorldName = saved && WORLDS[saved.world] ? saved.world : 'earth';
   let count = Math.min(10, Math.max(1, saved?.count || 5));
   let total = 0, clock = 0, lastQueued = -1e9, follow = true, touched = !!saved;
@@ -47,7 +48,7 @@ async function boot() {
     clearTimeout(hintTimer);
     if (hold) hintTimer = window.setTimeout(() => { hint.hidden = true; }, hold);
   }
-  const persist = () => saveCurrent({ ids: run.ids, world, count });
+  const persist = () => saveCurrent({ ids: run.ids, colors: run.colors, world, count });
 
   /* The piece strip */
   const palette = $('palette'), cards = new Map<string, HTMLButtonElement>();
@@ -57,7 +58,7 @@ async function boot() {
     b.className = 'piece'; b.type = 'button';
     b.innerHTML = `${icon(p.id)}<span>${p.name}</span>`;
     b.addEventListener('click', () => {
-      const v = run.append(p.id);
+      const v = run.append(p.id, paint);
       if (!v.ok) {
         say(WHY[v.why]);
         b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake');
@@ -97,9 +98,9 @@ async function boot() {
     for (const [, l] of looks) view.removeMarble(l.mesh);
     looks.clear(); sim.clearMarbles(); queue.length = 0; total = 0;
   }
-  function load(ids: string[], w: WorldName, n: number) {
+  function load(ids: string[], w: WorldName, n: number, colors: (number | null)[] = []) {
     dropAllMarbles();
-    run = new Run(ids);
+    run = new Run(ids, undefined, colors);
     setWorld(WORLDS[w] ? w : 'earth'); setCount(n);
     rebuilt(false);
     view.frame(run);
@@ -138,6 +139,24 @@ async function boot() {
     total += n;
   });
 
+  /* Paint pots: the chosen color goes on new pieces, and on any piece that is tapped. */
+  const pots = $('paints');
+  const hex = (c: number) => '#' + c.toString(16).padStart(6, '0');
+  const NAMES = ['Yellow', 'Pink', 'Blue', 'White', 'Purple', 'Orange', 'Green', 'Red'];
+  function addPot(color: number | null, label: string) {
+    const b = document.createElement('button');
+    b.className = 'pot' + (color === null ? ' rainbow' : ''); b.type = 'button';
+    b.setAttribute('aria-label', label); b.setAttribute('aria-pressed', String(color === paint));
+    if (color !== null) b.style.background = hex(color);
+    b.addEventListener('click', () => {
+      paint = color;
+      pots.querySelectorAll('.pot').forEach(o => o.setAttribute('aria-pressed', String(o === b)));
+    });
+    pots.appendChild(b);
+  }
+  addPot(null, 'Rainbow');
+  PAINTS.forEach((c, i) => addPot(c, NAMES[i]));
+
   /* Saved runs */
   const sheet = $('saves'), slotList = $('slots');
   function drawSlots() {
@@ -151,7 +170,7 @@ async function boot() {
       const small = document.createElement('small'); small.textContent = `${s.ids.length - 1} pieces, ${WORLDS[s.world]?.label ?? 'Earth'}`;
       name.appendChild(small);
       const open = document.createElement('button'); open.className = 'toy'; open.textContent = 'Open';
-      open.addEventListener('click', () => { touched = true; load(s.ids, s.world, s.count); sheet.hidden = true; });
+      open.addEventListener('click', () => { touched = true; load(s.ids, s.world, s.count, s.colors); sheet.hidden = true; });
       const del = document.createElement('button'); del.className = 'toy'; del.textContent = 'Delete';
       del.addEventListener('click', () => { removeSlot(s.savedAt); drawSlots(); });
       li.append(name, open, del); slotList.appendChild(li);
@@ -161,12 +180,13 @@ async function boot() {
   $('saves-close').addEventListener('click', () => { sheet.hidden = true; });
   sheet.addEventListener('click', e => { if (e.target === sheet) sheet.hidden = true; });
   $('save-now').addEventListener('click', () => {
-    if (!addSlot({ ids: run.ids, world, count })) say('No more room. Delete one first.');
+    if (!addSlot({ ids: run.ids, colors: run.colors, world, count })) say('No more room. Delete one first.');
     drawSlots();
   });
 
   /* Camera: one finger turns it; two fingers pinch, twist and slide. */
   const touches = new Map<number, { x: number; y: number }>();
+  let tap: { x: number; y: number; t: number; moved: number } | null = null;
   let g0: { cx: number; cy: number; dist: number; ang: number } | null = null;
   const gesture = () => {
     const [a, b] = [...touches.values()];
@@ -175,12 +195,14 @@ async function boot() {
   canvas.addEventListener('pointerdown', e => {
     try { canvas.setPointerCapture(e.pointerId); } catch { /* fine without capture */ }
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    tap = touches.size === 1 ? { x: e.clientX, y: e.clientY, t: performance.now(), moved: 0 } : null;
     g0 = touches.size === 2 ? gesture() : null;
     e.preventDefault();
   });
   canvas.addEventListener('pointermove', e => {
     const p = touches.get(e.pointerId); if (!p) return;
     const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+    if (tap) tap.moved += Math.abs(dx) + Math.abs(dy);
     if (touches.size === 1) view.orbit(dx, dy);
     else if (touches.size === 2) {
       const g1 = gesture();
@@ -194,6 +216,14 @@ async function boot() {
     }
   });
   const lift = (e: PointerEvent) => { touches.delete(e.pointerId); g0 = null; };
+  canvas.addEventListener('pointerup', e => {
+    // A quick touch that did not drag paints the piece under it.
+    if (tap && tap.moved < 10 && performance.now() - tap.t < 450) {
+      const ix = view.pick(e.clientX, e.clientY);
+      if (ix >= 0 && run.paint(ix, paint)) { touched = true; view.setRun(run); persist(); }
+    }
+    tap = null;
+  });
   canvas.addEventListener('pointerup', lift);
   canvas.addEventListener('pointercancel', lift);
   canvas.addEventListener('wheel', e => { view.zoom(Math.exp(e.deltaY * 0.001)); e.preventDefault(); }, { passive: false });
@@ -252,7 +282,7 @@ async function boot() {
     requestAnimationFrame(frame);
   }
 
-  load(run.ids, world, count);
+  load(run.ids, world, count, run.colors);
   if (!touched) say('Press GO. Press Clear to build your own.', 0);
   else if (run.ids.length < 2) say('Add a piece.', 0);
   requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });

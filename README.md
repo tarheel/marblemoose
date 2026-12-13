@@ -28,6 +28,10 @@ Two promises, kept by different parts of the code:
 | Room: a piece may not pass through anything already built; crossing over needs 1.5 of clearance | no room | Turn, or build elsewhere |
 | A finish tub ends the run, and it needs about 2.2 of height under it | done / too low | Undo, or lift first |
 
+## Paint
+
+Pick a paint pot on the left, then add a piece or tap any piece already built. The rainbow pot puts a piece back on the automatic color cycle. Colors are saved with the run.
+
 ## Pieces
 
 Start (always first), Straight, Long, Left, Right, U-turn left/right, Slide left/right, Spiral left/right, Chute, Bumps, Air lift, Finish.

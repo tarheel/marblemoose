@@ -1,6 +1,6 @@
 import { PieceGeom, pieceGeom, pieceDef, MeshData, Blob, FinishZone } from './pieces';
 import { PathData, Swept, sweep } from './sweep';
-import { R, WALL, START_HEIGHT, GROUND_CLEAR, MAX_HEIGHT } from './constants';
+import { R, WALL, START_HEIGHT, GROUND_CLEAR, MAX_HEIGHT, PAINTS } from './constants';
 
 export interface Pose { x: number; y: number; z: number; yaw: number }
 export interface Placement { geom: PieceGeom; at: Pose; from: number; to: number }
@@ -28,6 +28,8 @@ function place(p: { x: number; y: number; z: number }, at: Pose) {
 /** An ordered chain of pieces. Each new piece snaps onto the end of the last one. */
 export class Run {
   ids: string[] = [];
+  /** The paint on each piece, or null for the automatic rainbow. Same order as `ids`. */
+  colors: (number | null)[] = [];
   placements: Placement[] = [];
   private pts: number[] = [];
   private tube: number[] = [];
@@ -37,9 +39,9 @@ export class Run {
   private sweptCache: Swept | null = null;
   startHeight: number;
 
-  constructor(ids: string[] = ['start'], startHeight = START_HEIGHT) {
+  constructor(ids: string[] = ['start'], startHeight = START_HEIGHT, colors: (number | null)[] = []) {
     this.startHeight = startHeight;
-    for (const id of ids) if (!this.append(id).ok) break;
+    for (let i = 0; i < ids.length; i++) if (!this.append(ids[i], colors[i] ?? null).ok) break;
     if (!this.ids.length) this.append('start');
   }
 
@@ -86,7 +88,15 @@ export class Run {
     return { ok: true };
   }
 
-  append(id: string): Verdict {
+  /** The color piece `ix` is drawn in. */
+  colorOf(ix: number): number { return this.colors[ix] ?? PAINTS[ix % PAINTS.length]; }
+  paint(ix: number, color: number | null): boolean {
+    if (ix < 0 || ix >= this.ids.length || this.colors[ix] === color) return false;
+    this.colors[ix] = color;
+    return true;
+  }
+
+  append(id: string, color: number | null = null): Verdict {
     const v = this.check(id);
     if (!v.ok) return v;
     const geom = pieceGeom(id), at = this.end, ix = this.placements.length, from = this.pts.length / 3;
@@ -97,7 +107,7 @@ export class Run {
     });
     for (const b of geom.blobs) this.blobs.push({ ...place(b, at), r: b.r, piece: ix });
     this.placements.push({ geom, at, from, to: this.pts.length / 3 - 1 });
-    this.ids.push(id);
+    this.ids.push(id); this.colors.push(typeof color === 'number' ? color : null);
     this.sweptCache = null;
     return v;
   }
@@ -106,7 +116,7 @@ export class Run {
   undo(): boolean {
     if (this.placements.length <= 1) return false;
     const last = this.placements.pop()!, ix = this.placements.length;
-    this.ids.pop();
+    this.ids.pop(); this.colors.pop();
     this.pts.length = last.from * 3; this.tube.length = last.from; this.flow.length = last.from; this.pieceIx.length = last.from;
     this.blobs = this.blobs.filter(b => b.piece !== ix);
     this.sweptCache = null;
@@ -119,13 +129,13 @@ export class Run {
   get swept(): Swept { return (this.sweptCache ??= sweep(this.path)); }
 
   /** Solid extras (the finish tub) in world coordinates. */
-  get extras(): MeshData[] {
-    const out: MeshData[] = [];
-    for (const p of this.placements) for (const m of p.geom.extras) {
+  get extras(): (MeshData & { piece: number })[] {
+    const out: (MeshData & { piece: number })[] = [];
+    this.placements.forEach((p, piece) => { for (const m of p.geom.extras) {
       const verts: number[] = [];
       for (let i = 0; i < m.verts.length; i += 3) { const w = place({ x: m.verts[i], y: m.verts[i + 1], z: m.verts[i + 2] }, p.at); verts.push(w.x, w.y, w.z); }
-      out.push({ verts, idx: m.idx, color: m.color });
-    }
+      out.push({ verts, idx: m.idx, color: m.color, piece });
+    } });
     return out;
   }
 

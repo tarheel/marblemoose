@@ -54,3 +54,17 @@ test('rebuilding from saved ids gives the same run', () => {
 test('the demo run obeys the rules', () => {
   expect(new Run(DEMO_RUN).ids).toEqual(DEMO_RUN);
 });
+
+test('each piece keeps its own paint, through undo and a rebuild', () => {
+  const run = new Run(['start', 'straight'], undefined, [null, 0xff0000]);
+  run.append('curve-l', 0x00ff00);
+  expect(run.colors).toEqual([null, 0xff0000, 0x00ff00]);
+  expect(run.colorOf(1)).toBe(0xff0000);
+  expect(run.colorOf(0)).not.toBe(run.colorOf(3));        // unpainted pieces cycle through the rainbow
+  expect(run.paint(0, 0x0000ff)).toBe(true);
+  expect(run.paint(0, 0x0000ff)).toBe(false);             // already that color
+  expect(run.paint(9, 0x0000ff)).toBe(false);             // no such piece
+  run.undo();
+  expect(run.colors).toEqual([0x0000ff, 0xff0000]);
+  expect(new Run(run.ids, undefined, run.colors).colors).toEqual(run.colors);
+});

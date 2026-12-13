@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Run } from './core/run';
-import { troughMesh, coverMesh } from './core/sweep';
+import { troughMesh, coverMesh, Swept } from './core/sweep';
 import { R, WALL, MR, WorldName } from './core/constants';
 import type { Angles } from './core/vantage';
 
@@ -9,7 +9,6 @@ const LOOK: Record<WorldName, { sky: number; ground: number; hemi: number; bounc
   moon: { sky: 0x0a0d1c, ground: 0x9097a6, hemi: 0xd5dcff, bounce: 0x555b6a },
   jupiter: { sky: 0xe6c49c, ground: 0xb9674b, hemi: 0xffe9cf, bounce: 0xb9774a },
 };
-const TRACK_COLORS = [0xffd23f, 0xff4f9a, 0x2ec4ff, 0xfdfdfd, 0x9a6bff, 0xff8a1f, 0x3ddc84];
 const MARBLE_COLORS = [0xff3b30, 0x1e90ff, 0xffe14d, 0x2fd36b, 0xff7ad9, 0xffffff, 0x7a4dff, 0xff9f1a];
 const INK = 0x1b2238;
 const TROUGH_OPACITY = 0.4;
@@ -34,8 +33,10 @@ export class View {
   private marbleMats: THREE.MeshStandardMaterial[];
   private time = 0;
   /** See-through parts and where each one is, for drawing them far to near. */
-  private glass: { mesh: THREE.Mesh; at: THREE.Vector3 }[] = [];
+  private glass: { mesh: THREE.Mesh; at: THREE.Vector3; piece: number }[] = [];
   private cover: THREE.Mesh | null = null;
+  private sw: Swept | null = null;
+  private ray = new THREE.Raycaster();
   /** Angles the camera is easing toward, when it is moving itself to a clearer view. */
   goal: Angles | null = null;
 
@@ -108,13 +109,14 @@ export class View {
       (Array.isArray(m.material) ? m.material : [m.material]).forEach(mat => mat?.dispose());
     }
     const sw = run.swept;
+    this.sw = sw;
 
     // The trough is see-through so marbles show inside it. Blending only looks right when the far
     // parts are drawn first, so each piece gets its own mesh and they are ordered every frame.
     this.glass = []; this.cover = null;
     const t = troughMesh(sw), colors = new Float32Array(t.positions.length), col = new THREE.Color();
     for (let i = 0; i < t.pieceOf.length; i++) {
-      col.setHex(TRACK_COLORS[t.pieceOf[i] % TRACK_COLORS.length]);
+      col.setHex(run.colorOf(t.pieceOf[i]));
       colors[3 * i] = col.r; colors[3 * i + 1] = col.g; colors[3 * i + 2] = col.b;
     }
     const whole = new THREE.BufferGeometry();
@@ -132,7 +134,7 @@ export class View {
       mesh.castShadow = true;
       this.track.add(mesh);
       const mid = 3 * Math.floor((p.from + p.to) / 2);
-      this.glass.push({ mesh, at: new THREE.Vector3(sw.P[mid], sw.P[mid + 1], sw.P[mid + 2]) });
+      this.glass.push({ mesh, at: new THREE.Vector3(sw.P[mid], sw.P[mid + 1], sw.P[mid + 2]), piece: ix });
     });
 
     const cv = coverMesh(sw);
@@ -148,15 +150,15 @@ export class View {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(e.verts, 3));
       g.setIndex(e.idx); g.computeVertexNormals();
-      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: e.color, roughness: 0.5, side: THREE.DoubleSide, transparent: true, opacity: 0.55, depthWrite: false }));
+      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: run.colors[e.piece] ?? e.color, roughness: 0.5, side: THREE.DoubleSide, transparent: true, opacity: 0.55, depthWrite: false }));
       m.castShadow = true;
       this.track.add(m);
       g.computeBoundingSphere();
-      this.glass.push({ mesh: m, at: g.boundingSphere!.center.clone() });
+      this.glass.push({ mesh: m, at: g.boundingSphere!.center.clone(), piece: e.piece });
     }
 
     // Support posts under the open track, skipping any that would spear something lower down.
-    const dummy = new THREE.Object3D(), posts: THREE.Matrix4[] = [], rings: THREE.Matrix4[] = [];
+    const dummy = new THREE.Object3D(), posts: THREE.Matrix4[] = [], rings: THREE.Matrix4[] = [], ringPiece: number[] = [];
     const zAxis = new THREE.Vector3(0, 0, 1), dir = new THREE.Vector3();
     for (let i = 4; i < sw.n; i++) {
       const c = 3 * i;
@@ -164,7 +166,7 @@ export class View {
         if (i % 4 === 0) {
           dummy.position.set(sw.P[c], sw.P[c + 1], sw.P[c + 2]);
           dummy.quaternion.setFromUnitVectors(zAxis, dir.set(sw.T[c], sw.T[c + 1], sw.T[c + 2]));
-          dummy.scale.set(1, 1, 1); dummy.updateMatrix(); rings.push(dummy.matrix.clone());
+          dummy.scale.set(1, 1, 1); dummy.updateMatrix(); rings.push(dummy.matrix.clone()); ringPiece.push(sw.piece[i]);
         }
         continue;
       }
@@ -174,14 +176,14 @@ export class View {
       dummy.position.set(sw.P[c], h / 2, sw.P[c + 2]); dummy.quaternion.identity(); dummy.scale.set(1, h, 1); dummy.updateMatrix();
       posts.push(dummy.matrix.clone());
     }
-    const instanced = (geo: THREE.BufferGeometry, mat: THREE.Material, list: THREE.Matrix4[]) => {
+    const instanced = (geo: THREE.BufferGeometry, mat: THREE.Material, list: THREE.Matrix4[], tint?: (i: number) => number) => {
       if (!list.length) return;
       const im = new THREE.InstancedMesh(geo, mat, list.length);
-      list.forEach((m, i) => im.setMatrixAt(i, m));
+      list.forEach((m, i) => { im.setMatrixAt(i, m); if (tint) im.setColorAt(i, col.setHex(tint(i))); });
       im.castShadow = true; this.track.add(im);
     };
     instanced(new THREE.CylinderGeometry(0.06, 0.06, 1, 8), new THREE.MeshStandardMaterial({ color: 0xf4f1e8, roughness: 0.6 }), posts);
-    instanced(new THREE.TorusGeometry(R + WALL + 0.02, 0.05, 8, 28), new THREE.MeshStandardMaterial({ color: 0x2ec4ff, roughness: 0.4 }), rings);
+    instanced(new THREE.TorusGeometry(R + WALL + 0.02, 0.05, 8, 28), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 }), rings, i => run.colors[ringPiece[i]] ?? 0x2ec4ff);
 
     // A cap closing the top end of the track.
     const cap = new THREE.Mesh(new THREE.SphereGeometry(R + WALL + 0.02, 20, 14), new THREE.MeshStandardMaterial({ color: INK, roughness: 0.5 }));
@@ -193,6 +195,23 @@ export class View {
     this.marker.visible = !run.ended;
     this.marker.position.set(e.x + Math.cos(e.yaw) * 0.7, e.y, e.z + Math.sin(e.yaw) * 0.7);
     this.marker.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(Math.cos(e.yaw), -0.15, Math.sin(e.yaw)).normalize());
+  }
+
+  /** Which piece is under this point on the screen? -1 if none. */
+  pick(clientX: number, clientY: number): number {
+    const r = this.canvas.getBoundingClientRect();
+    this.ray.setFromCamera(new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1), this.camera);
+    const hit = this.ray.intersectObjects(this.glass.map(g => g.mesh), false)[0];
+    const lid = this.cover ? this.ray.intersectObject(this.cover, false)[0] : undefined;
+    if (hit && (!lid || hit.distance <= lid.distance)) return this.glass.find(g => g.mesh === hit.object)?.piece ?? -1;
+    if (!lid || !this.sw) return -1;
+    // A clear tube or cover: find the nearest point of the run and take its piece.
+    let best = -1, bd = Infinity;
+    for (let i = 0; i < this.sw.n; i++) {
+      const d = lid.point.distanceToSquared(new THREE.Vector3(this.sw.P[3 * i], this.sw.P[3 * i + 1], this.sw.P[3 * i + 2]));
+      if (d < bd) { bd = d; best = i; }
+    }
+    return best < 0 ? -1 : this.sw.piece[best];
   }
 
   addMarble(): THREE.Mesh {
