@@ -1,4 +1,4 @@
-import { PieceGeom, pieceGeom, pieceDef, MeshData, Blob, FinishZone } from './pieces';
+import { PieceGeom, pieceGeom, pieceDef, MeshData, Blob, FinishZone, MachineSpec, Vec } from './pieces';
 import { PathData, Swept, sweep } from './sweep';
 import { R, WALL, START_HEIGHT, GROUND_CLEAR, MAX_HEIGHT, PAINTS } from './constants';
 
@@ -14,6 +14,9 @@ export const WHY: Record<string, string> = {
   slow: 'Too slow. Add a chute first.',
   unknown: 'That piece is missing.',
 };
+
+/** A mechanism placed in the world: its spec in world coordinates, the piece it belongs to, and the way that piece faces. */
+export type PlacedMachine = MachineSpec & { piece: number; yaw: number };
 
 /** The run a first-time player sees: one of most things, already finished, so GO does something. */
 export const DEMO_RUN = ['start', 'curve-l', 'chute', 'uturn-r', 'lift', 'spiral-l', 'straight', 'finish'];
@@ -146,6 +149,20 @@ export class Run {
       for (let i = 0; i < m.verts.length; i += 3) { const w = place({ x: m.verts[i], y: m.verts[i + 1], z: m.verts[i + 2] }, p.at); verts.push(w.x, w.y, w.z); }
       out.push({ verts, idx: m.idx, color: m.color, piece });
     } });
+    return out;
+  }
+
+  /** Every mechanism in the run, moved into world coordinates. */
+  get machines(): PlacedMachine[] {
+    const out: PlacedMachine[] = [];
+    this.placements.forEach((p, piece) => {
+      const m = p.geom.machine;
+      if (!m) return;
+      const w = (v: Vec) => place(v, p.at), ix = p.from + m.out - (piece > 0 ? 1 : 0), base = { piece, yaw: p.at.yaw, out: ix };
+      if (m.kind === 'toilet') out.push({ ...m, ...base, c: w(m.c), plugY: p.at.y + m.plugY });
+      else if (m.kind === 'drums') out.push({ ...m, ...base, lip: w(m.lip), land: w(m.land), pads: m.pads.map(q => ({ ...w(q), r: q.r })) });
+      else out.push({ ...m, ...base, c: w(m.c), dock: w(m.dock), land: w(m.land) });
+    });
     return out;
   }
 

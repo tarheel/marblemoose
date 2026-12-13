@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { play } from './helpers';
+import { play, clean, CLEAN } from './helpers';
 import { PIECES } from '../src/core/pieces';
 import { Run } from '../src/core/run';
 import { WORLDS } from '../src/core/constants';
@@ -14,18 +14,25 @@ describe('every piece carries marbles to the finish', () => {
     'after a fast chute': ['chute', 'chute'],
     'after a lift': ['straight', 'lift'],
     'after a spiral': ['spiral-r'],
+    'after a Ferris wheel': ['straight', 'wheel'],
+    'after a toilet': ['toilet'],
+    'after a drum set': ['drums'],
   };
   for (const id of middle) for (const [label, before] of Object.entries(lead)) {
     test(`${id} ${label}`, async () => {
-      const ids = ['start', ...before, id, 'straight', 'finish'], probe = new Run(ids, 20);
+      // If the rules say there is no room right after the lead-in, put a straight in between.
+      let ids = ['start', ...before, id, 'straight', 'finish'], probe = new Run(ids, 22);
+      if (probe.ids.length !== ids.length && (probe.check(ids[probe.ids.length]) as { why?: string }).why === 'blocked') {
+        ids = ['start', ...before, 'long', id, 'long', 'finish']; probe = new Run(ids, 22);
+      }
       if (probe.ids.length !== ids.length) {
-        // The rules refuse this combination (a loop without enough speed). Nothing to certify.
+        // The rules refuse this combination outright (a loop without enough speed). Nothing to certify.
         expect(probe.check(ids[probe.ids.length])).toEqual({ ok: false, why: 'slow' });
         return;
       }
       for (const g of gravities) {
-        const out = await play(ids, g);
-        expect(out, `${id} ${label} at g=${g}`).toMatchObject({ home: out.of, bad: false, strays: 0 });
+        const out = await play(ids, g, 6, 22);
+        expect(clean(out), `${id} ${label} at g=${g}: ${JSON.stringify(out)}`).toEqual(CLEAN(out.of));
       }
     });
   }
@@ -49,13 +56,13 @@ function randomRun(seed: number, length: number): string[] {
 }
 
 describe('random valid runs', () => {
-  for (let seed = 1; seed <= 24; seed++) {
+  for (let seed = 1; seed <= 30; seed++) {
     test(`run ${seed}`, async () => {
       const ids = randomRun(seed * 7919, 6 + (seed % 9));
       expect(ids[ids.length - 1], ids.join(' ')).toBe('finish');
       for (const g of gravities) {
-        const out = await play(ids, g, 4, 10);
-        expect(out, `${ids.join(' ')} at g=${g}`).toMatchObject({ home: out.of, bad: false, strays: 0 });
+        const out = await play(ids, g, 6, 10);      // six, so a toilet (which flushes in threes) empties
+        expect(clean(out), `${ids.join(' ')} at g=${g}: ${JSON.stringify(out)}`).toEqual(CLEAN(out.of));
       }
     });
   }

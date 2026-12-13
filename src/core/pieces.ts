@@ -3,6 +3,16 @@ import { STD_SLOPE, R, WALL, LIFT_RISE, FLOW_RISE, FLOW_SETTLE, FLOW_NONE } from
 import { sweep } from './sweep';
 
 export interface MeshData { verts: number[]; idx: number[]; color: number }
+export interface Vec { x: number; y: number; z: number }
+
+/**
+ * The moving part of a mechanism piece, in the piece's own coordinates.
+ * `out` is the sample where the track picks up again after the mechanism.
+ */
+export type MachineSpec =
+  | { kind: 'toilet'; c: Vec; rimR: number; plugY: number; need: number; out: number }
+  | { kind: 'drums'; lip: Vec; pads: (Vec & { r: number })[]; land: Vec; out: number }
+  | { kind: 'wheel'; c: Vec; radius: number; seats: number; dock: Vec; land: Vec; out: number };
 export interface Blob { x: number; y: number; z: number; r: number }
 export interface FinishZone { x: number; y: number; z: number; r: number; rim: number }
 
@@ -14,6 +24,9 @@ export interface PieceDef {
   ds?: number;
   /** Which way to draw the palette icon: looking down, or from the side. */
   icon: 'top' | 'side';
+  /** A hand-drawn icon, for pieces whose centerline says little about them. */
+  glyph?: string;
+  machine?: MachineSpec['kind'];
   draw(t: Turtle): void;
 }
 
@@ -26,6 +39,7 @@ export interface PieceGeom {
   /** Extra space the piece takes up, for the no-overlap rule. */
   blobs: Blob[];
   finish?: FinishZone;
+  machine?: MachineSpec;
   /** Lowest point of the piece below its entry. */
   lowest: number;
   /** The least v*v/g a marble must arrive with for the piece to work. 0 if any speed will do. */
@@ -55,6 +69,37 @@ function tub(cx: number, rim: number, radius: number, depth: number): MeshData {
 }
 
 const TUB_R = 2.0, TUB_DEPTH = 1.2;
+
+/** Spins a profile of [radius, height] points round a vertical axis. `skip` leaves holes. */
+function revolve(profile: [number, number][], cx: number, cz: number, color: number, skip?: (angle: number, row: number) => boolean): MeshData {
+  const SEG = 32, verts: number[] = [], idx: number[] = [], rows = profile.length;
+  for (let k = 0; k < SEG; k++) {
+    const a = (k / SEG) * Math.PI * 2;
+    for (const [r, y] of profile) verts.push(cx + Math.cos(a) * r, y, cz + Math.sin(a) * r);
+  }
+  const at = (k: number, r: number) => (k % SEG) * rows + r;
+  for (let k = 0; k < SEG; k++) for (let r = 0; r < rows - 1; r++) {
+    if (skip && skip(((k + 0.5) / SEG) * Math.PI * 2, r)) continue;
+    idx.push(at(k, r), at(k + 1, r), at(k, r + 1), at(k + 1, r), at(k + 1, r + 1), at(k, r + 1));
+  }
+  return { verts, idx, color };
+}
+
+function box(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, color: number): MeshData {
+  const verts = [x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1];
+  const idx = [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 3, 6, 2, 3, 7, 6, 1, 2, 6, 1, 6, 5, 0, 4, 7, 0, 7, 3];
+  return { verts, idx, color };
+}
+
+/* Toilet: marbles pour over the rim into the bowl and sit on a plug until there are enough to flush. */
+const BOWL_R = 1.3, BOWL_DEEP = 0.9, THROAT = 0.5, TOILET_DROP = R + WALL + 0.05 + BOWL_DEEP + THROAT + 0.1;
+export const TOILET_NEED = 3;
+/* Drum set: marbles bounce from drum to drum, then into the track again. Pads are placed relative to the lip they leave from. */
+const DRUM_PADS = [{ x: 1.6, y: -1.2, z: 0, r: 0.75 }, { x: 3.5, y: -1.6, z: 0.9, r: 0.62 }, { x: 5.3, y: -2.0, z: -0.8, r: 0.62 }, { x: 7.1, y: -2.0, z: 0.55, r: 0.7 }];
+const DRUM_REACH = 9.0, DRUM_DROP = 3.0;
+/* Ferris wheel: stands beside the track, picks marbles up at the bottom and sets them down at the top. */
+const WHEEL_R = 3.45, WHEEL_SIDE = 1.25;
+export const WHEEL_SEATS = 8;
 
 /** In along a trough, up a clear tube on a stream of air, over the top, and out along a trough. */
 function liftPath(t: Turtle, h: number) {
@@ -88,6 +133,15 @@ export const PIECES: PieceDef[] = [
       liftPath(probe, 0);
       liftPath(t, LIFT_RISE - probe.y);
     } },
+  { id: 'toilet', name: 'Toilet', icon: 'side', machine: 'toilet',
+    glyph: '<path class="line" d="M12 8h12v20M12 28h26c0 9-6 14-13 14h-3c-5 0-10-5-10-14zM22 42v7h12"/><circle class="dot" cx="31" cy="24" r="4"/>',
+    draw: t => { t.run(1.4).jump(BOWL_R, -TOILET_DROP, 0, 0.3); t.tube = true; t.pitchArc(1.0, -HALF, P_STD).run(0.5); t.tube = false; t.run(1.4); } },
+  { id: 'drums', name: 'Drum set', icon: 'side', machine: 'drums',
+    glyph: '<ellipse class="line" cx="28" cy="24" rx="17" ry="6"/><path class="line" d="M11 24v14c0 5 34 5 34 0V24M43 6l-10 14M13 6l10 14"/><circle class="dot" cx="28" cy="12" r="4"/>',
+    draw: t => { t.run(1.2).jump(DRUM_REACH, -DRUM_DROP, 0, 0.25).run(1.8); } },
+  { id: 'wheel', name: 'Ferris wheel', icon: 'side', machine: 'wheel',
+    glyph: '<circle class="line" cx="28" cy="24" r="17"/><path class="line" d="M28 7v34M11 24h34M16 12l24 24M40 12L16 36M28 24L16 50M28 24l12 26"/><circle class="dot" cx="28" cy="41" r="4"/>',
+    draw: t => { t.run(0.5); t.tube = true; t.run(1.1); t.tube = false; t.jump(0.9, 2 * WHEEL_R - 0.35, 0, 0.2).run(1.8); } },   // marbles queue in a clear tube
   { id: 'finish', name: 'Finish', role: 'finish', icon: 'top', draw: t => { t.run(1.6); } },
 ];
 
@@ -134,6 +188,29 @@ export function pieceGeom(id: string): PieceGeom {
       for (const dy of [-0.6, 1.0, 2.4]) geom.blobs.push({ x: cx + Math.cos(a) * 1.5, y: rim + dy, z: Math.sin(a) * 1.5, r: 0.9 });
     }
     low = Math.min(low, rim - TUB_DEPTH - 0.12);
+  }
+  if (def.machine) {
+    const out = samples.findIndex(s => s.brk), E = samples[out - 1];
+    const land = { x: samples[out + 2].x, y: samples[out + 2].y - (R - 0.22 - 0.02), z: samples[out + 2].z };
+    if (def.machine === 'toilet') {
+      const cx = E.x + BOWL_R, rim = E.y - (R + WALL) - 0.05, plugY = rim - BOWL_DEEP - THROAT;
+      // Rim wall with a gap where the track pours in, the funnel, and the throat the plug closes.
+      geom.extras.push(revolve([[BOWL_R, rim + 0.3], [BOWL_R, rim], [0.5, rim - BOWL_DEEP], [0.5, plugY - 0.12]], cx, 0, 0xfdfdfd,
+        (a, row) => row === 0 && Math.abs(a - Math.PI) < 0.5));
+      geom.extras.push(box(cx + BOWL_R, cx + BOWL_R + 0.6, rim - 0.3, rim + 2.3, -1.15, 1.15, 0xfdfdfd));   // the tank, which also stops fast marbles
+      geom.machine = { kind: 'toilet', c: { x: cx, y: rim, z: 0 }, rimR: BOWL_R, plugY, need: TOILET_NEED, out };
+      geom.blobs.push({ x: cx, y: rim - 0.5, z: 0, r: 1.5 }, { x: cx + BOWL_R + 0.3, y: rim + 1.0, z: 0, r: 1.4 }, { x: cx, y: rim + 0.9, z: 0, r: 1.2 });
+    } else if (def.machine === 'drums') {
+      const pads = DRUM_PADS.map(p => ({ x: E.x + p.x, y: E.y + p.y, z: p.z, r: p.r }));
+      geom.machine = { kind: 'drums', lip: { x: E.x, y: E.y - (R - 0.22), z: 0 }, pads, land, out };
+      for (const p of pads) { geom.blobs.push({ x: p.x, y: p.y - 0.2, z: p.z, r: p.r + 0.2 }, { x: p.x, y: p.y + 1.0, z: p.z, r: 0.7 }); low = Math.min(low, p.y - 0.55); }
+    } else {
+      const c = { x: E.x + 0.45, y: E.y + 0.15 + WHEEL_R, z: WHEEL_SIDE };
+      geom.machine = { kind: 'wheel', c, radius: WHEEL_R, seats: WHEEL_SEATS, dock: { x: E.x - 0.32, y: E.y - (R - 0.22) + 0.32 * STD_SLOPE, z: 0 }, land, out };      // where the first marble in the queue waits
+      for (let k = 0; k < 14; k++) { const a = (k / 14) * Math.PI * 2; geom.blobs.push({ x: c.x + Math.cos(a) * WHEEL_R, y: c.y + Math.sin(a) * WHEEL_R, z: c.z, r: 0.85 }); }
+      geom.blobs.push({ x: c.x, y: c.y, z: c.z, r: 1.6 });
+      low = Math.min(low, c.y - WHEEL_R - 0.5);
+    }
   }
   geom.lowest = low;
   if (samples.some(s => s.roll)) geom.minQ = minEntrySpeed(samples);

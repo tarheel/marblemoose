@@ -45,8 +45,8 @@ test('the loop needs speed: one chute is not enough, two are', async () => {
   expect(new Run(['start', 'chute', 'chute'], 30).check('loop').ok).toBe(true);
   for (const g of [9.81, 1.62, 24.79]) {
     for (const ids of [['start', 'chute', 'chute', 'loop', 'straight', 'finish'], ['start', 'chute', 'chute', 'chute', 'loop', 'curve-l', 'finish'], ['start', 'long', 'chute', 'chute', 'loop', 'wave', 'finish']]) {
-      const out = await play(ids, g, 5, 30);
-      expect(out, `${ids.join(' ')} at g=${g}`).toMatchObject({ home: 5, strays: 0, bad: false });
+      const out = await play(ids, g, 6, 30);
+      expect(out, `${ids.join(' ')} at g=${g}`).toMatchObject({ home: 6, strays: 0, bad: false });
     }
   }
   // Slower than the rule allows still gets round: the rule has slack in it.
