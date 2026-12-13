@@ -17,8 +17,14 @@ describe('every piece carries marbles to the finish', () => {
   };
   for (const id of middle) for (const [label, before] of Object.entries(lead)) {
     test(`${id} ${label}`, async () => {
+      const ids = ['start', ...before, id, 'straight', 'finish'], probe = new Run(ids, 20);
+      if (probe.ids.length !== ids.length) {
+        // The rules refuse this combination (a loop without enough speed). Nothing to certify.
+        expect(probe.check(ids[probe.ids.length])).toEqual({ ok: false, why: 'slow' });
+        return;
+      }
       for (const g of gravities) {
-        const out = await play(['start', ...before, id, 'straight', 'finish'], g);
+        const out = await play(ids, g);
         expect(out, `${id} ${label} at g=${g}`).toMatchObject({ home: out.of, bad: false, strays: 0 });
       }
     });

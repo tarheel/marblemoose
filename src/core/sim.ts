@@ -1,7 +1,7 @@
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import { Swept, colliderMesh } from './sweep';
 import { MeshData, FinishZone } from './pieces';
-import { R, MR, G0, LIN_DAMP, ANG_DAMP, SPAWN_SPEED, FLOW_RISE, BLOWER_SPEED, BLOWER_GRIP } from './constants';
+import { R, MR, G0, LIN_DAMP, ANG_DAMP, SPAWN_SPEED, FLOW_RISE, BLOWER_SPEED, BLOWER_GRIP, ROLL_LOSS } from './constants';
 
 type Rapier = typeof RAPIER_NS;
 
@@ -13,6 +13,7 @@ export interface Marble {
   age: number;
   home: boolean;
   homeFor: number;
+  energy: number;    // inside a loop: the marble's rolling energy on the way in (as q + 10/7 * height), else NaN
   tag: number;       // free for the renderer
 }
 
@@ -28,6 +29,8 @@ export class Sim {
   private swept: Swept | null = null;
   private finish: FinishZone | null = null;
   private clock = 0;
+  /** For samples inside a loop: the least rolling energy that still gets a marble over the top. */
+  private loopFloor = new Float32Array(0);
 
   constructor(private RAPIER: Rapier) {
     this.world = new RAPIER.World({ x: 0, y: -G0, z: 0 });
@@ -56,6 +59,14 @@ export class Sim {
       this.world.createCollider(RAPIER.ColliderDesc.trimesh(Float32Array.from(e.verts), Uint32Array.from(e.idx), flags).setFriction(0.7).setRestitution(0.2), this.track);
     }
     this.swept = swept; this.finish = finish;
+    this.loopFloor = new Float32Array(swept.n);
+    for (let i = 0; i < swept.n; i++) {
+      if (!swept.roll[i] || (i > 0 && swept.roll[i - 1] && !swept.brk[i])) continue;
+      let end = i, top = -Infinity;
+      while (end < swept.n - 1 && swept.roll[end + 1] && !swept.brk[end + 1]) end++;
+      for (let k = i; k <= end; k++) top = Math.max(top, swept.P[3 * k + 1]);
+      for (let k = i; k <= end; k++) this.loopFloor[k] = (10 / 7) * top + 0.7;
+    }
     for (const m of this.marbles) { m.at = -1; m.lost = 1; m.body.wakeUp(); }
   }
 
@@ -67,11 +78,12 @@ export class Sim {
     const desc = RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(sw.P[c] - sw.N[c] * d, sw.P[c + 1] - sw.N[c + 1] * d, sw.P[c + 2] - sw.N[c + 2] * d)
       .setLinvel(sw.T[c] * v, sw.T[c + 1] * v, sw.T[c + 2] * v)
+      .setAngvel({ x: -sw.S[c] * v / MR, y: -sw.S[c + 1] * v / MR, z: -sw.S[c + 2] * v / MR })   // already rolling, not skidding
       .setLinearDamping(LIN_DAMP * this.scale).setAngularDamping(ANG_DAMP * this.scale)
       .setCcdEnabled(true).setCanSleep(false);
     const body = this.world.createRigidBody(desc);
     this.world.createCollider(RAPIER.ColliderDesc.ball(MR).setDensity(2.5).setFriction(0.6).setRestitution(0.3), body);
-    const m: Marble = { body, at: 2, lost: 0, rest: 0, age: 0, home: false, homeFor: 0, tag: 0 };
+    const m: Marble = { body, at: 2, lost: 0, rest: 0, age: 0, home: false, homeFor: 0, energy: NaN, tag: 0 };
     this.marbles.push(m);
     return m;
   }
@@ -117,6 +129,22 @@ export class Sim {
         const dv = (target - along) * (1 - Math.exp(-grip * STEP));
         m.body.setLinvel({ x: v.x + sw.T[c] * dv, y: v.y + sw.T[c + 1] * dv, z: v.z + sw.T[c + 2] * dv }, true);
       }
+      if (sw && m.at >= 0 && sw.roll[m.at]) {
+        // A tight loop made of flat facets and fixed time steps soaks up far more speed than a real
+        // one would. Top the marble back up to what plain rolling gives: energy in, less rolling drag.
+        const h = sw.P[3 * m.at + 1], sp2 = v.x * v.x + v.y * v.y + v.z * v.z, q = sp2 / this.g;
+        if (Number.isNaN(m.energy)) m.energy = q + (10 / 7) * h;
+        m.energy -= Math.sqrt(sp2) * STEP * 2 * ROLL_LOSS * Math.sqrt(q / G0);
+        // The rules only allow a loop where marbles should arrive fast enough. If one turns up slow
+        // anyway (a rough ride upstream), it still gets just enough to clear the top.
+        if (m.energy < this.loopFloor[m.at]) m.energy = this.loopFloor[m.at];
+        const due = m.energy - (10 / 7) * h;
+        if (due > q && q > 0.01) {
+          const k = Math.min(1.12, Math.sqrt(due / q)), w = m.body.angvel();
+          m.body.setLinvel({ x: v.x * k, y: v.y * k, z: v.z * k }, true);
+          m.body.setAngvel({ x: w.x * k, y: w.y * k, z: w.z * k }, true);
+        }
+      } else m.energy = NaN;
       if (f && !m.home) {
         const dx = p.x - f.x, dz = p.z - f.z;
         if (dx * dx + dz * dz < f.r * f.r && p.y < f.rim + 0.1 && p.y > f.y - 0.5) { m.home = true; this.home++; }

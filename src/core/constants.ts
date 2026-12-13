@@ -14,8 +14,20 @@ export const WALL_ARC = Math.PI - OPEN_MAX;   // the solid trough reaches this f
 /** Marble drag at Earth gravity (1/s). Scaled by sqrt(g / G0) so runs behave the same on every world. */
 export const LIN_DAMP = 0.12;
 export const ANG_DAMP = 0.26;
-/** A rolling ball loses speed at (5/7) * linear + (2/7) * angular damping. */
-export const K_DRAG = (5 / 7) * LIN_DAMP + (2 / 7) * ANG_DAMP;
+/**
+ * The speed forecast used for banking and for the "too slow" rule. Along the track,
+ *   d(q)/ds = (10/7) * downhill slope
+ *             - 2 * ROLL_LOSS * sqrt(q / G0)        rolling drag
+ *             - TURN_LOSS * |sideways curvature| * q
+ *             - CREST_LOSS * (curvature over a crest) * q
+ *             - DIP_LOSS * (curvature through a dip) * q
+ * where q = v*v/g. The losses are fitted to what the physics engine actually does, and
+ * test/model.test.ts fails if the two drift apart.
+ */
+export const ROLL_LOSS = 0.23;
+export const TURN_LOSS = 0.16;
+export const CREST_LOSS = 0.4;
+export const DIP_LOSS = 0.3;
 
 export const SPAWN_SPEED = 1.2;                       // at Earth gravity
 export const Q_START = (SPAWN_SPEED * SPAWN_SPEED) / G0;

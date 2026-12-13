@@ -4,13 +4,14 @@ import { R, WALL, START_HEIGHT, GROUND_CLEAR, MAX_HEIGHT, PAINTS } from './const
 
 export interface Pose { x: number; y: number; z: number; yaw: number }
 export interface Placement { geom: PieceGeom; at: Pose; from: number; to: number }
-export type Verdict = { ok: true } | { ok: false; why: 'ended' | 'low' | 'high' | 'blocked' | 'unknown' };
+export type Verdict = { ok: true } | { ok: false; why: 'ended' | 'low' | 'high' | 'blocked' | 'slow' | 'unknown' };
 
 export const WHY: Record<string, string> = {
   ended: 'The run is finished.',
   low: 'Too low. Add a lift.',
   high: 'Too high.',
   blocked: 'No room. Try a turn.',
+  slow: 'Too slow. Add a chute first.',
   unknown: 'That piece is missing.',
 };
 
@@ -35,6 +36,9 @@ export class Run {
   private tube: number[] = [];
   private flow: number[] = [];
   private pieceIx: number[] = [];
+  private brk: number[] = [];
+  private roll: number[] = [];
+  private qset: number[] = [];
   private blobs: (Blob & { piece: number })[] = [];
   private sweptCache: Swept | null = null;
   startHeight: number;
@@ -71,6 +75,8 @@ export class Run {
     let top = -Infinity;
     for (const s of geom.samples) top = Math.max(top, at.y + s.y);
     if (top > MAX_HEIGHT) return { ok: false, why: 'high' };
+    // Speed: some pieces (loops) only work if marbles arrive fast enough.
+    if (geom.minQ > 0) { const sw = this.swept; if (sw.q[sw.n - 1] < geom.minQ) return { ok: false, why: 'slow' }; }
     // Room: compare against everything already built, except the stretch right behind the joint.
     const skipFrom = this.pts.length / 3 - 8, mine: Blob[] = [];
     geom.samples.forEach((s, i) => { if (i >= 8 && i % 2 === 0) mine.push({ ...place(s, at), r: TRACK_BLOB }); });
@@ -96,14 +102,16 @@ export class Run {
     return true;
   }
 
-  append(id: string, color: number | null = null): Verdict {
-    const v = this.check(id);
+  /** `force` skips the rules. It exists for tests that need to study a piece outside its limits. */
+  append(id: string, color: number | null = null, force = false): Verdict {
+    const v: Verdict = force ? { ok: true } : this.check(id);
     if (!v.ok) return v;
     const geom = pieceGeom(id), at = this.end, ix = this.placements.length, from = this.pts.length / 3;
     geom.samples.forEach((s, i) => {
       if (i === 0 && ix > 0) return;                  // shares its first sample with the piece before
       const w = place(s, at);
       this.pts.push(w.x, w.y, w.z); this.tube.push(s.tube ? 1 : 0); this.flow.push(s.flow); this.pieceIx.push(ix);
+      this.brk.push(s.brk ? 1 : 0); this.roll.push(s.roll ? 1 : 0); this.qset.push(s.q);
     });
     for (const b of geom.blobs) this.blobs.push({ ...place(b, at), r: b.r, piece: ix });
     this.placements.push({ geom, at, from, to: this.pts.length / 3 - 1 });
@@ -117,14 +125,16 @@ export class Run {
     if (this.placements.length <= 1) return false;
     const last = this.placements.pop()!, ix = this.placements.length;
     this.ids.pop(); this.colors.pop();
-    this.pts.length = last.from * 3; this.tube.length = last.from; this.flow.length = last.from; this.pieceIx.length = last.from;
+    this.pts.length = last.from * 3;
+    for (const a of [this.tube, this.flow, this.pieceIx, this.brk, this.roll, this.qset]) a.length = last.from;
     this.blobs = this.blobs.filter(b => b.piece !== ix);
     this.sweptCache = null;
     return true;
   }
 
   get path(): PathData {
-    return { n: this.pts.length / 3, P: Float32Array.from(this.pts), tube: Uint8Array.from(this.tube), flow: Uint8Array.from(this.flow), piece: Uint16Array.from(this.pieceIx) };
+    return { n: this.pts.length / 3, P: Float32Array.from(this.pts), tube: Uint8Array.from(this.tube), flow: Uint8Array.from(this.flow), piece: Uint16Array.from(this.pieceIx),
+      brk: Uint8Array.from(this.brk), roll: Uint8Array.from(this.roll), qset: Float32Array.from(this.qset) };
   }
   get swept(): Swept { return (this.sweptCache ??= sweep(this.path)); }
 

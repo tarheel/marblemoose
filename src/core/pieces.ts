@@ -1,5 +1,6 @@
 import { Turtle, RawPt } from './turtle';
 import { STD_SLOPE, R, WALL, LIFT_RISE, FLOW_RISE, FLOW_SETTLE, FLOW_NONE } from './constants';
+import { sweep } from './sweep';
 
 export interface MeshData { verts: number[]; idx: number[]; color: number }
 export interface Blob { x: number; y: number; z: number; r: number }
@@ -9,6 +10,8 @@ export interface PieceDef {
   id: string;
   name: string;
   role?: 'start' | 'finish';
+  /** Sample spacing, for pieces with bends too tight for the usual one. */
+  ds?: number;
   /** Which way to draw the palette icon: looking down, or from the side. */
   icon: 'top' | 'side';
   draw(t: Turtle): void;
@@ -25,6 +28,8 @@ export interface PieceGeom {
   finish?: FinishZone;
   /** Lowest point of the piece below its entry. */
   lowest: number;
+  /** The least v*v/g a marble must arrive with for the piece to work. 0 if any speed will do. */
+  minQ: number;
 }
 
 const P_STD = -Math.atan(STD_SLOPE);
@@ -72,10 +77,11 @@ export const PIECES: PieceDef[] = [
   { id: 's-r', name: 'Slide right', icon: 'top', draw: t => { t.run(0.3).turn(-0.7, 3).turn(0.7, 3).run(0.3); } },
   { id: 'spiral-l', name: 'Spiral left', icon: 'top', draw: t => { t.run(0.4).turn(4 * Math.PI, 2.6, 0.17).run(2.4); } },
   { id: 'spiral-r', name: 'Spiral right', icon: 'top', draw: t => { t.run(0.4).turn(-4 * Math.PI, 2.6, 0.17).run(2.4); } },
-  { id: 'chute', name: 'Chute', icon: 'side', draw: t => { t.run(0.8).run(1.6, STD_SLOPE, 0.95).run(1.6, 0.95, 0.95).run(2.2, 0.95, STD_SLOPE).run(1.2); } },
+  { id: 'chute', name: 'Chute', icon: 'side', draw: t => { t.run(0.6).run(3.0, STD_SLOPE, 0.95).run(0.9, 0.95, 0.95).run(2.4, 0.95, STD_SLOPE).run(1.0); } },
   { id: 'wave', name: 'Bumps', icon: 'side', draw: t => {
       t.run(0.6).run(1.4, STD_SLOPE, 0.45).run(1.4, 0.45, 0.02).run(1.4, 0.02, 0.45).run(1.4, 0.45, 0.02).run(1.4, 0.02, 0.45).run(1.4, 0.45, STD_SLOPE).run(0.6);
     } },
+  { id: 'loop', name: 'Loop', icon: 'side', ds: 0.08, draw: t => { t.run(0.6).loop(0.75, 1.3).run(1.2); } },
   { id: 'lift', name: 'Air lift', icon: 'side', draw: t => {
       // Measure the fixed parts first, then add exactly enough straight tube to rise by LIFT_RISE.
       const probe = new Turtle();
@@ -84,6 +90,25 @@ export const PIECES: PieceDef[] = [
     } },
   { id: 'finish', name: 'Finish', role: 'finish', icon: 'top', draw: t => { t.run(1.6); } },
 ];
+
+/**
+ * How firmly the forecast must have a marble pressed onto the track at the top of a loop, in
+ * units of its weight. Set well above zero: it puts the "too slow" line between one chute and
+ * two, and leaves room for the forecast being off.
+ */
+const LOOP_GRIP = 0.43;
+
+/** The slowest arrival (as v*v/g) that still carries a marble all the way round the piece's loops. */
+function minEntrySpeed(samples: RawPt[]): number {
+  const n = samples.length, P = new Float32Array(3 * n);
+  samples.forEach((s, i) => { P[3 * i] = s.x; P[3 * i + 1] = s.y; P[3 * i + 2] = s.z; });
+  const path = { n, P, tube: Uint8Array.from(samples, s => +s.tube), flow: Uint8Array.from(samples, s => s.flow), piece: new Uint16Array(n),
+    brk: Uint8Array.from(samples, s => +s.brk), roll: Uint8Array.from(samples, s => +s.roll), qset: Float32Array.from(samples, s => s.q) };
+  const holds = (q0: number) => { const sw = sweep(path, q0); for (let i = 0; i < n; i++) if (sw.roll[i] && sw.press[i] < LOOP_GRIP) return false; return true; };
+  let lo = 0.1, hi = 40;
+  for (let k = 0; k < 24; k++) { const mid = (lo + hi) / 2; if (holds(mid)) hi = mid; else lo = mid; }
+  return hi;
+}
 
 const cache = new Map<string, PieceGeom>();
 
@@ -96,8 +121,8 @@ export function pieceGeom(id: string): PieceGeom {
   if (!def) throw new Error('Unknown piece: ' + id);
   const t = new Turtle();
   def.draw(t);
-  const samples = t.resampled(), last = samples[samples.length - 1];
-  const geom: PieceGeom = { def, samples, exit: { x: last.x, y: last.y, z: last.z, yaw: t.yaw }, extras: [], blobs: [], lowest: 0 };
+  const samples = t.resampled(def.ds), last = samples[samples.length - 1];
+  const geom: PieceGeom = { def, samples, exit: { x: last.x, y: last.y, z: last.z, yaw: t.yaw }, extras: [], blobs: [], lowest: 0, minQ: 0 };
   let low = Infinity;
   for (const s of samples) low = Math.min(low, s.y - (R + WALL));
   if (def.role === 'finish') {
@@ -111,6 +136,7 @@ export function pieceGeom(id: string): PieceGeom {
     low = Math.min(low, rim - TUB_DEPTH - 0.12);
   }
   geom.lowest = low;
+  if (samples.some(s => s.roll)) geom.minQ = minEntrySpeed(samples);
   cache.set(id, geom);
   return geom;
 }

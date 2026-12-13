@@ -11,7 +11,7 @@ import { loadCurrent, saveCurrent, listSlots, addSlot, removeSlot } from './save
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const MAX_MARBLES = 60;
-const TAG: Record<string, string> = { low: 'too low', blocked: 'no room', ended: 'done', high: 'too high', unknown: '' };
+const TAG: Record<string, string> = { low: 'too low', blocked: 'no room', ended: 'done', high: 'too high', slow: 'too slow', unknown: '' };
 
 /** A small line drawing of a piece, made from its own centerline. */
 function icon(id: string): string {
