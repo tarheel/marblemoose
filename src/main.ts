@@ -8,6 +8,7 @@ import { WORLDS, WorldName, G0, PAINTS } from './core/constants';
 import { View } from './view';
 import { blocked, pickVantage, eyeAt } from './core/vantage';
 import { loadCurrent, saveCurrent, listSlots, addSlot, removeSlot } from './save';
+import { Sound } from './audio';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const MAX_MARBLES = 60;
@@ -16,6 +17,7 @@ const TAG: Record<string, string> = { low: 'too low', blocked: 'no room', ended:
 /** A small line drawing of a piece, made from its own centerline. */
 function icon(id: string): string {
   const g = pieceGeom(id), top = g.def.icon === 'top';
+  if (g.def.glyph) return `<svg viewBox="0 0 56 56" aria-hidden="true">${g.def.glyph}</svg>`;
   const pts = g.samples.map(s => (top ? [s.x, s.z] : [s.x, -s.y]));
   const tub = g.finish ? { x: g.finish.x, y: 0, r: g.finish.r } : null;
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -31,7 +33,10 @@ function icon(id: string): string {
 async function boot() {
   await RAPIER.init();
   const canvas = $<HTMLCanvasElement>('scene');
-  const view = new View(canvas), sim = new Sim(RAPIER);
+  const view = new View(canvas), sim = new Sim(RAPIER), sound = new Sound();
+  try { sound.muted = localStorage.getItem('marblemoose.sound') === 'off'; } catch { /* storage is optional */ }
+  // Browsers only allow sound after a touch, so the first touch anywhere switches it on.
+  window.addEventListener('pointerdown', () => sound.unlock(), { capture: true });
   const saved = loadCurrent();
   let run = new Run(saved?.ids?.length ? saved.ids : DEMO_RUN, undefined, saved?.colors);
   let paint: number | null = null;       // the chosen paint pot; null is the rainbow
@@ -39,7 +44,7 @@ async function boot() {
   let count = Math.min(10, Math.max(1, saved?.count || 5));
   let total = 0, clock = 0, lastQueued = -1e9, follow = true, touched = !!saved;
   const queue: number[] = [];
-  const looks = new Map<Marble, { mesh: THREE.Mesh; shrink: number }>();
+  const looks = new Map<Marble, { mesh: THREE.Mesh; shrink: number; vx: number; vy: number; vz: number }>();
   const hint = $('hint');
   let hintTimer = 0;
 
@@ -82,7 +87,8 @@ async function boot() {
   /** Call after the run changes: redraw it, hand it to the physics, and update what may be added next. */
   function rebuilt(lookAtEnd: boolean) {
     view.setRun(run);
-    sim.setTrack(run.swept, run.extras, run.finish);
+    sim.setTrack(run.swept, run.extras, run.finish, run.machines);
+    view.setMachines(sim.machines, run);
     refreshPalette();
     if (lookAtEnd) { const e = run.end; view.focus.set(e.x, e.y, e.z); }
   }
@@ -127,6 +133,13 @@ async function boot() {
   document.querySelectorAll<HTMLElement>('.world').forEach(b => b.addEventListener('click', () => { setWorld(b.dataset.world as WorldName); persist(); }));
   function setFollow(on: boolean) { follow = on; $('follow').setAttribute('aria-pressed', String(on)); }
   $('follow').addEventListener('click', () => setFollow(!follow));
+  const soundBtn = $('sound');
+  soundBtn.setAttribute('aria-pressed', String(!sound.muted));
+  soundBtn.addEventListener('click', () => {
+    sound.setMuted(!sound.muted);
+    soundBtn.setAttribute('aria-pressed', String(!sound.muted));
+    try { localStorage.setItem('marblemoose.sound', sound.muted ? 'off' : 'on'); } catch { /* storage is optional */ }
+  });
   $('go').addEventListener('click', () => {
     if (run.ids.length < 2) { say('Add a piece first.'); return; }
     hint.hidden = true;
@@ -220,7 +233,7 @@ async function boot() {
     // A quick touch that did not drag paints the piece under it.
     if (tap && tap.moved < 10 && performance.now() - tap.t < 450) {
       const ix = view.pick(e.clientX, e.clientY);
-      if (ix >= 0 && run.paint(ix, paint)) { touched = true; view.setRun(run); persist(); }
+      if (ix >= 0 && run.paint(ix, paint)) { touched = true; view.setRun(run); view.setMachines(sim.machines, run); persist(); }
     }
     tap = null;
   });
@@ -240,19 +253,34 @@ async function boot() {
       queue.shift();
       const m = sim.spawn();
       if (!m) { total = Math.max(0, total - 1); continue; }
-      looks.set(m, { mesh: view.addMarble(), shrink: 1 });
+      const v0 = m.body.linvel();
+      looks.set(m, { mesh: view.addMarble(), shrink: 1, vx: v0.x, vy: v0.y, vz: v0.z });
     }
     let steps = 0;
     while (acc >= STEP && steps < 8) { sim.step(); acc -= STEP; steps++; }
     if (steps === 8) acc = 0;
 
-    let lead: Marble | null = null;
+    // Sounds for what the mechanisms just did.
+    for (const e of sim.events) {
+      if (e.type === 'drum') sound.drum(e.which ?? 0);
+      else if (e.type === 'flush') sound.flush();
+      else if (e.type === 'plop') sound.plop();
+      else sound.ding(e.type === 'unload');
+    }
+    sim.events.length = 0;
+
+    let lead: Marble | null = null, rolling = 0, clacks = 0;
     const slow = Math.sqrt(G0 / sim.g);
     for (const m of [...sim.marbles]) {
       const l = looks.get(m); if (!l) continue;
-      const p = m.body.translation(), r = m.body.rotation();
-      const stray = !m.home && m.at < 0;
-      if ((m.home && m.homeFor > 2.5 * slow) || (stray && m.rest > 3) || m.rest > 12 || m.age > 400 * slow || p.y < -10 || !(p.x === p.x)) l.shrink -= dt * 3.5;
+      const p = m.body.translation(), r = m.body.rotation(), v = m.body.linvel();
+      const stray = !m.home && m.at < 0, busy = m.held || !!m.hop || !!m.ride;
+      // A sudden change of speed is a knock. Steady speed in the track is the rolling rumble.
+      const jolt = Math.hypot(v.x - l.vx, v.y - l.vy, v.z - l.vz) * slow;
+      if (!m.hop && !m.ride && steps > 0 && jolt > 1.6 && clacks < 4) { sound.clack((jolt - 1.2) / 7); clacks++; }
+      l.vx = v.x; l.vy = v.y; l.vz = v.z;
+      if (!busy && m.at >= 0) rolling += Math.min(1, (Math.hypot(v.x, v.y, v.z) * slow) / 7);
+      if (!busy && ((m.home && m.homeFor > 2.5 * slow) || (stray && m.rest > 3) || m.rest > 12 || m.age > 400 * slow || p.y < -10 || !(p.x === p.x))) l.shrink -= dt * 3.5;
       if (l.shrink <= 0) { view.removeMarble(l.mesh); looks.delete(m); sim.remove(m); continue; }
       l.mesh.position.set(p.x, p.y, p.z); l.mesh.quaternion.set(r.x, r.y, r.z, r.w);
       if (l.shrink < 1) l.mesh.scale.setScalar(l.shrink);
@@ -278,7 +306,8 @@ async function boot() {
       $('home').textContent = String(sim.home); $('total').textContent = String(total);
       $('score').classList.toggle('win', total > 0 && sim.home >= total);
     }
-    view.render(dt);
+    sound.roll(Math.min(1, rolling / 3));
+    view.render(dt, sim.clock);
     requestAnimationFrame(frame);
   }
 

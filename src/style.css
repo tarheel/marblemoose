@@ -80,7 +80,7 @@ button.toy[aria-pressed="true"]{background:var(--sun)}
 .piece:active{transform:translateY(3px)}
 .piece svg{width:56px;height:56px;display:block}
 .piece svg .line{fill:none;stroke:var(--ink);stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
-.piece svg .dot{fill:var(--go)}
+.piece svg .dot{fill:var(--go);stroke:none}
 .piece svg .tub{fill:var(--sun);stroke:var(--ink);stroke-width:3}
 .piece.no{background:#c9ccd6;color:var(--mute)}
 .piece.no svg{opacity:.4}

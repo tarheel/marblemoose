@@ -3,6 +3,8 @@ import { Run } from './core/run';
 import { troughMesh, coverMesh, Swept } from './core/sweep';
 import { R, WALL, MR, WorldName } from './core/constants';
 import type { Angles } from './core/vantage';
+import type { Machine } from './core/machines';
+import { buildMachineView, MachineView } from './machines3d';
 
 const LOOK: Record<WorldName, { sky: number; ground: number; hemi: number; bounce: number }> = {
   earth: { sky: 0x8fd0ff, ground: 0x58b973, hemi: 0xffffff, bounce: 0x9fd8ae },
@@ -37,6 +39,8 @@ export class View {
   private cover: THREE.Mesh | null = null;
   private sw: Swept | null = null;
   private ray = new THREE.Raycaster();
+  private machineViews: MachineView[] = [];
+  private machineGroup = new THREE.Group();
   /** Angles the camera is easing toward, when it is moving itself to a clearer view. */
   goal: Angles | null = null;
 
@@ -86,7 +90,7 @@ export class View {
     this.marbleMats = MARBLE_COLORS.map(color => new THREE.MeshStandardMaterial({ color, map: swirl, roughness: 0.2, metalness: 0.05 }));
 
     this.marker = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.9, 20), new THREE.MeshStandardMaterial({ color: INK, roughness: 0.5 }));
-    this.scene.add(this.track, this.marker);
+    this.scene.add(this.track, this.machineGroup, this.marker);
     this.setWorld('earth');
     this.resize();
   }
@@ -170,7 +174,7 @@ export class View {
         }
         continue;
       }
-      if (i % 12 !== 4 || Math.abs(sw.T[c + 1]) > 0.5) continue;
+      if (i % 12 !== 4 || Math.abs(sw.T[c + 1]) > 0.5 || sw.roll[i]) continue;
       const h = sw.P[c + 1] - (R + WALL);
       if (h < 0.3 || run.postBlocked(sw.P[c], sw.P[c + 2], h, i)) continue;
       dummy.position.set(sw.P[c], h / 2, sw.P[c + 2]); dummy.quaternion.identity(); dummy.scale.set(1, h, 1); dummy.updateMatrix();
@@ -195,6 +199,19 @@ export class View {
     this.marker.visible = !run.ended;
     this.marker.position.set(e.x + Math.cos(e.yaw) * 0.7, e.y, e.z + Math.sin(e.yaw) * 0.7);
     this.marker.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(Math.cos(e.yaw), -0.15, Math.sin(e.yaw)).normalize());
+  }
+
+  /** Rebuilds the moving parts of the mechanisms. Call after setRun, with the physics world's machines. */
+  setMachines(machines: Machine[], run: Run) {
+    this.machineGroup.traverse(o => {
+      const m = o as THREE.Mesh;
+      m.geometry?.dispose();
+      const mats = (Array.isArray(m.material) ? m.material : m.material ? [m.material] : []) as (THREE.Material & { map?: THREE.Texture | null })[];
+      mats.forEach(mat => { mat.map?.dispose(); mat.dispose(); });
+    });
+    this.machineGroup.clear();
+    this.machineViews = machines.map(m => buildMachineView(m, run.colorOf(m.piece)));
+    for (const v of this.machineViews) this.machineGroup.add(v.group);
   }
 
   /** Which piece is under this point on the screen? -1 if none. */
@@ -254,8 +271,9 @@ export class View {
     this.focus.z += st * dx * k - ct * dy * k;
   }
 
-  render(dt: number) {
+  render(dt: number, simClock = 0) {
     this.time += dt;
+    for (const v of this.machineViews) v.update(simClock);
     this.target.lerp(this.focus, 1 - Math.exp(-dt * 4));
     if (this.goal) {
       const k = 1 - Math.exp(-dt * 2.5), dth = this.goal.theta - this.cam.theta, dph = this.goal.phi - this.cam.phi;
