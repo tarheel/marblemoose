@@ -17,6 +17,7 @@ What exists and works today:
 - Three gravities (Earth, Moon, Jupiter), per-piece paint, a follow camera that moves to a clear view, see-through track.
 - Sound synthesized on the spot, including an original waltz for the Ferris wheel.
 - 171 tests that run real physics, about three minutes.
+- (Added 2026-12-13.) Railway build step 1, hidden unless the address has `?trains`: see section 6.
 
 ## 2. How the owner wants the work done
 
@@ -88,7 +89,24 @@ Feeders pass about one marble every 1.5 seconds on Earth; the Ferris wheel one p
 - The hand on the toilet was seen in one close-up screenshot. It may be too small to notice from the default camera **(speculation)**.
 - No browser check was done after the faster-feeder change (`5e733af`); it changed timing and the glass side panes, not the models.
 
-## 6. Trains: agreed design, nothing built
+## 6. Trains
+
+### Progress (2026-12-13)
+
+Build step 1 is done and on `main`, hidden from the strip unless the address has `?trains` (always shown in `npm run dev`), because marbles cannot ride yet and the first station's marble track ends in the air. What exists:
+- Pieces `station`, `rail`, `rail-long`, `rail-l`, `rail-r`, `station-end` (the far station; the strip calls both "Station"). Roles `station` and `rail` keep them out of the ordinary piece tests and random runs.
+- `Run.onRails`, the strip switch, the rules in section "Railways" of the README, and `Run.lines`. Rail samples are kept apart from marble track samples (`RawPt.rail`), so the sweep never sees them.
+- `src/core/rails.ts`: `layTracks` lays both tracks and the turnarounds; `Loop` measures the closed track. Every curve stays above radius 1.4 (tested; tightest is the turnaround at 1.6).
+- `Trains` in `src/core/machines.ts`: kinematic engine and open car per train, all on one timetable with an offset each (no state but a clock, `tau`, in Earth seconds). Speed 2 a second, half-cosine speed ramps of 2.5 seconds, 1.2 seconds stopped at each apex with the car centered on it.
+- `test/trains.test.ts`: rules, rebuild and undo, ground and room, curve radius, and trains on all three gravities (both stops, dwell, full lap, body matches timetable, clearance).
+
+Where this departs from the proposal below:
+- **Train count.** One per 10 units left about 1 unit between trains on long lines, because slowing down and speeding up costs more than the 2 units estimated. Now: as many pairs as fit with 2 units of clearance (`TRAIN.clear`). A 29-unit loop gets 2 trains, a 95-unit loop gets 8.
+- **No paired stops.** The two tracks differ in length on curves, so the two apexes are not exactly half a loop apart. Trains keep to the timetable regardless; nothing depends on pairing.
+- Far station: marble track leaves 1.4 below the rails (proposed 1.2), 1.4 beyond the apex. The first station's rails are 2.6 below the incoming track. All in `RAIL`; step 2 will likely change them.
+- Stations draw nothing but track yet (no platform, roof, hopper or tray).
+
+Next is step 2: the hopper and plug over the first station's apex, the tip and tray at the far one.
 
 The owner's brief: a train station is a piece; the player then builds a rail line from rail pieces until it ends at another station; a steam engine is waiting to carry the marble; the destination station connects back to ordinary pieces.
 
@@ -100,10 +118,7 @@ The owner's brief: a train station is a piece; the player then builds a rail lin
 | Hills | Yes, gentle hills. Trains are a third way to gain height (after the air lift and the Ferris wheel) |
 | Strip | Rail pieces replace the strip while the run is on rails; it switches back after the far station |
 | Stops | A train stops only when it is at a station, and takes everything waiting. Trains between stations keep rolling |
-
-### Still open
-
-- **Who sets the number of trains.** Recommended and not yet answered: automatic from line length. The alternative is a control for the player.
+| Number of trains | Automatic (decided 2026-12-13) |
 
 ### The design as proposed to him (he has read it; only the table above is confirmed)
 
@@ -152,6 +167,8 @@ Build order **(proposed)**:
 - Educational content, if a natural place for it turns up.
 
 ## 8. Suggested first steps for the next session
+
+(Updated 2026-12-13: steps 3 and 4 below are done. Trains are at build step 2. The iPad checks in section 5 had still not been done.)
 
 1. Read the README, then this file.
 2. `npm install`, `npm test` (171 pass at `5e733af`), `npm run dev`.

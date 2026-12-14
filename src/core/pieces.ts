@@ -1,6 +1,7 @@
 import { Turtle, RawPt } from './turtle';
 import { STD_SLOPE, R, MR, WALL, LIFT_RISE, FLOW_RISE, FLOW_SETTLE, FLOW_NONE } from './constants';
 import { sweep } from './sweep';
+import { RAIL, halfWidth } from './rails';
 
 /** A solid shape. `hidden` shapes are felt but not drawn (the view draws something nicer in their place). `bounce` makes a springy, slippery surface. */
 export interface MeshData { verts: number[]; idx: number[]; color: number; hidden?: boolean; bounce?: boolean }
@@ -23,7 +24,9 @@ interface Feed { wait: Vec; wall: Vec; floorY: number }
 export type MachineSpec =
   | ({ kind: 'toilet'; out: number } & Bowl)
   | ({ kind: 'drums'; pads: (Vec & { r: number; tilt: number })[]; out: number } & Feed)
-  | ({ kind: 'wheel'; c: Vec; radius: number; seats: number; out: number } & Feed);
+  | ({ kind: 'wheel'; c: Vec; radius: number; seats: number; out: number } & Feed)
+  /** Trains going round a finished railway line. `loop` is its track (world coordinates), `stops` where on it the two apexes are. Made by the run, not by one piece. */
+  | { kind: 'train'; loop: number[]; stops: number[]; out: number };
 
 export interface Blob { x: number; y: number; z: number; r: number }
 export interface FinishZone { x: number; y: number; z: number; r: number; rim: number }
@@ -31,7 +34,11 @@ export interface FinishZone { x: number; y: number; z: number; r: number; rim: n
 export interface PieceDef {
   id: string;
   name: string;
-  role?: 'start' | 'finish';
+  /**
+   * 'station' starts a railway line. 'rail' pieces (the far station included) can only go on a line,
+   * and only they can: while a line is unfinished, the strip shows nothing else.
+   */
+  role?: 'start' | 'finish' | 'station' | 'rail';
   /** Sample spacing, for pieces with bends too tight for the usual one. */
   ds?: number;
   /** Which way to draw the palette icon: looking down, or from the side. */
@@ -285,6 +292,24 @@ export const PIECES: PieceDef[] = [
       t.run(1.8);
     } },
   { id: 'finish', name: 'Finish', role: 'finish', icon: 'top', draw: t => { t.run(1.6); } },
+  // Railway. The first station takes marbles off the track; the far station puts them back on.
+  { id: 'station', name: 'Station', role: 'station', icon: 'top',
+    glyph: '<path class="line" d="M8 22h40M12 22v22M44 22v22M6 44h44M14 22l14-12 14 12"/><circle class="dot" cx="28" cy="34" r="4"/>',
+    draw: t => {
+      t.run(1.0);                                                         // the marble track in, which will end over a hopper
+      t.rail = true; t.jump(RAIL.hopper + RAIL.turn - t.x, -RAIL.dropA - t.y);   // the middle of the line starts at the middle of the turnaround loop
+      t.run(RAIL.spread, 0, 0);
+    } },
+  { id: 'rail', name: 'Rail', role: 'rail', icon: 'top', draw: t => { t.onRails().run(4, 0, 0); } },
+  { id: 'rail-long', name: 'Long rail', role: 'rail', icon: 'top', draw: t => { t.onRails().run(8, 0, 0); } },
+  { id: 'rail-l', name: 'Left', role: 'rail', icon: 'top', draw: t => { t.onRails().run(0.4, 0, 0).turn(HALF, RAIL.curve, 0).run(0.4, 0, 0); } },
+  { id: 'rail-r', name: 'Right', role: 'rail', icon: 'top', draw: t => { t.onRails().run(0.4, 0, 0).turn(-HALF, RAIL.curve, 0).run(0.4, 0, 0); } },
+  { id: 'station-end', name: 'Station', role: 'rail', icon: 'top',
+    glyph: '<path class="line" d="M8 22h40M12 22v22M44 22v22M6 44h44M14 22l14-12 14 12"/><path class="line" d="M22 34h12M30 30l4 4-4 4"/>',
+    draw: t => {
+      t.onRails().run(RAIL.spread, 0, 0);                                 // the line ends at the middle of this station's turnaround loop
+      t.rail = false; t.jump(RAIL.turn + RAIL.exitAhead, -RAIL.dropB, 0, 0.3).run(1.4);   // marble track again, beyond the loop's apex
+    } },
 ];
 
 /**
@@ -320,7 +345,20 @@ export function pieceGeom(id: string): PieceGeom {
   const samples = t.resampled(def.ds), last = samples[samples.length - 1];
   const geom: PieceGeom = { def, samples, exit: { x: last.x, y: last.y, z: last.z, yaw: t.yaw }, extras: [], blobs: [], lowest: 0, minQ: 0 };
   let low = Infinity;
-  for (const s of samples) low = Math.min(low, s.y - (R + WALL));
+  for (const s of samples) low = Math.min(low, s.y - (s.rail ? RAIL.base : R + WALL));
+  // A railway takes up room for both tracks and a train on each, and in a station for its turnaround loop.
+  const rails = samples.filter(s => s.rail);
+  rails.forEach((s, i) => {
+    if (i % 5 && i !== rails.length - 1) return;
+    const along = i * (def.ds ?? 0.2), left = (rails.length - 1 - i) * (def.ds ?? 0.2);
+    const w = def.role === 'station' ? halfWidth(along, Infinity, false) : def.id === 'station-end' ? halfWidth(left, Infinity, false) : RAIL.apart;
+    geom.blobs.push({ x: s.x, y: s.y + RAIL.lift, z: s.z, r: w + 0.7 });
+  });
+  if (rails.length && def.role !== 'rail' || def.id === 'station-end') {
+    // The far half of the turnaround loop, round the apex.
+    const c = def.id === 'station-end' ? rails[rails.length - 1] : rails[0], dir = def.id === 'station-end' ? 1 : -1;
+    geom.blobs.push({ x: c.x + dir * RAIL.turn * 0.6, y: c.y + RAIL.lift, z: c.z, r: RAIL.turn + 0.5 });
+  }
   if (def.role === 'finish') {
     const rim = last.y - (R + WALL) - 0.05, cx = last.x + TUB_R;
     geom.extras.push(tub(cx, rim, TUB_R, TUB_DEPTH));

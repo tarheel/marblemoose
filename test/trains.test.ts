@@ -1,0 +1,96 @@
+import { expect, test } from 'vitest';
+import { Run } from '../src/core/run';
+import { Sim, STEP } from '../src/core/sim';
+import { Trains, TRAIN } from '../src/core/machines';
+import { Loop, layTracks } from '../src/core/rails';
+import { PIECES } from '../src/core/pieces';
+import { rapier } from './helpers';
+import { WORLDS, G0 } from '../src/core/constants';
+
+const rail = PIECES.filter(p => p.role === 'rail').map(p => p.id);
+
+test('a station starts a railway: only rail pieces go on until the far station, then only the others', () => {
+  const run = new Run(['start', 'straight', 'station']);
+  expect(run.onRails).toBe(true);
+  for (const p of PIECES) if (p.role !== 'rail' && p.role !== 'start') expect(run.check(p.id), p.id).toEqual({ ok: false, why: 'rails' });
+  expect(run.check('station-end')).toEqual({ ok: false, why: 'short' });        // no rail laid yet
+  expect(run.append('rail').ok).toBe(true);
+  expect(run.check('station-end').ok).toBe(true);
+  expect(run.append('station-end').ok).toBe(true);
+  expect(run.onRails).toBe(false);
+  for (const id of rail) expect(run.check(id), id).toEqual({ ok: false, why: 'unknown' });
+  expect(run.check('straight').ok).toBe(true);
+  run.undo();
+  expect(run.onRails).toBe(true);
+  expect(run.lines[0].to).toBe(-1);
+});
+
+test('railway lines are rebuilt exactly from saved ids, and undo takes their rail away', () => {
+  const ids = ['start', 'station', 'rail-l', 'rail', 'rail-r', 'station-end', 'curve-r', 'station', 'rail-long', 'station-end', 'finish'];
+  const a = new Run(ids, 26), b = new Run(a.ids, 26);
+  expect(a.ids).toEqual(ids);
+  expect(a.lines.length).toBe(2);
+  expect(b.lines.map(l => l.center)).toEqual(a.lines.map(l => l.center));
+  expect(a.machines.filter(m => m.kind === 'train').length).toBe(2);
+  const before = new Run(ids.slice(0, 4), 26).lines[0].center;
+  a.undo(); a.undo(); a.undo(); a.undo(); a.undo(); a.undo(); a.undo();
+  expect(a.lines[0].center).toEqual(before);
+});
+
+test('rails keep clear of the ground and of what is already built', () => {
+  // From 10 up, a station leaves the rails about 7 up; two stations' worth of drop is too much from low down.
+  const low = new Run(['start', 'spiral-l', 'straight']);
+  expect(low.check('station')).toEqual({ ok: false, why: 'low' });
+  // Four left curves would bring the line back through its own first station.
+  const square = new Run(['start', 'station', 'rail-l', 'rail-l', 'rail-l']);
+  expect(square.check('rail-l')).toEqual({ ok: false, why: 'blocked' });
+  // A railway may not run through marble track.
+  const cross = new Run(['start', 'straight', 'uturn-l', 'lift', 'uturn-l', 'station']);
+  expect(cross.ids.length).toBeLessThan(6);
+});
+
+test('every curve trains take is gentle: no radius under 1.4 anywhere on a loop', () => {
+  for (const ids of [['start', 'station', 'rail', 'station-end'], ['start', 'station', 'rail-l', 'rail-r', 'rail-r', 'rail-l', 'station-end'], ['start', 'station', 'rail-r', 'rail-long', 'rail-r', 'station-end']]) {
+    const run = new Run(ids, 20);
+    expect(run.ids).toEqual(ids);
+    const loop = new Loop(layTracks(run.lines[0]).tracks[0].pts);
+    expect(loop.tightest(), ids.join(' ')).toBeGreaterThan(1.4);
+  }
+});
+
+test('trains go round, stop at both stations, and never come close to the one in front', async () => {
+  const R = await rapier();
+  const lines = [['start', 'station', 'rail', 'station-end'], ['start', 'station', 'rail-l', 'rail-long', 'rail-r', 'rail-long', 'rail-long', 'station-end']];
+  const counts: number[] = [];
+  for (const ids of lines) for (const w of Object.values(WORLDS)) {
+    const run = new Run(ids, 20), sim = new Sim(R);
+    sim.setGravity(w.g);
+    sim.setTrack(run.swept, run.extras, run.finish, run.machines);
+    const tr = sim.machines.find(m => m instanceof Trains) as Trains;
+    if (w === WORLDS.earth) counts.push(tr.count);
+    expect(tr.count % 2).toBe(0);
+    const stops = tr.spec.stops.map(i => tr.loop.cum[i]), seen = [0, 0], dwell = [0, 0];
+    let closest = Infinity, wasAt = 0, travelled = 0, last = tr.carAt(0).s;
+    const secs = tr.period * Math.sqrt(G0 / w.g);
+    for (let t = 0; t < secs; t += STEP) {
+      sim.step();
+      for (let k = 0; k < tr.count; k++) {
+        const L = tr.loop.length, ahead = (((tr.carAt((k + 1) % tr.count).s - tr.carAt(k).s) % L) + L) % L;
+        closest = Math.min(closest, ahead - (TRAIN.car + TRAIN.gap + TRAIN.engine));
+      }
+      const c = tr.carAt(0);
+      if (c.stopped) { dwell[c.station] += STEP * Math.sqrt(w.g / G0); expect(c.s).toBeCloseTo(stops[c.station], 6); if (wasAt !== c.station) seen[c.station]++; }
+      wasAt = c.stopped ? c.station : -1;
+      travelled += (((c.s - last) % tr.loop.length) + tr.loop.length) % tr.loop.length; last = c.s;
+      // The solid body is where the timetable says.
+      const body = (tr as unknown as { bodies: { car: { translation(): { x: number; z: number } } }[] }).bodies[0].car.translation(), pose = tr.poses()[0].car;
+      expect(Math.hypot(body.x - pose.x, body.z - pose.z)).toBeLessThan(0.05);
+    }
+    const label = `${ids.length} pieces on ${w.label}`;
+    expect(seen, label).toEqual([seen[0] ? 1 : 0, 1]);   // it starts stopped at the first station; it may just get back there as the period ends
+    for (const d of dwell) expect(d, label).toBeCloseTo(TRAIN.dwell, 1);
+    expect(travelled, label).toBeCloseTo(tr.loop.length, 0);
+    expect(closest, label).toBeGreaterThan(TRAIN.clear - 0.1);
+  }
+  expect(counts[1], 'a longer line gets more trains').toBeGreaterThan(counts[0]);
+});

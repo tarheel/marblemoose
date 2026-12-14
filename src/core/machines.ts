@@ -5,6 +5,7 @@ import type { PlacedMachine } from './run';
 import type { Vec } from './pieces';
 import { BUCKET, FEED } from './pieces';
 import { MR, G0 } from './constants';
+import { Loop } from './rails';
 
 /** Something a mechanism did that the game may want to make a noise or a picture for. */
 export interface MachineEvent { type: 'plop' | 'flush' | 'drum' | 'feed' | 'load'; piece: number; which?: number; strength?: number }
@@ -376,6 +377,137 @@ export class Wheel implements Machine {
   }
 }
 
+/** Sizes and timing of a train: a steam engine pulling one open car. Speeds are on Earth; every world scales them like the wheel. */
+export const TRAIN = {
+  speed: 2,          // units a second between stations
+  ramp: 2.5,         // seconds to get up to speed, and to slow down again: the push is gentle and has no jolt
+  dwell: 1.2,        // seconds stopped at each station
+  clear: 2,          // the closest one train comes to the back of the one in front
+  engine: 1.3, car: 1.1, gap: 0.2,          // lengths, and the space between engine and car
+  wheelbase: 0.3,                           // the ends of each vehicle sit this far in from its ends, on the track
+  /** The car's inside: half its length, half its width, its wall height, and its floor above the rails. */
+  hold: { halfLen: 0.45, halfWide: 0.38, wall: 0.45, floor: 0.32 },
+};
+
+/** Where a vehicle is: its middle, which way it heads (yaw, as track pieces use it) and how far its nose is tipped up. */
+export interface VehiclePose { x: number; y: number; z: number; yaw: number; pitch: number }
+
+type TrainSpec = Extract<PlacedMachine, { kind: 'train' }>;
+
+/**
+ * Trains going round a finished railway line. Every train runs the same timetable, a fixed
+ * time behind the one in front: stop at the first station, run to the far one, stop, run back.
+ * So trains never bunch up. One that is running closes on one that is stopped, by about the
+ * distance it covers while the other waits, and drops back again when it makes its own stop.
+ *
+ * Engines and cars are solid moving bodies. In this first stage nothing loads them.
+ */
+export class Trains implements Machine {
+  readonly kind = 'train';
+  readonly piece: number;
+  readonly loop: Loop;
+  readonly count: number;
+  /** Seconds of timetable, counted as on Earth, since the line was built. */
+  tau = 0;
+  /** Seconds the timetable takes to come round again. */
+  readonly period: number;
+  private legs: { at: number; dwell: number; run: number; dist: number }[];
+  private bodies: { engine: RAPIER_NS.RigidBody; car: RAPIER_NS.RigidBody }[] = [];
+
+  constructor(readonly spec: TrainSpec, sim: Sim) {
+    const R = sim.RAPIER, T = TRAIN;
+    this.piece = spec.piece;
+    this.loop = new Loop(spec.loop);
+    const L = this.loop.length, sA = this.loop.cum[spec.stops[0]], sB = this.loop.cum[spec.stops[1]];
+    const ride = (d: number) => d / T.speed + T.ramp;
+    this.legs = [{ at: sA, dwell: T.dwell, dist: sB - sA, run: ride(sB - sA) }, { at: sB, dwell: T.dwell, dist: L - (sB - sA), run: ride(L - (sB - sA)) }];
+    this.period = this.legs.reduce((t, l) => t + l.dwell + l.run, 0);
+    // As many trains as fit, in pairs. A running train closes on a stopped one by what it covers while
+    // the other slows, waits and speeds up again, so that much gap comes on top of the clearance.
+    const long = T.car + T.gap + T.engine, spacing = T.clear + long + T.speed * (T.dwell + T.ramp);
+    this.count = Math.max(2, 2 * Math.floor((T.speed * this.period) / (2 * spacing)));
+    const H = T.hold;
+    for (let k = 0; k < this.count; k++) {
+      const engine = sim.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased());
+      sim.world.createCollider(R.ColliderDesc.cuboid(T.engine / 2, 0.32, 0.36).setTranslation(0, 0.5, 0).setFriction(grip(0.6)).setRestitution(0.1), engine);
+      const car = sim.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased());
+      const part = (hx: number, hy: number, hz: number, x: number, y: number, z: number) =>
+        sim.world.createCollider(R.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setFriction(grip(0.7)).setRestitution(0.05), car);
+      const wy = H.floor + H.wall / 2;
+      part(H.halfLen + 0.05, 0.03, H.halfWide + 0.05, 0, H.floor - 0.03, 0);
+      part(0.03, H.wall / 2, H.halfWide + 0.05, H.halfLen + 0.03, wy, 0);
+      part(0.03, H.wall / 2, H.halfWide + 0.05, -H.halfLen - 0.03, wy, 0);
+      part(H.halfLen + 0.05, H.wall / 2, 0.03, 0, wy, H.halfWide + 0.03);
+      part(H.halfLen + 0.05, H.wall / 2, 0.03, 0, wy, -H.halfWide - 0.03);
+      this.bodies.push({ engine, car });
+    }
+    this.place(true);
+  }
+
+  adopt(old: Machine) { if (old instanceof Trains) { this.tau = old.tau; this.place(true); } }
+  dispose(sim: Sim) { for (const b of this.bodies) { sim.world.removeRigidBody(b.engine); sim.world.removeRigidBody(b.car); } this.bodies = []; }
+
+  /** How far round the loop the middle of train k's car is, and whether it is stopped. */
+  carAt(k: number): { s: number; stopped: boolean; station: number } {
+    const T = TRAIN, v = T.speed, ta = T.ramp;
+    let t = (((this.tau + (k * this.period) / this.count) % this.period) + this.period) % this.period;
+    for (let i = 0; i < this.legs.length; i++) {
+      const leg = this.legs[i];
+      if (t < leg.dwell) return { s: leg.at, stopped: true, station: i };
+      t -= leg.dwell;
+      if (t < leg.run) {
+        // Speed eases up as half a cosine wave, holds, and eases down the same way.
+        const ramp = (u: number) => (v / 2) * (u - (ta / Math.PI) * Math.sin((Math.PI * u) / ta));
+        const d = t < ta ? ramp(t) : t > leg.run - ta ? leg.dist - ramp(leg.run - t) : (v * ta) / 2 + v * (t - ta);
+        return { s: leg.at + d, stopped: false, station: -1 };
+      }
+      t -= leg.run;
+    }
+    return { s: this.legs[0].at, stopped: true, station: 0 };
+  }
+
+  /** Where a vehicle whose middle is `s` along the loop sits, from the track under its two ends. */
+  private pose(s: number, len: number): VehiclePose {
+    const half = len / 2 - TRAIN.wheelbase, a = this.loop.at(s + half), b = this.loop.at(s - half);
+    const dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2, yaw: Math.atan2(dz, dx), pitch: Math.atan2(dy, Math.hypot(dx, dz)) };
+  }
+
+  /** Engine then car, for each train. */
+  poses(): { engine: VehiclePose; car: VehiclePose }[] {
+    const T = TRAIN, out: { engine: VehiclePose; car: VehiclePose }[] = [];
+    for (let k = 0; k < this.count; k++) {
+      const s = this.carAt(k).s;
+      out.push({ car: this.pose(s, T.car), engine: this.pose(s + T.car / 2 + T.gap + T.engine / 2, T.engine) });
+    }
+    return out;
+  }
+
+  private place(jump: boolean) {
+    const ps = this.poses();
+    this.bodies.forEach((b, k) => {
+      for (const [body, p] of [[b.engine, ps[k].engine], [b.car, ps[k].car]] as const) {
+        // Turn to the heading (about the vertical), then tip the nose up (about the vehicle's own sideways axis).
+        const hy = -p.yaw / 2, hz = p.pitch / 2, cy = Math.cos(hy), sy = Math.sin(hy), cz = Math.cos(hz), sz = Math.sin(hz);
+        const q = { w: cy * cz, x: sy * sz, y: sy * cz, z: cy * sz };
+        const at = { x: p.x, y: p.y, z: p.z };
+        if (jump) { body.setTranslation(at, true); body.setRotation(q, true); }
+        else { body.setNextKinematicTranslation(at); body.setNextKinematicRotation(q); }
+      }
+    });
+  }
+
+  step(sim: Sim, dt: number) {
+    this.tau += dt * Math.sqrt(sim.g / G0);
+    this.place(false);
+  }
+}
+
 export function buildMachine(spec: PlacedMachine, sim: Sim): Machine {
-  return spec.kind === 'toilet' ? new Toilet(spec, sim) : spec.kind === 'drums' ? new Drums(spec, sim) : new Wheel(spec, sim);
+  switch (spec.kind) {
+    case 'toilet': return new Toilet(spec, sim);
+    case 'drums': return new Drums(spec, sim);
+    case 'wheel': return new Wheel(spec, sim);
+    case 'train': return new Trains(spec, sim);
+  }
 }

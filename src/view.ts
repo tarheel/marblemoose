@@ -5,6 +5,7 @@ import { R, WALL, MR, WorldName } from './core/constants';
 import type { Angles } from './core/vantage';
 import type { Machine } from './core/machines';
 import { buildMachineView, MachineView } from './machines3d';
+import { buildRails } from './rails3d';
 
 const LOOK: Record<WorldName, { sky: number; ground: number; hemi: number; bounce: number }> = {
   earth: { sky: 0x8fd0ff, ground: 0x58b973, hemi: 0xffffff, bounce: 0x9fd8ae },
@@ -37,6 +38,8 @@ export class View {
   /** See-through parts and where each one is, for drawing them far to near. */
   private glass: { mesh: THREE.Mesh; at: THREE.Vector3; piece: number }[] = [];
   private cover: THREE.Mesh | null = null;
+  /** Railway decks, which a tap can hit, and the piece under each of their corners. */
+  private decks: { mesh: THREE.Mesh; pieceOf: Uint16Array }[] = [];
   private sw: Swept | null = null;
   private ray = new THREE.Raycaster();
   private machineViews: MachineView[] = [];
@@ -190,6 +193,11 @@ export class View {
     instanced(new THREE.CylinderGeometry(0.06, 0.06, 1, 8), new THREE.MeshStandardMaterial({ color: 0xf4f1e8, roughness: 0.6 }), posts);
     instanced(new THREE.TorusGeometry(R + WALL + 0.02, 0.05, 8, 28), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 }), rings, i => run.colors[ringPiece[i]] ?? 0x2ec4ff);
 
+    // Railways.
+    const rails = buildRails(run, (x, z, below) => run.postBlocked(x, z, below, -100));
+    this.decks = rails.decks;
+    this.track.add(rails.group);
+
     // A cap closing the top end of the track.
     const cap = new THREE.Mesh(new THREE.SphereGeometry(R + WALL + 0.02, 20, 14), new THREE.MeshStandardMaterial({ color: INK, roughness: 0.5 }));
     cap.position.set(sw.P[0] - sw.T[0] * 0.05, sw.P[1] - sw.T[1] * 0.05, sw.P[2] - sw.T[2] * 0.05);
@@ -221,6 +229,10 @@ export class View {
     this.ray.setFromCamera(new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1), this.camera);
     const hit = this.ray.intersectObjects(this.glass.map(g => g.mesh), false)[0];
     const lid = this.cover ? this.ray.intersectObject(this.cover, false)[0] : undefined;
+    const deck = this.ray.intersectObjects(this.decks.map(d => d.mesh), false)[0];
+    if (deck?.face && (!hit || deck.distance < hit.distance) && (!lid || deck.distance < lid.distance)) {
+      return this.decks.find(d => d.mesh === deck.object)!.pieceOf[deck.face.a];
+    }
     if (hit && (!lid || hit.distance <= lid.distance)) return this.glass.find(g => g.mesh === hit.object)?.piece ?? -1;
     if (!lid || !this.sw) return -1;
     // A clear tube or cover: find the nearest point of the run and take its piece.

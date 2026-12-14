@@ -13,7 +13,9 @@ import { Sound } from './audio';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const MAX_MARBLES = 60;
-const TAG: Record<string, string> = { low: 'too low', blocked: 'no room', ended: 'done', high: 'too high', slow: 'too slow', unknown: '' };
+const TAG: Record<string, string> = { low: 'too low', blocked: 'no room', ended: 'done', high: 'too high', slow: 'too slow', rails: '', short: 'too short', unknown: '' };
+/** Railways are still being built. Until marbles can ride the trains, the Station piece only shows with ?trains in the address (or when developing). */
+const TRAINS = import.meta.env.DEV || new URLSearchParams(location.search).has('trains');
 
 /** A small line drawing of a piece, made from its own centerline. */
 function icon(id: string): string {
@@ -77,7 +79,12 @@ async function boot() {
     palette.appendChild(b); cards.set(p.id, b);
   }
   function refreshPalette() {
+    // While a railway line is unfinished the strip holds rail pieces only, and the other way round.
+    const rails = run.onRails;
     for (const [id, b] of cards) {
+      const role = PIECES.find(p => p.id === id)!.role;
+      b.hidden = rails !== (role === 'rail') || (role === 'station' && !TRAINS);
+      if (b.hidden) continue;
       const v = run.check(id);
       b.classList.toggle('no', !v.ok);
       b.querySelector('.why')?.remove();

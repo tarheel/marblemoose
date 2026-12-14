@@ -7,6 +7,7 @@ export interface RawPt {
   brk: boolean;       // the track starts afresh here: no surface joins this sample to the one before
   roll: boolean;      // the trough turns with the path (loops) instead of always opening upward
   q: number;          // at a break: the v*v/g a marble has when the piece puts it down here
+  rail: boolean;      // the middle of a railway line, not marble track
 }
 
 const STEP = 0.05;
@@ -22,14 +23,19 @@ export class Turtle {
   tube = false;
   flow = FLOW_NONE;
   roll = false;
+  /** What is drawn is the middle of a railway line: no trough, and no marbles roll on it. */
+  rail = false;
   private brk = false;
   private q = 0;
 
   constructor() { this.push(); }
   private push() {
-    this.pts.push({ x: this.x, y: this.y, z: this.z, tube: this.tube, flow: this.flow, brk: this.brk, roll: this.roll, q: this.q });
+    this.pts.push({ x: this.x, y: this.y, z: this.z, tube: this.tube, flow: this.flow, brk: this.brk, roll: this.roll, q: this.q, rail: this.rail });
     this.brk = false; this.q = 0;
   }
+
+  /** For a piece that is railway from its very first point. */
+  onRails(): this { this.rail = true; this.pts[this.pts.length - 1].rail = true; return this; }
 
   /** Lifts the pen. The track stops, and starts again `forward`, `up` and `side` (right) of here. */
   jump(forward: number, up: number, side = 0, q = 0.2): this {
@@ -117,7 +123,7 @@ export class Turtle {
         const a = p[j], b = p[j + 1], w = cum[j + 1] > cum[j] ? (s - cum[j]) / (cum[j + 1] - cum[j]) : 0;
         const src = w > 0.5 ? b : a;
         out.push({ x: a.x + (b.x - a.x) * w, y: a.y + (b.y - a.y) * w, z: a.z + (b.z - a.z) * w,
-          tube: src.tube, flow: src.flow, roll: src.roll, brk: i === 0 && p[0].brk, q: i === 0 ? p[0].q : 0 });
+          tube: src.tube, flow: src.flow, roll: src.roll, rail: src.rail, brk: i === 0 && p[0].brk, q: i === 0 ? p[0].q : 0 });
       }
       from = k;
     }

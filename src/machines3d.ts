@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Machine, Feeder } from './core/machines';
-import { Toilet, Drums, Wheel } from './core/machines';
+import { Toilet, Drums, Wheel, Trains } from './core/machines';
+import { trainsView } from './rails3d';
 import { BUCKET, FEED } from './core/pieces';
 import { PAINTS } from './core/constants';
 
@@ -213,5 +214,6 @@ function wheelView(w: Wheel, color: number): MachineView {
 export function buildMachineView(m: Machine, color: number): MachineView {
   if (m instanceof Toilet) return toiletView(m, color);
   if (m instanceof Drums) return drumsView(m, color);
+  if (m instanceof Trains) return trainsView(m);
   return wheelView(m as Wheel, color);
 }
