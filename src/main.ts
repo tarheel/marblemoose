@@ -319,6 +319,8 @@ async function boot() {
       if (e.type === 'drum') sound.drum(e.which ?? 0, e.strength);
       else if (e.type === 'boing') sound.boing(e.which ?? 0, e.strength);
       else if (e.type === 'coin') sound.coin();
+      else if (e.type === 'croak') sound.croak(e.which ?? 0);
+      else if (e.type === 'spit') sound.spit();
       else if (e.type === 'beep') sound.beep(false);
       else if (e.type === 'start') sound.beep(true);
       else if (e.type === 'crank') sound.crank((Gumball.TURN[1] - Gumball.TURN[0]) * Gumball.VISIT);

@@ -31,6 +31,12 @@ export type MachineSpec =
   | { kind: 'gate'; gate: Vec; halfWide: number; spots: Vec[]; pen: { x0: number; x1: number; halfWide: number }; out: number }
   /** A lazy Susan: a turntable (middle `c`, pocket floors at `c.y`) that turns an eighth at a time. A feeder drops each marble into the pocket under it; half a turn later the marble rolls out through a gap in the fence. */
   | ({ kind: 'susan'; c: Vec; out: number } & Feed)
+  /**
+   * A bullfrog: its lower jaw is a box marbles drop into (the floor's top at `c.y`, the mouth's lip toward the incoming
+   * track). With a mouthful it hops round to face the other way, drops its jaw to spit them onto a tray, and hops back.
+   * `gate` is on the track just before its end: a barrier there holds the queue while the frog is busy.
+   */
+  | { kind: 'frog'; c: Vec; gate: Vec; out: number }
   /** A tornado round a rising spiral of tube: no moving parts (the air in the tube does the work), but it knows where it is, for the picture and the sound. */
   | { kind: 'tornado'; c: Vec; high: number; radius: number; out: number }
   /** A gumball machine: marbles wait on a spiral in a glass globe (`globe` is its middle and radius), and a feeder lets one go each time the hand turns the dial. */
@@ -381,6 +387,13 @@ function plinko(geom: PieceGeom, samples: RawPt[]): number {
 }
 
 /**
+ * The bullfrog's jaw, in its own frame (hinge at the throat, the mouth toward -x): `long` along, `wide` across (halves),
+ * the lip's height, the frog's middle `behind` the hinge; `drop` from the track's bottom to the jaw's floor;
+ * the tray under the spit, `under` the jaw's floor.
+ */
+export const FROG = { long: 1.3, wide: 0.55, lip: 0.45, sides: 0.8, behind: 0.4, drop: 0.62, gap: 0.05, under: 1.75, tray: 2.0, fall: 0.3 };
+
+/**
  * The race start: a pen behind the start of the track, its floor sloping down into the track. Racers
  * line up in two rows of five behind a gate; the pen narrows into the track beyond the gate, so when
  * it lifts they all jostle in together. Lengths from the start of the track, back the way it comes.
@@ -557,6 +570,15 @@ export const PIECES: PieceDef[] = [
       t.run(0.3).jump(L, -P.below - (L - P.start) * P.fast - 0.03, 0, 0.3).run(1.4);
     },
     build: (geom, samples) => lanes(geom, samples) },
+  { id: 'frog', name: 'Bullfrog', icon: 'top', machine: 'frog',
+    glyph: '<ellipse class="line" cx="30" cy="30" rx="16" ry="12"/><circle class="line" cx="22" cy="17" r="5"/><circle class="line" cx="38" cy="17" r="5"/><circle class="dot" cx="22" cy="17" r="2"/><circle class="dot" cx="38" cy="17" r="2"/><path class="line" d="M18 34q12 8 24 0M14 40l-8 8M46 40l8 8"/>',
+    draw: t => {
+      // Track up to the barrier and the frog's mouth; it starts again past the frog, from the tray it spits onto.
+      // The lip is just past the track's end; the frog's middle is behind the hinge; turned round, the hinge is
+      // that far past the middle, and the tray runs on from there.
+      const F = FROG;
+      t.run(1.6).jump(F.gap + F.long + 2 * F.behind + F.tray, -F.drop - F.under - F.fall, 0, 0.3).run(1.4);
+    } },
   { id: 'susan', name: 'Lazy Susan', icon: 'top', machine: 'susan',
     glyph: '<circle class="line" cx="28" cy="28" r="20"/><circle class="line" cx="28" cy="28" r="7"/><path class="line" d="M28 8v13M28 35v13M8 28h13M35 28h13"/><circle class="dot" cx="16" cy="16" r="3"/>',
     draw: t => {
@@ -722,6 +744,13 @@ export function pieceGeom(id: string): PieceGeom {
       geom.blobs.push({ ...c, r: S.fence + 0.3 }, { x: c.x, y: c.y + 0.9, z: 0, r: 1.4 });
       low = Math.min(low, c.y - 0.6);
       geom.machine = { kind: 'susan', c, wait, wall, floorY, out };
+    } else if (def.machine === 'frog') {
+      const F = FROG, floorY = E.y - R - F.drop, c = { x: E.x + F.gap + F.long + F.behind, y: floorY, z: 0 };
+      const spat = c.x + F.behind, y0 = floorY - F.under;           // where the hinge is once the frog has turned round
+      geom.extras.push(tray(spat - 0.6, X.x, 0, 0.95, y0, X.y - R, 0xfdfdfd));
+      geom.blobs.push({ x: c.x, y: floorY + 0.6, z: 0, r: F.long + F.behind + 0.5 }, { x: spat + 0.8, y: y0, z: 0, r: 1.1 });
+      low = Math.min(low, y0 - 0.2);
+      geom.machine = { kind: 'frog', c, gate: { x: E.x - 0.55, y: E.y - R, z: 0 }, out };
     } else if (def.machine === 'tornado') {
       // The middle of the spiral: one radius to the left of where it starts climbing.
       const rising = samples.filter(s => s.flow === FLOW_RISE), a = rising[0], b = rising[rising.length - 1];

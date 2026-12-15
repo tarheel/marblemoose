@@ -160,6 +160,29 @@ export class Sound {
     this.tone('sine', 90, 50, 0.3 * s, 0.1);
   }
 
+  /** A bullfrog's croak: a low, buzzy sawtooth pulsed fast, falling a little. `which` varies the pitch hop to hop. */
+  croak(which = 0) {
+    const ctx = this.ctx; if (!ctx || !this.master) return;
+    const t = ctx.currentTime, base = [92, 84, 100][which % 3], o = ctx.createOscillator(), g = ctx.createGain(), am = ctx.createOscillator(), amp = ctx.createGain(), f = ctx.createBiquadFilter();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(base * 1.15, t); o.frequency.exponentialRampToValueAtTime(base * 0.85, t + 0.32);
+    f.type = 'lowpass'; f.frequency.value = 700; f.Q.value = 6;
+    am.frequency.value = 32; amp.gain.value = 0.5;                // the rattle in the throat
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.03); g.gain.setValueAtTime(0.5, t + 0.22); g.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+    am.connect(amp).connect(g.gain);
+    o.connect(f).connect(g).connect(this.master);
+    o.start(t); o.stop(t + 0.4); am.start(t); am.stop(t + 0.4);
+  }
+
+  /** The frog spitting: a wet burst of noise and a pop. */
+  spit() {
+    const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
+    const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = this.noise; f.type = 'bandpass'; f.frequency.setValueAtTime(2500, t); f.frequency.exponentialRampToValueAtTime(900, t + 0.25); f.Q.value = 1.5;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.4, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+    src.connect(f).connect(g).connect(this.master); src.start(t); src.stop(t + 0.32);
+    this.tone('sine', 420, 160, 0.35, 0.12);
+  }
+
   /** A coin going into a slot: a bright clink, then a rattle down inside. */
   coin() {
     this.tone('sine', 3800, 3600, 0.18, 0.25); this.tone('sine', 5200, 5000, 0.1, 0.18);

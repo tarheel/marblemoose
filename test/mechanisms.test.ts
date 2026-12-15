@@ -88,3 +88,12 @@ test('tornado, lazy Susan and hamster wheel each carry every marble home, alone 
     expect(clean(out), `${ids.join(' ')} on ${w.label}: ${JSON.stringify(out)}`).toEqual(CLEAN(6));
   }
 }, 900_000);
+
+test('the bullfrog carries mouthfuls round, croaking on every hop, and spits every marble out', async () => {
+  for (const w of Object.values(WORLDS)) for (const ids of [['start', 'straight', 'frog', 'straight', 'finish'], ['start', 'chute', 'frog', 'finish']]) {
+    const out = await play(ids, w.g, 6, 16);
+    expect(clean(out), `${ids.join(' ')} on ${w.label}: ${JSON.stringify(out)}`).toEqual(CLEAN(6));
+    expect(out.events.spit, 'spits').toBeGreaterThanOrEqual(2);
+    expect(out.events.croak, 'croaks').toBeGreaterThanOrEqual(6 * out.events.spit - 2);
+  }
+}, 900000);

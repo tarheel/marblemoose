@@ -13,6 +13,7 @@ const RUNS: string[][] = [
   ['start', 'chute', 'well', 'finish'],
   ['start', 'well', 'plinko', 'finish'],
   ['start', 'chute', 'lanes', 'finish'],
+  ['start', 'straight', 'frog', 'straight', 'finish'],
   ['start', 'straight', 'lanes', 'straight', 'well', 'finish'],
 ];
 

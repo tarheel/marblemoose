@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { Machine, Feeder } from './core/machines';
-import { Toilet, Drums, Wheel, Trains, Gumball, Tornado, Susan, Gate } from './core/machines';
+import { Toilet, Drums, Wheel, Trains, Gumball, Tornado, Susan, Gate, Frog } from './core/machines';
 import { trainsView } from './rails3d';
-import { BUCKET, FEED, TANK, GUMBALL, SUSAN } from './core/pieces';
+import { BUCKET, FEED, TANK, GUMBALL, SUSAN, FROG } from './core/pieces';
 import { PAINTS } from './core/constants';
 
 /** The moving and decorative parts of a mechanism. The fixed solid parts marbles touch are drawn with the track. */
@@ -315,6 +315,50 @@ function tornadoView(t: Tornado): MachineView {
   };
 }
 
+/** The bullfrog: a fat green body on a lily pad, bulging eyes on top, the jaw the marbles ride in, and legs that kick on each hop. */
+function frogView(f: Frog): MachineView {
+  const s = f.spec, F = FROG, group = new THREE.Group(), frog = new THREE.Group();
+  const skin = mat(0x4f9d2d, { roughness: 0.6 }), belly = mat(0xd9e58a, { roughness: 0.7 }), mouth = mat(0xd9576b, { roughness: 0.6 }), dark = mat(0x2f6b1b, { roughness: 0.6 });
+  const ball = (r: number, m: THREE.Material, sx: number, sy: number, sz: number, x: number, y: number, z: number, parent: THREE.Object3D = frog) => {
+    const b = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), m); b.scale.set(sx, sy, sz); b.position.set(x, y, z); b.castShadow = true; parent.add(b); return b;
+  };
+  group.add(frog);
+  // The lily pad it sits on, which stays put.
+  const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.05, 28, 1, false, 0.4, Math.PI * 2 - 0.8), mat(0x3e8e3e, { roughness: 0.8 }));
+  pad.position.set(s.c.x, s.c.y - 0.12, s.c.z); group.add(pad);
+  // Body and head (the mouth faces -x in the frog's own frame, its hinge F.behind toward -x).
+  ball(0.75, skin, 1.0, 0.7, 0.9, 0.35, 0.55, 0);
+  ball(0.72, belly, 0.85, 0.55, 0.8, 0.25, 0.38, 0);
+  ball(0.7, skin, 1.05, 0.38, 0.9, -0.85, 1.12, 0);                   // the head, high over the mouth
+  for (const side of [-1, 1]) {
+    ball(0.22, mat(0xffffff, { roughness: 0.3 }), 1, 1, 1, -0.5, 1.45, side * 0.4);
+    ball(0.11, mat(0x111111, { roughness: 0.2 }), 0.6, 1, 1, -0.68, 1.47, side * 0.4);
+    ball(0.1, dark, 2.2, 0.6, 0.9, -1.1, 1.0, side * 0.62);             // the upper lip's corners
+  }
+  const legs: THREE.Mesh[] = [];
+  for (const side of [-1, 1]) {
+    legs.push(ball(0.3, skin, 1.5, 0.75, 0.7, 0.75, 0.22, side * 0.75));          // back legs, folded
+    ball(0.15, skin, 2.0, 0.5, 0.9, 1.05, 0.02, side * 0.85);                       // big back feet
+    ball(0.12, skin, 0.7, 1.9, 0.7, -0.25, 0.12, side * 0.6);                       // front legs
+  }
+  // The jaw, hinged at the throat; it is what the marbles sit in.
+  const jaw = new THREE.Group(); jaw.position.set(-F.behind, 0, 0); frog.add(jaw);
+  const box = (hx: number, hy: number, hz: number, x: number, y: number, z: number, m: THREE.Material) => { const b = new THREE.Mesh(new THREE.BoxGeometry(2 * hx, 2 * hy, 2 * hz), m); b.position.set(x, y, z); b.castShadow = true; jaw.add(b); };
+  box(F.long / 2, 0.04, F.wide + 0.04, -F.long / 2, -0.04, 0, mouth);
+  box(F.long / 2 + 0.04, 0.06, F.wide + 0.1, -F.long / 2, -0.14, 0, skin);
+  for (const side of [-1, 1]) box(F.long / 2, F.sides / 2, 0.05, -F.long / 2, F.sides / 2, side * (F.wide + 0.05), skin);
+  box(0.06, F.lip / 2, F.wide + 0.1, -F.long - 0.04, F.lip / 2, 0, skin);
+  return {
+    group,
+    update() {
+      frog.position.set(s.c.x, s.c.y + f.lift, s.c.z); frog.rotation.y = -s.yaw + f.turn;
+      jaw.rotation.z = f.jaw;
+      const kick = f.hopping >= 0 ? Math.sin(Math.PI * Math.min(1, f.hopping * 1.6)) : 0;
+      for (const l of legs) { l.scale.set(1.5 + 0.9 * kick, 0.75 - 0.25 * kick, 0.7); l.position.y = 0.22 - 0.25 * kick; }
+    },
+  };
+}
+
 /** The race start: a striped barrier across the pen that swings up out of the way, and a start light on a post beside it: red, red, green. */
 function gateView(g: Gate): MachineView {
   const s = g.spec, group = new THREE.Group();
@@ -523,5 +567,6 @@ export function buildMachineView(m: Machine, color: number): MachineView {
   if (m instanceof Tornado) return tornadoView(m);
   if (m instanceof Susan) return susanView(m, color);
   if (m instanceof Gate) return gateView(m);
+  if (m instanceof Frog) return frogView(m);
   return wheelView(m as Wheel, color);
 }
