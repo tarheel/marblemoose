@@ -37,7 +37,7 @@ Pick a paint pot on the left, then add a piece or tap any piece already built. T
 
 ## Pieces
 
-**Track:** Start (always first), Straight, Long, Left, Right, U-turn left/right, Slide left/right, Spiral left/right, Chute, Bumps, Loop, Air lift, Finish.
+**Track:** Start (always first; a race pen, see below), Straight, Long, Left, Right, U-turn left/right, Slide left/right, Spiral left/right, Chute, Bumps, Loop, Air lift, Finish.
 
 A track piece is a centerline drawn with a small turtle (`src/core/pieces.ts`). Adding one usually takes a few lines there plus nothing else: the icon, mesh, collider, banking, and tests all come from the centerline.
 
@@ -47,11 +47,14 @@ A track piece is a centerline drawn with a small turtle (`src/core/pieces.ts`). 
 |---|---|---|
 | Toilet | Marbles pour into the bowl and sit on a plug. One marble sitting still is enough: a hand comes out of the tank, pushes the handle, the plug opens, and everything in the bowl goes down the drain. | Uses 3.6 |
 | Drum set | A feeder drops marbles one at a time onto the first drum, and they bounce down six pads into a tray. The bounces are real. They land where they do because every marble starts the same way: from a standstill, in the same spot. | Uses 3.6 |
+| Plinko | A sloped board with rows of springy pegs under a clear cover. Marbles in a pack knock each other about and the order changes. | Uses about 5 |
 | Ferris wheel | A feeder holds a marble over the buckets' path and opens its trapdoor when a bucket is coming. Buckets hang level, tip over sideways at the top, and pour into a tray. Plays a fairground tune while it has riders. | Gains 4.5 |
 
 **The feeder** is how the drum set and the Ferris wheel take marbles one at a time. The track ends at an upright drum with two marble-sized slots. The marble at the front rolls into the slot facing it, the drum makes a half turn and carries it round to a trapdoor, and it settles there in the corner between the slot and the wall. Marbles queueing behind push and pile up as they like; the drum turns past them. When a crowd is pushing, the marbles in front sit side by side and hold each other out of a slot that points between them, so the feeder looks where the nearest marble is and stops with the slot pointing at it. Through a burst of marbles it passes one about every 1.5 seconds on Earth.
 
 The drum pads sit where the engine actually lands a marble. `test/drums.test.ts` checks that and fails if the engine or the tuning moves; `VITE_CALIBRATE=1 npx vitest run test/drums.test.ts` prints fresh numbers for `DRUM_PADS`.
+
+**Races.** Every run is a race: GO puts up to ten numbered marbles in the start pen, a light counts down, the barrier lifts, and the podium shows the finishing order.
 
 ## Railways
 

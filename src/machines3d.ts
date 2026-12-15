@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Machine, Feeder } from './core/machines';
-import { Toilet, Drums, Wheel, Trains, Gumball, Tornado, Susan } from './core/machines';
+import { Toilet, Drums, Wheel, Trains, Gumball, Tornado, Susan, Gate } from './core/machines';
 import { trainsView } from './rails3d';
 import { BUCKET, FEED, TANK, GUMBALL, SUSAN } from './core/pieces';
 import { PAINTS } from './core/constants';
@@ -315,6 +315,35 @@ function tornadoView(t: Tornado): MachineView {
   };
 }
 
+/** The race start: a striped barrier across the pen that swings up out of the way, and a start light on a post beside it: red, red, green. */
+function gateView(g: Gate): MachineView {
+  const s = g.spec, group = new THREE.Group();
+  group.position.set(s.gate.x, s.gate.y, s.gate.z); group.rotation.y = -s.yaw;
+  // The barrier pivots at one end, like a level crossing's.
+  const pivot = new THREE.Group(); pivot.position.set(0, 0.55, -s.halfWide - 0.15); group.add(pivot);
+  const stripes = 6, len = 2 * s.halfWide + 0.2;
+  for (let k = 0; k < stripes; k++) {
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.16, len / stripes), mat(k % 2 ? 0xffffff : 0xe63946)); bar.position.z = (k + 0.5) * (len / stripes); bar.castShadow = true; pivot.add(bar);
+  }
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.9, 12), mat(0x30343f)); post.position.set(0, 0.95, -s.halfWide - 0.3); group.add(post);
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.85, 0.3), mat(0x22252b)); box.position.set(0, 1.9, -s.halfWide - 0.3); group.add(box);
+  const lamps = [0xff3b30, 0xff3b30, 0x2fd36b].map((c, k) => {
+    const m = new THREE.MeshStandardMaterial({ color: 0x333333, emissive: c, emissiveIntensity: 0, roughness: 0.3 });
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.09, 14, 10), m); lamp.position.set(-0.12, 2.15 - k * 0.25, -s.halfWide - 0.3); group.add(lamp);
+    return { m, c };
+  });
+  let up = 0;
+  return {
+    group,
+    update() {
+      up += ((g.open ? 1 : 0) - up) * 0.2;
+      pivot.rotation.x = -up * 1.45;
+      const lit = g.lamp;
+      lamps.forEach((l, k) => { const on = lit === 2 ? k === 2 : k <= lit && k < 2; l.m.color.setHex(on ? l.c : 0x333333); l.m.emissiveIntensity = on ? 1.2 : 0; });
+    },
+  };
+}
+
 /** A lazy Susan: a wooden turntable with dividers in the piece's color and a bowl of fruit in the middle, on a pedestal. */
 function susanView(su: Susan, color: number): MachineView {
   const s = su.spec, S = SUSAN, group = new THREE.Group(), table = new THREE.Group();
@@ -493,5 +522,6 @@ export function buildMachineView(m: Machine, color: number): MachineView {
   if (m instanceof Gumball) return gumballView(m, color);
   if (m instanceof Tornado) return tornadoView(m);
   if (m instanceof Susan) return susanView(m, color);
+  if (m instanceof Gate) return gateView(m);
   return wheelView(m as Wheel, color);
 }

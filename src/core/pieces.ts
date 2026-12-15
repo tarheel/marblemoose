@@ -5,7 +5,8 @@ import { RAIL, HOPPER, STATION, halfWidth } from './rails';
 export { HOPPER };
 
 /** A solid shape. `hidden` shapes are felt but not drawn (the view draws something nicer in their place). `bounce` makes a springy, slippery surface. */
-export interface MeshData { verts: number[]; idx: number[]; color: number; hidden?: boolean; bounce?: boolean }
+/** `clear`: drawn as thin glass, whatever the piece's paint. `solid`: drawn opaque in its own color. */
+export interface MeshData { verts: number[]; idx: number[]; color: number; hidden?: boolean; bounce?: boolean; slick?: boolean; clear?: boolean; solid?: boolean }
 export interface Vec { x: number; y: number; z: number }
 
 /** A funnel-shaped bowl whose drain is closed by a plug. `c` is on the bowl's axis at rim height. */
@@ -26,6 +27,8 @@ interface Feed { wait: Vec; wall: Vec; floorY: number }
  */
 export type MachineSpec =
   | ({ kind: 'toilet'; out: number } & Bowl)
+  /** The race start's gate across its pen, where racers line up (`spots`, in the order of RACERS). */
+  | { kind: 'gate'; gate: Vec; halfWide: number; spots: Vec[]; pen: { x0: number; x1: number; halfWide: number }; out: number }
   /** A lazy Susan: a turntable (middle `c`, pocket floors at `c.y`) that turns an eighth at a time. A feeder drops each marble into the pocket under it; half a turn later the marble rolls out through a gap in the fence. */
   | ({ kind: 'susan'; c: Vec; out: number } & Feed)
   /** A tornado round a rising spiral of tube: no moving parts (the air in the tube does the work), but it knows where it is, for the picture and the sound. */
@@ -59,6 +62,8 @@ export interface PieceDef {
   glyph?: string;
   machine?: MachineSpec['kind'];
   draw(t: Turtle): void;
+  /** Adds fixed parts and room the centerline alone does not give. Returns the lowest point it built, if any. */
+  build?(geom: PieceGeom, samples: RawPt[]): number | void;
 }
 
 export interface PieceGeom {
@@ -206,6 +211,77 @@ export const TRAMP_PADS = [
 export const TRAMP_TRAY = { from: 7.4, to: 11.2, below: 0.75, fall: 0.8 };
 
 /**
+ * The Plinko board: a sloping board with staggered rows of pegs, between walls. Every gap is a
+ * little wider than a marble; where a row's end would leave a pocket against a wall, the wall has
+ * a wedge instead, so nothing can sit there. It narrows gently into the track at the bottom.
+ * Lengths along the board from the end of the track in; `slope` is drop per unit.
+ */
+export const PLINKO = { lid: 0.58, back: -0.3, start: 0.35, rows: 6, first: 1.0, every: 0.65, apart: 0.8, peg: 0.07, high: 0.35, halfWide: 1.3, slope: 0.75, narrow: 1.8, wall: 0.6, below: 0.15 };
+
+/** From the end of the track in to where it starts again below the board. */
+function plinkoLength() { const P = PLINKO; return P.start + P.first + (P.rows - 1) * P.every + 0.5 + P.narrow; }
+
+/** A closed prism standing on a floor: its outline in plan (x, z pairs), from height y0 to y1. */
+function prism(outline: number[][], y0: (x: number) => number, y1: (x: number) => number, verts: number[], idx: number[]) {
+  const n = outline.length, base = verts.length / 3;
+  for (const [x, z] of outline) verts.push(x, y0(x), z, x, y1(x), z);
+  for (let k = 0; k < n; k++) {
+    const a = base + 2 * k, b = base + 2 * ((k + 1) % n);
+    idx.push(a, b, a + 1, a + 1, b, b + 1);
+  }
+  for (let k = 1; k + 1 < n; k++) idx.push(base + 1, base + 2 * k + 1, base + 2 * k + 3, base + 1, base + 2 * k + 3, base + 2 * k + 1);   // the top
+}
+
+/** The Plinko board's fixed parts: the board, its walls and wedges, and the pegs. */
+function plinko(geom: PieceGeom, samples: RawPt[]): number {
+  const P = PLINKO, out = samples.findIndex(s => s.brk), E = samples[out - 1], X = samples[out], L = X.x - E.x;
+  const yB = (x: number) => E.y - R - P.below - Math.max(0, x - E.x - P.start) * P.slope;     // level under the track's end, then sloping
+  const half = (x: number) => { const u = x - E.x, k = (u - (L - P.narrow)) / P.narrow; return u <= L - P.narrow ? P.halfWide : P.halfWide + (R - P.halfWide) * Math.min(1, k); };
+  const verts: number[] = [], idx: number[] = [];
+  const quad = (a: number[], b: number[], c: number[], d: number[]) => { const n = verts.length / 3; verts.push(...a, ...b, ...c, ...d); idx.push(n, n + 1, n + 2, n, n + 2, n + 3); };
+  const xs = [E.x + P.back, E.x + P.start, E.x + L - P.narrow, E.x + L - P.narrow * 0.66, E.x + L - P.narrow * 0.33, E.x + L + 0.05];
+  for (let i = 0; i + 1 < xs.length; i++) {
+    const a = xs[i], b = xs[i + 1];
+    quad([a, yB(a), -half(a)], [a, yB(a), half(a)], [b, yB(b), half(b)], [b, yB(b), -half(b)]);
+    for (const side of [-1, 1]) quad([a, yB(a), side * half(a)], [b, yB(b), side * half(b)], [b, yB(b) + P.wall, side * half(b)], [a, yB(a) + P.wall, side * half(a)]);
+  }
+  const a = xs[0], top = E.y - R - 0.04;    // the back wall stops just under the track that feeds the board
+  quad([a, yB(a), -P.halfWide], [a, yB(a), P.halfWide], [a, top, P.halfWide], [a, top, -P.halfWide]);
+  geom.extras.push({ verts, idx, color: 0xfdfdfd });
+  // A clear cover, as on a real board, from just past where the marbles land to the bottom.
+  const cv: number[] = [], ci: number[] = [], c0 = E.x + P.start + 0.45;
+  const lid = (x: number) => yB(x) + P.lid;
+  const cx = [c0, ...xs.slice(1)];
+  for (let i = 0; i + 1 < cx.length; i++) {
+    const p = cx[i], q = cx[i + 1], n = cv.length / 3;
+    cv.push(p, lid(p), -half(p), p, lid(p), half(p), q, lid(q), half(q), q, lid(q), -half(q));
+    ci.push(n, n + 1, n + 2, n, n + 2, n + 3);
+  }
+  geom.extras.push({ verts: cv, idx: ci, color: 0xcfeaff, clear: true });
+  // The pegs and wall wedges.
+  const pv: number[] = [], pi: number[] = [], down = (x: number) => yB(x) - 0.02, up = (x: number) => yB(x) + P.high;
+  for (let r = 0; r < P.rows; r++) {
+    // Rows alternate: one peg in the middle with a wedge off each wall, then two pegs. Every gap is half again a marble's width.
+    const x = E.x + P.start + P.first + r * P.every, zs = r % 2 ? [-P.apart / 2, P.apart / 2] : [0];
+    for (const z of zs) prism(Array.from({ length: 8 }, (_, k) => [x + Math.cos((k / 8) * Math.PI * 2) * P.peg, z - Math.sin((k / 8) * Math.PI * 2) * P.peg]), down, up, pv, pi);
+    if (!(r % 2)) for (const side of [-1, 1]) {
+      const tip = side * (P.apart - P.peg), wall = side * P.halfWide;
+      prism(side > 0 ? [[x - 0.3, wall], [x + 0.3, wall], [x, tip]] : [[x - 0.3, wall], [x, tip], [x + 0.3, wall]], down, up, pv, pi);
+    }
+  }
+  geom.extras.push({ verts: pv, idx: pi, color: 0xe8c14a, solid: true, slick: true });
+  for (let x = E.x + 1; x < X.x; x += 1.1) geom.blobs.push({ x, y: yB(x) + 0.2, z: 0, r: P.halfWide + 0.2 });
+  return yB(X.x) - 0.1;
+}
+
+/**
+ * The race start: a pen behind the start of the track, its floor sloping down into the track. Racers
+ * line up in two rows of five behind a gate; the pen narrows into the track beyond the gate, so when
+ * it lifts they all jostle in together. Lengths from the start of the track, back the way it comes.
+ */
+export const PEN = { back: 4.6, gate: 3.1, narrow: 3.0, halfWide: 1.3, slope: 0.3, wall: 0.6, rows: [3.45, 3.95], across: 0.5 };   // a long, gentle narrowing: a short steep one jams
+
+/**
  * The lazy Susan: how far its pockets' middles are from the middle, the radius of its fence, how far a
  * marble falls from the feeder into a pocket, how many pockets, how far their floors lean outward,
  * and where the track starts again beyond the gap in the fence.
@@ -283,6 +359,19 @@ function feederShell(E: Vec, ux: number, uz: number, floorY: number): MeshData[]
  * carries on from there.
  */
 const WHEEL_R = 4.0, WHEEL_ASIDE = 1.2;      // the track out runs this far to the side of the wheel, clear of the buckets
+
+/** The Ferris and hamster wheels' path. */
+function wheelPath(t: Turtle) {
+  // In along the piece's heading, then a right turn into the bottom of the wheel, in a clear tube marbles queue in.
+  t.run(0.6); t.tube = true; t.turn(-HALF, 1.0, 0.2, 0.5).run(0.5, 0.2, 0.45); t.tube = false;
+  // The track picks up beside the top of the wheel, facing the original way again.
+  // (Heading is now "right", so "forward" here is across the wheel and "side" is back along the piece.)
+  const rise = -FEED.floor - 0.4 + 2 * WHEEL_R - 1.52;
+  t.jump(FEED.ahead - WHEEL_ASIDE, rise, -1.5, 0.3);
+  t.yaw -= HALF;
+  // Marbles tipped out of a car can leave the tray still drifting sideways: a short clear tube straightens them out.
+  t.tube = true; t.run(1.2); t.tube = false; t.run(0.6);
+}
 export const WHEEL_SEATS = 8;
 /** Half-sizes of a bucket's inside (along the wheel, across it), its wall height, and how far its floor hangs below the pivot. */
 export const BUCKET = { halfLen: 0.5, halfWide: 0.4, wall: 0.48, floor: 0.28 };
@@ -308,7 +397,7 @@ function liftPath(t: Turtle, h: number) {
 }
 
 export const PIECES: PieceDef[] = [
-  { id: 'start', name: 'Start', role: 'start', icon: 'top', draw: t => { t.run(1.6); } },
+  { id: 'start', name: 'Start', role: 'start', icon: 'top', machine: 'gate', draw: t => { t.run(1.6); } },
   { id: 'straight', name: 'Straight', icon: 'top', draw: t => { t.run(5); } },
   { id: 'long', name: 'Long', icon: 'top', draw: t => { t.run(10); } },
   { id: 'curve-l', name: 'Left', icon: 'top', draw: t => { t.run(0.4).turn(HALF, 2.4).run(0.4); } },
@@ -339,6 +428,14 @@ export const PIECES: PieceDef[] = [
   { id: 'trampoline', name: 'Trampoline', icon: 'side', machine: 'drums',
     glyph: '<ellipse class="line" cx="28" cy="34" rx="20" ry="6"/><path class="line" d="M10 36l-3 12M46 36l3 12M28 28V8"/><circle class="dot" cx="28" cy="10" r="4"/>',
     draw: t => bouncerPath(t, 'trampoline') },
+  { id: 'plinko', name: 'Plinko', icon: 'top',
+    glyph: '<path class="line" d="M10 6v34l14 12h8l14-12V6"/><circle class="dot" cx="20" cy="14" r="2.5"/><circle class="dot" cx="36" cy="14" r="2.5"/><circle class="dot" cx="28" cy="22" r="2.5"/><circle class="dot" cx="20" cy="30" r="2.5"/><circle class="dot" cx="36" cy="30" r="2.5"/>',
+    draw: t => {
+      // Off the end of the track onto the board; the track starts again where the board's narrowing ends, its trough's bottom just under the board.
+      const P = PLINKO, L = plinkoLength();
+      t.run(0.3).jump(L, -P.below - (L - P.start) * P.slope - 0.03, 0, 0.3).run(1.4);
+    },
+    build: (geom, samples) => plinko(geom, samples) },
   { id: 'susan', name: 'Lazy Susan', icon: 'top', machine: 'susan',
     glyph: '<circle class="line" cx="28" cy="28" r="20"/><circle class="line" cx="28" cy="28" r="7"/><path class="line" d="M28 8v13M28 35v13M8 28h13M35 28h13"/><circle class="dot" cx="16" cy="16" r="3"/>',
     draw: t => {
@@ -363,28 +460,10 @@ export const PIECES: PieceDef[] = [
     } },
   { id: 'wheel', name: 'Ferris wheel', icon: 'side', machine: 'wheel',
     glyph: '<circle class="line" cx="28" cy="24" r="17"/><path class="line" d="M28 7v34M11 24h34M16 12l24 24M40 12L16 36M28 24L16 50M28 24l12 26"/><circle class="dot" cx="28" cy="41" r="4"/>',
-    draw: t => {
-      // In along the piece's heading, then a right turn into the bottom of the wheel, in a clear tube marbles queue in.
-      t.run(0.6); t.tube = true; t.turn(-HALF, 1.0, 0.2, 0.5).run(0.5, 0.2, 0.45); t.tube = false;
-      // The track picks up beside the top of the wheel, facing the original way again.
-      // (Heading is now "right", so "forward" here is across the wheel and "side" is back along the piece.)
-      const rise = -FEED.floor - 0.4 + 2 * WHEEL_R - 1.52;
-      t.jump(FEED.ahead - WHEEL_ASIDE, rise, -1.5, 0.3);
-      t.yaw -= HALF;
-      t.run(1.8);
-    } },
+    draw: wheelPath },
   { id: 'hamster', name: 'Hamster wheel', icon: 'side', machine: 'wheel',
     glyph: '<circle class="line" cx="28" cy="24" r="18"/><circle class="line" cx="28" cy="24" r="14"/><ellipse class="dot" cx="28" cy="35" rx="7" ry="4"/><path class="line" d="M16 42l-6 10M40 42l6 10"/>',
-    draw: t => {
-      // In along the piece's heading, then a right turn into the bottom of the wheel, in a clear tube marbles queue in.
-      t.run(0.6); t.tube = true; t.turn(-HALF, 1.0, 0.2, 0.5).run(0.5, 0.2, 0.45); t.tube = false;
-      // The track picks up beside the top of the wheel, facing the original way again.
-      // (Heading is now "right", so "forward" here is across the wheel and "side" is back along the piece.)
-      const rise = -FEED.floor - 0.4 + 2 * WHEEL_R - 1.52;
-      t.jump(FEED.ahead - WHEEL_ASIDE, rise, -1.5, 0.3);
-      t.yaw -= HALF;
-      t.run(1.8);
-    } },
+    draw: wheelPath },
   { id: 'finish', name: 'Finish', role: 'finish', icon: 'top', draw: t => { t.run(1.6); } },
   // Railway. The first station takes marbles off the track; the far station puts them back on.
   { id: 'station', name: 'Station', role: 'station', icon: 'top',
@@ -493,6 +572,25 @@ export function pieceGeom(id: string): PieceGeom {
       geom.extras.push(box(cx + BOWL_R, cx + BOWL_R + TANK.deep, rim - 0.3, rim + TANK.top, -TANK.half, TANK.half, 0xfdfdfd));   // the tank, which also stops fast marbles
       geom.machine = { kind: 'toilet', c: { x: cx, y: rim, z: 0 }, rimR: BOWL_R, plugY, plugR: 0.52, out };
       geom.blobs.push({ x: cx, y: rim - 0.5, z: 0, r: 1.5 }, { x: cx + BOWL_R + 0.5, y: rim + 0.8, z: 0, r: 1.4 }, { x: cx, y: rim + 0.9, z: 0, r: 1.2 }, { x: cx + BOWL_R + 0.5, y: rim + 2.6, z: 0, r: 1.1 });
+    } else if (def.machine === 'gate') {
+      // The pen, built behind the start of the track (which is at x = 0, the trough's bottom R below its axis).
+      const P = PEN, floor = (x: number) => -R + Math.max(0, -x - 0.05) * P.slope, verts: number[] = [], idx: number[] = [];
+      const quad = (a: number[], b: number[], c: number[], d: number[]) => { const n = verts.length / 3; verts.push(...a, ...b, ...c, ...d); idx.push(n, n + 1, n + 2, n, n + 2, n + 3); };
+      // Where the pen meets the track it is the trough's width; it widens to the full pen by the gate.
+      const half = (x: number) => (x >= 0 ? R : x <= -P.narrow ? P.halfWide : R + (P.halfWide - R) * (-x / P.narrow));
+      const xs = [0.1, 0, -P.narrow * 0.25, -P.narrow * 0.5, -P.narrow * 0.75, -P.narrow, -P.back];
+      for (let i = 0; i + 1 < xs.length; i++) {
+        const a = xs[i], b = xs[i + 1], ya = floor(a), yb = floor(b);
+        quad([a, ya, -half(a)], [a, ya, half(a)], [b, yb, half(b)], [b, yb, -half(b)]);
+        for (const side of [-1, 1]) quad([a, ya, side * half(a)], [b, yb, side * half(b)], [b, yb + P.wall, side * half(b)], [a, ya + P.wall, side * half(a)]);
+      }
+      const bk = -P.back, yb = floor(bk);
+      quad([bk, yb, -P.halfWide], [bk, yb, P.halfWide], [bk, yb + P.wall, P.halfWide], [bk, yb + P.wall, -P.halfWide]);
+      geom.extras.push({ verts, idx, color: 0xfdfdfd });
+      const spots: Vec[] = [];
+      for (const back of P.rows) for (let k = -2; k <= 2; k++) spots.push({ x: -back, y: floor(-back) + MR + 0.03, z: k * P.across });
+      geom.blobs.push({ x: -P.back / 2, y: floor(-P.back / 2), z: 0, r: P.halfWide + 0.3 });
+      geom.machine = { kind: 'gate', gate: { x: -P.gate, y: floor(-P.gate), z: 0 }, halfWide: P.halfWide, spots, pen: { x0: -P.back, x1: -P.gate + 0.3, halfWide: P.halfWide }, out: samples.length - 1 };
     } else if (def.machine === 'susan') {
       const S = SUSAN, floorY = E.y - FEED.floor, wait = { x: E.x + FEED.ahead, y: floorY + FEED.rest, z: 0 }, wall = { ...wait, x: wait.x + 0.25 };
       geom.extras.push(...feederShell(E, 1, 0, floorY));
@@ -548,6 +646,8 @@ export function pieceGeom(id: string): PieceGeom {
       low = Math.min(low, c.y - WHEEL_R - 0.45);
     }
   }
+  const built = def.build?.(geom, samples);
+  if (typeof built === 'number') low = Math.min(low, built);
   geom.lowest = low;
   if (samples.some(s => s.roll)) geom.minQ = minEntrySpeed(samples);
   cache.set(id, geom);

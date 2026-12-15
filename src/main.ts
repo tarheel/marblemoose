@@ -3,9 +3,9 @@ import type * as THREE from 'three';
 import './style.css';
 import { Run, DEMO_RUN, WHY } from './core/run';
 import { Sim, Marble, STEP, along } from './core/sim';
-import { Wheel, Trains, Gumball, Tornado } from './core/machines';
+import { Wheel, Trains, Gumball, Tornado, Gate } from './core/machines';
 import { PIECES, pieceGeom } from './core/pieces';
-import { WORLDS, WorldName, G0, PAINTS } from './core/constants';
+import { WORLDS, WorldName, G0, PAINTS, RACERS } from './core/constants';
 import { View } from './view';
 import { blocked, pickVantage, eyeAt } from './core/vantage';
 import { loadCurrent, saveCurrent, listSlots, addSlot, removeSlot } from './save';
@@ -44,7 +44,7 @@ async function boot() {
   let paint: number | null = null;       // the chosen paint pot; null is the rainbow
   let world: WorldName = saved && WORLDS[saved.world] ? saved.world : 'earth';
   let count = Math.min(10, Math.max(1, saved?.count || 5));
-  let total = 0, clock = 0, lastQueued = -1e9, follow = true, touched = !!saved;
+  let total = 0, clock = 0, follow = true, touched = !!saved;
   const queue: number[] = [];
   const looks = new Map<Marble, { mesh: THREE.Mesh; shrink: number; vx: number; vy: number; vz: number }>();
   const hint = $('hint');
@@ -156,23 +156,39 @@ async function boot() {
   let paused = false;
   function setPaused(on: boolean) { paused = on; $('pause').setAttribute('aria-pressed', String(on)); $('pause').textContent = on ? 'Resume' : 'Pause'; }
   $('pause').addEventListener('click', () => setPaused(!paused));
-  $('reset').addEventListener('click', () => { dropAllMarbles(); sim.home = 0; setPaused(false); });
+  $('reset').addEventListener('click', () => { dropAllMarbles(); sim.home = 0; sim.finished = []; results.length = 0; showResults(); setPaused(false); });
+  // GO lines the racers up in the start's pen; the light counts them down and the gate lets them go together.
   $('go').addEventListener('click', () => {
     if (run.ids.length < 2) { say('Add a piece first.'); return; }
     hint.hidden = true;
     setPaused(false);
-    if (!sim.marbles.length && !queue.length) {
-      sim.home = 0; total = 0;
-      // A fresh run: follow the first marble, close in.
+    const gate = sim.machines.find(m => m instanceof Gate) as Gate | undefined;
+    if (!gate) return;
+    if (!gate.ready(sim)) { say('Wait for this race to start.'); return; }
+    const n = Math.min(count, MAX_MARBLES - sim.marbles.length);
+    if (n <= 0) { say('Wait for some marbles to finish.'); return; }
+    if (!sim.marbles.length) {
+      // A fresh race: clear the finishing order, follow the leader, close in.
+      sim.home = 0; sim.finished = []; total = 0; results.length = 0; showResults();
       setFollow(true); view.zoomTo(Math.min(view.cam.radius, 13));
     }
-    const n = Math.min(count, MAX_MARBLES - sim.marbles.length - queue.length);
-    if (n <= 0) { say('Wait for some marbles to finish.'); return; }
-    const gap = 0.5 * Math.sqrt(G0 / sim.g), t0 = Math.max(clock, lastQueued + gap);
-    for (let i = 0; i < n; i++) queue.push(t0 + i * gap);
-    lastQueued = t0 + (n - 1) * gap;
+    for (const m of gate.race(sim, n)) looks.set(m, { mesh: view.addMarble(m.racer), shrink: 1, vx: 0, vy: 0, vz: 0 });
     total += n;
   });
+
+  /* The finishing order: a colored dot and a place for each racer home, and a cheer for the winner. */
+  const results: number[] = [];
+  const ORD = ['1st', '2nd', '3rd'];
+  function showResults() {
+    const box = $('podium');
+    box.replaceChildren(...results.map((r, i) => {
+      const li = document.createElement('li'), dot = document.createElement('i'), b = document.createElement('b');
+      dot.style.background = '#' + RACERS[r].color.toString(16).padStart(6, '0'); b.textContent = ORD[i] ?? `${i + 1}th`;
+      li.append(dot, b); li.title = RACERS[r].name; return li;
+    }));
+    box.hidden = !results.length;
+  }
+
 
   /* Paint pots: the chosen color goes on new pieces, and on any piece that is tapped. */
   const pots = $('paints');
@@ -293,11 +309,18 @@ async function boot() {
     while (acc >= STEP && steps < 8) { sim.step(); acc -= STEP; steps++; }
     if (steps === 8) acc = 0;
 
+    // The finishing order, as the physics saw them get home.
+    for (const m of sim.finished) if (m.racer >= 0 && !results.includes(m.racer)) {
+      results.push(m.racer); showResults();
+      if (results.length === 1) { sound.fanfare(); say(`${RACERS[m.racer].name} wins!`, 3000); }
+    }
     // Sounds for what the mechanisms just did.
     for (const e of sim.events) {
       if (e.type === 'drum') sound.drum(e.which ?? 0, e.strength);
       else if (e.type === 'boing') sound.boing(e.which ?? 0, e.strength);
       else if (e.type === 'coin') sound.coin();
+      else if (e.type === 'beep') sound.beep(false);
+      else if (e.type === 'start') sound.beep(true);
       else if (e.type === 'crank') sound.crank((Gumball.TURN[1] - Gumball.TURN[0]) * Gumball.VISIT);
       else if (e.type === 'flush') sound.flush(Math.sqrt(G0 / sim.g));
       else if (e.type === 'plop') sound.plop();

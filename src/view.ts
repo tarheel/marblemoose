@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Run } from './core/run';
 import { troughMesh, coverMesh, Swept } from './core/sweep';
-import { R, WALL, MR, WorldName } from './core/constants';
+import { R, WALL, MR, WorldName, RACERS } from './core/constants';
 import type { Angles } from './core/vantage';
 import type { Machine } from './core/machines';
 import { buildMachineView, MachineView } from './machines3d';
@@ -12,7 +12,7 @@ const LOOK: Record<WorldName, { sky: number; ground: number; hemi: number; bounc
   moon: { sky: 0x0a0d1c, ground: 0x9097a6, hemi: 0xd5dcff, bounce: 0x555b6a },
   jupiter: { sky: 0xe6c49c, ground: 0xb9674b, hemi: 0xffe9cf, bounce: 0xb9774a },
 };
-const MARBLE_COLORS = [0xff3b30, 0x1e90ff, 0xffe14d, 0x2fd36b, 0xff7ad9, 0xffffff, 0x7a4dff, 0xff9f1a];
+const MARBLE_COLORS = RACERS.map(r => r.color);
 const INK = 0x1b2238;
 const TROUGH_OPACITY = 0.4;
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
@@ -158,7 +158,9 @@ export class View {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(e.verts, 3));
       g.setIndex(e.idx); g.computeVertexNormals();
-      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: run.colors[e.piece] ?? e.color, roughness: 0.5, side: THREE.DoubleSide, transparent: true, opacity: 0.55, depthWrite: false }));
+      const m = new THREE.Mesh(g, e.solid ? new THREE.MeshStandardMaterial({ color: e.color, roughness: 0.35, metalness: 0.3 })
+        : e.clear ? new THREE.MeshStandardMaterial({ color: e.color, roughness: 0.08, side: THREE.DoubleSide, transparent: true, opacity: 0.18, depthWrite: false })
+        : new THREE.MeshStandardMaterial({ color: run.colors[e.piece] ?? e.color, roughness: 0.5, side: THREE.DoubleSide, transparent: true, opacity: 0.55, depthWrite: false }));
       m.castShadow = true;
       this.track.add(m);
       g.computeBoundingSphere();
@@ -197,10 +199,7 @@ export class View {
     const rails = buildRails(run, (x, z, below) => run.postBlocked(x, z, below, -100));
     this.track.add(rails.group);
 
-    // A cap closing the top end of the track.
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(R + WALL + 0.02, 20, 14), new THREE.MeshStandardMaterial({ color: INK, roughness: 0.5 }));
-    cap.position.set(sw.P[0] - sw.T[0] * 0.05, sw.P[1] - sw.T[1] * 0.05, sw.P[2] - sw.T[2] * 0.05);
-    cap.castShadow = true; this.track.add(cap);
+    // (The top end of the track opens into the race start's pen, drawn with the pieces' fixed parts.)
 
     // The arrow that shows where the next piece will go.
     const e = run.end;
@@ -239,8 +238,9 @@ export class View {
     return best < 0 ? -1 : this.sw.piece[best];
   }
 
-  addMarble(): THREE.Mesh {
-    const m = new THREE.Mesh(this.marbleGeo, this.marbleMats[Math.floor(Math.random() * this.marbleMats.length)]);
+  /** A marble to draw: racer k's color, or any color. */
+  addMarble(racer = -1): THREE.Mesh {
+    const m = new THREE.Mesh(this.marbleGeo, this.marbleMats[racer >= 0 ? racer % this.marbleMats.length : Math.floor(Math.random() * this.marbleMats.length)]);
     m.castShadow = true; this.scene.add(m);
     return m;
   }

@@ -51,3 +51,10 @@ export type WorldName = keyof typeof WORLDS;
 
 /** Colors a piece can be painted. With no paint chosen, pieces cycle through these in order. */
 export const PAINTS = [0xffd23f, 0xff4f9a, 0x2ec4ff, 0xfdfdfd, 0x9a6bff, 0xff8a1f, 0x3ddc84, 0xff4a3d];
+
+/** The racers: a color and a name for each marble in a race, in the order they line up. */
+export const RACERS: { name: string; color: number }[] = [
+  { name: 'Red', color: 0xff3b30 }, { name: 'Blue', color: 0x1e90ff }, { name: 'Yellow', color: 0xffe14d }, { name: 'Green', color: 0x2fd36b },
+  { name: 'Pink', color: 0xff7ad9 }, { name: 'White', color: 0xffffff }, { name: 'Purple', color: 0x7a4dff }, { name: 'Orange', color: 0xff9f1a },
+  { name: 'Black', color: 0x30343f }, { name: 'Teal', color: 0x14c4c4 },
+];

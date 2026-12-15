@@ -10,7 +10,7 @@ import { SUSAN } from './pieces';
 
 /** Something a mechanism did that the game may want to make a noise or a picture for. */
 /** `chuff` and `whistle` come from train `which`; a chuff's `strength` is how fast it is going (0..1). */
-export interface MachineEvent { type: 'plop' | 'flush' | 'drum' | 'boing' | 'feed' | 'load' | 'chuff' | 'whistle' | 'coin' | 'crank'; piece: number; which?: number; strength?: number }
+export interface MachineEvent { type: 'plop' | 'flush' | 'drum' | 'boing' | 'feed' | 'load' | 'chuff' | 'whistle' | 'coin' | 'crank' | 'beep' | 'start'; piece: number; which?: number; strength?: number }
 
 /**
  * A mechanism only ever moves its own parts: a plug, a trapdoor, a drum, a bucket. Marbles are never
@@ -395,6 +395,67 @@ export class Susan implements Machine {
     this.place(false);
   }
   private base = 0;
+}
+
+/**
+ * The race start. `race(n)` lines n racers up in the pen behind the gate; the light counts down,
+ * red, red, green, and the gate lifts. It drops again once the pen is empty, ready for the next race.
+ */
+export class Gate implements Machine {
+  readonly kind = 'gate';
+  readonly piece: number;
+  /** Seconds into the countdown, or -1 when not counting. The light changes at 0, BEAT, 2 BEAT; the gate opens at 3 BEAT. */
+  count = -1;
+  open = false;
+  static readonly BEAT = 0.75;
+  private wall: RAPIER_NS.Collider;
+  private openFor = 0;
+
+  constructor(readonly spec: Extract<PlacedMachine, { kind: 'gate' }>, sim: Sim) {
+    const R = sim.RAPIER, g = spec.gate, half = -spec.yaw / 2;
+    this.piece = spec.piece;
+    this.wall = sim.addFixed(R.ColliderDesc.cuboid(0.04, 0.5, spec.halfWide).setTranslation(g.x, g.y + 0.45, g.z)
+      .setRotation({ w: Math.cos(half), x: 0, y: Math.sin(half), z: 0 }).setFriction(grip(0.3)).setRestitution(0.1));
+  }
+  adopt(old: Machine) { if (old instanceof Gate) { this.count = old.count; this.open = old.open; this.openFor = old.openFor; this.wall.setEnabled(!this.open); } }
+  dispose() {}
+
+  /** Is anyone still in the pen (waiting, or not yet through the gate)? */
+  private inPen(sim: Sim): Marble[] {
+    const s = this.spec, c = Math.cos(s.yaw), sn = Math.sin(s.yaw), o = s.gate;
+    return sim.marbles.filter(m => {
+      const p = m.body.translation(), dx = p.x - o.x, dz = p.z - o.z, along = dx * c + dz * sn, across = -dx * sn + dz * c;
+      return !m.home && along > s.pen.x0 - o.x - 0.2 && along < 0.5 && Math.abs(across) < s.pen.halfWide + 0.2 && Math.abs(p.y - o.y) < 1.2;
+    });
+  }
+
+  /** Can a new race be lined up now? */
+  ready(sim: Sim): boolean { return this.count < 0 && !this.open && this.inPen(sim).length === 0; }
+
+  /** Lines up n racers (at most one per spot) and starts the countdown. Returns them. */
+  race(sim: Sim, n: number): Marble[] {
+    const out = this.spec.spots.slice(0, n).map((at, k) => sim.spawnAt(at, k));
+    this.count = 0;
+    sim.emit({ type: 'beep', piece: this.piece, which: 0 });
+    return out;
+  }
+
+  /** Which lamp is lit: -1 none, 0 and 1 red, 2 green. */
+  get lamp(): number { return this.open ? 2 : this.count < 0 ? -1 : Math.min(2, Math.floor(this.count / Gate.BEAT)); }
+
+  step(sim: Sim, dt: number) {
+    const waiting = this.inPen(sim);
+    for (const m of waiting) m.held = true;
+    if (this.count >= 0) {
+      const before = this.count;
+      this.count += dt;
+      for (const k of [1, 2]) if (before < k * Gate.BEAT && this.count >= k * Gate.BEAT) sim.emit({ type: k === 2 ? 'start' : 'beep', piece: this.piece, which: k });
+      if (this.count >= 2 * Gate.BEAT) { this.count = -1; this.open = true; this.openFor = 0; this.wall.setEnabled(false); for (const m of waiting) m.body.wakeUp(); }
+    } else if (this.open) {
+      this.openFor += dt;
+      if (this.openFor > 1 && waiting.length === 0) { this.open = false; this.wall.setEnabled(true); }
+    }
+  }
 }
 
 /** A tornado: the air in its tube does the lifting. This only notes when marbles are in it, so the cloud can spin up and roar. */
@@ -817,6 +878,7 @@ export function buildMachine(spec: PlacedMachine, sim: Sim): Machine {
     case 'gumball': return new Gumball(spec, sim);
     case 'tornado': return new Tornado(spec, sim);
     case 'susan': return new Susan(spec, sim);
+    case 'gate': return new Gate(spec, sim);
     case 'wheel': return new Wheel(spec, sim);
     case 'train': return new Trains(spec, sim);
   }

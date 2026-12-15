@@ -27,6 +27,7 @@ export interface Marble {
   homeFor: number;
   energy: number;    // inside a loop: the marble's rolling energy on the way in (as q + 10/7 * height), else NaN
   held: boolean;     // waiting in a mechanism on purpose (so it is not tidied away for sitting still)
+  racer: number;     // which racer it is (an index into RACERS), or -1 if it is not in a race
   tag: number;       // free for the renderer
 }
 
@@ -50,6 +51,8 @@ export class Sim {
   readonly world: RAPIER_NS.World;
   marbles: Marble[] = [];
   home = 0;
+  /** Marbles in the order they got home. */
+  finished: Marble[] = [];
   g = G0;
   machines: Machine[] = [];
   /** What mechanisms did since this was last emptied. The game reads it for sounds. */
@@ -96,6 +99,8 @@ export class Sim {
       const d = RAPIER.ColliderDesc.trimesh(Float32Array.from(e.verts), Uint32Array.from(e.idx), flags);
       // A drum head: springy, and slippery so a bounce does not turn sideways speed into spin.
       if (e.bounce) d.setRestitution(BOUNCE).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max).setFriction(0).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
+      // Pegs: lively and slick, so marbles glance off them instead of leaning on them.
+      else if (e.slick) d.setRestitution(0.55).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max).setFriction(0).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
       else d.setFriction(grip(0.7)).setRestitution(0.2);
       this.world.createCollider(d, this.track);
     }
@@ -120,22 +125,33 @@ export class Sim {
 
   /** Drops a marble into the top of the track with a small push. Not while another is still sitting where it would go (a queue can reach back that far); try again later. */
   spawn(): Marble | null {
-    const sw = this.swept, RAPIER = this.RAPIER;
+    const sw = this.swept;
     if (!sw || sw.n < 4) return null;
     const c = 6, d = R - MR - 0.01, v = SPAWN_SPEED * this.scale;
     for (const o of this.marbles) {
       const p = o.body.translation();
       if (Math.hypot(p.x - sw.P[c], p.y - sw.P[c + 1], p.z - sw.P[c + 2]) < 4 * MR) return null;
     }
-    const desc = RAPIER.RigidBodyDesc.dynamic()
-      .setTranslation(sw.P[c] - sw.N[c] * d, sw.P[c + 1] - sw.N[c + 1] * d, sw.P[c + 2] - sw.N[c + 2] * d)
-      .setLinvel(sw.T[c] * v, sw.T[c + 1] * v, sw.T[c + 2] * v)
-      .setAngvel({ x: -sw.S[c] * v / MR, y: -sw.S[c + 1] * v / MR, z: -sw.S[c + 2] * v / MR })   // already rolling, not skidding
+    return this.make({ x: sw.P[c] - sw.N[c] * d, y: sw.P[c + 1] - sw.N[c + 1] * d, z: sw.P[c + 2] - sw.N[c + 2] * d },
+      { x: sw.T[c] * v, y: sw.T[c + 1] * v, z: sw.T[c + 2] * v },
+      { x: -sw.S[c] * v / MR, y: -sw.S[c + 1] * v / MR, z: -sw.S[c + 2] * v / MR }, 2);   // already rolling, not skidding
+  }
+
+  /** Puts a marble down at rest at a spot (the race start's pen), as racer `racer`. */
+  spawnAt(at: { x: number; y: number; z: number }, racer: number): Marble {
+    const m = this.make(at, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, -1);
+    m.racer = racer; m.reach = 0;
+    return m;
+  }
+
+  private make(at: { x: number; y: number; z: number }, v: { x: number; y: number; z: number }, w: { x: number; y: number; z: number }, on: number): Marble {
+    const RAPIER = this.RAPIER;
+    const desc = RAPIER.RigidBodyDesc.dynamic().setTranslation(at.x, at.y, at.z).setLinvel(v.x, v.y, v.z).setAngvel(w)
       .setLinearDamping(LIN_DAMP * this.scale).setAngularDamping(ANG_DAMP * this.scale)
       .setCcdEnabled(true).setCanSleep(false);
     const body = this.world.createRigidBody(desc);
     this.world.createCollider(RAPIER.ColliderDesc.ball(MR).setDensity(2.5).setFriction(MARBLE_FRICTION).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply).setRestitution(0.3), body);
-    const m: Marble = { body, at: 2, reach: 2, lost: 0, rest: 0, age: 0, home: false, homeFor: 0, energy: NaN, held: false, tag: 0 };
+    const m: Marble = { body, at: on, reach: on, lost: 0, rest: 0, age: 0, home: false, homeFor: 0, energy: NaN, held: false, tag: 0, racer: -1 };
     this.marbles.push(m);
     return m;
   }
@@ -146,7 +162,7 @@ export class Sim {
     this.world.removeRigidBody(m.body);
   }
 
-  clearMarbles() { while (this.marbles.length) this.remove(this.marbles[0]); this.home = 0; }
+  clearMarbles() { while (this.marbles.length) this.remove(this.marbles[0]); this.home = 0; this.finished = []; }
 
   /** Finds the track sample nearest a marble: close to where it was last, or anywhere if it got away. */
   private locate(m: Marble, p: { x: number; y: number; z: number }) {
@@ -201,7 +217,7 @@ export class Sim {
       } else m.energy = NaN;
       if (f && !m.home) {
         const dx = p.x - f.x, dz = p.z - f.z;
-        if (dx * dx + dz * dz < f.r * f.r && p.y < f.rim + 0.1 && p.y > f.y - 0.5) { m.home = true; this.home++; }
+        if (dx * dx + dz * dz < f.r * f.r && p.y < f.rim + 0.1 && p.y > f.y - 0.5) { m.home = true; this.home++; this.finished.push(m); }
       }
       if (m.home) m.homeFor += STEP;
       m.rest = !m.held && v.x * v.x + v.y * v.y + v.z * v.z < 0.02 ? m.rest + STEP : 0;

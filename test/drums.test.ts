@@ -9,7 +9,7 @@ import { WORLDS, MR } from '../src/core/constants';
 async function bounces(g: number, id = 'drums') {
   const R = await rapier();
   const run = new Run(['start'], 12); run.append(id, null, true);
-  const spec = run.machines[0], sim = new Sim(R);
+  const spec = run.machines.find(m => m.kind === 'drums')!, sim = new Sim(R);
   if (spec.kind !== 'drums') throw new Error('no drums');
   sim.setGravity(g); sim.setTrack(run.swept, run.extras, run.finish, run.machines);
   const m = sim.spawn()!, hits: { pad: number; off: number; side: number }[] = [];
@@ -74,7 +74,7 @@ test.skipIf(!import.meta.env.VITE_CALIBRATE)('measure where the pads belong', as
   const flight = async () => {
     resetPieceCache();
     const run = new Run(['start'], 12); run.append(id, null, true);
-    const spec = run.machines[0], sim = new Sim(R);
+    const spec = run.machines.find(m => m.kind === 'drums')!, sim = new Sim(R);
     if (spec.kind !== 'drums') throw new Error('no drums');
     sim.setTrack(run.swept, run.extras, run.finish, run.machines);
     const m = sim.spawn()!, path: { x: number; y: number; vy: number }[] = [], hits: number[] = [];

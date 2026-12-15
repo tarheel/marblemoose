@@ -175,6 +175,14 @@ export class Sound {
   /** A hamster: two quick high chirps. */
   squeak() { this.tone('sine', 2600, 3400, 0.12, 0.07); this.tone('sine', 2900, 3600, 0.1, 0.06, 0.1); }
 
+  /** The start light: a beep for each red, a higher, longer one for green. */
+  beep(go: boolean) { this.tone('square', go ? 1320 : 880, go ? 1320 : 880, 0.16, go ? 0.6 : 0.18); }
+
+  /** The winner: a quick rising fanfare. */
+  fanfare() {
+    [523, 659, 784, 1047].forEach((f, i) => { this.tone('triangle', f, f, 0.3, i === 3 ? 0.7 : 0.16, i * 0.13); this.tone('square', f * 2, f * 2, 0.05, i === 3 ? 0.6 : 0.12, i * 0.13); });
+  }
+
   private chuffs = 0;
   /**
    * One beat of a steam engine: a soft whoosh of exhaust steam with a low thump under it. `speed`

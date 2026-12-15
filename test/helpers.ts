@@ -1,7 +1,8 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Run } from '../src/core/run';
 import { Sim, STEP } from '../src/core/sim';
-import { G0 } from '../src/core/constants';
+import { G0, START_HEIGHT } from '../src/core/constants';
+import { Gate } from '../src/core/machines';
 
 let ready: Promise<void> | null = null;
 export const rapier = async () => { await (ready ??= RAPIER.init()); return RAPIER; };
@@ -61,4 +62,38 @@ export async function pace(ids: string[], g: number, marbles: number) {
   }
   const gaps = drops.slice(1).map((d, i) => d - drops[i]);
   return { home: sim.home, mean: +(gaps.reduce((a, b) => a + b, 0) / Math.max(1, gaps.length)).toFixed(2), worst: +Math.max(0, ...gaps).toFixed(2) };
+}
+
+/**
+ * Runs a race: n racers lined up in the start's pen, released together by the gate. Reports, as
+ * play() does, plus the order they finished in (racer numbers; 0 is the one at the front left).
+ */
+export async function race(ids: string[], g: number, n: number, start = START_HEIGHT) {
+  const R = await rapier(), run = new Run(ids, start);
+  if (run.ids.length !== ids.length) throw new Error(`Run rejected at piece ${run.ids.length}: ${ids[run.ids.length]} (${JSON.stringify(run.check(ids[run.ids.length]))})`);
+  const sim = new Sim(R);
+  sim.setGravity(g); sim.setTrack(run.swept, run.extras, run.finish, run.machines);
+  const gate = sim.machines.find(m => m instanceof Gate) as Gate;
+  gate.race(sim, n);
+  const metered = run.machines.reduce((k, m) => k + (m.kind === 'toilet' || m.kind === 'gate' || m.kind === 'tornado' ? 0 : m.kind === 'train' ? 3 : 1), 0);
+  const scale = Math.sqrt(G0 / g), limit = (30 + run.swept.n * 0.2 * 1.2 + metered * (25 + n * 4)) * scale;
+  let t = 0, maxSpeed = 0, bad = false, strays = 0;
+  const seen = new Set<object>();
+  while (t < limit && sim.home < n) {
+    sim.step(); t += STEP; sim.events.length = 0;
+    for (const m of sim.marbles) {
+      const p = m.body.translation(), v = m.body.linvel(), sp = Math.hypot(v.x, v.y, v.z);
+      if (!(p.x === p.x) || !(sp === sp)) bad = true;
+      if (sp > maxSpeed) maxSpeed = sp;
+      if (!m.home && m.at < 0 && m.lost > 1 && p.y < 0.4 && !seen.has(m)) { seen.add(m); strays++; }
+    }
+  }
+  return { home: sim.home, of: n, seconds: +t.toFixed(1), maxSpeed: +maxSpeed.toFixed(1), strays, bad, order: sim.finished.map(m => m.racer) };
+}
+
+/** How shuffled a finishing order is: the share of pairs of racers that swapped places from the start line (0 none, 1 all). */
+export function shuffle(order: number[]): number {
+  let swapped = 0, pairs = 0;
+  for (let i = 0; i < order.length; i++) for (let j = i + 1; j < order.length; j++) { pairs++; if (order[i] > order[j]) swapped++; }
+  return pairs ? swapped / pairs : 0;
 }
