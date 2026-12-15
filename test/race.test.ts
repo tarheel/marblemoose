@@ -12,6 +12,8 @@ const RUNS: string[][] = [
   ['start', 'plinko', 'lift', 'chute', 'plinko', 'finish'],
   ['start', 'chute', 'well', 'finish'],
   ['start', 'well', 'plinko', 'finish'],
+  ['start', 'chute', 'lanes', 'finish'],
+  ['start', 'straight', 'lanes', 'straight', 'well', 'finish'],
 ];
 
 describe('races', () => {

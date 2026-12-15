@@ -269,6 +269,61 @@ function well(geom: PieceGeom, samples: RawPt[]): number {
   return y0 - 0.2;
 }
 
+/**
+ * Split lanes: off the track onto a covered board, where a wedge splits it into two lanes. The left lane is steep
+ * and fast; the right one is shallow and ribbed, and ends in a step down. A long gentle taper merges them into the
+ * track. Which lane a marble takes is down to the pack, so this is where leads change hands.
+ * Lengths along the board from the end of the track in; slopes are drop per unit.
+ */
+export const LANES = { back: -0.3, start: 0.35, split: 0.9, len: 4.6, merge: 3.0, halfWide: 1.3, fast: 0.38, slow: 0.16, wall: 0.6, lid: 0.58, below: 0.15, rib: 0.035, ribHalf: 0.27, ribEvery: 0.5 };
+const lanesLength = () => LANES.start + LANES.split + LANES.len + LANES.merge;
+
+function lanes(geom: PieceGeom, samples: RawPt[]): number {
+  const P = LANES, out = samples.findIndex(s => s.brk), E = samples[out - 1], X = samples[out], L = X.x - E.x;
+  const x0 = E.x + P.start + P.split, x1 = x0 + P.len;
+  const yL = (x: number) => E.y - R - P.below - Math.max(0, x - E.x - P.start) * P.fast;               // the shared floor and the fast lane
+  const yR = (x: number) => x < x0 || x > x1 ? yL(x) : yL(x0) - (x - x0) * P.slow;                     // the slow lane, up on its shelf
+  const half = (x: number) => { const k = (x - E.x - (L - P.merge)) / P.merge; return k <= 0 ? P.halfWide : P.halfWide + (R - P.halfWide) * Math.min(1, k); };
+  const verts: number[] = [], idx: number[] = [];
+  const quad = (a: number[], b: number[], c: number[], d: number[], v = verts, ix = idx) => { const n = v.length / 3; v.push(...a, ...b, ...c, ...d); ix.push(n, n + 1, n + 2, n, n + 2, n + 3); };
+  const merge = [0, 0.25, 0.5, 0.75].map(u => E.x + L - P.merge * (1 - u));
+  const xs = [E.x + P.back, E.x + P.start, x0, (x0 + x1) / 2, x1 - 1e-3, x1, ...merge.filter(x => x > x1 + 0.01), E.x + L + 0.05];
+  for (let i = 0; i + 1 < xs.length; i++) {
+    const a = xs[i], b = xs[i + 1], m = (a + b) / 2, lane = m > x0 && m < x1;
+    if (b - a < 0.01) continue;
+    // Floor: in one piece outside the lanes, in two halves beside the divider.
+    if (!lane) quad([a, yL(a), -half(a)], [a, yL(a), half(a)], [b, yL(b), half(b)], [b, yL(b), -half(b)]);
+    else {
+      quad([a, yL(a), -half(a)], [a, yL(a), 0], [b, yL(b), 0], [b, yL(b), -half(b)]);
+      quad([a, yR(a), 0], [a, yR(a), half(a)], [b, yR(b), half(b)], [b, yR(b), 0]);
+    }
+    quad([a, yL(a), -half(a)], [b, yL(b), -half(b)], [b, yL(b) + P.wall, -half(b)], [a, yL(a) + P.wall, -half(a)]);
+    quad([a, yL(a), half(a)], [b, yL(b), half(b)], [b, yR(b) + P.wall, half(b)], [a, yR(a) + P.wall, half(a)]);
+  }
+  quad([x1, yL(x1), 0], [x1, yL(x1), P.halfWide], [x1, yR(x1 - 1e-3), P.halfWide], [x1, yR(x1 - 1e-3), 0]);     // the step down off the slow lane
+  const a = xs[0];
+  quad([a, yL(a), -P.halfWide], [a, yL(a), P.halfWide], [a, E.y - R - 0.04, P.halfWide], [a, E.y - R - 0.04, -P.halfWide]);
+  geom.extras.push({ verts, idx, color: 0xfdfdfd });
+  // The clear cover, over the higher of the two floors.
+  const cv: number[] = [], ci: number[] = [], drop = yR(x1 - 1e-3) - yL(x1);
+  const top = (x: number) => Math.max(yL(x), yR(x), x > x1 ? yR(x1 - 1e-3) - (x - x1) : -Infinity) + P.lid;     // past the step it comes down gently, not as a wall
+  const cx = [E.x + P.start + 0.45, ...xs.slice(2), x1 + drop / 2, x1 + drop + 0.05].sort((p, q) => p - q);
+  for (let i = 0; i + 1 < cx.length; i++) { const p = cx[i], q = cx[i + 1]; if (q - p < 0.01) continue; quad([p, top(p), -half(p)], [p, top(p), half(p)], [q, top(q), half(q)], [q, top(q), -half(q)], cv, ci); }
+  geom.extras.push({ verts: cv, idx: ci, color: 0xcfeaff, clear: true });
+  // The divider, pointed at the back so it splits the pack, and low bumps across the slow lane (gentler than its slope, so none can stop a marble).
+  const dv: number[] = [], di: number[] = [], t = 0.06;
+  // Its point is a little to the slow side: a marble arriving dead on the middle line would otherwise balance on it.
+  prism([[x0, 0.07], [x0 + 0.35, -t], [x1, -t], [x1 + 0.35, 0], [x1, t], [x0 + 0.35, t]], yL, x => yR(Math.min(x, x1 - 1e-3)) + P.lid - 0.06, dv, di);
+  for (let x = x0 + 0.6; x < x1 - 0.4; x += P.ribEvery) {
+    const n = dv.length / 3, w = P.ribHalf, z0 = t, z1 = P.halfWide;
+    dv.push(x - w, yR(x - w), z0, x, yR(x) + P.rib, z0, x + w, yR(x + w), z0, x - w, yR(x - w), z1, x, yR(x) + P.rib, z1, x + w, yR(x + w), z1);
+    di.push(n, n + 3, n + 1, n + 1, n + 3, n + 4, n + 1, n + 4, n + 2, n + 2, n + 4, n + 5);
+  }
+  geom.extras.push({ verts: dv, idx: di, color: 0xff9f1a, solid: true });
+  for (let x = E.x + 1; x < X.x; x += 1.1) geom.blobs.push({ x, y: yL(x) + 0.2, z: 0, r: P.halfWide + 0.2 });
+  return yL(X.x) - 0.1;
+}
+
 /** From the end of the track in to where it starts again below the board. */
 function plinkoLength() { const P = PLINKO; return P.start + P.first + (P.rows - 1) * P.every + 0.5 + P.narrow; }
 
@@ -495,6 +550,13 @@ export const PIECES: PieceDef[] = [
       t.run(0.3).jump(0.15 + W.out, -R - W.gap - wellDepth() - W.tube - W.drop - W.tray, W.r, 0.3).run(1.4);
     },
     build: (geom, samples) => well(geom, samples) },
+  { id: 'lanes', name: 'Split lanes', icon: 'top',
+    glyph: '<path class="line" d="M4 24h10l8-12h18M22 36h18M14 24l8 12M40 12l8 12h6M40 36l8-12"/><path class="line" d="M24 31l3 3m3-3l3 3m3-3l3 3"/>',
+    draw: t => {
+      const P = LANES, L = lanesLength();
+      t.run(0.3).jump(L, -P.below - (L - P.start) * P.fast - 0.03, 0, 0.3).run(1.4);
+    },
+    build: (geom, samples) => lanes(geom, samples) },
   { id: 'susan', name: 'Lazy Susan', icon: 'top', machine: 'susan',
     glyph: '<circle class="line" cx="28" cy="28" r="20"/><circle class="line" cx="28" cy="28" r="7"/><path class="line" d="M28 8v13M28 35v13M8 28h13M35 28h13"/><circle class="dot" cx="16" cy="16" r="3"/>',
     draw: t => {
