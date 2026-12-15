@@ -207,6 +207,9 @@ export class Run {
       else if (m.kind === 'susan') out.push({ ...m, ...base, c: w(m.c), wait: w(m.wait), wall: w(m.wall), floorY: p.at.y + m.floorY });
       else if (m.kind === 'tornado') out.push({ ...m, ...base, c: w(m.c) });
       else if (m.kind === 'frog') out.push({ ...m, ...base, c: w(m.c), gate: w(m.gate) });
+      else if (m.kind === 'pileup') out.push({ ...m, ...base, gate: w(m.gate) });
+      else if (m.kind === 'dominoes') out.push({ ...m, ...base, gate: w(m.gate), hinge: w(m.hinge), deck: w(m.deck), tiles: m.tiles.map(q => ({ ...w(q), a: q.a + p.at.yaw })) });
+      else if (m.kind === 'pegs') out.push({ ...m, ...base, top: w(m.top), pegs: m.pegs.map(w) });
       else if (m.kind === 'bumpers') out.push({ ...m, ...base, at: m.at.map(w) });
       else if (m.kind === 'volcano') out.push({ ...m, ...base, c: w(m.c) });
       else if (m.kind === 'gumball') out.push({ ...m, ...base, globe: { ...w(m.globe), r: m.globe.r }, wait: w(m.wait), wall: w(m.wall), floorY: p.at.y + m.floorY });

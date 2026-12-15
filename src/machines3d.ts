@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { Machine, Feeder } from './core/machines';
-import { Toilet, Drums, Wheel, Trains, Gumball, Tornado, Susan, Gate, Frog, Bumpers, Volcano } from './core/machines';
+import { Toilet, Drums, Wheel, Trains, Gumball, Tornado, Susan, Gate, Frog, Bumpers, Volcano, Pileup, Dominoes, Pegs } from './core/machines';
 import { trainsView } from './rails3d';
-import { BUCKET, FEED, TANK, GUMBALL, SUSAN, FROG, PINBALL, VOLCANO } from './core/pieces';
+import { BUCKET, FEED, TANK, GUMBALL, SUSAN, FROG, PINBALL, VOLCANO, DOMINO, HOLD, Hold } from './core/pieces';
 import { PAINTS } from './core/constants';
 
 /** The moving and decorative parts of a mechanism. The fixed solid parts marbles touch are drawn with the track. */
@@ -369,6 +369,98 @@ function bumpersView(b: Bumpers): MachineView {
   return { group, update() { tops.forEach((m, k) => { m.emissiveIntensity = 1.6 * b.lit[k] / Bumpers.GLOW; }); } };
 }
 
+/** Plinko's pegs, which slide from side to side to free a jam. */
+function pegsView(p: Pegs): MachineView {
+  const s = p.spec, group = new THREE.Group(), geo = new THREE.CylinderGeometry(s.r, s.r, s.high, 14), m = mat(0xe8c14a, { roughness: 0.35 });
+  for (const at of s.pegs) { const peg = new THREE.Mesh(geo, m); peg.position.set(at.x, at.y + s.high / 2, at.z); peg.castShadow = true; group.add(peg); }
+  return { group, update() { group.position.set(-Math.sin(s.yaw) * p.shift, 0, Math.cos(s.yaw) * p.shift); } };
+}
+
+/** The gate across a holding pen: a striped board that drops into the floor to open. */
+function penGateView(s: Hold & { yaw: number }, isOpen: () => boolean): MachineView {
+  const group = new THREE.Group(), board = new THREE.Group(), stripes = 8, wide = 2 * s.halfWide;
+  group.position.set(s.gate.x, s.gate.y, s.gate.z); group.rotation.y = -s.yaw; group.add(board);
+  for (let k = 0; k < stripes; k++) {
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.46, wide / stripes), mat(k % 2 ? 0xffffff : 0xe63946)); bar.position.set(0, 0.25, (k + 0.5) * (wide / stripes) - s.halfWide); bar.castShadow = true; board.add(bar);
+  }
+  for (const side of [-1, 1]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.25, 0.1), mat(0x30343f)); post.position.set(0, 0.02, side * (s.halfWide + 0.08)); group.add(post); }
+  let down = isOpen() ? 1 : 0;
+  return { group, update() { down += ((isOpen() ? 1 : 0) - down) * 0.3; board.position.y = -0.52 * down; } };
+}
+
+/** The pile-up gate: the board, and a light that is red while it holds marbles and green while it is open. */
+function pileupView(p: Pileup): MachineView {
+  const s = p.spec, gate = penGateView(s, () => p.gate.open), group = new THREE.Group(), z = -s.halfWide - 0.35;
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.0, 12), mat(0x30343f)); post.position.set(0, 0.6, z); gate.group.add(post);
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.75, 0.36), mat(0x22252b)); box.position.set(0, 1.75, z); box.castShadow = true; gate.group.add(box);
+  const lamps = [0xff3b30, 0x2fd36b].map((c, k) => {
+    const m = new THREE.MeshStandardMaterial({ color: 0x333333, emissive: c, emissiveIntensity: 0, roughness: 0.3 });
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 12), m); lamp.position.set(-0.1, 1.92 - k * 0.34, z); gate.group.add(lamp);
+    return { m, c };
+  });
+  group.add(gate.group);
+  return { group, update(clock) { gate.update(clock); lamps.forEach((l, k) => { const on = k ? p.gate.open : p.waiting; l.m.color.setHex(on ? l.c : 0x333333); l.m.emissiveIntensity = on ? 1.2 : 0; }); } };
+}
+
+/** The dominoes on their glass deck, the flap that starts them, and the button the last one lands on. */
+function dominoesView(d: Dominoes): MachineView {
+  const s = d.spec, D = DOMINO, n = s.tiles.length, group = new THREE.Group(), gate = penGateView(s, () => d.gate.open), fixed = new THREE.Group();
+  group.add(gate.group, fixed);
+  fixed.position.set(s.deck.x, s.deck.y, s.deck.z); fixed.rotation.y = -s.yaw;
+  const long = D.hinge.back + D.turn + D.lane + 0.3, half = D.lane + 0.35, dark = mat(INK);
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(long, 0.08, 2 * half), glass()); deck.position.set(long / 2, -0.04, 0); fixed.add(deck);
+  for (const side of [-1, 1]) { const rail = new THREE.Mesh(new THREE.BoxGeometry(long, 0.1, 0.06), mat(0x8d5a2b)); rail.position.set(long / 2, -0.04, side * (half + 0.03)); rail.castShadow = true; fixed.add(rail); }
+  // Legs, down to the pen's walls and floor.
+  for (const x of [0.75, long - 0.1]) for (const side of [-1, 1]) fixed.add(strut(new THREE.Vector3(x, -0.05, side * (half + 0.16)), new THREE.Vector3(x, -1.3, side * (half + 0.16)), 0.045, dark));
+  // The button at the end of the row. It goes down when the last domino lands on it.
+  const last = D.hinge.back - 0.05 + D.last - 0.38;
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.06, 20), dark); base.position.set(last, 0.03, D.lane); fixed.add(base);
+  const button = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.08, 20), mat(0xff3b30, { emissive: 0xff3b30, emissiveIntensity: 0.2 })); button.position.set(last, 0.08, D.lane); fixed.add(button);
+  // A red rod along the rail, from the button to the gate.
+  fixed.add(strut(new THREE.Vector3(last, 0.06, half + 0.1), new THREE.Vector3(D.hinge.back - 0.05 + HOLD.gate, 0.06, half + 0.1), 0.03, mat(0xff3b30)));
+  // The flap: a frame across the track, a crossbar that reaches over to the first domino, and a paddle in the track.
+  const hinge = new THREE.Group(), flap = new THREE.Group(), up = D.hinge.up, paddle = up + D.deck + 0.05;
+  hinge.position.set(s.hinge.x, s.hinge.y, s.hinge.z); hinge.rotation.y = -s.yaw; hinge.add(flap); group.add(hinge);
+  const z0 = -D.lane - D.wide / 2, z1 = 0.62;
+  hinge.add(strut(new THREE.Vector3(0, 0, z0 - 0.15), new THREE.Vector3(0, 0, z1), 0.04, dark));
+  for (const z of [z0 - 0.15, z1]) hinge.add(strut(new THREE.Vector3(0, 0, z), new THREE.Vector3(0, -paddle - 0.35, z), 0.05, dark));
+  const paint = mat(0xffd23f);
+  const part = (x: number, y: number, z: number, w: number, h: number) => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.06, h, w), paint); m.position.set(x, y, z); m.castShadow = true; flap.add(m); };
+  part(0, -(up - D.high + 0.05) / 2, 0, 0.09, up - D.high + 0.05);
+  part(0, -up + D.high - 0.05, (-D.lane - D.wide / 2 + 0.05) / 2, D.lane + D.wide / 2 + 0.05, 0.1);       // the crossbar
+  part(0, -(up - D.high + paddle) / 2, 0, 0.09, paddle - up + D.high);
+  part(0, -paddle + 0.12, 0, 0.42, 0.24);                                                                  // the paddle
+  // Dominoes, all in one draw each for bodies and pips.
+  const bodies = new THREE.InstancedMesh(new THREE.BoxGeometry(D.thick, D.high, D.wide), mat(0xffffff, { roughness: 0.35 }), n);
+  const spots: number[] = [], faces: number[] = [];
+  const dot = (y: number, z: number, r: number, side: number) => {
+    const at = spots.length / 3, K = 10; spots.push(side * (D.thick / 2 + 0.003), y, z);
+    for (let k = 0; k < K; k++) { const a = (k / K) * 2 * Math.PI; spots.push(side * (D.thick / 2 + 0.003), y + Math.sin(a) * r, z + Math.cos(a) * r); }
+    for (let k = 0; k < K; k++) side > 0 ? faces.push(at, at + 1 + ((k + 1) % K), at + 1 + k) : faces.push(at, at + 1 + k, at + 1 + ((k + 1) % K));
+  };
+  for (const side of [-1, 1]) { for (const [y, z] of [[0.2, -0.12], [0.14, 0], [0.08, 0.12], [-0.08, -0.12], [-0.08, 0.12], [-0.2, -0.12], [-0.2, 0.12]]) dot(y, z, 0.035, side); }
+  const pipGeo = new THREE.BufferGeometry(); pipGeo.setAttribute('position', new THREE.Float32BufferAttribute(spots, 3)); pipGeo.setIndex(faces); pipGeo.computeVertexNormals();
+  const pips = new THREE.InstancedMesh(pipGeo, mat(0x1b2238, { side: THREE.DoubleSide }), n);
+  const c = new THREE.Color();
+  for (let k = 0; k < n; k++) bodies.setColorAt(k, c.setHSL((k / n) * 0.85, 0.85, 0.6));
+  bodies.castShadow = true; bodies.frustumCulled = pips.frustumCulled = false;
+  group.add(bodies, pips);
+  const m4 = new THREE.Matrix4(), at = new THREE.Vector3(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
+  return {
+    group,
+    update(clock) {
+      gate.update(clock);
+      flap.rotation.z = d.flap;
+      button.position.y = d.phase === 'open' ? 0.05 : 0.08;
+      d.tiles.forEach((b, k) => {
+        const p = b.translation(), r = b.rotation();
+        m4.compose(at.set(p.x, p.y, p.z), q.set(r.x, r.y, r.z, r.w), one); bodies.setMatrixAt(k, m4); pips.setMatrixAt(k, m4);
+      });
+      bodies.instanceMatrix.needsUpdate = pips.instanceMatrix.needsUpdate = true;
+    },
+  };
+}
+
 /** The bullfrog: a fat green body on a lily pad, bulging eyes on top, the jaw the marbles ride in, and legs that kick on each hop. */
 function frogView(f: Frog): MachineView {
   const s = f.spec, F = FROG, group = new THREE.Group(), frog = new THREE.Group();
@@ -621,6 +713,9 @@ export function buildMachineView(m: Machine, color: number): MachineView {
   if (m instanceof Tornado) return tornadoView(m);
   if (m instanceof Susan) return susanView(m, color);
   if (m instanceof Gate) return gateView(m);
+  if (m instanceof Pegs) return pegsView(m);
+  if (m instanceof Pileup) return pileupView(m);
+  if (m instanceof Dominoes) return dominoesView(m);
   if (m instanceof Frog) return frogView(m);
   if (m instanceof Bumpers) return bumpersView(m);
   if (m instanceof Volcano) return volcanoView(m);

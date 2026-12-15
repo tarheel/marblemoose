@@ -324,6 +324,8 @@ async function boot() {
       else if (e.type === 'bumper') sound.bumper(e.which ?? 0);
       else if (e.type === 'rumble') sound.rumble(Volcano.RUMBLE * Math.sqrt(G0 / sim.g));
       else if (e.type === 'erupt') sound.erupt();
+      else if (e.type === 'domino') sound.domino(e.strength);
+      else if (e.type === 'release') sound.release();
       else if (e.type === 'beep') sound.beep(false);
       else if (e.type === 'start') sound.beep(true);
       else if (e.type === 'crank') sound.crank((Gumball.TURN[1] - Gumball.TURN[0]) * Gumball.VISIT);

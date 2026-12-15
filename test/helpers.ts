@@ -75,7 +75,7 @@ export async function race(ids: string[], g: number, n: number, start = START_HE
   sim.setGravity(g); sim.setTrack(run.swept, run.extras, run.finish, run.machines);
   const gate = sim.machines.find(m => m instanceof Gate) as Gate;
   gate.race(sim, n);
-  const metered = run.machines.reduce((k, m) => k + (m.kind === 'toilet' || m.kind === 'gate' || m.kind === 'tornado' ? 0 : m.kind === 'train' ? 3 : 1), 0);
+  const metered = run.machines.reduce((k, m) => k + (m.kind === 'toilet' || m.kind === 'gate' || m.kind === 'tornado' || m.kind === 'pegs' ? 0 : m.kind === 'train' ? 3 : 1), 0);
   const scale = Math.sqrt(G0 / g), limit = (30 + run.swept.n * 0.2 * 1.2 + metered * (25 + n * 4)) * scale;
   let t = 0, maxSpeed = 0, bad = false, strays = 0;
   const seen = new Set<object>();

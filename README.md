@@ -2,7 +2,7 @@
 
 A 3D marble run builder for the browser. Pick a piece from the strip and it snaps onto the end of the run. Press GO to drop marbles, and switch between Earth, Moon, and Jupiter gravity.
 
-Status: early. Not yet tested on an iPad.
+Status: early. Tested a little on an iPad.
 
 Working notes, what has and has not been checked, and the plan for trains are in [docs/HANDOFF.md](docs/HANDOFF.md).
 
@@ -47,11 +47,13 @@ A track piece is a centerline drawn with a small turtle (`src/core/pieces.ts`). 
 |---|---|---|
 | Toilet | Marbles pour into the bowl and sit on a plug. One marble sitting still is enough: a hand comes out of the tank, pushes the handle, the plug opens, and everything in the bowl goes down the drain. | Uses 3.6 |
 | Drum set | A feeder drops marbles one at a time onto the first drum, and they bounce down six pads into a tray. The bounces are real. They land where they do because every marble starts the same way: from a standstill, in the same spot. | Uses 3.6 |
-| Plinko | A sloped board with rows of springy pegs under a clear cover. Marbles in a pack knock each other about and the order changes. | Uses about 5 |
+| Plinko | A sloped board with rows of springy pegs under a clear cover. Marbles in a pack knock each other about and the order changes. If two lodge between pegs, the pegs slide from side to side until they are free. | Uses about 5 |
 | Wishing well | The track runs in over the rim of a wide funnel; marbles circle, bump and spiral down to a hole in the middle. The biggest shuffler. | Uses about 3 |
 | Split lanes | A divider sends marbles into a steep fast lane or a shallow bumpy one that ends in a step; the lanes merge again. Leads change hands. | Uses about 3.5 |
 | Volcano | Marbles drop into the crater; it rumbles and smokes, then erupts, throwing them out onto the cone to roll round the moat. | Uses about 4.5 |
 | Pinball | A covered board of bumpers that light up and ding as they knock marbles about. | Uses about 3 |
+| Pile-up | A covered pen with a gate and a traffic light. It holds everyone until the whole field has caught up (or ten are in), then lets them go together, so leads are wiped out. | Uses about 2.5 |
+| Dominoes | The first marble in swings a flap that tips the first of a row of dominoes standing on a glass deck. Each knocks over the next, and the last one lands on a button that opens the pen's gate. Then they stand up again. | Uses about 2.5 |
 | Bullfrog | Marbles roll into its mouth; a barrier holds the rest back while it hops round, croaking, spits its mouthful out the far side, and hops back. | Uses about 3 |
 | Ferris wheel | A feeder holds a marble over the buckets' path and opens its trapdoor when a bucket is coming. Buckets hang level, tip over sideways at the top, and pour into a tray. Plays a fairground tune while it has riders. | Gains 4.5 |
 

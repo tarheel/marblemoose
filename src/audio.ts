@@ -198,6 +198,18 @@ export class Sound {
     this.tone('square', f, f, 0.08, 0.12); this.tone('sine', f * 1.5, f * 1.5, 0.12, 0.25, 0.05);
   }
 
+  /** A domino knocked over: a short wooden click, rising along the row (`along` is 0 at the first, 1 at the last). */
+  domino(along = 0) {
+    const f = 520 * Math.pow(2, along * 1.5);
+    this.tone('triangle', f * 1.5, f, 0.2, 0.05); this.burst('bandpass', f * 4, 0.12, 0.03, 2);
+  }
+
+  /** A holding gate dropping open: a heavy clunk, then two rising notes. */
+  release() {
+    this.tone('sine', 150, 60, 0.6, 0.16); this.burst('lowpass', 900, 0.35, 0.08);
+    this.tone('triangle', 784, 784, 0.2, 0.14, 0.08); this.tone('triangle', 1175, 1175, 0.22, 0.35, 0.2);
+  }
+
   /** The frog spitting: a wet burst of noise and a pop. */
   spit() {
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;

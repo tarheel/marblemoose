@@ -43,6 +43,9 @@ export function along(m: Marble): number {
 }
 
 export const STEP = 1 / 120;
+/** Collision groups. Marbles touch everything except what is in PROPS (dominoes and their flap), which touches only itself and fixed solids. */
+const MARBLES = (0x0001 << 16) | 0xffff;
+export const PROPS = (0x0002 << 16) | 0x0002;
 /** How springy a drum head is: the share of a marble's speed it gives back. */
 export const BOUNCE = 0.9;
 
@@ -152,7 +155,7 @@ export class Sim {
       .setLinearDamping(LIN_DAMP * this.scale).setAngularDamping(ANG_DAMP * this.scale)
       .setCcdEnabled(true).setCanSleep(false);
     const body = this.world.createRigidBody(desc);
-    this.world.createCollider(RAPIER.ColliderDesc.ball(MR).setDensity(2.5).setFriction(MARBLE_FRICTION).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply).setRestitution(0.3), body);
+    this.world.createCollider(RAPIER.ColliderDesc.ball(MR).setDensity(2.5).setFriction(MARBLE_FRICTION).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply).setRestitution(0.3).setCollisionGroups(MARBLES), body);
     const m: Marble = { body, at: on, reach: on, lost: 0, rest: 0, age: 0, home: false, homeFor: 0, energy: NaN, held: false, tag: 0, racer: -1 };
     this.marbles.push(m);
     return m;

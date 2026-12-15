@@ -1,16 +1,16 @@
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import type { Sim, Marble } from './sim';
-import { grip } from './sim';
+import { grip, PROPS } from './sim';
 import type { PlacedMachine } from './run';
 import type { Vec } from './pieces';
 import { BUCKET, FEED } from './pieces';
 import { MR, G0 } from './constants';
 import { Loop, HOPPER, RAIL } from './rails';
-import { SUSAN, FROG, VOLCANO } from './pieces';
+import { SUSAN, FROG, VOLCANO, DOMINO, Hold } from './pieces';
 
 /** Something a mechanism did that the game may want to make a noise or a picture for. */
 /** `chuff` and `whistle` come from train `which`; a chuff's `strength` is how fast it is going (0..1). */
-export interface MachineEvent { type: 'plop' | 'flush' | 'drum' | 'boing' | 'feed' | 'load' | 'chuff' | 'whistle' | 'coin' | 'crank' | 'beep' | 'start' | 'croak' | 'spit' | 'bumper' | 'rumble' | 'erupt'; piece: number; which?: number; strength?: number }
+export interface MachineEvent { type: 'plop' | 'flush' | 'drum' | 'boing' | 'feed' | 'load' | 'chuff' | 'whistle' | 'coin' | 'crank' | 'beep' | 'start' | 'croak' | 'spit' | 'bumper' | 'rumble' | 'erupt' | 'domino' | 'release'; piece: number; which?: number; strength?: number }
 
 /**
  * A mechanism only ever moves its own parts: a plug, a trapdoor, a drum, a bucket. Marbles are never
@@ -666,6 +666,262 @@ export class Frog implements Machine {
 }
 
 /**
+ * Plinko's pegs. Two marbles can lodge side by side between a peg and a wedge and hold each other there. When a marble
+ * on the board has stopped, all the pegs slide gently from side to side until everyone is moving again.
+ */
+export class Pegs implements Machine {
+  readonly kind = 'pegs';
+  readonly piece: number;
+  static readonly STILL = 0.5;      // seconds a marble has to have stopped for, on Earth
+  static readonly SWAY = 0.11;      // how far they slide each way
+  static readonly PERIOD = 0.9;     // seconds for a slide there and back
+  /** How far to the side the pegs are now. */
+  shift = 0;
+  private phase = 0;                // radians through the slide; 0 at rest
+  private still = new Map<Marble, number>();
+  private body: RAPIER_NS.RigidBody;
+  constructor(readonly spec: Extract<PlacedMachine, { kind: 'pegs' }>, sim: Sim) {
+    const R = sim.RAPIER, s = spec;
+    this.piece = s.piece;
+    this.body = sim.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased());
+    for (const p of s.pegs) sim.world.createCollider(R.ColliderDesc.cylinder(s.high / 2 + 0.02, s.r).setTranslation(p.x, p.y + s.high / 2, p.z)
+      .setRestitution(0.55).setRestitutionCombineRule(R.CoefficientCombineRule.Max).setFriction(0).setFrictionCombineRule(R.CoefficientCombineRule.Min), this.body);
+  }
+  adopt(old: Machine) { if (old instanceof Pegs) { this.phase = old.phase; this.shift = old.shift; this.body.setTranslation(this.at(), true); } }
+  dispose(sim: Sim) { sim.world.removeRigidBody(this.body); }
+  private at(): Vec { return { x: -Math.sin(this.spec.yaw) * this.shift, y: 0, z: Math.cos(this.spec.yaw) * this.shift }; }
+
+  step(sim: Sim, dt: number) {
+    const s = this.spec, rate = Math.sqrt(sim.g / G0), ux = Math.cos(s.yaw), uz = Math.sin(s.yaw);
+    let stuck = false;
+    for (const m of sim.marbles) {
+      const p = m.body.translation(), v = m.body.linvel(), dx = p.x - s.top.x, dz = p.z - s.top.z, along = dx * ux + dz * uz;
+      const on = along > 0 && along < s.long && Math.abs(dz * ux - dx * uz) < s.halfWide && Math.abs(p.y - (s.top.y - along * s.fall)) < 1;
+      const t = on && v.x * v.x + v.y * v.y + v.z * v.z < 0.04 * rate * rate ? (this.still.get(m) ?? 0) + dt * rate : 0;
+      if (t) this.still.set(m, t); else this.still.delete(m);
+      if (t > Pegs.STILL) stuck = true;
+    }
+    if (!stuck && this.phase === 0) return;
+    // Always finish the slide, so the pegs come back to their places.
+    this.phase += (2 * Math.PI * dt * rate) / Pegs.PERIOD;
+    if (this.phase >= 2 * Math.PI) this.phase = stuck ? this.phase - 2 * Math.PI : 0;
+    this.shift = Pegs.SWAY * Math.sin(this.phase);
+    this.body.setNextKinematicTranslation(this.at());
+  }
+}
+
+/** The gate across a holding pen, and who is in the pen. It never comes down on a marble. */
+class PenGate {
+  open = false;
+  private wall: RAPIER_NS.Collider;
+  private ux: number; private uz: number;
+  constructor(private s: Hold & { yaw: number }, sim: Sim) {
+    const R = sim.RAPIER, g = s.gate, half = -s.yaw / 2;
+    this.ux = Math.cos(s.yaw); this.uz = Math.sin(s.yaw);
+    this.wall = sim.addFixed(R.ColliderDesc.cuboid(0.05, 0.36, s.halfWide).setTranslation(g.x, g.y + 0.34, g.z)
+      .setRotation({ w: Math.cos(half), x: 0, y: Math.sin(half), z: 0 }).setFriction(grip(0.3)).setRestitution(0.1));
+  }
+  set(open: boolean) { this.open = open; this.wall.setEnabled(!open); }
+  /** How far past the gate a marble is (negative: not there yet), or NaN if it is nowhere near the pen. */
+  private past(m: Marble): number {
+    const p = m.body.translation(), g = this.s.gate, dx = p.x - g.x, dz = p.z - g.z, along = dx * this.ux + dz * this.uz;
+    return !m.home && Math.abs(dz * this.ux - dx * this.uz) < this.s.halfWide + 0.1 && Math.abs(p.y - g.y - 0.5) < 1.1 && along > -this.s.back && along < 0.5 ? along : NaN;
+  }
+  /** Marbles in the pen, not yet clear of the gate's line. */
+  inside(sim: Sim): Marble[] { return sim.marbles.filter(m => this.past(m) < MR + 0.08); }
+  /** No marble is where the gate would come down. */
+  clear(sim: Sim): boolean { return !sim.marbles.some(m => Math.abs(this.past(m)) < MR + 0.08); }
+}
+
+/**
+ * The pile-up gate. Marbles gather in a pen behind it until everyone still on the run behind has caught up
+ * (however long that takes), or the pen has a full field. Then it opens and they all go at once.
+ */
+export class Pileup implements Machine {
+  readonly kind = 'pileup';
+  readonly piece: number;
+  static readonly FULL = 10;        // marbles that open it whoever is still behind
+  static readonly PATIENCE = 4;     // seconds sitting still (and not because a mechanism is holding it) before a marble is taken to be stuck
+  static readonly SETTLE = 0.7;     // seconds after the last one arrives, on Earth
+  readonly gate: PenGate;
+  /** Marbles are being held. For the light. */
+  waiting = false;
+  private clock = 0;
+  constructor(readonly spec: Extract<PlacedMachine, { kind: 'pileup' }>, sim: Sim) { this.piece = spec.piece; this.gate = new PenGate(spec, sim); }
+  adopt(old: Machine) { if (old instanceof Pileup) { this.gate.set(old.gate.open); this.clock = old.clock; this.waiting = old.waiting; } }
+  dispose() {}
+
+  step(sim: Sim, dt: number) {
+    const inside = this.gate.inside(sim), rate = Math.sqrt(sim.g / G0);
+    for (const m of inside) m.held = true;
+    this.clock += dt * rate;
+    if (this.gate.open) {
+      if (inside.length || !this.gate.clear(sim)) this.clock = 0;
+      else if (this.clock > 0.4) { this.gate.set(false); this.clock = 0; }
+      return;
+    }
+    // Still to come: on the run, but not as far along as this. One that has fallen to the ground, or is stuck somewhere, is not coming.
+    const behind = sim.marbles.some(m => !m.home && !inside.includes(m) && m.rest < Pileup.PATIENCE && (m.at >= 0 ? m.at : m.reach) < this.spec.out - 2 && (m.at >= 0 || m.body.translation().y > 0.6));
+    this.waiting = inside.length > 0;
+    if (!inside.length || (behind && inside.length < Pileup.FULL)) this.clock = 0;
+    if (this.clock > Pileup.SETTLE) {
+      this.gate.set(true); this.clock = 0; this.waiting = false;
+      for (const m of inside) m.body.wakeUp();
+      sim.emit({ type: 'release', piece: this.piece });
+    }
+  }
+}
+
+/**
+ * Dominoes. A marble coming in swings a flap, which tips the first domino; the rest is the physics engine's,
+ * one real domino knocking over the next. The last one's fall opens the gate of the pen the marbles wait in.
+ * Once they have gone, the dominoes are stood up again from the last back to the first.
+ *
+ * The gate stays open until the dominoes are up and the pen is empty. So whoever is in the pen while it is
+ * shut came in past the flap with the dominoes ready, and nobody can wait on dominoes that will not fall.
+ * Dominoes fall under a fifth of the world's gravity: slow enough to watch, and for a pack to gather.
+ */
+export class Dominoes implements Machine {
+  readonly kind = 'dominoes';
+  readonly piece: number;
+  static readonly WEIGHT = 0.2;      // their share of gravity
+  static readonly SWING = 0.5;       // radians the flap swings to let a marble under it
+  static readonly FLAP = 3;          // how fast it swings, radians a second on Earth
+  static readonly LIFT = 0.4;        // seconds to stand one domino up
+  static readonly RAISE = 1.8;       // seconds to stand them all up
+  static readonly GIVE_UP = 20;      // seconds after which the gate opens even if the row has stalled
+  readonly gate: PenGate;
+  /** 'ready' (standing), 'falling', 'open' (the gate is, and marbles are leaving), 'raise' (standing them up). */
+  phase: 'ready' | 'falling' | 'open' | 'raise' = 'ready';
+  flap = 0;
+  /** Times the row stalled and the gate had to open by itself. Should stay 0. */
+  stalls = 0;
+  tiles: RAPIER_NS.RigidBody[] = [];
+  private bar: RAPIER_NS.RigidBody;
+  private clock = 0;
+  private tipped: boolean[];
+  private fallen: { x: number; y: number; z: number; q: Q }[] = [];
+
+  constructor(readonly spec: Extract<PlacedMachine, { kind: 'dominoes' }>, sim: Sim) {
+    const R = sim.RAPIER, D = DOMINO, s = spec, qy: Q = { w: Math.cos(s.yaw / 2), x: 0, y: -Math.sin(s.yaw / 2), z: 0 };
+    this.piece = s.piece; this.gate = new PenGate(s, sim);
+    this.tipped = s.tiles.map(() => false);
+    // The deck, from under the first domino to past the turn.
+    const long = D.hinge.back + D.turn + D.lane + 0.3, mid = qrot(qy, { x: long / 2, y: -0.05, z: 0 });
+    sim.addFixed(R.ColliderDesc.cuboid(long / 2, 0.05, D.lane + 0.35).setTranslation(s.deck.x + mid.x, s.deck.y + mid.y, s.deck.z + mid.z).setRotation(qy)
+      .setFriction(grip(1)).setRestitution(0));                  // solid to marbles too, so none can hop out of the track and on top of the pen
+    for (let k = 0; k < s.tiles.length; k++) {
+      const at = this.home(k), body = sim.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(at.x, at.y, at.z).setRotation(at.q).setGravityScale(Dominoes.WEIGHT));
+      sim.world.createCollider(R.ColliderDesc.cuboid(D.thick / 2, D.high / 2, D.wide / 2).setDensity(1).setRestitution(0)
+        .setFriction(0.3).setFrictionCombineRule(R.CoefficientCombineRule.Multiply).setCollisionGroups(PROPS), body);
+      this.tiles.push(body);
+    }
+    // The flap's crossbar, which meets the first domino near its top. (Its paddle hangs down into the track; marbles swing it without being slowed.)
+    this.bar = sim.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased());
+    sim.world.createCollider(R.ColliderDesc.cuboid(0.04, 0.05, D.wide / 2).setTranslation(0, -D.hinge.up + D.high - 0.05, -D.lane).setFriction(0).setCollisionGroups(PROPS), this.bar);
+    this.swing(true);
+  }
+
+  adopt(old: Machine) {
+    if (!(old instanceof Dominoes)) return;
+    Object.assign(this, { phase: old.phase, flap: old.flap, stalls: old.stalls, clock: old.clock, tipped: old.tipped, fallen: old.fallen });
+    this.gate.set(old.gate.open);
+    this.swing(true);
+    old.poses.forEach((p, k) => {
+      const b = this.tiles[k];
+      if (p.moving) b.setBodyType(this.dynamic!, true);
+      b.setTranslation(p.at, true); b.setRotation(p.q, true);
+      if (p.moving) { b.setLinvel(p.v, true); b.setAngvel(p.w, true); }
+    });
+  }
+  /** What a rebuilt machine needs to carry on, kept when this one is taken away. */
+  private poses: { at: Vec; q: Q; v: Vec; w: Vec; moving: boolean }[] = [];
+  private dynamic: RAPIER_NS.RigidBodyType | null = null;
+  dispose(sim: Sim) {
+    this.poses = this.tiles.map(b => ({ at: { ...b.translation() }, q: { ...b.rotation() }, v: { ...b.linvel() }, w: { ...b.angvel() }, moving: b.isDynamic() }));
+    for (const b of this.tiles) sim.world.removeRigidBody(b);
+    sim.world.removeRigidBody(this.bar);
+    this.tiles = [];
+  }
+
+  /** Where domino k stands. */
+  private home(k: number): Vec & { q: Q } {
+    const t = this.spec.tiles[k];
+    return { x: t.x, y: t.y + DOMINO.high / 2 + 0.002, z: t.z, q: { w: Math.cos(t.a / 2), x: 0, y: -Math.sin(t.a / 2), z: 0 } };
+  }
+  /** How far domino k leans from upright, in radians. */
+  private lean(k: number): number { return Math.acos(Math.max(-1, Math.min(1, qrot(this.tiles[k].rotation(), { x: 0, y: 1, z: 0 }).y))); }
+
+  private swing(jump: boolean) {
+    const s = this.spec, q = qmul({ w: Math.cos(s.yaw / 2), x: 0, y: -Math.sin(s.yaw / 2), z: 0 }, { w: Math.cos(this.flap / 2), x: 0, y: 0, z: Math.sin(this.flap / 2) });
+    if (jump) { this.bar.setTranslation(s.hinge, true); this.bar.setRotation(q, true); } else { this.bar.setNextKinematicTranslation(s.hinge); this.bar.setNextKinematicRotation(q); }
+  }
+
+  /** Is a marble under the flap? */
+  private atFlap(sim: Sim): boolean {
+    const h = this.spec.hinge, ux = Math.cos(this.spec.yaw), uz = Math.sin(this.spec.yaw), track = h.y - DOMINO.hinge.up - DOMINO.deck;
+    return sim.marbles.some(m => {
+      const p = m.body.translation(), dx = p.x - h.x, dz = p.z - h.z, along = dx * ux + dz * uz;
+      return along > -MR - 0.05 && along < 0.6 && Math.abs(dz * ux - dx * uz) < 0.6 && Math.abs(p.y - track) < 0.7;
+    });
+  }
+
+  step(sim: Sim, dt: number) {
+    const RB = sim.RAPIER.RigidBodyType, rate = Math.sqrt(sim.g / G0), inside = this.gate.inside(sim), passing = this.atFlap(sim), n = this.tiles.length;
+    this.dynamic = RB.Dynamic;
+    for (const m of inside) m.held = true;
+    for (const m of sim.marbles) if (m.at >= 0 && m.at < this.spec.out && sim.pieceOf(m.at) === this.piece) m.held = true;    // queueing behind a full pen
+    this.clock += dt * rate;
+    const step = Dominoes.FLAP * rate * dt, want = passing || (this.phase === 'falling' && this.clock < 0.5) ? Dominoes.SWING : 0;
+    this.flap += Math.max(-step, Math.min(step, want - this.flap));
+    this.swing(false);
+    const clear = this.gate.clear(sim);
+    switch (this.phase) {
+      case 'ready':
+        if (this.gate.open && !inside.length && clear) this.gate.set(false);
+        if (passing) {
+          for (const b of this.tiles) b.setBodyType(RB.Dynamic, true);
+          this.phase = 'falling'; this.clock = 0; this.tipped.fill(false);
+        }
+        break;
+      case 'falling': {
+        if (this.gate.open && clear) this.gate.set(false);
+        for (let k = 0; k < n; k++) if (!this.tipped[k] && this.lean(k) > 0.3) { this.tipped[k] = true; sim.emit({ type: 'domino', piece: this.piece, which: k, strength: k / (n - 1) }); }
+        const stalled = this.clock > Dominoes.GIVE_UP;
+        if (this.lean(n - 1) > 1 || stalled) {
+          if (stalled) this.stalls++;
+          this.gate.set(true); this.phase = 'open'; this.clock = 0;
+          for (const m of inside) m.body.wakeUp();
+          sim.emit({ type: 'release', piece: this.piece });
+        }
+        break;
+      }
+      case 'open':
+        if (inside.length || !clear) this.clock = Math.min(this.clock, 0.8);
+        else if (this.clock > 1.4) {
+          this.phase = 'raise'; this.clock = 0;
+          this.fallen = this.tiles.map(b => ({ ...b.translation(), q: { ...b.rotation() } }));
+          for (const b of this.tiles) b.setBodyType(RB.KinematicPositionBased, true);
+        }
+        break;
+      case 'raise': {
+        // From the last back to the first, each swinging up as the one it was lying on gets out of its way.
+        const spread = Dominoes.RAISE - Dominoes.LIFT;
+        for (let k = 0; k < n; k++) {
+          const u = Math.min(1, Math.max(0, (this.clock - (spread * (n - 1 - k)) / (n - 1)) / Dominoes.LIFT)), e = u * u * (3 - 2 * u), a = this.fallen[k], b = this.home(k);
+          const s = a.q.w * b.q.w + a.q.x * b.q.x + a.q.y * b.q.y + a.q.z * b.q.z < 0 ? -1 : 1, mix = (p: number, q: number) => p + (q - p) * e;
+          const q = { w: mix(a.q.w, s * b.q.w), x: mix(a.q.x, s * b.q.x), y: mix(a.q.y, s * b.q.y), z: mix(a.q.z, s * b.q.z) }, len = Math.hypot(q.w, q.x, q.y, q.z);
+          this.tiles[k].setNextKinematicTranslation({ x: mix(a.x, b.x), y: mix(a.y, b.y), z: mix(a.z, b.z) });
+          this.tiles[k].setNextKinematicRotation({ w: q.w / len, x: q.x / len, y: q.y / len, z: q.z / len });
+        }
+        if (this.clock > Dominoes.RAISE + 0.1 && !passing && this.flap === 0) { this.phase = 'ready'; this.clock = 0; }
+        break;
+      }
+    }
+  }
+}
+
+/**
  * The race start. `race(n)` lines n racers up in the pen behind the gate; the light counts down,
  * red, red, green, and the gate lifts. It drops again once the pen is empty, ready for the next race.
  */
@@ -1146,6 +1402,9 @@ export function buildMachine(spec: PlacedMachine, sim: Sim): Machine {
     case 'gumball': return new Gumball(spec, sim);
     case 'tornado': return new Tornado(spec, sim);
     case 'frog': return new Frog(spec, sim);
+    case 'pegs': return new Pegs(spec, sim);
+    case 'pileup': return new Pileup(spec, sim);
+    case 'dominoes': return new Dominoes(spec, sim);
     case 'bumpers': return new Bumpers(spec);
     case 'volcano': return new Volcano(spec, sim);
     case 'susan': return new Susan(spec, sim);

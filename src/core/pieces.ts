@@ -21,6 +21,9 @@ export interface Loader { gate: Vec; yaw: number; c: Vec; rimR: number; queue: [
  */
 interface Feed { wait: Vec; wall: Vec; floorY: number }
 
+/** A pen with a gate across its front: the floor's middle at the gate, how far back the pen reaches, half its width. */
+export interface Hold { gate: Vec; back: number; halfWide: number }
+
 /**
  * The moving part of a mechanism piece, in the piece's own coordinates.
  * `out` is the sample where the track picks up again after the mechanism.
@@ -39,6 +42,16 @@ export type MachineSpec =
   | { kind: 'frog'; c: Vec; gate: Vec; out: number }
   /** A volcano: `c` is the middle of the crater's floor. */
   | { kind: 'volcano'; c: Vec; out: number }
+  /** The pile-up gate: holds everyone in a covered pen until the whole field has caught up. */
+  | ({ kind: 'pileup'; out: number } & Hold)
+  /**
+   * Dominoes: the same pen, but a row of dominoes on a deck above it works the gate. A marble coming in swings a flap
+   * (`hinge` is the middle of its pivot), which tips the first domino; the last one knocks the gate open.
+   * `tiles` stand on the deck (`y` is its top), each falling toward `a` (an angle in plan, from the piece's heading toward +Z).
+   */
+  | ({ kind: 'dominoes'; hinge: Vec; deck: Vec; tiles: (Vec & { a: number })[]; out: number } & Hold)
+  /** Plinko's pegs (their feet). Still, unless a marble on the board (from `top`, `long` along, falling `fall` a unit) has stopped: then they slide side to side until it goes. */
+  | { kind: 'pegs'; pegs: Vec[]; r: number; high: number; top: Vec; long: number; fall: number; halfWide: number; out: number }
   /** Pinball bumpers (their bodies are part of the board): they light up and ding when a marble hits one. */
   | { kind: 'bumpers'; at: Vec[]; r: number; out: number }
   /** A tornado round a rising spiral of tube: no moving parts (the air in the tube does the work), but it knows where it is, for the picture and the sound. */
@@ -349,7 +362,7 @@ function prism(outline: number[][], y0: (x: number) => number, y1: (x: number) =
 }
 
 /** What a covered board needs to know: lengths along it from the end of the track in, its slope (drop per unit), half its width, and how the end narrows into the track. */
-interface BoardDims { back: number; start: number; slope: number; below: number; halfWide: number; narrow: number; wall: number; lid: number }
+interface BoardDims { back: number; start: number; slope: number; below: number; halfWide: number; narrow: number; wall: number; lid: number; /** Where the cover starts, if not where the slope does: the hood runs from the track's end to here, and must clear a marble riding up the track's wall. */ cover?: number }
 
 /**
  * A covered board the track drops onto: level under the track's end, then sloping, with walls, a clear cover, and
@@ -357,7 +370,8 @@ interface BoardDims { back: number; start: number; slope: number; below: number;
  */
 function board(geom: PieceGeom, samples: RawPt[], P: BoardDims) {
   const out = samples.findIndex(s => s.brk), E = samples[out - 1], X = samples[out], L = X.x - E.x;
-  const yB = (x: number) => E.y - R - P.below - Math.max(0, x - E.x - P.start) * P.slope;
+  // Under the track's end it slopes only a little: enough that a marble knocked back beside the track never comes to rest there.
+  const yB = (x: number) => { const u = x - E.x - P.start; return E.y - R - P.below - u * (u > 0 ? P.slope : 0.1); };
   const half = (x: number) => { const u = x - E.x, k = (u - (L - P.narrow)) / P.narrow; return u <= L - P.narrow ? P.halfWide : P.halfWide + (R - P.halfWide) * Math.min(1, k); };
   const verts: number[] = [], idx: number[] = [];
   const quad = (a: number[], b: number[], c: number[], d: number[]) => { const n = verts.length / 3; verts.push(...a, ...b, ...c, ...d); idx.push(n, n + 1, n + 2, n, n + 2, n + 3); };
@@ -371,7 +385,7 @@ function board(geom: PieceGeom, samples: RawPt[], P: BoardDims) {
   quad([a, yB(a), -P.halfWide], [a, yB(a), P.halfWide], [a, top, P.halfWide], [a, top, -P.halfWide]);
   geom.extras.push({ verts, idx, color: 0xfdfdfd });
   // A clear cover, as on a real board, from where the slope starts (just past where the marbles land) to the bottom.
-  const cv: number[] = [], ci: number[] = [], lid = (x: number) => yB(x) + P.lid, cx = xs.slice(1);
+  const cv: number[] = [], ci: number[] = [], lid = (x: number) => yB(x) + P.lid, cx = [E.x + (P.cover ?? P.start), ...xs.slice(2)];
   for (let i = 0; i + 1 < cx.length; i++) {
     const p = cx[i], q = cx[i + 1], n = cv.length / 3;
     cv.push(p, lid(p), -half(p), p, lid(p), half(p), q, lid(q), half(q), q, lid(q), -half(q));
@@ -380,7 +394,7 @@ function board(geom: PieceGeom, samples: RawPt[], P: BoardDims) {
   // A hood over the landing, from over the track's end (high enough for a marble to come in under it) down to the
   // cover, so one that bounces back hard can only go back up the track, never out over the board's back.
   const h0 = a, h1 = cx[0], n = cv.length / 3;
-  const hood = Math.max(...samples.slice(0, out).filter(q => q.x >= a - 0.25).map(q => q.y), E.y) - R + 0.6;    // clear of the track wherever it runs under
+  const hood = Math.max(...samples.slice(0, out).filter(q => q.x >= a - 0.25).map(q => q.y), E.y) + (E.tube ? R + WALL + 0.05 : 0.6 - R);    // clear of the track (or its tube) wherever it runs under
   cv.push(h0, hood, -P.halfWide, h0, hood, P.halfWide, h1, lid(h1), P.halfWide, h1, lid(h1), -P.halfWide);
   ci.push(n, n + 1, n + 2, n, n + 2, n + 3);
   // The back wall goes on up to the hood either side of where the track comes in.
@@ -393,19 +407,20 @@ function board(geom: PieceGeom, samples: RawPt[], P: BoardDims) {
 
 /** The Plinko board's fixed parts: the board, its walls and wedges, and the pegs. */
 function plinko(geom: PieceGeom, samples: RawPt[]): number {
-  const P = PLINKO, { E, X, yB } = board(geom, samples, P);
-  // The pegs and wall wedges.
+  const P = PLINKO, { E, X, L, out, yB } = board(geom, samples, P), pegs: Vec[] = [];
+  // The pegs (which the machine moves when marbles jam) and wall wedges.
   const pv: number[] = [], pi: number[] = [], down = (x: number) => yB(x) - 0.02, up = (x: number) => yB(x) + P.high;
   for (let r = 0; r < P.rows; r++) {
     // Rows alternate: one peg in the middle with a wedge off each wall, then two pegs. Every gap is half again a marble's width.
     const x = E.x + P.start + P.first + r * P.every, zs = r % 2 ? [-P.apart / 2, P.apart / 2] : [0];
-    for (const z of zs) prism(Array.from({ length: 8 }, (_, k) => [x + Math.cos((k / 8) * Math.PI * 2) * P.peg, z - Math.sin((k / 8) * Math.PI * 2) * P.peg]), down, up, pv, pi);
+    for (const z of zs) pegs.push({ x, y: yB(x), z });
     if (!(r % 2)) for (const side of [-1, 1]) {
       const tip = side * (P.apart - P.peg), wall = side * P.halfWide;
       prism(side > 0 ? [[x - 0.3, wall], [x + 0.3, wall], [x, tip]] : [[x - 0.3, wall], [x, tip], [x + 0.3, wall]], down, up, pv, pi);
     }
   }
   geom.extras.push({ verts: pv, idx: pi, color: 0xe8c14a, solid: true, slick: true });
+  geom.machine = { kind: 'pegs', pegs, r: P.peg, high: P.high, top: { x: E.x, y: yB(E.x), z: 0 }, long: L, fall: P.slope, halfWide: P.halfWide, out };
   return yB(X.x) - 0.1;
 }
 
@@ -515,6 +530,49 @@ function pinball(geom: PieceGeom, samples: RawPt[]): number {
 }
 
 /**
+ * The holding pen of the pile-up gate and the dominoes: a covered board with a gate across it `gate` along from the
+ * track's end, then a long gentle narrowing, the same as the race start's (a short steep one jams).
+ * The track steepens on its way in: on the standard slope, two slow marbles side by side can lean on each other and stand still.
+ */
+export const HOLD = { back: -0.3, start: 0.1, len: 2.55, slope: 0.3, below: 0.15, halfWide: 1.3, narrow: 3.0, wall: 0.6, lid: 0.7, cover: 0.5, gate: 2.5 };
+const holdLength = () => HOLD.start + HOLD.len + HOLD.narrow;
+
+function hold(geom: PieceGeom, samples: RawPt[]): Hold & { E: RawPt; out: number; low: number } {
+  const { E, X, yB, out } = board(geom, samples, HOLD), x = E.x + HOLD.gate;
+  return { gate: { x, y: yB(x), z: 0 }, back: HOLD.gate + 0.3, halfWide: HOLD.halfWide, E, out, low: yB(X.x) - 0.1 };
+}
+
+/**
+ * The dominoes: their size (height, thickness, width), spacing, and the deck they stand on, `deck` above the track's
+ * line where the pen begins. They run forward along the left edge (`lane` from the
+ * middle), round one wide half circle, and back along the right. (Tighter turns wedged: the inner edges of neighbors met.) The flap hangs from `hinge` (that far back from the track's end, and that far above the deck).
+ */
+export const DOMINO = { high: 0.55, thick: 0.08, wide: 0.42, gap: 0.25, lane: 0.85, deck: 0.4, hinge: { back: 0.9, up: 1.0 }, first: 0.13, turn: 2.2, last: -0.2 };
+
+/** Where the dominoes stand: evenly spaced along a U. `x0` is the flap's hinge, `x` the track's end. */
+function dominoRow(x0: number, x: number, y: number): (Vec & { a: number })[] {
+  const D = DOMINO, r = D.lane, path: { len: number; at(s: number): { x: number; z: number; a: number } }[] = [];
+  const a = x0 + D.first, b = x + D.turn, e = x + D.last;
+  path.push({ len: b - a, at: s => ({ x: a + s, z: -r, a: 0 }) });
+  path.push({ len: Math.PI * r, at: s => ({ x: b + Math.sin(s / r) * r, z: -Math.cos(s / r) * r, a: s / r }) });
+  path.push({ len: b - e, at: s => ({ x: b - s, z: r, a: Math.PI }) });
+  const total = path.reduce((t, p) => t + p.len, 0), n = Math.round(total / D.gap), out: (Vec & { a: number })[] = [];
+  for (let k = 0; k <= n; k++) {
+    let s = (total * k) / n, i = 0;
+    while (i < path.length - 1 && s > path[i].len) s -= path[i++].len;
+    out.push({ ...path[i].at(s), y });
+  }
+  return out;
+}
+
+function dominoes(geom: PieceGeom, samples: RawPt[]): number {
+  const D = DOMINO, { E, out, low, ...pen } = hold(geom, samples), y = E.y + D.deck, x0 = E.x - D.hinge.back;
+  geom.machine = { kind: 'dominoes', ...pen, hinge: { x: x0, y: y + D.hinge.up, z: 0 }, deck: { x: x0 + 0.05, y, z: 0 }, tiles: dominoRow(x0, E.x, y), out };
+  for (let x = x0 + 0.5; x < E.x + D.turn + D.lane; x += 0.8) for (const z of [-0.75, 0.75]) geom.blobs.push({ x, y: y + 0.4, z, r: 0.7 });
+  return low;
+}
+
+/**
  * The bullfrog's jaw, in its own frame (hinge at the throat, the mouth toward -x): `long` along, `wide` across (halves),
  * the lip's height, the frog's middle `behind` the hinge; `drop` from the track's bottom to the jaw's floor;
  * the tray under the spit, `under` the jaw's floor.
@@ -535,8 +593,8 @@ export const PEN = { back: 4.6, gate: 3.1, narrow: 3.0, halfWide: 1.3, slope: 0.
  */
 export const SUSAN = { pocket: 1.2, fence: 1.8, drop: 0.7, pockets: 8, lean: 0.18, out: 2.7, gap: 0.33 };
 
-/** The tornado's spiral: its radius and how steeply it climbs (rise per unit along it). Two turns climb about as high as an air lift. */
-export const TORNADO = { radius: 1.1, grade: 0.55 };
+/** The tornado's spiral: its radius and how steeply it climbs (rise per unit along it), and how far in the climb starts. Two turns climb about as high as an air lift. */
+export const TORNADO = { radius: 1.1, grade: 0.55, lead: 1.6 };
 
 /** The gumball machine: the spiral's radius and slope, how far below the feeder's floor its catch tray starts, how far it falls, and how far beyond the waiting spot it ends. */
 export const GUMBALL = { spiral: 0.95, slope: 0.26, drop: 0.9, fall: 0.5, tray: 1.9 };
@@ -643,6 +701,12 @@ function liftPath(t: Turtle, h: number) {
   t.tube = false; t.flow = FLOW_NONE; t.run(1.2);
 }
 
+/**
+ * Onto a covered board: a short clear tube, steepening. Closed, so a marble arriving on the hop cannot land on top of
+ * the cover; steep, because on the standard slope two slow marbles side by side can lean on each other and stand still.
+ */
+function boardEntry(t: Turtle): Turtle { t.run(0.2); t.tube = true; t.run(0.8, STD_SLOPE, 0.45); t.tube = false; return t; }
+
 export const PIECES: PieceDef[] = [
   { id: 'start', name: 'Start', role: 'start', icon: 'top', machine: 'gate', draw: t => { t.run(1.6); } },
   { id: 'straight', name: 'Straight', icon: 'top', draw: t => { t.run(5); } },
@@ -680,7 +744,7 @@ export const PIECES: PieceDef[] = [
     draw: t => {
       // Off the end of the track onto the board; the track starts again where the board's narrowing ends, its trough's bottom just under the board.
       const P = PLINKO, L = plinkoLength();
-      t.run(0.3).jump(L, -P.below - (L - P.start) * P.slope - 0.03, 0, 0.3).run(1.4);
+      boardEntry(t).jump(L, -P.below - (L - P.start) * P.slope - 0.03, 0, 0.3); t.tube = true; t.run(1.0, 0.6, 0.35); t.tube = false; t.run(0.6, 0.35, STD_SLOPE);      // a short clear tube: a marble can leave the board hopping. Steep, or pairs stop in it
     },
     build: (geom, samples) => plinko(geom, samples) },
   { id: 'well', name: 'Wishing well', icon: 'top',
@@ -719,9 +783,17 @@ export const PIECES: PieceDef[] = [
     glyph: '<path class="line" d="M8 6v30l14 14h12l14-14V6"/><circle class="line" cx="28" cy="14" r="5"/><circle class="line" cx="18" cy="26" r="5"/><circle class="line" cx="38" cy="26" r="5"/><path class="line" d="M28 6v3M24 10l-2-2M32 10l2-2"/>',
     draw: t => {
       const P = PINBALL, L = pinballLength();
-      t.run(0.3).jump(L, -P.below - (L - P.start) * P.slope - 0.03, 0, 0.3).run(1.4);
+      boardEntry(t).jump(L, -P.below - (L - P.start) * P.slope - 0.03, 0, 0.3); t.tube = true; t.run(1.0, 0.6, 0.35); t.tube = false; t.run(0.6, 0.35, STD_SLOPE);      // a short clear tube: a marble can leave the board hopping. Steep, or pairs stop in it
     },
     build: (geom, samples) => pinball(geom, samples) },
+  { id: 'pileup', name: 'Pile-up', icon: 'top',
+    glyph: '<path class="line" d="M4 12h26v32H4M30 12l20 10M30 44l20-10"/><path class="line" d="M30 8v40"/><circle class="dot" cx="24" cy="18" r="4"/><circle class="dot" cx="24" cy="28" r="4"/><circle class="dot" cx="24" cy="38" r="4"/><circle class="dot" cx="14" cy="23" r="4"/><circle class="dot" cx="14" cy="33" r="4"/>',
+    draw: t => { boardEntry(t).jump(holdLength(), -HOLD.below - (holdLength() - HOLD.start) * HOLD.slope - 0.03, 0, 0.3).run(1.4); },
+    build: (geom, samples) => { const { E: _, out, low, ...pen } = hold(geom, samples); geom.machine = { kind: 'pileup', ...pen, out }; return low; } },
+  { id: 'dominoes', name: 'Dominoes', icon: 'side',
+    glyph: '<path class="line" d="M6 46h44M10 46V18h5v28M20 46V18h5v28M30 45l6-27 5 1-6 27M38 45l11-21 4 2-10 20"/>',
+    draw: t => { t.run(0.6).run(0.8, STD_SLOPE, 0.45).jump(holdLength(), -HOLD.below - (holdLength() - HOLD.start) * HOLD.slope - 0.03, 0, 0.3).run(1.4); },
+    build: (geom, samples) => dominoes(geom, samples) },
   { id: 'susan', name: 'Lazy Susan', icon: 'top', machine: 'susan',
     glyph: '<circle class="line" cx="28" cy="28" r="20"/><circle class="line" cx="28" cy="28" r="7"/><path class="line" d="M28 8v13M28 35v13M8 28h13M35 28h13"/><circle class="dot" cx="16" cy="16" r="3"/>',
     draw: t => {
@@ -732,8 +804,9 @@ export const PIECES: PieceDef[] = [
     glyph: '<path class="line" d="M8 8h40M12 16h32M17 24h22M21 32h14M24 40h8M27 48h3"/><circle class="dot" cx="40" cy="20" r="3"/>',
     draw: t => {
       // Into a clear tube, then round and round and up on the air, two whole turns, out at the top heading the way it came in.
-      t.run(0.3); t.tube = true; t.run(1.3);         // into the tube early: a marble arriving fast cannot hop out first
-      t.flow = FLOW_RISE; t.turn(4 * Math.PI, TORNADO.radius, -TORNADO.grade, 0.8);
+      t.run(0.3); t.tube = true; t.run(TORNADO.lead - 0.7);         // into the tube early: a marble arriving fast cannot hop out first
+      // The air starts a little before the climb, or a slow marble could come to rest in the dip at its foot.
+      t.flow = FLOW_RISE; t.run(0.4).turn(4 * Math.PI, TORNADO.radius, -TORNADO.grade, 0.8);
       t.flow = FLOW_SETTLE; t.run(2.1, -0.1, STD_SLOPE);      // as long as an air lift's, so marbles leave as calmly
       t.tube = false; t.flow = FLOW_NONE; t.run(1.2);
     } },
@@ -897,7 +970,7 @@ export function pieceGeom(id: string): PieceGeom {
     } else if (def.machine === 'tornado') {
       // The middle of the spiral: one radius to the left of where it starts climbing.
       const rising = samples.filter(s => s.flow === FLOW_RISE), a = rising[0], b = rising[rising.length - 1];
-      const c = { x: a.x, y: a.y, z: a.z - TORNADO.radius };
+      const c = { x: TORNADO.lead, y: a.y, z: a.z - TORNADO.radius };
       geom.blobs.push({ x: c.x, y: (a.y + b.y) / 2, z: c.z, r: TORNADO.radius + 1.2 });
       geom.machine = { kind: 'tornado', c, high: b.y - a.y, radius: TORNADO.radius, out: samples.length - 1 };
     } else if (def.machine === 'gumball') {
