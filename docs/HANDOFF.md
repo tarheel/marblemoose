@@ -208,7 +208,7 @@ Done 2026-12-14 from his feedback: sound starts from more kinds of tap (Safari o
   - Every covered board (`board()`) now slopes a little under the track's end. It was level, and a marble knocked back beside the track could stop there for good (pinball, found by random run 14).
   - **Older faults fixed the same day,** found by racing ten marbles through each piece after about 30 different lead-ins (a smaller version is now in `test/race.test.ts`; 378 such races over Plinko, pinball, tornado and the pile-up gate ended with everyone home):
     - Plinko held two marbles for good between a peg and a wedge (always, when placed right after the start at play gravity). Its pegs are now a machine (`Pegs`): when a marble has stopped, they all slide 0.11 from side to side until it goes. Marbles also left the board hopping, and one flew over the next piece's hood: the track out is now a short steep clear tube.
-    - Plinko, pinball: a pair could be pinched under the front of the hood, or hop on top of it. Boards are now entered through a short steepening tube (`boardEntry`). Split lanes and the volcano still have the old open entry; no failure seen.
+    - Plinko, pinball: a pair could be pinched under the front of the hood, or hop on top of it. Boards are now entered through a short steepening tube (`boardEntry`). The volcano still has the old open entry; no failure seen. (Split lanes got the tubed entry and a hood on 2026-12-15, after fast arrivals flew off it.)
     - Tornado: a slow marble could rest in the dip just before the air starts. The air now starts 0.4 earlier.
   - Adding a piece changes which layouts the random-run tests build, so they can turn up older faults.
   - Racing ideas not built yet: rough track, marbles of different weights.

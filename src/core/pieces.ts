@@ -304,7 +304,8 @@ const lanesLength = () => LANES.start + LANES.split + LANES.len + LANES.merge;
 function lanes(geom: PieceGeom, samples: RawPt[]): number {
   const P = LANES, out = samples.findIndex(s => s.brk), E = samples[out - 1], X = samples[out], L = X.x - E.x;
   const x0 = E.x + P.start + P.split, x1 = x0 + P.len;
-  const yL = (x: number) => E.y - R - P.below - Math.max(0, x - E.x - P.start) * P.fast;               // the shared floor and the fast lane
+  // The shared floor and the fast lane. Under the track's end it slopes a little, so a marble knocked back beside the track never comes to rest there.
+  const yL = (x: number) => { const u = x - E.x - P.start; return E.y - R - P.below - u * (u > 0 ? P.fast : 0.1); };
   const yR = (x: number) => x < x0 || x > x1 ? yL(x) : yL(x0) - (x - x0) * P.slow;                     // the slow lane, up on its shelf
   const half = (x: number) => { const k = (x - E.x - (L - P.merge)) / P.merge; return k <= 0 ? P.halfWide : P.halfWide + (R - P.halfWide) * Math.min(1, k); };
   const verts: number[] = [], idx: number[] = [];
@@ -332,6 +333,15 @@ function lanes(geom: PieceGeom, samples: RawPt[]): number {
   const top = (x: number) => Math.max(yL(x), yR(x), x > x1 ? yR(x1 - 1e-3) - (x - x1) : -Infinity) + P.lid;     // past the step it comes down gently, not as a wall
   const cx = [E.x + P.start + 0.45, ...xs.slice(2), x1 + drop / 2, x1 + drop + 0.05].sort((p, q) => p - q);
   for (let i = 0; i + 1 < cx.length; i++) { const p = cx[i], q = cx[i + 1]; if (q - p < 0.01) continue; quad([p, top(p), -half(p)], [p, top(p), half(p)], [q, top(q), half(q)], [q, top(q), -half(q)], cv, ci); }
+  // A hood over the landing, as on the other covered boards: from over the track's end down to the cover, with the back
+  // wall going on up to it either side of the track. A marble arriving fast and hopping cannot leave over a wall.
+  const h0 = a, h1 = cx[0], back = E.y - R - 0.04;
+  const hood = Math.max(...samples.slice(0, out).filter(q => q.x >= h0 - 0.25).map(q => q.y), E.y) + (E.tube ? R + WALL + 0.05 : 0.6 - R);
+  quad([h0, hood, -P.halfWide], [h0, hood, P.halfWide], [h1, top(h1), P.halfWide], [h1, top(h1), -P.halfWide], cv, ci);
+  for (const side of [-1, 1]) {
+    quad([h0, back, side * (R + 0.08)], [h0, back, side * P.halfWide], [h0, hood, side * P.halfWide], [h0, hood, side * (R + 0.08)], cv, ci);
+    quad([h0, yL(h0), side * P.halfWide], [h1, yL(h1), side * P.halfWide], [h1, top(h1), side * P.halfWide], [h0, hood, side * P.halfWide], cv, ci);
+  }
   geom.extras.push({ verts: cv, idx: ci, color: 0xcfeaff, clear: true });
   // The divider, pointed at the back so it splits the pack, and low bumps across the slow lane (gentler than its slope, so none can stop a marble).
   const dv: number[] = [], di: number[] = [], t = 0.06;
@@ -707,6 +717,22 @@ function liftPath(t: Turtle, h: number) {
  */
 function boardEntry(t: Turtle): Turtle { t.run(0.2); t.tube = true; t.run(0.8, STD_SLOPE, 0.45); t.tube = false; return t; }
 
+/**
+ * Camelback: its own first drop, then two hills, all in a clear tube so marbles may float over the crests.
+ * The hills climb only a little. Any dip a marble must climb out of is a place where one can stop for good:
+ * in a pack, a marble that runs into a slower one ahead keeps about a third of its speed. So each climb is
+ * short and low, after a long drop, and the hills look tall from behind.
+ */
+function camelback(t: Turtle) {
+  // From one level point to the next (a crest or the bottom of a dip), rising `dy` (negative is down) over `len`.
+  const hill = (len: number, dy: number, s0 = 0, s1 = 0) => { const m = (-2 * dy) / len; t.run(len / 2, s0, m).run(len / 2, m, s1); };
+  t.run(0.6); t.tube = true;
+  hill(4, -2.5, STD_SLOPE, 0);           // the first drop
+  hill(2, 0.3); hill(3, -2.0);           // up over the first hill, and down the far side
+  hill(1.6, 0.2); hill(3, -1.5, 0, STD_SLOPE);
+  t.run(0.6); t.tube = false; t.run(0.6);
+}
+
 export const PIECES: PieceDef[] = [
   { id: 'start', name: 'Start', role: 'start', icon: 'top', machine: 'gate', draw: t => { t.run(1.6); } },
   { id: 'straight', name: 'Straight', icon: 'top', draw: t => { t.run(5); } },
@@ -724,6 +750,18 @@ export const PIECES: PieceDef[] = [
       t.run(0.6).run(1.4, STD_SLOPE, 0.45).run(1.4, 0.45, 0.02).run(1.4, 0.02, 0.45).run(1.4, 0.45, 0.02).run(1.4, 0.02, 0.45).run(1.4, 0.45, STD_SLOPE).run(0.6);
     } },
   { id: 'loop', name: 'Loop', icon: 'side', ds: 0.08, draw: t => { t.run(0.6).loop(0.75, 1.3).run(1.2); } },
+  // In a clear tube: a marble that comes in fast floats off the top, and a pack knocks marbles about at this speed.
+  { id: 'drop', name: 'Big drop', icon: 'side', draw: t => { t.run(0.6); t.tube = true; t.run(2.4, STD_SLOPE, 1.5).run(1.6, 1.5, 1.5).run(3.0, 1.5, STD_SLOPE); t.tube = false; t.run(1.0); } },
+  { id: 'camelback', name: 'Camelback', icon: 'side',
+    glyph: '<path class="line" d="M4 8c8 0 10 30 17 30 4 0 4-8 9-8s5 16 11 16c3 0 3-5 6-5s3 7 7 7"/><circle class="dot" cx="6" cy="8" r="4"/>',
+    draw: camelback },
+  { id: 'corkscrew', name: 'Corkscrew', icon: 'side', ds: 0.08,
+    glyph: '<path class="line" d="M4 44h8c10 0 14-30 6-30s-4 30 8 30c10 0 14-30 6-30s-4 30 8 30h12"/><circle class="dot" cx="6" cy="44" r="4"/>',
+    // All in a clear tube, from its very first point: in a pack, marbles bunch up where the first loop starts to climb,
+    // and one riding on the others fell off an open entry, or struck the rim of a tube that began a little way in.
+    draw: t => { t.tube = true; t.run(0.6).loop(0.6, 1.4).loop(0.6, 1.4).run(0.6); t.tube = false; t.run(0.6); } },
+  { id: 'helix-l', name: 'Helix left', icon: 'top', draw: t => { t.run(0.4).turn(3 * Math.PI, 1.4, 0.35).run(0.4); } },
+  { id: 'helix-r', name: 'Helix right', icon: 'top', draw: t => { t.run(0.4).turn(-3 * Math.PI, 1.4, 0.35).run(0.4); } },
   { id: 'lift', name: 'Air lift', icon: 'side', draw: t => {
       // Measure the fixed parts first, then add exactly enough straight tube to rise by LIFT_RISE.
       const probe = new Turtle();
@@ -759,7 +797,7 @@ export const PIECES: PieceDef[] = [
     glyph: '<path class="line" d="M4 24h10l8-12h18M22 36h18M14 24l8 12M40 12l8 12h6M40 36l8-12"/><path class="line" d="M24 31l3 3m3-3l3 3m3-3l3 3"/>',
     draw: t => {
       const P = LANES, L = lanesLength();
-      t.run(0.3).jump(L, -P.below - (L - P.start) * P.fast - 0.03, 0, 0.3).run(1.4);
+      boardEntry(t).jump(L, -P.below - (L - P.start) * P.fast - 0.03, 0, 0.3).run(1.4);
     },
     build: (geom, samples) => lanes(geom, samples) },
   { id: 'frog', name: 'Bullfrog', icon: 'top', machine: 'frog',

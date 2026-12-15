@@ -24,6 +24,13 @@ const RUNS: string[][] = [
   ['start', 'chute', 'chute', 'dominoes', 'finish'],
   ['start', 'pileup', 'pileup', 'finish'],
   ['start', 'volcano', 'dominoes', 'pileup', 'finish'],
+  ['start', 'drop', 'straight', 'finish'],
+  ['start', 'drop', 'corkscrew', 'straight', 'finish'],
+  ['start', 'chute', 'chute', 'corkscrew', 'finish'],
+  ['start', 'camelback', 'straight', 'finish'],
+  ['start', 'pileup', 'camelback', 'finish'],
+  ['start', 'straight', 'helix-l', 'straight', 'finish'],
+  ['start', 'helix-r', 'plinko', 'finish'],
 ];
 
 describe('races', () => {
@@ -49,8 +56,9 @@ describe('races', () => {
 // Jams depend on exactly how a pack arrives, so a piece can pass every test above and still strand someone in the next
 // layout along. These pieces have, so each gets a full field after many different lead-ins.
 describe('a full field gets through, whatever came before', () => {
-  const leads = [[], ['straight'], ['curve-l'], ['chute', 'chute'], ['spiral-l'], ['uturn-l'], ['plinko'], ['plinko', 'lift'], ['well'], ['frog'], ['toilet'], ['tornado'], ['pileup']];
-  for (const id of ['plinko', 'pinball', 'pileup', 'dominoes', 'tornado']) for (const w of [WORLDS.jupiter, WORLDS.earth]) {
+  const leads = [[], ['straight'], ['curve-l'], ['chute', 'chute'], ['drop'], ['spiral-l'], ['uturn-l'], ['plinko'], ['plinko', 'lift'], ['well'], ['frog'], ['toilet'], ['tornado'], ['pileup']];
+  // The corkscrew is not here: the rules only allow it after fast lead-ins, so too few of these apply.
+  for (const id of ['plinko', 'pinball', 'pileup', 'dominoes', 'tornado', 'drop', 'camelback', 'helix-l', 'helix-r']) for (const w of [WORLDS.jupiter, WORLDS.earth]) {
     it(`${id} on ${w.label}`, async () => {
       let tried = 0;
       for (const lead of leads) {

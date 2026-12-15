@@ -170,10 +170,14 @@ export class View {
     // Support posts under the open track, skipping any that would spear something lower down.
     const dummy = new THREE.Object3D(), posts: THREE.Matrix4[] = [], rings: THREE.Matrix4[] = [], ringPiece: number[] = [];
     const zAxis = new THREE.Vector3(0, 0, 1), dir = new THREE.Vector3();
+    let sinceRing = 0;
     for (let i = 4; i < sw.n; i++) {
       const c = 3 * i;
       if (sw.tube[i]) {
-        if (i % 4 === 0) {
+        // A ring every 0.8 along the tube, however finely the piece is sampled.
+        sinceRing += Math.hypot(sw.P[c] - sw.P[c - 3], sw.P[c + 1] - sw.P[c - 2], sw.P[c + 2] - sw.P[c - 1]);
+        if (sinceRing >= 0.8) {
+          sinceRing = 0;
           dummy.position.set(sw.P[c], sw.P[c + 1], sw.P[c + 2]);
           dummy.quaternion.setFromUnitVectors(zAxis, dir.set(sw.T[c], sw.T[c + 1], sw.T[c + 2]));
           dummy.scale.set(1, 1, 1); dummy.updateMatrix(); rings.push(dummy.matrix.clone()); ringPiece.push(sw.piece[i]);

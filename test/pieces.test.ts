@@ -23,10 +23,12 @@ describe('every piece carries marbles to the finish', () => {
   };
   for (const id of middle) for (const [label, before] of Object.entries(lead)) {
     test(`${id} ${label}`, async () => {
-      // If the rules say there is no room right after the lead-in, put a straight in between.
+      // If the rules say there is no room, space the piece out with long straights. A piece that leaves heading back
+      // the way it came (a helix) can also need a turn after it, or what follows runs into the lead-in.
       let ids = ['start', ...before, id, 'straight', 'finish'], probe = new Run(ids, 22);
-      if (probe.ids.length !== ids.length && (probe.check(ids[probe.ids.length]) as { why?: string }).why === 'blocked') {
-        ids = ['start', ...before, 'long', id, 'long', 'finish']; probe = new Run(ids, 22);
+      for (const spaced of [['long', id, 'long'], ['long', id, 'curve-r', 'long'], ['long', id, 'curve-l', 'long']]) {
+        if (probe.ids.length === ids.length || (probe.check(ids[probe.ids.length]) as { why?: string }).why !== 'blocked') break;
+        ids = ['start', ...before, ...spaced, 'finish']; probe = new Run(ids, 22);
       }
       if (probe.ids.length !== ids.length) {
         // The rules refuse this combination outright (a loop without enough speed). Nothing to certify.

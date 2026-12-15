@@ -29,7 +29,7 @@ Two promises, kept by different parts of the code:
 | Height: a run starts 10 up, every piece uses some, and nothing may dip to the ground | too low | Add an air lift (+8) |
 | Room: a piece may not pass through anything already built; crossing over needs 1.5 of clearance | no room | Turn, or build elsewhere |
 | A finish tub ends the run, and it needs about 2.2 of height under it | done / too low | Delete, or lift first |
-| Speed: a loop only works if marbles arrive fast enough. One chute is not enough; two are | too slow | Add a chute first |
+| Speed: a loop or a corkscrew only works if marbles arrive fast enough. One chute is not enough; two are, or a big drop | too slow | Add a chute or a big drop first |
 
 ## Paint
 
@@ -37,7 +37,7 @@ Pick a paint pot on the left, then add a piece or tap any piece already built. T
 
 ## Pieces
 
-**Track:** Start (always first; a race pen, see below), Straight, Long, Left, Right, U-turn left/right, Slide left/right, Spiral left/right, Chute, Bumps, Loop, Air lift, Finish.
+**Track:** Start (always first; a race pen, see below), Straight, Long, Left, Right, U-turn left/right, Slide left/right, Spiral left/right, Helix left/right (one and a half tight turns down, out the way it came), Chute, Big drop (falls about 7, in a clear tube), Bumps, Camelback (a drop and two low hills in a clear tube), Loop, Corkscrew (two loops in a row, each sliding sideways), Air lift, Finish.
 
 A track piece is a centerline drawn with a small turtle (`src/core/pieces.ts`). Adding one usually takes a few lines there plus nothing else: the icon, mesh, collider, banking, and tests all come from the centerline.
 
@@ -49,7 +49,7 @@ A track piece is a centerline drawn with a small turtle (`src/core/pieces.ts`). 
 | Drum set | A feeder drops marbles one at a time onto the first drum, and they bounce down six pads into a tray. The bounces are real. They land where they do because every marble starts the same way: from a standstill, in the same spot. | Uses 3.6 |
 | Plinko | A sloped board with rows of springy pegs under a clear cover. Marbles in a pack knock each other about and the order changes. If two lodge between pegs, the pegs slide from side to side until they are free. | Uses about 5 |
 | Wishing well | The track runs in over the rim of a wide funnel; marbles circle, bump and spiral down to a hole in the middle. The biggest shuffler. | Uses about 3 |
-| Split lanes | A divider sends marbles into a steep fast lane or a shallow bumpy one that ends in a step; the lanes merge again. Leads change hands. | Uses about 3.5 |
+| Split lanes | A divider sends marbles into a steep fast lane or a shallow bumpy one that ends in a step; the lanes merge again. Leads change hands. | Uses about 4 |
 | Volcano | Marbles drop into the crater; it rumbles and smokes, then erupts, throwing them out onto the cone to roll round the moat. | Uses about 4.5 |
 | Pinball | A covered board of bumpers that light up and ding as they knock marbles about. | Uses about 3 |
 | Pile-up | A covered pen with a gate and a traffic light. It holds everyone until the whole field has caught up (or ten are in), then lets them go together, so leads are wiped out. | Uses about 2.5 |
