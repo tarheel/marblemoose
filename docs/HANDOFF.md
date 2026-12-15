@@ -170,6 +170,10 @@ Build order **(proposed)**:
 - The hopper can reuse the `Plug` class from the toilet.
 - Risks: marbles sloshing out when a car starts, stops, turns or climbs (limit acceleration, tall walls, test at Jupiter gravity); the corridor's size making lines hard to place; the hopper dropping more than a car holds; a marble pinched between a moving car and a platform.
 
+## 6b. Rollercoaster
+
+The design agreed 2026-12-15, with his decisions, is in [COASTER.md](COASTER.md). Progress notes go there.
+
 ## 7. Backlog
 
 Done 2026-12-14 from his feedback: sound starts from more kinds of tap (Safari only allows it from some); Ferris wheel music plays only while a marble rides and a little after, picks up where it left off, and no longer blips when a piece is added; see-through wheel cars; drum kit with different shells, a hi-hat and its own sound per drum; a toilet that looks like one (deep tank with lid, white seat, a big hand that takes hold of a lever) and a slower flush in which the water swirls marbles round the bowl (a force on marbles below the water line) before the drain opens.
