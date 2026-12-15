@@ -117,7 +117,9 @@ He tried step 1 with `?trains` and an air lift into a station; marbles fell to t
 - Tested: 10 marbles home with no strays on two lines (one straight after the start, one after an air lift with curves), all three worlds (`test/trains.test.ts`).
 - The Station piece is no longer hidden.
 
-Still to do on trains: step 3 (hills), step 4 (sounds: chuff, whistle). Not checked on an iPad.
+Later on 2026-12-14: the camera follows marbles riding a train (`along` in sim.ts ranks a marble off the track just past the furthest track sample it reached, `Marble.reach`); engines chuff (two beats a wheel turn, synthesized), puff steam from the chimney, and whistle as a train pulls out, at most every 9 s, only while marbles are waiting, riding, or just off (`Trains.active`, `TRAIN.linger`). Real recorded sounds could replace the synthesized ones if he supplies files (the workspace cannot download them).
+
+Still to do on trains: step 3 (hills). Not checked on an iPad.
 
 The owner's brief: a train station is a piece; the player then builds a rail line from rail pieces until it ends at another station; a steam engine is waiting to carry the marble; the destination station connects back to ordinary pieces.
 

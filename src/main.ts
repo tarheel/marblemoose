@@ -2,7 +2,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import type * as THREE from 'three';
 import './style.css';
 import { Run, DEMO_RUN, WHY } from './core/run';
-import { Sim, Marble, STEP } from './core/sim';
+import { Sim, Marble, STEP, along } from './core/sim';
 import { Wheel } from './core/machines';
 import { PIECES, pieceGeom } from './core/pieces';
 import { WORLDS, WorldName, G0, PAINTS } from './core/constants';
@@ -273,11 +273,13 @@ async function boot() {
       else if (e.type === 'flush') sound.flush(Math.sqrt(G0 / sim.g));
       else if (e.type === 'plop') sound.plop();
       else if (e.type === 'feed') sound.tick();
+      else if (e.type === 'chuff') sound.chuff(e.strength ?? 1, 1 / Math.sqrt(sim.events.filter(x => x.type === 'chuff').length));
+      else if (e.type === 'whistle') sound.whistle();
       else sound.ding();
     }
     sim.events.length = 0;
 
-    let lead: Marble | null = null, inside: Marble | null = null, rolling = 0, clacks = 0;
+    let lead: Marble | null = null, inside: Marble | null = null, leadFar = -Infinity, rolling = 0, clacks = 0;
     const slow = Math.sqrt(G0 / sim.g);
     for (const m of [...sim.marbles]) {
       const l = looks.get(m); if (!l) continue;
@@ -292,7 +294,8 @@ async function boot() {
       if (l.shrink <= 0) { view.removeMarble(l.mesh); looks.delete(m); sim.remove(m); continue; }
       l.mesh.position.set(p.x, p.y, p.z); l.mesh.quaternion.set(r.x, r.y, r.z, r.w);
       if (l.shrink < 1) l.mesh.scale.setScalar(l.shrink);
-      if (!m.home && m.at >= 0 && (!lead || m.at > lead.at)) lead = m;
+      const far = along(m);                                         // riders count as ahead of those still waiting (see along)
+      if (far > leadFar) { leadFar = far; lead = m; }
       if (!m.home && m.at < 0 && p.y > 0.6) inside ??= m;           // in a mechanism (or in the air), not on the track
     }
     lead ??= inside;                                                // with nothing left on the track, watch the mechanisms finish

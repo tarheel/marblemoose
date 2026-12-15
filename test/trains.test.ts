@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { Run } from '../src/core/run';
-import { Sim, STEP } from '../src/core/sim';
+import { Sim, STEP, along } from '../src/core/sim';
 import { Trains, TRAIN } from '../src/core/machines';
 import { Loop, layTracks } from '../src/core/rails';
 import { PIECES } from '../src/core/pieces';
@@ -114,3 +114,40 @@ test('a car tips over its outside edge at the far station, and is back down befo
   expect(P.from + P.up + P.hold + P.down).toBeLessThan(TRAIN.dwell[1]);
   expect(P.angle, 'past upright, so its side slopes down and marbles roll off it').toBeGreaterThan(Math.PI / 2);
 });
+
+test('the camera follows a marble riding a train, not the one waiting at the gate', async () => {
+  const R = await rapier(), run = new Run(['start', 'straight', 'station', 'rail', 'station-end', 'straight', 'finish'], 16), sim = new Sim(R);
+  sim.setTrack(run.swept, run.extras, run.finish, run.machines);
+  const tr = sim.machines.find(m => m instanceof Trains) as Trains;
+  let spawned = 0, sawRider = false;
+  for (let t = 0; t < 60 && sim.home < 8; t += STEP) {
+    if (spawned < 8 && t >= spawned * 0.5 && sim.spawn()) spawned++;
+    sim.step();
+    const riding = sim.marbles.filter(m => !m.home && m.at < 0 && tr.poses().some(p => Math.hypot(m.body.translation().x - p.car.x, m.body.translation().z - p.car.z) < 0.8));
+    const q = tr.spec.loader.queue, waiting = sim.marbles.filter(m => m.at >= q[0] && m.at <= q[1]), past = sim.marbles.some(m => m.at > q[1]);
+    if (riding.length && waiting.length && !past) {
+      sawRider = true;
+      const lead = sim.marbles.reduce((a, b) => (along(b) > along(a) ? b : a));
+      expect(waiting, 'the leader is not one still waiting at the gate').not.toContain(lead);
+    }
+  }
+  expect(sawRider).toBe(true);
+}, 120_000);
+
+test('engines chuff, steam and whistle only while marbles are waiting for, riding, or just off a train', async () => {
+  const R = await rapier(), run = new Run(['start', 'straight', 'station', 'rail', 'station-end', 'straight', 'finish'], 16), sim = new Sim(R);
+  sim.setTrack(run.swept, run.extras, run.finish, run.machines);
+  const tr = sim.machines.find(m => m instanceof Trains) as Trains;
+  const count = (secs: number) => { const n = { chuff: 0, whistle: 0 }; for (let t = 0; t < secs; t += STEP) { sim.step(); for (const e of sim.events) if (e.type === 'chuff' || e.type === 'whistle') n[e.type]++; sim.events.length = 0; } return n; };
+  expect(count(30), 'nobody about: silent').toEqual({ chuff: 0, whistle: 0 });
+  expect(tr.active).toBe(false);
+  for (let k = 0; k < 3; k++) { sim.spawn(); count(0.6); }
+  let busy = { chuff: 0, whistle: 0 };
+  for (let t = 0; t < 90 && sim.home < 3; t += 1) { const n = count(1); busy.chuff += n.chuff; busy.whistle += n.whistle; }
+  expect(sim.home).toBe(3);
+  expect(busy.chuff).toBeGreaterThan(20);
+  expect(busy.whistle).toBeGreaterThan(0);
+  count(TRAIN.linger + 1);
+  expect(tr.active).toBe(false);
+  expect(count(20), 'everyone home: quiet again').toEqual({ chuff: 0, whistle: 0 });
+}, 120_000);

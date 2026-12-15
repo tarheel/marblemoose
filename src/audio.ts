@@ -128,6 +128,37 @@ export class Sound {
     o.start(t); o.stop(t + decay + 0.02);
   }
 
+  private chuffs = 0;
+  /**
+   * One beat of a steam engine: a soft burst of exhaust steam with a low thump under it. `speed`
+   * 0..1 makes it louder; every fourth beat is a little stronger, as on a real engine. `share`
+   * quietens it when several trains are chuffing at once.
+   */
+  chuff(speed: number, share = 1) {
+    const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
+    const accent = this.chuffs++ % 4 === 0 ? 1.25 : 1, s = (0.25 + 0.4 * Math.max(0, Math.min(1, speed))) * accent * share;
+    this.burst('bandpass', 650 + Math.random() * 120, 0.55 * s, 0.16, 0.7);
+    this.burst('highpass', 2800, 0.12 * s, 0.09);
+    this.tone('sine', 150, 70, 0.3 * s, 0.09);
+  }
+
+  /** A steam whistle: three pipes sounding a chord, with breath in it, rising a touch as it starts. */
+  whistle() {
+    const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
+    const t = ctx.currentTime, len = 1.1, out = ctx.createGain(), lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 2400;
+    out.gain.setValueAtTime(0.0001, t); out.gain.exponentialRampToValueAtTime(0.22, t + 0.09); out.gain.setValueAtTime(0.22, t + len - 0.25); out.gain.exponentialRampToValueAtTime(0.0005, t + len);
+    lp.connect(out).connect(this.master);
+    for (const f of [523, 659, 784]) {
+      const o = ctx.createOscillator(); o.type = 'sawtooth';
+      o.frequency.setValueAtTime(f * 0.94, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.12);
+      const g = ctx.createGain(); g.gain.value = 0.33; o.connect(g).connect(lp); o.start(t); o.stop(t + len + 0.05);
+    }
+    const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1900; bp.Q.value = 1.5;
+    const ng = ctx.createGain(); ng.gain.value = 0.35; src.connect(bp).connect(ng).connect(out); src.start(t); src.stop(t + len + 0.05);
+  }
+
   /** A marble hitting something. strength 0..1. */
   clack(strength: number) {
     const s = Math.max(0.05, Math.min(1, strength));

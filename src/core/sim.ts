@@ -19,6 +19,7 @@ export const grip = (mu: number) => mu / MARBLE_FRICTION;
 export interface Marble {
   body: RAPIER_NS.RigidBody;
   at: number;        // nearest track sample, or -1 once it has left the track
+  reach: number;     // the furthest track sample it has been at (on this track)
   lost: number;      // seconds since it was last in the track
   rest: number;      // seconds it has sat still
   age: number;
@@ -27,6 +28,17 @@ export interface Marble {
   energy: number;    // inside a loop: the marble's rolling energy on the way in (as q + 10/7 * height), else NaN
   held: boolean;     // waiting in a mechanism on purpose (so it is not tidied away for sitting still)
   tag: number;       // free for the renderer
+}
+
+/**
+ * How far along the run a marble is, for the camera to follow the leader: its place on the track,
+ * or, off the track in a mechanism (riding a train, in a bucket, in the air), just past the furthest
+ * it got, so it ranks ahead of marbles still waiting to go in. -Infinity for marbles home or on the ground.
+ */
+export function along(m: Marble): number {
+  if (m.home) return -Infinity;
+  if (m.at >= 0) return m.at;
+  return m.reach >= 0 && m.body.translation().y > 0.6 ? m.reach + 0.5 : -Infinity;
 }
 
 export const STEP = 1 / 120;
@@ -96,7 +108,7 @@ export class Sim {
       for (let k = i; k <= end; k++) top = Math.max(top, swept.P[3 * k + 1]);
       for (let k = i; k <= end; k++) this.loopFloor[k] = (10 / 7) * top + 0.7;
     }
-    for (const m of this.marbles) { m.at = -1; m.lost = 1; m.held = false; m.body.wakeUp(); }
+    for (const m of this.marbles) { m.at = -1; m.reach = -1; m.lost = 1; m.held = false; m.body.wakeUp(); }
     const old = this.machines;
     for (const o of old) o.dispose?.(this);
     this.machines = machines.map(spec => {
@@ -123,7 +135,7 @@ export class Sim {
       .setCcdEnabled(true).setCanSleep(false);
     const body = this.world.createRigidBody(desc);
     this.world.createCollider(RAPIER.ColliderDesc.ball(MR).setDensity(2.5).setFriction(MARBLE_FRICTION).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply).setRestitution(0.3), body);
-    const m: Marble = { body, at: 2, lost: 0, rest: 0, age: 0, home: false, homeFor: 0, energy: NaN, held: false, tag: 0 };
+    const m: Marble = { body, at: 2, reach: 2, lost: 0, rest: 0, age: 0, home: false, homeFor: 0, energy: NaN, held: false, tag: 0 };
     this.marbles.push(m);
     return m;
   }
@@ -148,7 +160,7 @@ export class Sim {
       const dx = p.x - sw.P[3 * i], dy = p.y - sw.P[3 * i + 1], dz = p.z - sw.P[3 * i + 2], d2 = dx * dx + dy * dy + dz * dz;
       if (d2 < bd) { bd = d2; best = i; }
     }
-    if (best >= 0) { m.at = best; m.lost = 0; } else { m.lost += STEP; if (m.lost > 0.25) m.at = -1; }
+    if (best >= 0) { m.at = best; m.reach = Math.max(m.reach, best); m.lost = 0; } else { m.lost += STEP; if (m.lost > 0.25) m.at = -1; }
   }
 
   /** Advances the world by one fixed step. */

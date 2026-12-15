@@ -189,7 +189,7 @@ function wagon(tint: number): THREE.Group {
 }
 
 /** The trains on one line, and the loading gate, moved to where the physics has them. */
-export function trainsView(tr: Trains): { group: THREE.Group; update(): void } {
+export function trainsView(tr: Trains): { group: THREE.Group; update(clock?: number): void } {
   const group = new THREE.Group(), parts: { engine: THREE.Group; car: THREE.Group }[] = [];
   for (let k = 0; k < tr.count; k++) {
     const e = engine(LIVERY[k % LIVERY.length]), c = wagon(k % 2 ? 0x7d5a3c : 0x8b4a32);
@@ -199,10 +199,40 @@ export function trainsView(tr: Trains): { group: THREE.Group; update(): void } {
   const l = tr.spec.loader, ux = Math.cos(l.yaw), uz = Math.sin(l.yaw);
   const gate = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.9, 0.9), mat(0xc0392b)); gate.rotation.y = -l.yaw; group.add(gate);
   const housing = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.5, 1.0), mat(0x3a3f4a)); housing.position.set(l.gate.x + ux * 0.05, l.gate.y + 0.95, l.gate.z + uz * 0.05); housing.rotation.y = -l.yaw; group.add(housing);
+  // Steam: a puff from the chimney with every chuff, and lazy ones while a train stands at a station, only while the line is busy.
+  const puffs: { mesh: THREE.Mesh; age: number; drift: THREE.Vector3 }[] = [], PUFF = 1.6, seen: number[] = [];
+  const puffGeo = new THREE.SphereGeometry(0.22, 10, 8);
+  for (let i = 0; i < 48; i++) {
+    const mesh = new THREE.Mesh(puffGeo, new THREE.MeshStandardMaterial({ color: 0xf4f6fa, roughness: 1, transparent: true, opacity: 0, depthWrite: false }));
+    mesh.visible = false; group.add(mesh); puffs.push({ mesh, age: PUFF, drift: new THREE.Vector3() });
+  }
+  let next = 0, lastClock = 0;
+  const chimney = new THREE.Vector3();
+  const puff = (k: number, strength: number) => {
+    const p = puffs[next]; next = (next + 1) % puffs.length;
+    chimney.set(0.54, 1.12, 0).applyQuaternion(parts[k].engine.quaternion).add(parts[k].engine.position);
+    p.mesh.position.copy(chimney); p.age = 0; p.mesh.visible = true; p.mesh.scale.setScalar(0.6 + 0.4 * strength);
+    p.drift.set((Math.random() - 0.5) * 0.25, 0.7 + 0.5 * strength, (Math.random() - 0.5) * 0.25);
+  };
   let lift = 0;
   const put = (o: THREE.Object3D, p: VehiclePose) => { o.position.set(p.x, p.y, p.z); o.quaternion.set(p.q.x, p.q.y, p.q.z, p.q.w); };
-  const update = () => {
+  const update = (clock = 0) => {
+    const dt = Math.min(0.1, Math.max(0, clock - lastClock)); lastClock = clock;
     tr.poses().forEach((p, k) => { put(parts[k].engine, p.engine); put(parts[k].car, p.car); });
+    for (let k = 0; k < tr.count; k++) {
+      const n = tr.puffs[k] ?? 0;
+      if (seen[k] === undefined) seen[k] = n;
+      if (n !== seen[k]) { seen[k] = n; puff(k, 1); }
+      else if (tr.active && tr.carAt(k).stopped && Math.random() < dt * 1.5) puff(k, 0.3);
+    }
+    for (const p of puffs) {
+      if (p.age >= PUFF) { p.mesh.visible = false; continue; }
+      p.age += dt;
+      const u = p.age / PUFF;
+      p.mesh.position.addScaledVector(p.drift, dt);
+      p.mesh.scale.multiplyScalar(1 + dt * 1.6);
+      (p.mesh.material as THREE.MeshStandardMaterial).opacity = 0.85 * (1 - u) * Math.min(1, u * 8);
+    }
     lift += ((tr.gateOpen ? 1 : 0) - lift) * 0.35;
     gate.position.set(l.gate.x + ux * 0.05, l.gate.y + 0.7 * lift, l.gate.z + uz * 0.05);
   };

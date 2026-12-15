@@ -5,10 +5,11 @@ import type { PlacedMachine } from './run';
 import type { Vec } from './pieces';
 import { BUCKET, FEED } from './pieces';
 import { MR, G0 } from './constants';
-import { Loop, HOPPER } from './rails';
+import { Loop, HOPPER, RAIL } from './rails';
 
 /** Something a mechanism did that the game may want to make a noise or a picture for. */
-export interface MachineEvent { type: 'plop' | 'flush' | 'drum' | 'feed' | 'load'; piece: number; which?: number; strength?: number }
+/** `chuff` and `whistle` come from train `which`; a chuff's `strength` is how fast it is going (0..1). */
+export interface MachineEvent { type: 'plop' | 'flush' | 'drum' | 'feed' | 'load' | 'chuff' | 'whistle'; piece: number; which?: number; strength?: number }
 
 /**
  * A mechanism only ever moves its own parts: a plug, a trapdoor, a drum, a bucket. Marbles are never
@@ -434,6 +435,9 @@ export const TRAIN = {
   tip: { from: 0.3, up: 1.0, hold: 1.0, down: 0.8, angle: 2.0 },
   /** At the first station: when the loading gate opens and shuts (seconds into the stop). */
   gate: { open: 0.2, shut: 1.6 },
+  linger: 4,         // seconds the engines keep steaming after the last marble got off
+  chuff: 0.45,       // units travelled per chuff: two to a turn of the driving wheels, as a real two-cylinder engine is heard four to a turn at half the size
+  whistleEvery: 9,   // at least this many seconds between whistles on one line
 };
 
 /** Where a vehicle is: its middle, which way it heads (yaw, as track pieces use it), how far its nose is tipped up, and its whole turn as a quaternion. */
@@ -472,6 +476,16 @@ export class Trains implements Machine {
   readonly period: number;
   /** The loading gate is open. For drawing. */
   gateOpen = false;
+  /** Marbles are waiting for a train, riding one, or have just got off: the engines steam and chuff only then. */
+  active = false;
+  /** Seconds (on Earth) since a marble was last waiting, riding, or in the far station's tray. */
+  private idle = Infinity;
+  /** How far each engine has gone since its last chuff, and whether each was stopped last step. */
+  private chuffGap: number[] = [];
+  private wasStopped: boolean[] = [];
+  private lastWhistle = -Infinity;
+  /** Chuffs so far, per train, so the picture can puff steam with each one. */
+  puffs: number[] = [];
   private legs: { at: number; dwell: number; run: number; dist: number }[];
   private bodies: { engine: RAPIER_NS.RigidBody; car: RAPIER_NS.RigidBody }[] = [];
   private gate: RAPIER_NS.Collider;
@@ -582,15 +596,34 @@ export class Trains implements Machine {
     });
   }
 
+  /** While the line is active: a chuff each time an engine goes a little further, and a whistle as a train pulls out (now and then). */
+  private sounds(sim: Sim, dt: number) {
+    const T = TRAIN, rate = Math.sqrt(sim.g / G0);
+    for (let k = 0; k < this.count; k++) {
+      const c = this.carAt(k), was = this.wasStopped[k] ?? c.stopped;
+      this.wasStopped[k] = c.stopped;
+      if (!this.active) { this.chuffGap[k] = 0; continue; }
+      if (was && !c.stopped && this.tau - this.lastWhistle > T.whistleEvery) { this.lastWhistle = this.tau; sim.emit({ type: 'whistle', piece: this.piece, which: k }); }
+      if (c.stopped) continue;
+      // Speed from the timetable: how far this train goes in the next moment.
+      const ahead = this.carAt(k), probe = this.tau; this.tau += 0.05; const next = this.carAt(k); this.tau = probe;
+      const v = (((next.s - ahead.s) % this.loop.length) + this.loop.length) % this.loop.length / 0.05;
+      this.chuffGap[k] = (this.chuffGap[k] ?? 0) + v * dt * rate;
+      if (this.chuffGap[k] >= T.chuff) { this.chuffGap[k] = 0; this.puffs[k] = (this.puffs[k] ?? 0) + 1; sim.emit({ type: 'chuff', piece: this.piece, which: k, strength: Math.min(1, v / T.speed) }); }
+    }
+  }
+
   step(sim: Sim, dt: number) {
     this.tau += dt * Math.sqrt(sim.g / G0);
     this.place(false);
     const l = this.spec.loader, T = TRAIN, ux = Math.cos(l.yaw), uz = Math.sin(l.yaw);
     // Marbles queueing for the gate, in the funnel, or riding in a car are waiting on purpose.
-    let onGate = false;
+    let onGate = false, busy = false;
+    const B = this.loop.at(this.legs[1].at);
     for (const m of sim.marbles) {
       const p = m.body.translation();
-      if (m.at >= l.queue[0] && m.at <= l.queue[1]) m.held = true;
+      if (m.at >= l.queue[0] && m.at <= l.queue[1]) { m.held = true; busy = true; }
+      if (!m.home && Math.hypot(p.x - B.x, p.z - B.z) < RAIL.turn + RAIL.exitAhead + 0.5 && p.y < B.y + 1.5 && p.y > B.y - RAIL.dropB - 1) busy = true;   // at the far station, getting off
       const along = (p.x - l.gate.x) * ux + (p.z - l.gate.z) * uz, dx = p.x - l.c.x, dz = p.z - l.c.z;
       if (Math.abs(along - 0.05) < MR + 0.06 && Math.abs(p.y - l.gate.y) < 0.7) onGate = true;          // across the gate's line right now
       if (dx * dx + dz * dz < l.rimR * l.rimR && p.y < l.c.y + 0.3 && p.y > l.c.y - HOPPER.long - 0.3) { m.held = true; if (this.loading >= 0 && !this.through.has(m)) { this.through.add(m); this.loaded++; } }
@@ -599,9 +632,11 @@ export class Trains implements Machine {
       const c = b.car.translation(), r = b.car.rotation();
       for (const m of sim.marbles) {
         const p = m.body.translation(), local = qrot({ w: r.w, x: -r.x, y: -r.y, z: -r.z }, { x: p.x - c.x, y: p.y - c.y, z: p.z - c.z });
-        if (Math.abs(local.x) < T.hold.halfLen + 0.1 && Math.abs(local.z) < T.hold.halfWide + 0.1 && local.y > T.hold.floor - 0.1 && local.y < T.hold.floor + 0.9) { m.held = true; m.body.wakeUp(); }
+        if (Math.abs(local.x) < T.hold.halfLen + 0.1 && Math.abs(local.z) < T.hold.halfWide + 0.1 && local.y > T.hold.floor - 0.1 && local.y < T.hold.floor + 0.9) { m.held = true; m.body.wakeUp(); busy = true; }
       }
     }
+    this.idle = busy ? 0 : this.idle + dt * Math.sqrt(sim.g / G0);
+    this.active = this.idle < T.linger;
     // The gate opens while a car stands under it, until that car has its load. It never shuts on a marble going through.
     let open = false, stillThere = false;
     for (let k = 0; k < this.count; k++) {
@@ -612,6 +647,7 @@ export class Trains implements Machine {
       if (c.since < T.dwell[0] - 0.35) stillThere = true;
     }
     if (!open && this.gateOpen && onGate && stillThere) open = true;
+    this.sounds(sim, dt);
     if (open !== this.gateOpen) { this.gateOpen = open; this.gate.setEnabled(!open); if (open) for (const m of sim.marbles) if (m.at >= l.queue[0]) m.body.wakeUp(); }
   }
 }
