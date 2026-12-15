@@ -25,7 +25,7 @@ export async function play(ids: string[], g: number, marbles = 6, startHeight = 
   while (t < limit && sim.home < marbles) {
     if (spawned < marbles && t >= spawned * gap && sim.spawn()) spawned++;          // waits while the top of the track is occupied
     sim.step(); t += STEP;
-    for (const e of sim.events) { const k = e.type + (e.type === 'drum' ? e.which : ''); events[k] = (events[k] ?? 0) + 1; }
+    for (const e of sim.events) { const k = e.type + (e.type === 'drum' || e.type === 'boing' ? e.which : ''); events[k] = (events[k] ?? 0) + 1; }
     sim.events.length = 0;
     for (const m of sim.marbles) {
       const p = m.body.translation(), v = m.body.linvel(), sp = Math.hypot(v.x, v.y, v.z);

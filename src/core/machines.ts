@@ -9,7 +9,7 @@ import { Loop, HOPPER, RAIL } from './rails';
 
 /** Something a mechanism did that the game may want to make a noise or a picture for. */
 /** `chuff` and `whistle` come from train `which`; a chuff's `strength` is how fast it is going (0..1). */
-export interface MachineEvent { type: 'plop' | 'flush' | 'drum' | 'feed' | 'load' | 'chuff' | 'whistle'; piece: number; which?: number; strength?: number }
+export interface MachineEvent { type: 'plop' | 'flush' | 'drum' | 'boing' | 'feed' | 'load' | 'chuff' | 'whistle' | 'coin' | 'crank'; piece: number; which?: number; strength?: number }
 
 /**
  * A mechanism only ever moves its own parts: a plug, a trapdoor, a drum, a bucket. Marbles are never
@@ -26,7 +26,7 @@ export interface Machine {
 }
 
 type BowlSpec = Extract<PlacedMachine, { kind: 'toilet' }>;
-type FeedSpec = Extract<PlacedMachine, { kind: 'drums' | 'wheel' }>;
+type FeedSpec = Extract<PlacedMachine, { kind: 'drums' | 'wheel' | 'gumball' }>;
 
 /**
  * The solid parts of the feeder's drum, as seen from its own middle: a full cylinder for the
@@ -316,11 +316,50 @@ export class Drums implements Machine {
       if (was < -0.4 * sim.scale && vy > 0) {
         let which = -1, best = Infinity;
         s.pads.forEach((pad, i) => { const d = (p.x - pad.x) ** 2 + (p.z - pad.z) ** 2; if (d < best) { best = d; which = i; } });
-        if (which >= 0 && best < (s.pads[which].r + 0.25) ** 2) { this.hitAt[which] = sim.clock; sim.emit({ type: 'drum', piece: this.piece, which, strength: Math.min(1, -was / (4 * sim.scale)) }); }
+        if (which >= 0 && best < (s.pads[which].r + 0.25) ** 2) { this.hitAt[which] = sim.clock; sim.emit({ type: s.look === 'trampoline' ? 'boing' : 'drum', piece: this.piece, which, strength: Math.min(1, -was / (4 * sim.scale)) }); }
       }
       this.falling.set(m, vy);
     }
     for (const m of this.falling.keys()) if (!sim.marbles.includes(m)) this.falling.delete(m);
+  }
+}
+
+/**
+ * A gumball machine. Marbles wait single file on a spiral in the globe and in the feeder below it.
+ * For each one a hand comes, puts a quarter in the slot, and turns the dial; as the dial turns, the
+ * feeder lets the marble go, down a chute and out.
+ */
+export class Gumball implements Machine {
+  readonly kind = 'gumball';
+  readonly piece: number;
+  feed: Feeder;
+  /** 0 when the hand is away. Otherwise how far through its visit it is, 0..1. */
+  reach = 0;
+  static readonly VISIT = 2.2;     // seconds for the hand to come, put the coin in, turn the dial, and go
+  static readonly COIN = 0.32;     // ...when the coin drops in
+  static readonly TURN = [0.42, 0.72] as const;   // ...when the dial turns; the marble goes part way through
+  private ready: Marble | null = null;
+
+  constructor(readonly spec: Extract<PlacedMachine, { kind: 'gumball' }>, sim: Sim) { this.piece = spec.piece; this.feed = new Feeder(spec, sim); }
+  adopt(old: Machine) { if (old instanceof Gumball) { this.feed.adopt(old.feed); this.reach = old.reach; } }
+  dispose(sim: Sim) { this.feed.dispose(sim); }
+
+  /** How far the dial has turned, 0..1, for drawing. */
+  get dial(): number { const [a, b] = Gumball.TURN; return Math.min(1, Math.max(0, (this.reach - a) / (b - a))); }
+
+  step(sim: Sim, dt: number) {
+    const s = this.spec;
+    for (const m of sim.marbles) if (m.at >= 0 && m.at < s.out && sim.pieceOf(m.at) === s.piece) m.held = true;    // queueing is not being stuck
+    const m = this.feed.update(sim, dt);
+    if (m) this.ready = m;
+    if (this.reach === 0) { if (this.ready && m) this.reach = 0.001; return; }
+    const before = this.reach;
+    this.reach = Math.min(1, this.reach + dt / Gumball.VISIT);
+    if (before < Gumball.COIN && this.reach >= Gumball.COIN) sim.emit({ type: 'coin', piece: this.piece });
+    if (before < Gumball.TURN[0] && this.reach >= Gumball.TURN[0]) sim.emit({ type: 'crank', piece: this.piece });
+    const mid = (Gumball.TURN[0] + Gumball.TURN[1]) / 2;
+    if (before < mid && this.reach >= mid && this.ready) { this.feed.drop(this.ready); this.ready = null; }
+    if (this.reach >= 1) this.reach = 0;
   }
 }
 
@@ -687,6 +726,7 @@ export function buildMachine(spec: PlacedMachine, sim: Sim): Machine {
   switch (spec.kind) {
     case 'toilet': return new Toilet(spec, sim);
     case 'drums': return new Drums(spec, sim);
+    case 'gumball': return new Gumball(spec, sim);
     case 'wheel': return new Wheel(spec, sim);
     case 'train': return new Trains(spec, sim);
   }

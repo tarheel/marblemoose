@@ -26,7 +26,9 @@ interface Feed { wait: Vec; wall: Vec; floorY: number }
  */
 export type MachineSpec =
   | ({ kind: 'toilet'; out: number } & Bowl)
-  | ({ kind: 'drums'; pads: (Vec & { r: number; tilt: number })[]; out: number } & Feed)
+  /** A gumball machine: marbles wait on a spiral in a glass globe (`globe` is its middle and radius), and a feeder lets one go each time the hand turns the dial. */
+  | ({ kind: 'gumball'; globe: Vec & { r: number }; out: number } & Feed)
+  | ({ kind: 'drums'; look: 'drums' | 'trampoline'; pads: (Vec & { r: number; tilt: number })[]; out: number } & Feed)
   | ({ kind: 'wheel'; c: Vec; radius: number; seats: number; out: number } & Feed)
   /**
    * Trains going round a finished railway line. `loop` is its track (world coordinates), `stops` where on it
@@ -186,6 +188,27 @@ export const DRUM_PADS = [
 /** The catch tray after the last pad: where it starts and ends (x, relative to the waiting spot), how far below the last pad its floor starts, and how far it falls along its length. */
 export const DRUM_TRAY = { from: 6.9, to: 9.5, below: 0.75, fall: 0.6 };
 
+/**
+ * The trampolines: three big springy mats, each a little lower than the last, dropped onto from
+ * higher than the drums so the bounces are big. Measured the same way as the drums (see
+ * test/drums.test.ts). The first mat leans forward to send the marble on its way.
+ */
+export const TRAMP_PADS = [
+  { x: 0, y: -2.1, r: 0.85, tilt: 0.28 },
+  { x: 2.98, y: -2.4, r: 0.85, tilt: 0 },
+  { x: 5.57, y: -2.7, r: 0.85, tilt: 0 },
+];
+export const TRAMP_TRAY = { from: 7.4, to: 11.2, below: 0.75, fall: 0.8 };
+
+/** The gumball machine: the spiral's radius and slope, how far below the feeder's floor its catch tray starts, how far it falls, and how far beyond the waiting spot it ends. */
+export const GUMBALL = { spiral: 0.95, slope: 0.26, drop: 0.9, fall: 0.5, tray: 1.9 };
+
+/** Pieces that bounce marbles off a row of pads, from a feeder: their pads and catch tray. */
+export const BOUNCERS: Record<string, { pads: typeof DRUM_PADS; tray: typeof DRUM_TRAY }> = {
+  drums: { pads: DRUM_PADS, tray: DRUM_TRAY },
+  trampoline: { pads: TRAMP_PADS, tray: TRAMP_TRAY },
+};
+
 /*
  * The feeder: how marbles are handed to a mechanism one at a time, each from a standstill. The
  * track ends at an upright drum with two marble-sized slots cut in its lower half. The marble
@@ -249,6 +272,17 @@ export const WHEEL_SEATS = 8;
 /** Half-sizes of a bucket's inside (along the wheel, across it), its wall height, and how far its floor hangs below the pivot. */
 export const BUCKET = { halfLen: 0.5, halfWide: 0.4, wall: 0.48, floor: 0.28 };
 
+/** Into a feeder, and out again after the catch tray beyond the last pad. */
+function bouncerPath(t: Turtle, id: string) {
+  const { pads, tray } = BOUNCERS[id], last = pads[pads.length - 1], mouth = -FEED.floor + last.y - tray.below - tray.fall + R;
+  // Marbles queue in a clear tube, which steepens so the one in front rolls into the feeder briskly. The trampolines
+  // take longer per marble, so their queue gets a longer tube: a marble arriving fast cannot bounce off the queue and out.
+  t.run(0.4); t.tube = true; t.run(id === 'trampoline' ? 1.9 : 0.5).run(0.5, STD_SLOPE, 0.45); t.tube = false;
+  t.jump(FEED.ahead + tray.to, mouth, 0, 0.3);
+  // After big bounces a marble can come out of the tray still swaying from side to side: a clear tube calms it.
+  if (id === 'trampoline') { t.tube = true; t.run(1.4); t.tube = false; t.run(0.6); } else t.run(1.4);
+}
+
 /** In along a trough, up a clear tube on a stream of air, over the top, and out along a trough. */
 function liftPath(t: Turtle, h: number) {
   t.run(1.0);
@@ -286,10 +320,16 @@ export const PIECES: PieceDef[] = [
     draw: t => { t.run(1.4).jump(BOWL_R, -TOILET_DROP, 0, 0.3); t.tube = true; t.pitchArc(1.0, -HALF, P_STD).run(0.5); t.tube = false; t.run(1.4); } },
   { id: 'drums', name: 'Drum set', icon: 'side', machine: 'drums',
     glyph: '<ellipse class="line" cx="28" cy="24" rx="17" ry="6"/><path class="line" d="M11 24v14c0 5 34 5 34 0V24M43 6l-10 14M13 6l10 14"/><circle class="dot" cx="28" cy="12" r="4"/>',
+    draw: t => bouncerPath(t, 'drums') },
+  { id: 'trampoline', name: 'Trampoline', icon: 'side', machine: 'drums',
+    glyph: '<ellipse class="line" cx="28" cy="34" rx="20" ry="6"/><path class="line" d="M10 36l-3 12M46 36l3 12M28 28V8"/><circle class="dot" cx="28" cy="10" r="4"/>',
+    draw: t => bouncerPath(t, 'trampoline') },
+  { id: 'gumball', name: 'Gumball', icon: 'side', machine: 'gumball',
+    glyph: '<circle class="line" cx="28" cy="18" r="13"/><path class="line" d="M17 30h22l3 18H14zM24 40h8"/><circle class="dot" cx="24" cy="16" r="3"/><circle class="dot" cx="32" cy="20" r="3"/>',
     draw: t => {
-      const last = DRUM_PADS[DRUM_PADS.length - 1], mouth = -FEED.floor + last.y - DRUM_TRAY.below - DRUM_TRAY.fall + R;
-      t.run(0.4); t.tube = true; t.run(0.5).run(0.5, STD_SLOPE, 0.45); t.tube = false;   // marbles queue in a clear tube, which steepens so the one in front rolls into the feeder briskly
-      t.jump(FEED.ahead + DRUM_TRAY.to, mouth, 0, 0.3).run(1.4);
+      // Single file round a spiral ramp inside the globe (one whole turn, so it leaves heading the way it came in), then into the feeder.
+      t.run(0.3); t.tube = true; t.turn(2 * Math.PI, GUMBALL.spiral, GUMBALL.slope, 0.6).run(0.5).run(0.5, STD_SLOPE, 0.45); t.tube = false;
+      t.jump(FEED.ahead + GUMBALL.tray, -FEED.floor - GUMBALL.drop - GUMBALL.fall + R, 0, 0.3).run(1.4);
     } },
   { id: 'wheel', name: 'Ferris wheel', icon: 'side', machine: 'wheel',
     glyph: '<circle class="line" cx="28" cy="24" r="17"/><path class="line" d="M28 7v34M11 24h34M16 12l24 24M40 12L16 36M28 24L16 50M28 24l12 26"/><circle class="dot" cx="28" cy="41" r="4"/>',
@@ -411,20 +451,30 @@ export function pieceGeom(id: string): PieceGeom {
       geom.extras.push(box(cx + BOWL_R, cx + BOWL_R + TANK.deep, rim - 0.3, rim + TANK.top, -TANK.half, TANK.half, 0xfdfdfd));   // the tank, which also stops fast marbles
       geom.machine = { kind: 'toilet', c: { x: cx, y: rim, z: 0 }, rimR: BOWL_R, plugY, plugR: 0.52, out };
       geom.blobs.push({ x: cx, y: rim - 0.5, z: 0, r: 1.5 }, { x: cx + BOWL_R + 0.5, y: rim + 0.8, z: 0, r: 1.4 }, { x: cx, y: rim + 0.9, z: 0, r: 1.2 }, { x: cx + BOWL_R + 0.5, y: rim + 2.6, z: 0, r: 1.1 });
+    } else if (def.machine === 'gumball') {
+      const floorY = E.y - FEED.floor, wait = { x: E.x + FEED.ahead, y: floorY + FEED.rest, z: 0 }, wall = { ...wait, x: wait.x + 0.25 };
+      geom.extras.push(...feederShell(E, 1, 0, floorY));
+      const y0 = floorY - GUMBALL.drop;
+      geom.extras.push(tray(wait.x - 0.7, X.x, 0, 0.6, y0, y0 - GUMBALL.fall, 0xfdfdfd));
+      // The globe sits round the spiral: its middle over the spiral's middle (one radius to the left of where it starts).
+      const first = samples[2], globe = { x: first.x, y: first.y - (2 * Math.PI * GUMBALL.spiral * GUMBALL.slope) / 2, z: first.z - GUMBALL.spiral, r: GUMBALL.spiral + 0.75 };
+      geom.blobs.push({ ...globe, r: globe.r }, { x: wait.x, y: floorY - 0.4, z: 0, r: 1.0 }, { x: (wait.x + X.x) / 2, y: y0, z: 0, r: 0.9 });
+      geom.machine = { kind: 'gumball', globe, wait, wall, floorY, out };
     } else if (def.machine === 'drums') {
       const floorY = E.y - FEED.floor, wait = { x: E.x + FEED.ahead, y: floorY + FEED.rest, z: 0 }, wall = { ...wait, x: wait.x + 0.25 };
       geom.extras.push(...feederShell(E, 1, 0, floorY));
       geom.blobs.push({ x: wait.x - FEED.dropAt, y: floorY + 0.5, z: 0, r: 0.8 });
-      const pads = DRUM_PADS.map(p => ({ x: wait.x + p.x, y: floorY + p.y, z: 0, r: p.r, tilt: p.tilt }));
+      const B = BOUNCERS[def.id], pads = B.pads.map(p => ({ x: wait.x + p.x, y: floorY + p.y, z: 0, r: p.r, tilt: p.tilt }));
       for (const p of pads) {
         geom.extras.push(dish(p.x, p.y, p.z, p.r, p.tilt));
         geom.blobs.push({ x: p.x, y: p.y - 0.25, z: p.z, r: p.r + 0.15 }, { x: p.x, y: p.y + 0.9, z: p.z, r: 0.8 });
         low = Math.min(low, p.y - 0.6);
       }
-      const last = pads[pads.length - 1], y0 = last.y - DRUM_TRAY.below;
-      geom.extras.push(tray(wait.x + DRUM_TRAY.from, wait.x + DRUM_TRAY.to, 0, 0.95, y0, y0 - DRUM_TRAY.fall, 0xfdfdfd));
-      for (let x = DRUM_TRAY.from; x <= DRUM_TRAY.to; x += 0.9) geom.blobs.push({ x: wait.x + x, y: y0 + 0.2, z: 0, r: 1.0 });
-      geom.machine = { kind: 'drums', wait, wall, floorY, pads, out };
+      const last = pads[pads.length - 1], y0 = last.y - B.tray.below;
+      geom.extras.push(tray(wait.x + B.tray.from, wait.x + B.tray.to, 0, 0.95, y0, y0 - B.tray.fall, 0xfdfdfd));
+      for (let x = B.tray.from; x <= B.tray.to; x += 0.9) geom.blobs.push({ x: wait.x + x, y: y0 + 0.2, z: 0, r: 1.0 });
+      if (def.id === 'trampoline') for (const p of pads) geom.blobs.push({ x: p.x, y: p.y + 1.9, z: p.z, r: 0.9 });     // room for the big bounces
+      geom.machine = { kind: 'drums', look: def.id === 'trampoline' ? 'trampoline' : 'drums', wait, wall, floorY, pads, out };
     } else {
       // E is the end of the queue tube, heading right (+z). The floor that holds the waiting marble is just past it.
       const floorY = E.y - FEED.floor, wait = { x: E.x, y: floorY + FEED.rest, z: E.z + FEED.ahead }, wall = { ...wait, z: wait.z + 0.25 };

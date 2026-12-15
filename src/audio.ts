@@ -128,6 +128,33 @@ export class Sound {
     o.start(t); o.stop(t + decay + 0.02);
   }
 
+  /** A trampoline: a springy boing that bends up in pitch, then wobbles. Each mat a little higher than the one before. */
+  boing(which = 0, strength = 1) {
+    const ctx = this.ctx; if (!ctx || !this.master) return;
+    const t = ctx.currentTime, base = 150 * Math.pow(1.19, which), s = 0.25 + 0.5 * Math.max(0, Math.min(1, strength));
+    const o = ctx.createOscillator(), g = ctx.createGain(), wob = ctx.createOscillator(), depth = ctx.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(base, t); o.frequency.exponentialRampToValueAtTime(base * 2.3, t + 0.12); o.frequency.exponentialRampToValueAtTime(base * 1.6, t + 0.5);
+    wob.frequency.value = 11; depth.gain.setValueAtTime(base * 0.25, t); depth.gain.exponentialRampToValueAtTime(1, t + 0.5);
+    wob.connect(depth).connect(o.frequency);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5 * s, t + 0.015); g.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
+    o.connect(g).connect(this.master);
+    o.start(t); o.stop(t + 0.6); wob.start(t); wob.stop(t + 0.6);
+    this.tone('sine', 90, 50, 0.3 * s, 0.1);
+  }
+
+  /** A coin going into a slot: a bright clink, then a rattle down inside. */
+  coin() {
+    this.tone('sine', 3800, 3600, 0.18, 0.25); this.tone('sine', 5200, 5000, 0.1, 0.18);
+    for (let k = 0; k < 3; k++) this.tone('triangle', 2400 - k * 300, 2000 - k * 300, 0.08, 0.06, 0.12 + k * 0.07);
+  }
+
+  /** The dial of a gumball machine turning: a run of ratchet clicks and a clunk at the end. */
+  crank(seconds = 0.66) {
+    for (let k = 0; k < 8; k++) { this.tone('square', 1100, 800, 0.06, 0.025, (k * seconds) / 8); this.tone('triangle', 2600, 2200, 0.05, 0.02, (k * seconds) / 8); }
+    this.tone('sine', 160, 90, 0.35, 0.12, seconds);
+  }
+
   private chuffs = 0;
   /**
    * One beat of a steam engine: a soft whoosh of exhaust steam with a low thump under it. `speed`

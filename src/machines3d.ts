@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { Machine, Feeder } from './core/machines';
-import { Toilet, Drums, Wheel, Trains } from './core/machines';
+import { Toilet, Drums, Wheel, Trains, Gumball } from './core/machines';
 import { trainsView } from './rails3d';
-import { BUCKET, FEED, TANK } from './core/pieces';
+import { BUCKET, FEED, TANK, GUMBALL } from './core/pieces';
 import { PAINTS } from './core/constants';
 
 /** The moving and decorative parts of a mechanism. The fixed solid parts marbles touch are drawn with the track. */
@@ -158,7 +158,110 @@ const KIT: ({ kind: 'drum'; shell: number; wrap: 'wood' | 'chrome' | 'paint' | '
   { kind: 'crash' },
 ];
 
+/** Trampolines: black mats on round frames with a padded rim in the piece's color, springs all round, and a stand. The mat dips when a marble lands. */
+function trampolineView(d: Drums, color: number): MachineView {
+  const s = d.spec, group = new THREE.Group(), mats: THREE.Mesh[] = [];
+  const steel = mat(0xdfe3ea, { metalness: 0.3, roughness: 0.3 }), pad = mat(color, { roughness: 0.5 }), black = mat(0x1d1f26, { roughness: 0.8 });
+  s.pads.forEach(p => {
+    const stand = new THREE.Group(); stand.position.set(p.x, p.y, p.z); stand.rotation.y = -s.yaw;
+    const part = new THREE.Group(); part.rotation.z = -p.tilt;
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(p.r * 0.86, p.r * 0.86, 0.03, 36), black); m.position.y = -0.02; m.receiveShadow = true;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(p.r, 0.09, 10, 40), pad); rim.rotation.x = Math.PI / 2; rim.position.y = -0.03; rim.castShadow = true;
+    part.add(m, rim);
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2, spring = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, p.r * 0.14, 6), steel);
+      spring.rotation.z = Math.PI / 2; spring.rotation.y = -a; spring.position.set(Math.cos(a) * p.r * 0.93, -0.03, Math.sin(a) * p.r * 0.93); part.add(spring);
+    }
+    stand.add(part); group.add(stand); mats.push(m);
+    // Legs: four splayed ones down to the ground.
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * Math.PI * 2 + Math.PI / 4, top = new THREE.Vector3(p.x + Math.cos(a) * p.r * 0.8, p.y - 0.06, p.z + Math.sin(a) * p.r * 0.8);
+      group.add(strut(new THREE.Vector3(p.x + Math.cos(a) * (p.r + 0.3), 0, p.z + Math.sin(a) * (p.r + 0.3)), top, 0.04, steel));
+    }
+  });
+  const feed = feederView(d.feed, s.floorY, color);
+  group.add(feed.group);
+  return {
+    group,
+    update(clock) {
+      feed.update(clock);
+      mats.forEach((m, i) => { const since = clock - d.hitAt[i], k = Math.exp(-since * 6); m.position.y = -0.02 - 0.18 * k * Math.max(0, Math.cos(since * 14)); });
+    },
+  };
+}
+
+/**
+ * A gumball machine: a glass globe on a pedestal in the piece's color, with a coin slot and a chrome
+ * dial on its front, and a chute. A hand brings a quarter, puts it in, and turns the dial a full turn.
+ * Built in the feeder's frame: +X along the track, +Z the front, Y=0 at the feeder's floor.
+ */
+function gumballView(g: Gumball, color: number): MachineView {
+  const s = g.spec, group = new THREE.Group(), chrome = mat(0xe3e7ee, { metalness: 0.3, roughness: 0.2 }), body = mat(color, { roughness: 0.35 });
+  group.position.set(s.wait.x, s.floorY, s.wait.z); group.rotation.y = -s.yaw;
+  const c = Math.cos(s.yaw), sn = Math.sin(s.yaw), dx = s.globe.x - s.wait.x, dz = s.globe.z - s.wait.z;
+  const gx = dx * c + dz * sn, gz = -dx * sn + dz * c, gy = s.globe.y - s.floorY, R = s.globe.r;
+  // The globe, with a cap and a collar.
+  const glass = new THREE.Mesh(new THREE.SphereGeometry(R, 40, 28), mat(0xdff3ff, { transparent: true, opacity: 0.22, roughness: 0.05, depthWrite: false }));
+  glass.position.set(gx, gy, gz); glass.renderOrder = 3; group.add(glass);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 0.3, 24), body); cap.position.set(gx, gy + R - 0.05, gz); cap.castShadow = true; group.add(cap);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 10), chrome); knob.position.set(gx, gy + R + 0.16, gz); group.add(knob);
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.62, R * 0.7, 0.22, 32), chrome); collar.position.set(gx, gy - R * 0.8, gz); group.add(collar);
+  // The pedestal: from under the globe down past the feeder and the top of the chute, wide enough to hide the feeder.
+  const top = gy - R * 0.8 - 0.1, bottom = -GUMBALL.drop - 0.25, x0 = Math.min(gx - R * 0.75, -1.2), x1 = 0.75, z0 = gz - R * 0.75, z1 = 0.75;
+  const base = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, top - bottom, z1 - z0), body); base.position.set((x0 + x1) / 2, (top + bottom) / 2, (z0 + z1) / 2); base.castShadow = true; group.add(base);
+  const foot = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0 + 0.3, 0.14, z1 - z0 + 0.3), body); foot.position.set((x0 + x1) / 2, bottom + 0.07, (z0 + z1) / 2); group.add(foot);
+  // On the front: the coin slot, and the dial below it.
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.0, 0.05), chrome); plate.position.set(-0.3, (top + bottom) / 2 + 0.1, z1 + 0.03); group.add(plate);
+  const slot = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.24, 0.02), mat(INK)); slot.position.set(-0.3, (top + bottom) / 2 + 0.4, z1 + 0.06); group.add(slot);
+  const dialAt = new THREE.Vector3(-0.3, (top + bottom) / 2 - 0.1, z1 + 0.1);
+  const dial = new THREE.Group(); dial.position.copy(dialAt); group.add(dial);
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.08, 28), chrome); disc.rotation.x = Math.PI / 2; dial.add(disc);
+  const handle = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.1, 0.1), chrome); handle.position.z = 0.08; dial.add(handle);
+  // The hand, holding a quarter.
+  const hand = glove(); hand.group.scale.setScalar(1.1); hand.group.visible = false; group.add(hand.group);
+  const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.02, 20), mat(0xc9ccd2, { metalness: 0.6, roughness: 0.3 })); coin.rotation.z = Math.PI / 2; group.add(coin);
+  const ease = (u: number) => { const k = Math.min(1, Math.max(0, u)); return k * k * (3 - 2 * k); };
+  const slotAt = new THREE.Vector3(-0.3, (top + bottom) / 2 + 0.4, z1 + 0.05), away = new THREE.Vector3(0.6, (top + bottom) / 2 + 1.4, z1 + 2.2);
+  // Where the wrist is to hold the end of the dial's handle at angle a, fingers pointing in along the handle.
+  const grip = (a: number) => dialAt.clone().add(new THREE.Vector3(Math.cos(a) * 0.62, Math.sin(a) * 0.62, 0.16));
+  const wrist = new THREE.Vector3();
+  return {
+    group,
+    update() {
+      const u = g.reach, [t0, t1] = Gumball.TURN;
+      dial.rotation.z = -g.dial * Math.PI * 2;
+      hand.group.visible = u > 0; coin.visible = u > 0 && u < Gumball.COIN;
+      if (u <= 0) return;
+      if (u < Gumball.COIN) {
+        // Coming in with the coin pinched in its fingers, then pushing it into the slot.
+        wrist.lerpVectors(away, slotAt.clone().add(new THREE.Vector3(0, 0.42, 0.35)), ease(u / 0.22)).lerp(slotAt.clone().add(new THREE.Vector3(0, 0.42, 0.05)), ease((u - 0.22) / 0.1));
+        hand.curl(0.35);
+      } else if (u < t0) {
+        const k = ease((u - Gumball.COIN) / (t0 - Gumball.COIN));
+        wrist.copy(slotAt).add(new THREE.Vector3(0, 0.42, 0.05)).lerp(grip(0), k);
+        hand.curl(k * 0.8);
+        hand.group.rotation.set(-0.5 * (1 - k), 0, -k * Math.PI / 2);
+      } else if (u < t1) {
+        // Holding the end of the dial's handle and turning it round: the hand goes round with it.
+        const a = -g.dial * Math.PI * 2;
+        wrist.copy(grip(a));
+        hand.curl(0.8);
+        hand.group.rotation.set(0, 0, a - Math.PI / 2);
+      } else {
+        const k = ease((u - t1) / (1 - t1));
+        wrist.copy(grip(0)).lerp(away, k);
+        hand.curl(0.8 * (1 - ease((u - t1) / 0.1)));
+        hand.group.rotation.set(-0.5 * k, 0, -(1 - k) * Math.PI / 2);
+      }
+      hand.group.position.copy(wrist);
+      if (u < Gumball.COIN) hand.group.rotation.set(-0.5, 0, 0);
+      coin.position.copy(wrist).add(new THREE.Vector3(0, -0.5, 0.05));
+    },
+  };
+}
+
 function drumsView(d: Drums, color: number): MachineView {
+  if (d.spec.look === 'trampoline') return trampolineView(d, color);
   const s = d.spec, group = new THREE.Group(), heads: THREE.Object3D[] = [];
   const steel = mat(0xdfe3ea, { metalness: 0.3, roughness: 0.3 }), brass = mat(0xe8c14a, { metalness: 0.45, roughness: 0.3 });
   const finish = { wood: mat(0xa0582c, { roughness: 0.45 }), chrome: mat(0xe9edf3, { metalness: 0.35, roughness: 0.15 }), paint: mat(color, { roughness: 0.25 }), pearl: mat(0xf7f2e6, { roughness: 0.2 }) };
@@ -281,5 +384,6 @@ export function buildMachineView(m: Machine, color: number): MachineView {
   if (m instanceof Toilet) return toiletView(m, color);
   if (m instanceof Drums) return drumsView(m, color);
   if (m instanceof Trains) return trainsView(m);
+  if (m instanceof Gumball) return gumballView(m, color);
   return wheelView(m as Wheel, color);
 }

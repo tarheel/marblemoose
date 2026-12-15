@@ -3,7 +3,7 @@ import type * as THREE from 'three';
 import './style.css';
 import { Run, DEMO_RUN, WHY } from './core/run';
 import { Sim, Marble, STEP, along } from './core/sim';
-import { Wheel, Trains } from './core/machines';
+import { Wheel, Trains, Gumball } from './core/machines';
 import { PIECES, pieceGeom } from './core/pieces';
 import { WORLDS, WorldName, G0, PAINTS } from './core/constants';
 import { View } from './view';
@@ -291,6 +291,9 @@ async function boot() {
     // Sounds for what the mechanisms just did.
     for (const e of sim.events) {
       if (e.type === 'drum') sound.drum(e.which ?? 0, e.strength);
+      else if (e.type === 'boing') sound.boing(e.which ?? 0, e.strength);
+      else if (e.type === 'coin') sound.coin();
+      else if (e.type === 'crank') sound.crank((Gumball.TURN[1] - Gumball.TURN[0]) * Gumball.VISIT);
       else if (e.type === 'flush') sound.flush(Math.sqrt(G0 / sim.g));
       else if (e.type === 'plop') sound.plop();
       else if (e.type === 'feed') sound.tick();

@@ -2,13 +2,13 @@ import { expect, test } from 'vitest';
 import { rapier, play, clean, CLEAN } from './helpers';
 import { Run } from '../src/core/run';
 import { Sim, STEP } from '../src/core/sim';
-import { DRUM_PADS, DRUM_TRAY, resetPieceCache } from '../src/core/pieces';
+import { DRUM_PADS, BOUNCERS, resetPieceCache } from '../src/core/pieces';
 import { WORLDS, MR } from '../src/core/constants';
 
 /** Drops one marble through a drum set and reports where each bounce landed, relative to the middle of the pad it hit. */
-async function bounces(g: number) {
+async function bounces(g: number, id = 'drums') {
   const R = await rapier();
-  const run = new Run(['start'], 12); run.append('drums', null, true);
+  const run = new Run(['start'], 12); run.append(id, null, true);
   const spec = run.machines[0], sim = new Sim(R);
   if (spec.kind !== 'drums') throw new Error('no drums');
   sim.setGravity(g); sim.setTrack(run.swept, run.extras, run.finish, run.machines);
@@ -24,10 +24,10 @@ async function bounces(g: number) {
   return hits;
 }
 
-test('a marble dropped from rest hits every drum once, near its middle, on every world', async () => {
-  for (const w of Object.values(WORLDS)) {
-    const hits = await bounces(w.g);
-    expect(hits.length, `${w.label}: ${JSON.stringify(hits)}`).toBe(DRUM_PADS.length);
+test('a marble dropped from rest hits every drum (or trampoline) once, near its middle, on every world', async () => {
+  for (const id of Object.keys(BOUNCERS)) for (const w of Object.values(WORLDS)) {
+    const hits = await bounces(w.g, id);
+    expect(hits.length, `${id} on ${w.label}: ${JSON.stringify(hits)}`).toBe(BOUNCERS[id].pads.length);
     for (const h of hits) {
       // The pads sit where the engine lands a marble. If this fails, the engine or the tuning moved: re-measure DRUM_PADS.
       expect(Math.abs(h.off), `${w.label} pad ${h.pad} lands ${h.off.toFixed(2)} from its middle`).toBeLessThan(0.15);
@@ -46,6 +46,16 @@ test('in a stream of marbles, slow or fast, every marble plays every drum', asyn
   }
 });
 
+test('in a stream of marbles, every marble bounces on every trampoline and gets home', async () => {
+  for (const ids of [['start', 'straight', 'trampoline', 'straight', 'finish'], ['start', 'lift', 'trampoline', 'drums', 'curve-r', 'finish']]) {
+    for (const w of Object.values(WORLDS)) {
+      const out = await play(ids, w.g, 8, 24), about = `${ids.join(' ')} on ${w.label}: ${JSON.stringify(out)}`;
+      expect(clean(out), about).toEqual(CLEAN(8));
+      for (let k = 0; k < BOUNCERS.trampoline.pads.length; k++) expect(out.events['boing' + k], `mat ${k}, ${about}`).toBe(8);
+    }
+  }
+});
+
 test('two drum sets in a row both work', async () => {
   for (const w of Object.values(WORLDS)) {
     const out = await play(['start', 'lift', 'drums', 'drums', 'finish'], w.g, 6, 22);
@@ -55,15 +65,15 @@ test('two drum sets in a row both work', async () => {
 });
 
 /*
- * Re-measuring the drum layout: VITE_CALIBRATE=1 npx vitest run test/drums.test.ts
+ * Re-measuring a layout: VITE_CALIBRATE=drums (or trampoline) npx vitest run test/drums.test.ts
  * Moves every pad after the first out of the way, then brings them back one at a time to
  * where a marble on Earth comes down, and prints the numbers for DRUM_PADS and DRUM_TRAY.
  */
 test.skipIf(!import.meta.env.VITE_CALIBRATE)('measure where the pads belong', async () => {
-  const R = await rapier();
+  const R = await rapier(), id = import.meta.env.VITE_CALIBRATE === '1' ? 'drums' : import.meta.env.VITE_CALIBRATE, { pads: PADS, tray: TRAY } = BOUNCERS[id];
   const flight = async () => {
     resetPieceCache();
-    const run = new Run(['start'], 12); run.append('drums', null, true);
+    const run = new Run(['start'], 12); run.append(id, null, true);
     const spec = run.machines[0], sim = new Sim(R);
     if (spec.kind !== 'drums') throw new Error('no drums');
     sim.setTrack(run.swept, run.extras, run.finish, run.machines);
@@ -78,10 +88,10 @@ test.skipIf(!import.meta.env.VITE_CALIBRATE)('measure where the pads belong', as
     /** Where the marble is when it comes down through height y after its nth bounce. */
     return (n: number, y: number) => { for (let i = (hits[n] ?? 1e9) + 2; i < path.length; i++) if (path[i].vy < 0 && path[i].y <= y) return path[i].x; return NaN; };
   };
-  for (let k = 1; k < DRUM_PADS.length; k++) DRUM_PADS[k].x = 99 + k;
-  DRUM_TRAY.from = 150; DRUM_TRAY.to = 152.6;
-  for (let k = 1; k < DRUM_PADS.length; k++) DRUM_PADS[k].x = +(await flight())(k - 1, DRUM_PADS[k].y + MR).toFixed(2);
-  const last = DRUM_PADS[DRUM_PADS.length - 1], lands = (await flight())(DRUM_PADS.length - 1, last.y - DRUM_TRAY.below + 0.35);
-  console.log('CAL pads x', JSON.stringify(DRUM_PADS.map(p => p.x)), '| marble reaches tray height at x', lands.toFixed(2));
+  for (let k = 1; k < PADS.length; k++) PADS[k].x = 99 + k;
+  TRAY.from = 150; TRAY.to = 152.6;
+  for (let k = 1; k < PADS.length; k++) PADS[k].x = +(await flight())(k - 1, PADS[k].y + MR).toFixed(2);
+  const last = PADS[PADS.length - 1], lands = (await flight())(PADS.length - 1, last.y - TRAY.below + 0.35);
+  console.log('CAL', id, 'pads x', JSON.stringify(PADS.map(p => p.x)), '| marble reaches tray height at x', lands.toFixed(2));
   resetPieceCache();
 });

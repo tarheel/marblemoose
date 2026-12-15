@@ -39,6 +39,7 @@ button.toy[aria-pressed="true"]{background:var(--sun)}
 .hint{position:fixed;left:50%;top:92px;transform:translateX(-50%);margin:0;max-width:calc(100% - 32px);text-align:center;
   padding:8px 20px;font-size:22px;font-weight:700;pointer-events:none}
 .hint[hidden]{display:none}
+.toy[hidden]{display:none}
 
 .worlds{display:flex;gap:6px;align-items:flex-start}
 .world{background:none;border:0;padding:0;display:grid;justify-items:center;gap:3px;font-weight:700;width:70px;font-size:15px}

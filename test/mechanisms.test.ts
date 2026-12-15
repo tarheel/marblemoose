@@ -65,3 +65,14 @@ test('the Ferris wheel counts as busy (its music plays) only while it carries a 
   for (let k = 0; k < 4 / STEP; k++) sim.step();
   expect(wheel().busy, 'quiet again once the marble has gone').toBe(false);
 });
+
+test('a gumball machine takes a coin and a turn of the dial for each marble, and every marble gets home', async () => {
+  for (const ids of [['start', 'straight', 'gumball', 'straight', 'finish'], ['start', 'lift', 'gumball', 'gumball', 'curve-l', 'finish']]) {
+    for (const w of Object.values(WORLDS)) {
+      const out = await play(ids, w.g, 6, 22), about = `${ids.join(' ')} on ${w.label}: ${JSON.stringify(out)}`, n = ids.filter(i => i === 'gumball').length;
+      expect(clean(out), about).toEqual(CLEAN(6));
+      expect(out.events.coin, about).toBe(6 * n);
+      expect(out.events.crank, about).toBe(6 * n);
+    }
+  }
+}, 600_000);
