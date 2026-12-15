@@ -27,6 +27,7 @@ Standing instructions, in his words where quoted:
 - **The repository is public.** No names or personal details of the child or family in any committed file. This file follows that.
 - **Ask before building anything big or ambiguous** ("clarify before approximating"). For new pieces he has twice asked to discuss details before any code. Small, clear requests: just do them.
 - **Reports**: blunt, short, precise. Label fact versus speculation. Say what was checked and what was not. American spelling. When referring back to an earlier term, re-explain it briefly. No recap of steps.
+- **Which model does what (2026-12-15):** Fable for planning, and for debugging something really tricky; Opus for implementation; Sonnet when that is all a job needs.
 - **Delegate to a cheaper model when appropriate.** Tightly coupled physics tuning is not a fit. Models, sounds, README updates and other well-specified, checkable work are.
 - **Nothing copyrighted.** Music is original; characters and machines are generic (the toilet's hand is a plain white glove, the planned steam engine has no face).
 - Commit messages are plain sentences about what changed. Each session supplies its own attribution lines to end them with.
