@@ -130,33 +130,51 @@ export class Sound {
 
   private chuffs = 0;
   /**
-   * One beat of a steam engine: a soft burst of exhaust steam with a low thump under it. `speed`
-   * 0..1 makes it louder; every fourth beat is a little stronger, as on a real engine. `share`
-   * quietens it when several trains are chuffing at once.
+   * One beat of a steam engine: a soft whoosh of exhaust steam with a low thump under it. `speed`
+   * 0..1 makes it louder; every other beat is a little stronger, as on a real engine.
    */
-  chuff(speed: number, share = 1) {
+  chuff(speed: number) {
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
-    const accent = this.chuffs++ % 4 === 0 ? 1.25 : 1, s = (0.25 + 0.4 * Math.max(0, Math.min(1, speed))) * accent * share;
-    this.burst('bandpass', 650 + Math.random() * 120, 0.55 * s, 0.16, 0.7);
-    this.burst('highpass', 2800, 0.12 * s, 0.09);
-    this.tone('sine', 150, 70, 0.3 * s, 0.09);
+    const accent = this.chuffs++ % 2 === 0 ? 1.15 : 0.9, s = (0.3 + 0.4 * Math.max(0, Math.min(1, speed))) * accent;
+    const t = ctx.currentTime, src = ctx.createBufferSource(); src.buffer = this.noise;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 0.6;
+    f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(380, t + 0.32);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5 * s, t + 0.04); g.gain.exponentialRampToValueAtTime(0.0008, t + 0.34);
+    src.connect(f).connect(g).connect(this.master);
+    src.start(t, Math.random()); src.stop(t + 0.36);
+    this.tone('sine', 110, 60, 0.22 * s, 0.14);
   }
 
-  /** A steam whistle: three pipes sounding a chord, with breath in it, rising a touch as it starts. */
-  whistle() {
+  /**
+   * A steam whistle: three pipes sounding a chord, with breath in it. Usually two blasts, sometimes
+   * one or three, of differing lengths, so it never sounds quite the same twice. `voice` shifts the
+   * pitch a little, so each engine has its own whistle.
+   */
+  whistle(voice = 0) {
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
-    const t = ctx.currentTime, len = 1.1, out = ctx.createGain(), lp = ctx.createBiquadFilter();
+    const r = Math.random(), blasts = r < 0.15 ? 1 : r < 0.85 ? 2 : 3, lengths = [0.3, 0.55, 0.9], shift = [1, 0.89, 1.12, 0.94][voice % 4];
+    let t = ctx.currentTime;
+    for (let b = 0; b < blasts; b++) {
+      const len = lengths[Math.floor(Math.random() * lengths.length)];
+      this.blast(t, len, shift);
+      t += len + 0.16;
+    }
+  }
+
+  private blast(t: number, len: number, shift: number) {
+    const ctx = this.ctx!, out = ctx.createGain(), lp = ctx.createBiquadFilter();
     lp.type = 'lowpass'; lp.frequency.value = 2400;
-    out.gain.setValueAtTime(0.0001, t); out.gain.exponentialRampToValueAtTime(0.22, t + 0.09); out.gain.setValueAtTime(0.22, t + len - 0.25); out.gain.exponentialRampToValueAtTime(0.0005, t + len);
-    lp.connect(out).connect(this.master);
+    out.gain.setValueAtTime(0.0001, t); out.gain.exponentialRampToValueAtTime(0.2, t + 0.06); out.gain.setValueAtTime(0.2, t + Math.max(0.07, len - 0.12)); out.gain.exponentialRampToValueAtTime(0.0005, t + len);
+    lp.connect(out).connect(this.master!);
     for (const f of [523, 659, 784]) {
       const o = ctx.createOscillator(); o.type = 'sawtooth';
-      o.frequency.setValueAtTime(f * 0.94, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.12);
+      o.frequency.setValueAtTime(f * shift * 0.95, t); o.frequency.exponentialRampToValueAtTime(f * shift, t + 0.08);
       const g = ctx.createGain(); g.gain.value = 0.33; o.connect(g).connect(lp); o.start(t); o.stop(t + len + 0.05);
     }
-    const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
-    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1900; bp.Q.value = 1.5;
-    const ng = ctx.createGain(); ng.gain.value = 0.35; src.connect(bp).connect(ng).connect(out); src.start(t); src.stop(t + len + 0.05);
+    const src = ctx.createBufferSource(); src.buffer = this.noise!; src.loop = true;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1900 * shift; bp.Q.value = 1.5;
+    const ng = ctx.createGain(); ng.gain.value = 0.3; src.connect(bp).connect(ng).connect(out); src.start(t); src.stop(t + len + 0.05);
   }
 
   /** A marble hitting something. strength 0..1. */

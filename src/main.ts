@@ -3,7 +3,7 @@ import type * as THREE from 'three';
 import './style.css';
 import { Run, DEMO_RUN, WHY } from './core/run';
 import { Sim, Marble, STEP, along } from './core/sim';
-import { Wheel } from './core/machines';
+import { Wheel, Trains } from './core/machines';
 import { PIECES, pieceGeom } from './core/pieces';
 import { WORLDS, WorldName, G0, PAINTS } from './core/constants';
 import { View } from './view';
@@ -147,10 +147,20 @@ async function boot() {
     soundBtn.setAttribute('aria-pressed', String(!sound.muted));
     try { localStorage.setItem('marblemoose.sound', sound.muted ? 'off' : 'on'); } catch { /* storage is optional */ }
   });
+  // Pause stops time: the physics, the marbles waiting to drop, and the sounds of rolling. Reset takes every marble off, ready for GO.
+  let paused = false;
+  function setPaused(on: boolean) { paused = on; $('pause').setAttribute('aria-pressed', String(on)); $('pause').textContent = on ? 'Resume' : 'Pause'; }
+  $('pause').addEventListener('click', () => setPaused(!paused));
+  $('reset').addEventListener('click', () => { dropAllMarbles(); sim.home = 0; setPaused(false); });
   $('go').addEventListener('click', () => {
     if (run.ids.length < 2) { say('Add a piece first.'); return; }
     hint.hidden = true;
-    if (!sim.marbles.length && !queue.length) { sim.home = 0; total = 0; }
+    setPaused(false);
+    if (!sim.marbles.length && !queue.length) {
+      sim.home = 0; total = 0;
+      // A fresh run: follow the first marble, close in.
+      setFollow(true); view.zoomTo(Math.min(view.cam.radius, 13));
+    }
     const n = Math.min(count, MAX_MARBLES - sim.marbles.length - queue.length);
     if (n <= 0) { say('Wait for some marbles to finish.'); return; }
     const gap = 0.5 * Math.sqrt(G0 / sim.g), t0 = Math.max(clock, lastQueued + gap);
@@ -250,12 +260,23 @@ async function boot() {
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   window.addEventListener('resize', () => view.resize());
 
+  /** On the line whose first station is `piece`, the train whose engine is nearest the camera's view. */
+  function nearestTrain(piece: number): number {
+    const tr = sim.machines.find(m => m instanceof Trains && m.piece === piece) as Trains | undefined;
+    if (!tr) return -1;
+    let best = -1, bd = Infinity;
+    tr.poses().forEach((p, k) => { const d = Math.hypot(p.engine.x - view.focus.x, p.engine.y - view.focus.y, p.engine.z - view.focus.z); if (d < bd) { bd = d; best = k; } });
+    return best;
+  }
+
   /* Frame loop */
   let acc = 0, last = 0, hidden = 0, sinceLook = 0, handsOff = 10;
   const shown = { home: -1, total: -1 };
   function frame(now: number) {
     const dt = Math.min(0.05, (now - last) / 1000 || 0); last = now;
-    clock += dt; acc += dt;
+    const going = sim.marbles.length > 0 || queue.length > 0;
+    $('pause').hidden = $('reset').hidden = !going && !paused;
+    if (!paused) { clock += dt; acc += dt; }
     while (queue.length && queue[0] <= clock) {
       const m = sim.spawn();
       if (!m) { if (sim.marbles.length) break; queue.shift(); total = Math.max(0, total - 1); continue; }     // the top is still occupied: wait for room
@@ -273,8 +294,8 @@ async function boot() {
       else if (e.type === 'flush') sound.flush(Math.sqrt(G0 / sim.g));
       else if (e.type === 'plop') sound.plop();
       else if (e.type === 'feed') sound.tick();
-      else if (e.type === 'chuff') sound.chuff(e.strength ?? 1, 1 / Math.sqrt(sim.events.filter(x => x.type === 'chuff').length));
-      else if (e.type === 'whistle') sound.whistle();
+      else if (e.type === 'chuff') { if (e.which === nearestTrain(e.piece)) sound.chuff(e.strength ?? 1); }   // one engine heard at a time, not a clatter
+      else if (e.type === 'whistle') sound.whistle(e.which);
       else sound.ding();
     }
     sim.events.length = 0;
@@ -319,9 +340,9 @@ async function boot() {
       $('home').textContent = String(sim.home); $('total').textContent = String(total);
       $('score').classList.toggle('win', total > 0 && sim.home >= total);
     }
-    sound.roll(Math.min(1, rolling / 3));
+    sound.roll(paused ? 0 : Math.min(1, rolling / 3));
     // The Ferris wheel has its own tune, which plays while marbles ride it and a little after.
-    sound.music(sim.machines.some(m => m instanceof Wheel && m.busy), dt, 1 / slow);
+    sound.music(!paused && sim.machines.some(m => m instanceof Wheel && m.busy), dt, 1 / slow);
     view.render(dt, sim.clock);
     requestAnimationFrame(frame);
   }

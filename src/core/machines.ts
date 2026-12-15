@@ -436,8 +436,9 @@ export const TRAIN = {
   /** At the first station: when the loading gate opens and shuts (seconds into the stop). */
   gate: { open: 0.2, shut: 1.6 },
   linger: 4,         // seconds the engines keep steaming after the last marble got off
-  chuff: 0.45,       // units travelled per chuff: two to a turn of the driving wheels, as a real two-cylinder engine is heard four to a turn at half the size
-  whistleEvery: 9,   // at least this many seconds between whistles on one line
+  chuff: 1.0,        // units travelled per chuff: about two a second at full speed, the slow beat of a small engine
+  whistleGap: 2.5,   // at least this many seconds between whistles on one line
+  passing: 2.2,      // two engines this close (on the two tracks) are passing each other
 };
 
 /** Where a vehicle is: its middle, which way it heads (yaw, as track pieces use it), how far its nose is tipped up, and its whole turn as a quaternion. */
@@ -484,6 +485,8 @@ export class Trains implements Machine {
   private chuffGap: number[] = [];
   private wasStopped: boolean[] = [];
   private lastWhistle = -Infinity;
+  private braking: boolean[] = [];
+  private near = new Set<string>();
   /** Chuffs so far, per train, so the picture can puff steam with each one. */
   puffs: number[] = [];
   private legs: { at: number; dwell: number; run: number; dist: number }[];
@@ -596,21 +599,49 @@ export class Trains implements Machine {
     });
   }
 
-  /** While the line is active: a chuff each time an engine goes a little further, and a whistle as a train pulls out (now and then). */
+  /**
+   * While the line is active: a chuff each time an engine goes a little further, and a whistle as a
+   * train starts to slow for a station, as it pulls out, and as two trains pass each other.
+   */
   private sounds(sim: Sim, dt: number) {
     const T = TRAIN, rate = Math.sqrt(sim.g / G0);
+    const whistle = (k: number) => {
+      if (this.tau - this.lastWhistle < T.whistleGap) return;
+      this.lastWhistle = this.tau; sim.emit({ type: 'whistle', piece: this.piece, which: k });
+    };
+    const poses = this.poses();
     for (let k = 0; k < this.count; k++) {
       const c = this.carAt(k), was = this.wasStopped[k] ?? c.stopped;
       this.wasStopped[k] = c.stopped;
+      // Speed from the timetable: how far this train goes in the next moment, and whether it is slowing.
+      const probe = this.tau; this.tau += 0.05; const next = this.carAt(k); this.tau = probe;
+      const v = ((((next.s - c.s) % this.loop.length) + this.loop.length) % this.loop.length) / 0.05;
+      const braking = !c.stopped && this.slowing(k);
+      const startedBraking = braking && !this.braking[k];
+      this.braking[k] = braking;
       if (!this.active) { this.chuffGap[k] = 0; continue; }
-      if (was && !c.stopped && this.tau - this.lastWhistle > T.whistleEvery) { this.lastWhistle = this.tau; sim.emit({ type: 'whistle', piece: this.piece, which: k }); }
+      if ((was && !c.stopped) || startedBraking) whistle(k);
+      for (let j = k + 1; j < this.count; j++) {
+        const a = poses[k].engine, b = poses[j].engine, key = `${k}:${j}`, close = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < T.passing;
+        if (close && !this.near.has(key)) { this.near.add(key); whistle(k); }
+        if (!close) this.near.delete(key);
+      }
       if (c.stopped) continue;
-      // Speed from the timetable: how far this train goes in the next moment.
-      const ahead = this.carAt(k), probe = this.tau; this.tau += 0.05; const next = this.carAt(k); this.tau = probe;
-      const v = (((next.s - ahead.s) % this.loop.length) + this.loop.length) % this.loop.length / 0.05;
       this.chuffGap[k] = (this.chuffGap[k] ?? 0) + v * dt * rate;
       if (this.chuffGap[k] >= T.chuff) { this.chuffGap[k] = 0; this.puffs[k] = (this.puffs[k] ?? 0) + 1; sim.emit({ type: 'chuff', piece: this.piece, which: k, strength: Math.min(1, v / T.speed) }); }
     }
+  }
+
+  /** Whether train k is in the slowing-down part of a run into a station. */
+  private slowing(k: number): boolean {
+    let t = (((this.tau + (k * this.period) / this.count) % this.period) + this.period) % this.period;
+    for (const leg of this.legs) {
+      if (t < leg.dwell) return false;
+      t -= leg.dwell;
+      if (t < leg.run) return t > leg.run - TRAIN.ramp;
+      t -= leg.run;
+    }
+    return false;
   }
 
   step(sim: Sim, dt: number) {

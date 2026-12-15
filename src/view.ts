@@ -44,6 +44,8 @@ export class View {
   private machineGroup = new THREE.Group();
   /** Angles the camera is easing toward, when it is moving itself to a clearer view. */
   goal: Angles | null = null;
+  /** A distance the camera is easing to, or null. */
+  radiusGoal: number | null = null;
 
   constructor(private canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -269,7 +271,9 @@ export class View {
   }
 
   orbit(dx: number, dy: number) { this.goal = null; this.cam.theta -= dx * 0.006; this.cam.phi = clamp(this.cam.phi - dy * 0.005, 0.12, 1.5); }
-  zoom(factor: number) { this.cam.radius = clamp(this.cam.radius * factor, 6, 160); }
+  zoom(factor: number) { this.radiusGoal = null; this.cam.radius = clamp(this.cam.radius * factor, 6, 160); }
+  /** Eases the camera to this distance. */
+  zoomTo(radius: number) { this.radiusGoal = clamp(radius, 6, 160); }
   twist(angle: number) { this.goal = null; this.cam.theta += angle; }
   pan(dx: number, dy: number) {
     const k = this.cam.radius * 0.0016, st = Math.sin(this.cam.theta), ct = Math.cos(this.cam.theta);
@@ -281,6 +285,10 @@ export class View {
     this.time += dt;
     for (const v of this.machineViews) v.update(simClock);
     this.target.lerp(this.focus, 1 - Math.exp(-dt * 4));
+    if (this.radiusGoal !== null) {
+      this.cam.radius += (this.radiusGoal - this.cam.radius) * (1 - Math.exp(-dt * 2));
+      if (Math.abs(this.radiusGoal - this.cam.radius) < 0.05) this.radiusGoal = null;
+    }
     if (this.goal) {
       const k = 1 - Math.exp(-dt * 2.5), dth = this.goal.theta - this.cam.theta, dph = this.goal.phi - this.cam.phi;
       this.cam.theta += dth * k; this.cam.phi += dph * k;
