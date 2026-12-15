@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { Machine, Feeder } from './core/machines';
-import { Toilet, Drums, Wheel, Trains, Gumball, Tornado, Susan, Gate, Frog, Bumpers } from './core/machines';
+import { Toilet, Drums, Wheel, Trains, Gumball, Tornado, Susan, Gate, Frog, Bumpers, Volcano } from './core/machines';
 import { trainsView } from './rails3d';
-import { BUCKET, FEED, TANK, GUMBALL, SUSAN, FROG, PINBALL } from './core/pieces';
+import { BUCKET, FEED, TANK, GUMBALL, SUSAN, FROG, PINBALL, VOLCANO } from './core/pieces';
 import { PAINTS } from './core/constants';
 
 /** The moving and decorative parts of a mechanism. The fixed solid parts marbles touch are drawn with the track. */
@@ -315,6 +315,46 @@ function tornadoView(t: Tornado): MachineView {
   };
 }
 
+/** The volcano's fire: lava glowing in the crater, smoke while it rumbles, and a fountain of sparks when it blows. */
+function volcanoView(v: Volcano): MachineView {
+  const c = v.spec.c, V = VOLCANO, group = new THREE.Group();
+  const lavaMat = mat(0xff5a1f, { emissive: 0xff3300, emissiveIntensity: 0.6, roughness: 0.4 });
+  const lava = new THREE.Mesh(new THREE.CircleGeometry(V.crater - 0.02, 28), lavaMat);
+  lava.rotation.x = -Math.PI / 2; lava.position.set(c.x, c.y + 0.015, c.z); group.add(lava);
+  const light = new THREE.PointLight(0xff5a1f, 0, 6); light.position.set(c.x, c.y + 0.8, c.z); group.add(light);
+  const smokeMat = new THREE.MeshStandardMaterial({ color: 0x8a8a8a, transparent: true, opacity: 0.5, depthWrite: false, roughness: 1 });
+  const sparkMat = mat(0xffb020, { emissive: 0xff6a00, emissiveIntensity: 1.5 });
+  const puffs = Array.from({ length: 14 }, () => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), smokeMat.clone()); m.visible = false; group.add(m); return { m, t: 99, x: 0, z: 0 }; });
+  const sparks = Array.from({ length: 24 }, (_, k) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 5), sparkMat); m.visible = false; group.add(m); const a = (k / 24) * Math.PI * 2 + k; return { m, vx: Math.cos(a) * (0.8 + (k % 5) * 0.3), vz: Math.sin(a) * (0.8 + (k % 5) * 0.3), vy: 4 + (k % 7) * 0.5 }; });
+  let last = 0, next = 0;
+  return {
+    group,
+    update(clock: number) {
+      const dt = Math.min(0.1, Math.max(0, clock - last)); last = clock;
+      const heat = Math.max(v.shake, 0.15);
+      lavaMat.emissiveIntensity = 0.5 + 1.8 * heat + 0.2 * Math.sin(clock * 9);
+      light.intensity = 3 * heat;
+      lava.position.y = c.y + 0.015 + (v.shake > 0 ? 0.02 * Math.sin(clock * 40) : 0);
+      // Smoke: a slow trickle always, thick while it rumbles and blows.
+      next -= dt * (v.shake > 0 ? 9 : 0.8);
+      if (next <= 0) { next = 1; const p = puffs.find(q => q.t > 3) ?? puffs[0]; p.t = 0; p.x = c.x + (Math.random() - 0.5) * 0.4; p.z = c.z + (Math.random() - 0.5) * 0.4; }
+      for (const p of puffs) {
+        p.t += dt; p.m.visible = p.t < 3;
+        if (!p.m.visible) continue;
+        p.m.position.set(p.x + p.t * 0.25, c.y + V.deep + 0.3 + p.t * 1.1, p.z);
+        p.m.scale.setScalar(0.6 + p.t * 0.8);
+        (p.m.material as THREE.MeshStandardMaterial).opacity = 0.5 * (1 - p.t / 3);
+      }
+      // Sparks fly for a moment after each eruption.
+      const t = v.since, on = t < 1.4;
+      for (const s of sparks) {
+        s.m.visible = on;
+        if (on) s.m.position.set(c.x + s.vx * t, c.y + V.deep + s.vy * t - 4.9 * t * t, c.z + s.vz * t);
+      }
+    },
+  };
+}
+
 /** Pinball bumper caps: a colored rim and a white top that lights up when hit. */
 function bumpersView(b: Bumpers): MachineView {
   const group = new THREE.Group(), colors = [0xff3b30, 0x1e90ff, 0xffe14d, 0x2fd36b, 0xff7ad9, 0xff9f1a];
@@ -583,5 +623,6 @@ export function buildMachineView(m: Machine, color: number): MachineView {
   if (m instanceof Gate) return gateView(m);
   if (m instanceof Frog) return frogView(m);
   if (m instanceof Bumpers) return bumpersView(m);
+  if (m instanceof Volcano) return volcanoView(m);
   return wheelView(m as Wheel, color);
 }

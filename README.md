@@ -50,6 +50,7 @@ A track piece is a centerline drawn with a small turtle (`src/core/pieces.ts`). 
 | Plinko | A sloped board with rows of springy pegs under a clear cover. Marbles in a pack knock each other about and the order changes. | Uses about 5 |
 | Wishing well | The track runs in over the rim of a wide funnel; marbles circle, bump and spiral down to a hole in the middle. The biggest shuffler. | Uses about 3 |
 | Split lanes | A divider sends marbles into a steep fast lane or a shallow bumpy one that ends in a step; the lanes merge again. Leads change hands. | Uses about 3.5 |
+| Volcano | Marbles drop into the crater; it rumbles and smokes, then erupts, throwing them out onto the cone to roll round the moat. | Uses about 4.5 |
 | Pinball | A covered board of bumpers that light up and ding as they knock marbles about. | Uses about 3 |
 | Bullfrog | Marbles roll into its mouth; a barrier holds the rest back while it hops round, croaking, spits its mouthful out the far side, and hops back. | Uses about 3 |
 | Ferris wheel | A feeder holds a marble over the buckets' path and opens its trapdoor when a bucket is coming. Buckets hang level, tip over sideways at the top, and pour into a tray. Plays a fairground tune while it has riders. | Gains 4.5 |

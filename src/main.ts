@@ -3,7 +3,7 @@ import type * as THREE from 'three';
 import './style.css';
 import { Run, DEMO_RUN, WHY } from './core/run';
 import { Sim, Marble, STEP, along } from './core/sim';
-import { Wheel, Trains, Gumball, Tornado, Gate } from './core/machines';
+import { Wheel, Trains, Gumball, Tornado, Gate, Volcano } from './core/machines';
 import { PIECES, pieceGeom } from './core/pieces';
 import { WORLDS, WorldName, G0, PAINTS, RACERS } from './core/constants';
 import { View } from './view';
@@ -322,6 +322,8 @@ async function boot() {
       else if (e.type === 'croak') sound.croak(e.which ?? 0);
       else if (e.type === 'spit') sound.spit();
       else if (e.type === 'bumper') sound.bumper(e.which ?? 0);
+      else if (e.type === 'rumble') sound.rumble(Volcano.RUMBLE * Math.sqrt(G0 / sim.g));
+      else if (e.type === 'erupt') sound.erupt();
       else if (e.type === 'beep') sound.beep(false);
       else if (e.type === 'start') sound.beep(true);
       else if (e.type === 'crank') sound.crank((Gumball.TURN[1] - Gumball.TURN[0]) * Gumball.VISIT);

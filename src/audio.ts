@@ -173,6 +173,25 @@ export class Sound {
     o.start(t); o.stop(t + 0.4); am.start(t); am.stop(t + 0.4);
   }
 
+  /** A volcano rumbling: low filtered noise swelling for `secs`. */
+  rumble(secs = 1.4) {
+    const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
+    const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = this.noise; src.loop = true; f.type = 'lowpass'; f.frequency.value = 120; f.Q.value = 3;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.9, t + secs); g.gain.exponentialRampToValueAtTime(0.001, t + secs + 0.3);
+    src.connect(f).connect(g).connect(this.master); src.start(t); src.stop(t + secs + 0.35);
+  }
+
+  /** A volcano blowing: a deep boom and a hiss of steam. */
+  erupt() {
+    const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
+    this.tone('sine', 110, 35, 0.9, 0.9);
+    const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = this.noise; src.loop = true; f.type = 'highpass'; f.frequency.value = 1500;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + 0.05); g.gain.exponentialRampToValueAtTime(0.001, t + 1.2);
+    src.connect(f).connect(g).connect(this.master); src.start(t); src.stop(t + 1.25);
+  }
+
   /** A pinball bumper: a bright two-note electric ding, pitched by which bumper it was. */
   bumper(which = 0) {
     const f = [880, 988, 1175, 1319, 1047, 1568][which % 6];

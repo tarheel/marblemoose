@@ -37,6 +37,8 @@ export type MachineSpec =
    * `gate` is on the track just before its end: a barrier there holds the queue while the frog is busy.
    */
   | { kind: 'frog'; c: Vec; gate: Vec; out: number }
+  /** A volcano: `c` is the middle of the crater's floor. */
+  | { kind: 'volcano'; c: Vec; out: number }
   /** Pinball bumpers (their bodies are part of the board): they light up and ding when a marble hits one. */
   | { kind: 'bumpers'; at: Vec[]; r: number; out: number }
   /** A tornado round a rising spiral of tube: no moving parts (the air in the tube does the work), but it knows where it is, for the picture and the sound. */
@@ -408,6 +410,90 @@ function plinko(geom: PieceGeom, samples: RawPt[]): number {
 }
 
 /**
+ * The volcano: a cone with a crater on top, and a moat round its foot that slopes down both ways to the exit.
+ * The track ends at the crater's rim; marbles drop in; a blast of steam throws them up and outward (like the
+ * tornado's wind, it pushes); they land on the cone and roll down into the moat. A lip round the far side of the rim
+ * stops fast marbles skipping the crater; the moat's tall outer wall has a lip so none bounce out.
+ * `gap`: the crater's rim below the track's bottom; `deep`: the crater; `high`: the cone from rim to foot;
+ * the moat from `foot` out to `out`, its floor `below` the foot at the back and `drop` lower again at the exit.
+ */
+export const VOLCANO = { crater: 0.55, gap: 0.5, deep: 0.35, dome: 0.12, lip: 0.75, high: 1.5, foot: 2.2, out: 3.1, below: 0.15, drop: 1.0, tilt: 0.1, wall: 1.2, overhang: 0.3, exit: 0.2 };
+const volcanoDrop = () => { const V = VOLCANO; return V.gap + V.high + V.below + V.drop + V.tilt * (V.out - V.foot); };
+
+function volcano(geom: PieceGeom, samples: RawPt[]): number {
+  const V = VOLCANO, out = samples.findIndex(s => s.brk), E = samples[out - 1], X = samples[out];
+  const c = { x: E.x + V.crater, z: 0 }, rim = E.y - R - V.gap, foot = rim - V.high, far = foot - V.below;
+  const moat = (r: number, a: number) => far - V.drop * (1 - Math.abs(a) / Math.PI) - V.tilt * (r - V.foot);    // a = 0 toward the exit
+  const N = 64, ang = (j: number) => -Math.PI + (j / N) * 2 * Math.PI, P = (r: number, a: number, y: number) => [c.x + Math.cos(a) * r, y, c.z + Math.sin(a) * r];
+  const cone: number[] = [], ci: number[] = [];
+  const ring = (rs: number[], ys: (r: number, a: number) => number, v: number[], ix: number[], closed = true) => {
+    const base = v.length / 3;
+    for (const r of rs) for (let j = 0; j <= N; j++) v.push(...P(r, ang(j), ys(r, ang(j))));
+    for (let i = 0; i + 1 < rs.length; i++) for (let j = 0; j < N; j++) {
+      const a = base + i * (N + 1) + j, b = a + 1, d = a + N + 1, e = d + 1;
+      ix.push(a, d, b, b, d, e);
+    }
+    void closed;
+  };
+  // The cone, from the crater's rim to its foot; the crater's wall, down to below the piston.
+  ring([V.crater, (V.crater + V.foot) / 2, V.foot], r => rim - V.high * (r - V.crater) / (V.foot - V.crater), cone, ci);
+  geom.extras.push({ verts: cone, idx: ci, color: 0x7a4a2a, solid: true });
+  // The crater: a wall down from the rim and a domed floor (so a marble in the middle is still thrown off to one
+  // side), both slick; and round its far side a low, dead lip, so a fast marble that would skip the crater stops
+  // in it instead of bouncing back. (A lip leaning in over the crater caught the eruption too.)
+  const cw: number[] = [], cwi: number[] = [], floor = rim - V.deep;
+  for (let j = 0; j <= N; j++) { const a = ang(j); cw.push(...P(V.crater, a, rim), ...P(V.crater, a, floor - 0.45)); }
+  for (let j = 0; j < N; j++) { const a = 2 * j; cwi.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+  // The floor is a solid body the volcano machine adds (a thin mesh floor let a crowd of fast marbles through).
+  geom.extras.push({ verts: cw, idx: cwi, color: 0x3a2418, solid: true, slick: true });
+  const lv: number[] = [], li: number[] = [];
+  for (let j = 0; j < N; j++) {
+    const a0 = ang(j), a1 = ang(j + 1); if (Math.abs((a0 + a1) / 2) > 1.2) continue;
+    const n = lv.length / 3;
+    lv.push(...P(V.crater, a0, rim - 0.02), ...P(V.crater, a1, rim - 0.02), ...P(V.crater - 0.05, a1, rim + V.lip), ...P(V.crater - 0.05, a0, rim + V.lip));
+    li.push(n, n + 1, n + 2, n, n + 2, n + 3);
+  }
+  geom.extras.push({ verts: lv, idx: li, color: 0x5a3420, solid: true });
+  // The moat: its floor, the step down from the cone's foot, and the outer wall, open at the exit.
+  const mv: number[] = [], mi: number[] = [];
+  ring([V.foot, V.out], moat, mv, mi);
+  const wall = (r: number, y0: (a: number) => number, y1: (a: number) => number, skip: (a: number) => boolean) => {
+    for (let j = 0; j < N; j++) {
+      const a0 = ang(j), a1 = ang(j + 1); if (skip((a0 + a1) / 2)) continue;
+      const n = mv.length / 3; mv.push(...P(r, a0, y0(a0)), ...P(r, a1, y0(a1)), ...P(r, a1, y1(a1)), ...P(r, a0, y1(a0))); mi.push(n, n + 1, n + 2, n, n + 2, n + 3);
+    }
+  };
+  const gate = Math.asin((R + 0.05) / V.out);       // the opening in the outer wall, as wide as the track
+  wall(V.foot, a => moat(V.foot, a), () => foot, () => false);
+  wall(V.out, a => moat(V.out, a), a => moat(V.out, a) + V.wall, a => Math.abs(a) < gate);
+  // The lip round the top of the outer wall, leaning in.
+  for (let j = 0; j < N; j++) {
+    const a0 = ang(j), a1 = ang(j + 1); if (Math.abs((a0 + a1) / 2) < gate) continue;
+    const r = V.out, q = V.out - V.overhang, y0 = moat(r, a0) + V.wall, y1 = moat(r, a1) + V.wall, n = mv.length / 3;
+    mv.push(...P(r, a0, y0), ...P(r, a1, y1), ...P(q, a1, y1), ...P(q, a0, y0)); mi.push(n, n + 1, n + 2, n, n + 2, n + 3);
+  }
+  // A clear screen above the outer wall, up past the crater's rim: marbles knocked sideways in mid-air hit it and
+  // drop into the moat. It has a notch where the track comes in over the back.
+  const gv: number[] = [], gi: number[] = [], screen = rim + 2.4;
+  for (let j = 0; j < N; j++) {
+    const a0 = ang(j), a1 = ang(j + 1), m = (a0 + a1) / 2; if (Math.PI - Math.abs(m) < 0.3) continue;
+    const r = V.out - V.overhang, y0 = moat(V.out, a0) + V.wall, y1 = moat(V.out, a1) + V.wall, n = gv.length / 3;
+    gv.push(...P(r, a0, y0), ...P(r, a1, y1), ...P(r, a1, screen), ...P(r, a0, screen)); gi.push(n, n + 1, n + 2, n, n + 2, n + 3);
+  }
+  geom.extras.push({ verts: gv, idx: gi, color: 0xcfeaff, clear: true });
+  // A short apron from the opening to the track.
+  const y = moat(V.out, 0), x0 = c.x + V.out - 0.15, x1 = X.x + 0.05, w = R + 0.05, n = mv.length / 3;
+  mv.push(x0, y, -w, x0, y, w, x1, y, w, x1, y, -w); mi.push(n, n + 1, n + 2, n, n + 2, n + 3);
+  for (const side of [-1, 1]) { const m = mv.length / 3; mv.push(x0, y, side * w, x1, y, side * w, x1, y + V.wall, side * w, x0, y + V.wall, side * w); mi.push(m, m + 1, m + 2, m, m + 2, m + 3); }
+  geom.extras.push({ verts: mv, idx: mi, color: 0xfdfdfd });
+  // Room: the cone and moat, kept low enough for the track coming in over the back.
+  for (let k = 0; k < 12; k++) { const a = (k / 12) * 2 * Math.PI; geom.blobs.push({ x: c.x + Math.cos(a) * 2.2, y: foot - 0.4, z: c.z + Math.sin(a) * 2.2, r: 0.9 }); }
+  geom.blobs.push({ x: c.x, y: foot - 1.5, z: c.z, r: V.out + 0.1 }, { x: c.x, y: rim - 1.2, z: c.z, r: 1.3 });
+  geom.machine = { kind: 'volcano', c: { x: c.x, y: floor, z: c.z }, out };
+  return moat(V.out, 0) - 0.3;
+}
+
+/**
  * Pinball: a covered board with round bumpers that kick marbles off at speed (restitution near 1, no friction),
  * set out so every gap, bumper to bumper and bumper to wall, is wider than a marble.
  * `at`: bumpers as [along from where the slope starts, across]. The first is off the middle line, which every marble arrives on, so even a fast one glances off it rather than bouncing straight back up the track.
@@ -621,6 +707,14 @@ export const PIECES: PieceDef[] = [
       const F = FROG;
       t.run(1.6).jump(F.gap + F.long + 2 * F.behind + F.tray, -F.drop - F.under - F.fall, 0, 0.3).run(1.4);
     } },
+  { id: 'volcano', name: 'Volcano', icon: 'top',
+    glyph: '<path class="line" d="M6 50L22 20h12l16 30z"/><path class="line" d="M24 14c-2-4 1-7 4-6 1-4 7-4 8 0 4 0 5 5 1 7"/><path class="line" d="M26 20l2 6 3-6"/>',
+    draw: t => {
+      // The track ends at the crater's rim; it starts again at the moat's opening, beyond the cone.
+      const V = VOLCANO;
+      t.run(0.3).jump(V.crater + V.out + V.exit, -volcanoDrop(), 0, 0.3).run(1.4);
+    },
+    build: (geom, samples) => volcano(geom, samples) },
   { id: 'pinball', name: 'Pinball', icon: 'top',
     glyph: '<path class="line" d="M8 6v30l14 14h12l14-14V6"/><circle class="line" cx="28" cy="14" r="5"/><circle class="line" cx="18" cy="26" r="5"/><circle class="line" cx="38" cy="26" r="5"/><path class="line" d="M28 6v3M24 10l-2-2M32 10l2-2"/>',
     draw: t => {
@@ -796,7 +890,7 @@ export function pieceGeom(id: string): PieceGeom {
     } else if (def.machine === 'frog') {
       const F = FROG, floorY = E.y - R - F.drop, c = { x: E.x + F.gap + F.long + F.behind, y: floorY, z: 0 };
       const spat = c.x + F.behind, y0 = floorY - F.under;           // where the hinge is once the frog has turned round
-      geom.extras.push(tray(spat - 0.6, X.x, 0, 0.95, y0, X.y - R, 0xfdfdfd));
+      geom.extras.push(tray(spat - 1.2, X.x, 0, 0.95, y0, X.y - R, 0xfdfdfd));      // reaching well back under the frog, so nothing can perch on its back wall
       geom.blobs.push({ x: c.x, y: floorY + 0.6, z: 0, r: F.long + F.behind + 0.5 }, { x: spat + 0.8, y: y0, z: 0, r: 1.1 });
       low = Math.min(low, y0 - 0.2);
       geom.machine = { kind: 'frog', c, gate: { x: E.x - 0.55, y: E.y - R, z: 0 }, out };

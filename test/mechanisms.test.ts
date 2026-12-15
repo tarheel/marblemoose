@@ -105,3 +105,11 @@ test('pinball bumpers light up and ding when marbles hit them, and every marble 
     expect(out.events.bumper, 'dings').toBeGreaterThanOrEqual(4);
   }
 }, 600000);
+
+test('the volcano rumbles, erupts, and every marble lands on the cone and rolls round the moat home', async () => {
+  for (const w of Object.values(WORLDS)) for (const ids of [['start', 'straight', 'volcano', 'straight', 'finish'], ['start', 'chute', 'volcano', 'finish']]) {
+    const out = await play(ids, w.g, 6, 16);
+    expect(clean(out), `${ids.join(' ')} on ${w.label}: ${JSON.stringify(out)}`).toEqual(CLEAN(6));
+    expect(out.events.erupt, 'eruptions').toBeGreaterThanOrEqual(1);
+  }
+}, 900000);

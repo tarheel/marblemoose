@@ -6,11 +6,11 @@ import type { Vec } from './pieces';
 import { BUCKET, FEED } from './pieces';
 import { MR, G0 } from './constants';
 import { Loop, HOPPER, RAIL } from './rails';
-import { SUSAN, FROG } from './pieces';
+import { SUSAN, FROG, VOLCANO } from './pieces';
 
 /** Something a mechanism did that the game may want to make a noise or a picture for. */
 /** `chuff` and `whistle` come from train `which`; a chuff's `strength` is how fast it is going (0..1). */
-export interface MachineEvent { type: 'plop' | 'flush' | 'drum' | 'boing' | 'feed' | 'load' | 'chuff' | 'whistle' | 'coin' | 'crank' | 'beep' | 'start' | 'croak' | 'spit' | 'bumper'; piece: number; which?: number; strength?: number }
+export interface MachineEvent { type: 'plop' | 'flush' | 'drum' | 'boing' | 'feed' | 'load' | 'chuff' | 'whistle' | 'coin' | 'crank' | 'beep' | 'start' | 'croak' | 'spit' | 'bumper' | 'rumble' | 'erupt'; piece: number; which?: number; strength?: number }
 
 /**
  * A mechanism only ever moves its own parts: a plug, a trapdoor, a drum, a bucket. Marbles are never
@@ -395,6 +395,92 @@ export class Susan implements Machine {
     this.place(false);
   }
   private base = 0;
+}
+
+/**
+ * The volcano. Once marbles have been in the crater a moment, it rumbles, then blows: for a moment, steam pushes
+ * anything in the crater or just above it up hard and outward (as the tornado's wind does, by changing its
+ * velocity a little each step). They fly out, land on the cone and roll down to the moat.
+ * Pushes scale with gravity and times with its square root, so an eruption looks the same in any world.
+ */
+export class Volcano implements Machine {
+  readonly kind = 'volcano';
+  readonly piece: number;
+  static readonly GATHER = 1.2;      // seconds after a marble lands in the crater before it rumbles
+  static readonly RUMBLE = 1.4;      // seconds it rumbles
+  static readonly BLOW = 0.45;       // seconds the steam blows
+  static readonly UP = 2.1;          // upward push, in g
+  static readonly OUT = 0.4;         // outward push, in g
+  static readonly REST = 1.0;        // seconds before it can gather again
+  static readonly TOP = 5.2;         // the fastest it throws a marble up, on Earth
+  static readonly SIDE = 1.6;        // and outward
+  phase: 'idle' | 'gather' | 'rumble' | 'blow' | 'rest' = 'idle';
+  /** How hard it is rumbling or blowing (0..1); seconds since the last eruption began. */
+  shake = 0; since = 99;
+  private clock = 0;
+  private blown: Marble[] = [];
+  constructor(readonly spec: Extract<PlacedMachine, { kind: 'volcano' }>, sim: Sim) {
+    this.piece = spec.piece;
+    // The crater's floor: a solid, domed plug, reaching a little past the crater's wall.
+    const V = VOLCANO, c = spec.c, n = 24, r = V.crater + 0.02, v: number[] = [0, V.dome, 0];
+    for (let k = 0; k < n; k++) { const a = (k / n) * Math.PI * 2; v.push(Math.cos(a) * r, 0, Math.sin(a) * r, Math.cos(a) * r, -0.5, Math.sin(a) * r); }
+    // And a ring of solid blocks behind the crater's wall, up to the rim (and the lip), for the same reason.
+    const R = sim.RAPIER, k = 20, ring = V.crater + 0.12, half = (ring * Math.PI) / k * 1.15;
+    for (let j = 0; j < k; j++) {
+      const a = (j / k) * Math.PI * 2, local = a - this.spec.yaw, lip = Math.abs(Math.atan2(Math.sin(local), Math.cos(local))) < 1.2;
+      const top = c.y + V.deep + (lip ? V.lip : 0), bottom = c.y - 0.5, h = (top - bottom) / 2;
+      // Rotation about y taking +x to (cos a, sin a): angle -a.
+      sim.addFixed(R.ColliderDesc.cuboid(0.12, h, half).setTranslation(c.x + Math.cos(a) * ring, bottom + h, c.z + Math.sin(a) * ring)
+        .setRotation({ w: Math.cos(-a / 2), x: 0, y: Math.sin(-a / 2), z: 0 }).setFriction(0).setRestitution(0.1));
+    }
+    sim.addFixed(sim.RAPIER.ColliderDesc.convexHull(Float32Array.from(v))!.setTranslation(c.x, c.y, c.z).setFriction(0).setFrictionCombineRule(sim.RAPIER.CoefficientCombineRule.Min).setRestitution(0.2));
+  }
+  adopt(old: Machine) { if (old instanceof Volcano) Object.assign(this, { phase: old.phase, shake: old.shake, since: old.since, clock: old.clock, blown: old.blown }); }
+  dispose() {}                         // the floor goes with the track's body when the track is rebuilt
+  /** Marbles in the crater. */
+  inCrater(sim: Sim, above = 0.4): Marble[] {
+    const c = this.spec.c, V = VOLCANO;
+    return sim.marbles.filter(m => { const t = m.body.translation(); return Math.hypot(t.x - c.x, t.z - c.z) < V.crater + 0.1 && t.y > c.y - 0.1 && t.y < c.y + V.deep + above; });
+  }
+  step(sim: Sim, dt: number) {
+    const rate = Math.sqrt(sim.g / G0), crater = this.inCrater(sim);
+    for (const m of crater) m.held = true;
+    this.clock += dt * rate; this.since += dt * rate;
+    switch (this.phase) {
+      case 'idle':
+        if (crater.length) { this.phase = 'gather'; this.clock = 0; }
+        break;
+      case 'gather':
+        if (!crater.length) this.phase = 'idle';
+        else if (this.clock > Volcano.GATHER) { this.phase = 'rumble'; this.clock = 0; sim.emit({ type: 'rumble', piece: this.piece }); }
+        break;
+      case 'rumble':
+        this.shake = 0.5 * Math.min(1, this.clock / Volcano.RUMBLE);
+        if (this.clock > Volcano.RUMBLE) { this.phase = 'blow'; this.clock = 0; this.since = 0; this.blown = crater.filter(m => m.at < 0 || m.body.translation().y < this.spec.c.y + VOLCANO.deep); sim.emit({ type: 'erupt', piece: this.piece }); }
+        break;
+      case 'blow': {
+        this.shake = 1;
+        // Push the marbles that were in the crater when it blew (and nothing else), up and outward, leaning away
+        // from the track coming in so none is thrown back onto it.
+        const c = this.spec.c, fx = Math.cos(this.spec.yaw), fz = Math.sin(this.spec.yaw);
+        for (const m of this.blown) {
+          const t = m.body.translation(), v = m.body.linvel(); if (t.y > c.y + VOLCANO.deep + 1.6) continue;
+          const dx = t.x - c.x, dz = t.z - c.z, r = Math.hypot(dx, dz);
+          let ox = (r > 0.05 ? dx / r : 0) + 0.5 * fx, oz = (r > 0.05 ? dz / r : 0) + 0.5 * fz; const k = Math.hypot(ox, oz) || 1; ox /= k; oz /= k;
+          // Pushed up to a set speed and no faster, so a marble shoved by others under it can't be thrown wild.
+          const top = Volcano.TOP * rate, side = Volcano.SIDE * rate, vo = v.x * ox + v.z * oz;
+          const up = Math.max(0, Math.min(Volcano.UP * sim.g * dt, top - v.y)), out = Math.max(0, Math.min(Volcano.OUT * sim.g * dt, side - vo));
+          m.body.setLinvel({ x: v.x + ox * out, y: v.y + up, z: v.z + oz * out }, true);
+        }
+        if (this.clock > Volcano.BLOW) { this.phase = 'rest'; this.clock = 0; }
+        break;
+      }
+      case 'rest':
+        this.shake = Math.max(0, 1 - this.clock / 0.6);
+        if (this.clock > Volcano.REST) { this.shake = 0; this.phase = 'idle'; this.clock = 0; }
+        break;
+    }
+  }
 }
 
 /**
@@ -1061,6 +1147,7 @@ export function buildMachine(spec: PlacedMachine, sim: Sim): Machine {
     case 'tornado': return new Tornado(spec, sim);
     case 'frog': return new Frog(spec, sim);
     case 'bumpers': return new Bumpers(spec);
+    case 'volcano': return new Volcano(spec, sim);
     case 'susan': return new Susan(spec, sim);
     case 'gate': return new Gate(spec, sim);
     case 'wheel': return new Wheel(spec, sim);

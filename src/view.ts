@@ -158,7 +158,7 @@ export class View {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(e.verts, 3));
       g.setIndex(e.idx); g.computeVertexNormals();
-      const m = new THREE.Mesh(g, e.solid ? new THREE.MeshStandardMaterial({ color: e.color, roughness: 0.35, metalness: 0.3 })
+      const m = new THREE.Mesh(g, e.solid ? new THREE.MeshStandardMaterial({ color: e.color, roughness: 0.35, metalness: 0.3, side: THREE.DoubleSide })
         : e.clear ? new THREE.MeshStandardMaterial({ color: e.color, roughness: 0.08, side: THREE.DoubleSide, transparent: true, opacity: 0.18, depthWrite: false })
         : new THREE.MeshStandardMaterial({ color: run.colors[e.piece] ?? e.color, roughness: 0.5, side: THREE.DoubleSide, transparent: true, opacity: 0.55, depthWrite: false }));
       m.castShadow = true;
