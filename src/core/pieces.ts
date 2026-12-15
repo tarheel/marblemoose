@@ -218,6 +218,57 @@ export const TRAMP_TRAY = { from: 7.4, to: 11.2, below: 0.75, fall: 0.8 };
  */
 export const PLINKO = { lid: 0.58, back: -0.3, start: 0.35, rows: 6, first: 1.0, every: 0.65, apart: 0.8, peg: 0.07, high: 0.35, halfWide: 1.3, slope: 0.75, narrow: 1.8, wall: 0.6, below: 0.15 };
 
+/**
+ * The wishing well: a funnel shaped like a coin funnel (height falls off as 1/r, so it steepens toward the middle).
+ * The track ends over its rim, tangent to the circle the marbles first run round, and they spiral in, jostling,
+ * to a hole two marbles wide in the middle. They drop through it into a tray that carries on as track.
+ * `r`: from the middle to the track's line; `rim`: the funnel's outer edge, where a wall goes round;
+ * `gap`: from the track's bottom down to the funnel's edge; `k`: the funnel's 1/r coefficient.
+ */
+export const WELL = { r: 1.9, rim: 2.45, hole: 0.5, k: 0.7, gap: 0.6, wall: 0.55, high: 1.3, lip: 0.3, tube: 0.6, drop: 0.35, tray: 0.35, out: 1.5 };
+const wellDepth = () => WELL.k * (1 / WELL.hole - 1 / WELL.rim);
+
+/** The wishing well's funnel, wall, drain tube and tray. */
+function well(geom: PieceGeom, samples: RawPt[]): number {
+  const W = WELL, out = samples.findIndex(s => s.brk), E = samples[out - 1], X = samples[out];
+  const c = { x: X.x - W.out, z: X.z }, yRim = E.y - R - W.gap, yAt = (r: number) => yRim - W.k * (1 / r - 1 / W.rim);
+  const N = 48, rings: number[] = [];
+  for (let i = 0; i <= 16; i++) rings.push(W.hole * Math.pow(W.rim / W.hole, i / 16));
+  const verts: number[] = [], idx: number[] = [];
+  for (const r of rings) for (let j = 0; j < N; j++) { const a = (j / N) * Math.PI * 2; verts.push(c.x + Math.cos(a) * r, yAt(r), c.z + Math.sin(a) * r); }
+  for (let i = 0; i + 1 < rings.length; i++) for (let j = 0; j < N; j++) {
+    const a = i * N + j, b = i * N + ((j + 1) % N), d = a + N, e = b + N;
+    idx.push(a, d, b, b, d, e);
+  }
+  geom.extras.push({ verts, idx, color: 0x7fb7d9 });
+  // The wall round the rim, and the drain tube under the hole: open cylinders.
+  const cyl = (r: number, y0: number, y1: number): MeshData => {
+    const v: number[] = [], ix: number[] = [];
+    for (let j = 0; j < N; j++) { const a = (j / N) * Math.PI * 2; v.push(c.x + Math.cos(a) * r, y0, c.z + Math.sin(a) * r, c.x + Math.cos(a) * r, y1, c.z + Math.sin(a) * r); }
+    for (let j = 0; j < N; j++) { const a = 2 * j, b = 2 * ((j + 1) % N); ix.push(a, b, a + 1, a + 1, b, b + 1); }
+    return { verts: v, idx: ix, color: 0xb9a27a };
+  };
+  // The wall is low only where the track comes in over it (from straight behind the entry round to just past it), tall elsewhere with a lip, so fast marbles can't ride out.
+  const low = (a: number) => { const d = Math.atan2(Math.sin(a), Math.cos(a)) * 180 / Math.PI; return d > -152 && d < -84; };
+  const wv: number[] = [], wi: number[] = [];
+  for (let j = 0; j < N; j++) {
+    const a = (j / N) * Math.PI * 2, h = low(a) ? W.wall : W.high, cx = Math.cos(a), sz = Math.sin(a);
+    wv.push(c.x + cx * W.rim, yRim - 0.05, c.z + sz * W.rim, c.x + cx * W.rim, yRim + h, c.z + sz * W.rim, c.x + cx * (W.rim - (low(a) ? 0 : W.lip)), yRim + h, c.z + sz * (W.rim - (low(a) ? 0 : W.lip)));
+  }
+  for (let j = 0; j < N; j++) { const a = 3 * j, b = 3 * ((j + 1) % N); wi.push(a, b, a + 1, a + 1, b, b + 1, a + 1, b + 1, a + 2, a + 2, b + 1, b + 2); }
+  geom.extras.push({ verts: wv, idx: wi, color: 0xb9a27a, solid: true });
+  const yHole = yAt(W.hole);
+  geom.extras.push({ ...cyl(W.hole, yHole - W.tube, yHole + 0.02), clear: true });
+  // The tray: from behind the drain to where the track starts again.
+  const y0 = X.y - R + W.tray;
+  geom.extras.push(tray(c.x - 0.75, X.x, c.z, 0.95, y0, X.y - R, 0xfdfdfd));
+  // Room for the funnel, kept low enough that the track coming in over the rim clears it.
+  for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2; geom.blobs.push({ x: c.x + Math.cos(a) * 1.6, y: yRim - 0.75, z: c.z + Math.sin(a) * 1.6, r: 1.1 }); }
+  geom.blobs.push({ x: c.x, y: yHole - 0.4, z: c.z, r: 0.9 }, { x: c.x + 0.6, y: y0, z: c.z, r: 1.0 });
+  geom.blobs.push({ x: c.x, y: yRim - 2.5, z: c.z, r: W.rim + 0.1 });     // under the whole funnel: no support posts through it
+  return y0 - 0.2;
+}
+
 /** From the end of the track in to where it starts again below the board. */
 function plinkoLength() { const P = PLINKO; return P.start + P.first + (P.rows - 1) * P.every + 0.5 + P.narrow; }
 
@@ -436,6 +487,14 @@ export const PIECES: PieceDef[] = [
       t.run(0.3).jump(L, -P.below - (L - P.start) * P.slope - 0.03, 0, 0.3).run(1.4);
     },
     build: (geom, samples) => plinko(geom, samples) },
+  { id: 'well', name: 'Wishing well', icon: 'top',
+    glyph: '<circle class="line" cx="28" cy="26" r="20"/><path class="line" d="M28 26c0-4 6-5 8-1s-2 11-9 11-13-6-12-14 10-15 19-13 16 12 13 21"/><path class="line" d="M2 6h26"/><circle class="dot" cx="28" cy="26" r="3"/>',
+    draw: t => {
+      // Over the rim, tangent to the marbles' first lap; the track starts again under the middle, carrying on the same way.
+      const W = WELL;
+      t.run(0.3).jump(0.15 + W.out, -R - W.gap - wellDepth() - W.tube - W.drop - W.tray, W.r, 0.3).run(1.4);
+    },
+    build: (geom, samples) => well(geom, samples) },
   { id: 'susan', name: 'Lazy Susan', icon: 'top', machine: 'susan',
     glyph: '<circle class="line" cx="28" cy="28" r="20"/><circle class="line" cx="28" cy="28" r="7"/><path class="line" d="M28 8v13M28 35v13M8 28h13M35 28h13"/><circle class="dot" cx="16" cy="16" r="3"/>',
     draw: t => {

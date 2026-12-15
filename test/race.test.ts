@@ -10,6 +10,8 @@ const RUNS: string[][] = [
   ['start', 'straight', 'plinko', 'straight', 'finish'],
   ['start', 'plinko', 'plinko', 'finish'],
   ['start', 'plinko', 'lift', 'chute', 'plinko', 'finish'],
+  ['start', 'chute', 'well', 'finish'],
+  ['start', 'well', 'plinko', 'finish'],
 ];
 
 describe('races', () => {
@@ -20,6 +22,11 @@ describe('races', () => {
       expect(new Set(out.order).size).toBe(10);
     }, 240000);
   }
+
+  it('The wishing well shuffles the field', async () => {
+    const out = await race(['start', 'straight', 'well', 'straight', 'finish'], WORLDS.jupiter.g, 10, 16);
+    expect(shuffle(out.order)).toBeGreaterThan(0.3);
+  }, 240000);
 
   it('Plinko boards shuffle the field', async () => {
     const out = await race(['start', 'plinko', 'plinko', 'finish'], WORLDS.jupiter.g, 10, 16);
