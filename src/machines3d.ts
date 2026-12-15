@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { Machine, Feeder } from './core/machines';
-import { Toilet, Drums, Wheel, Trains, Gumball } from './core/machines';
+import { Toilet, Drums, Wheel, Trains, Gumball, Tornado, Susan } from './core/machines';
 import { trainsView } from './rails3d';
-import { BUCKET, FEED, TANK, GUMBALL } from './core/pieces';
+import { BUCKET, FEED, TANK, GUMBALL, SUSAN } from './core/pieces';
 import { PAINTS } from './core/constants';
 
 /** The moving and decorative parts of a mechanism. The fixed solid parts marbles touch are drawn with the track. */
@@ -260,6 +260,84 @@ function gumballView(g: Gumball, color: number): MachineView {
   };
 }
 
+/**
+ * A tornado: a funnel cloud of gray bands round the spiral tube, narrow at the bottom and wide at
+ * the top, under a dark storm cloud, with bits of debris (and a cow) whirling round it. It always
+ * turns a little; while marbles ride it, it spins up, darkens, and the debris flies.
+ */
+function tornadoView(t: Tornado): MachineView {
+  const s = t.spec, group = new THREE.Group();
+  group.position.set(s.c.x, s.c.y, s.c.z);
+  const BANDS = 14, bands: THREE.Mesh[] = [];
+  for (let i = 0; i < BANDS; i++) {
+    const u = i / (BANDS - 1), r0 = 0.5 + s.radius * 0.6 + u * 1.6, r1 = r0 + 1.6 / BANDS;
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, s.high / BANDS + 0.05, 24, 1, true, 0, Math.PI * 1.4),
+      new THREE.MeshStandardMaterial({ color: 0x7d8491, roughness: 1, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false }));
+    band.position.y = -0.6 + (u * (s.high + 1.2)); band.renderOrder = 3; group.add(band); bands.push(band);
+  }
+  // The storm cloud on top: a few big soft lumps.
+  const cloud = new THREE.Group(); cloud.position.y = s.high + 1.1; group.add(cloud);
+  const grayCloud = new THREE.MeshStandardMaterial({ color: 0x5d6470, roughness: 1, transparent: true, opacity: 0.85 });
+  for (let k = 0; k < 7; k++) {
+    const a = (k / 7) * Math.PI * 2, lump = new THREE.Mesh(new THREE.SphereGeometry(1.1 + (k % 3) * 0.25, 16, 10), grayCloud);
+    lump.position.set(Math.cos(a) * 1.8, (k % 2) * 0.3, Math.sin(a) * 1.8); lump.scale.y = 0.55; cloud.add(lump);
+  }
+  const core = new THREE.Mesh(new THREE.SphereGeometry(1.6, 16, 10), grayCloud); core.scale.y = 0.6; core.position.y = 0.2; cloud.add(core);
+  // Debris: leaves and splinters, and one small cow.
+  const debris: { o: THREE.Object3D; r: number; y: number; a: number; w: number }[] = [];
+  const leaf = mat(0x5aa83a), wood = mat(0x8a5a3c);
+  for (let k = 0; k < 10; k++) {
+    const o = new THREE.Mesh(new THREE.BoxGeometry(k % 2 ? 0.18 : 0.3, 0.04, k % 2 ? 0.12 : 0.06), k % 2 ? leaf : wood);
+    group.add(o); debris.push({ o, r: 1.4 + (k % 4) * 0.35, y: 0.5 + ((k * 0.37) % 1) * s.high, a: k * 1.3, w: 2 + (k % 3) });
+  }
+  const cow = new THREE.Group(), white = mat(0xffffff), black = mat(INK), pink = mat(0xf2a0b0);
+  const piece = (m: THREE.Material, sx: number, sy: number, sz: number, x: number, y: number, z: number) => { const b = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), m); b.position.set(x, y, z); cow.add(b); };
+  piece(white, 0.5, 0.26, 0.26, 0, 0, 0); piece(black, 0.16, 0.27, 0.27, 0.06, 0.005, 0); piece(white, 0.18, 0.18, 0.18, 0.3, 0.06, 0); piece(pink, 0.06, 0.1, 0.12, 0.41, 0.03, 0);
+  for (const [x, z] of [[0.17, 0.09], [0.17, -0.09], [-0.17, 0.09], [-0.17, -0.09]]) piece(black, 0.06, 0.18, 0.06, x, -0.2, z);
+  group.add(cow); debris.push({ o: cow, r: 2.1, y: s.high * 0.6, a: 0, w: 1.3 });
+  let spin = 0, last = 0;
+  return {
+    group,
+    update(clock) {
+      const dt = Math.min(0.1, Math.max(0, clock - last)); last = clock;
+      const w = t.wind, speed = 0.4 + 5 * w;
+      spin += speed * dt;
+      bands.forEach((b, i) => { b.rotation.y = spin * (1 + i * 0.04); (b.material as THREE.MeshStandardMaterial).opacity = 0.22 + 0.3 * w; b.position.x = Math.sin(clock * 0.9 + i * 0.4) * 0.15 * (i / BANDS); });
+      cloud.rotation.y = spin * 0.3;
+      for (const d of debris) {
+        d.a += d.w * (0.2 + 2.2 * w) * dt;
+        const y = d.y + Math.sin(d.a * 0.7) * 0.6 * w;
+        d.o.position.set(Math.cos(d.a) * d.r, y, Math.sin(d.a) * d.r);
+        d.o.rotation.set(d.a * 1.3, d.a, d.a * 0.7);
+        d.o.visible = d.o === cow ? w > 0.15 : w > 0.05 || d.r < 1.6;
+      }
+    },
+  };
+}
+
+/** A lazy Susan: a wooden turntable with dividers in the piece's color and a bowl of fruit in the middle, on a pedestal. */
+function susanView(su: Susan, color: number): MachineView {
+  const s = su.spec, S = SUSAN, group = new THREE.Group(), table = new THREE.Group();
+  const wood = mat(0xb07a4a, { roughness: 0.6 }), dark = mat(0x7a4f2c, { roughness: 0.7 }), paint = mat(color, { roughness: 0.4 });
+  group.position.set(s.c.x, s.c.y, s.c.z); group.add(table);
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(S.fence - 0.1, S.fence - 0.1, 0.1, 48), wood); top.position.y = -0.17; top.receiveShadow = true; top.castShadow = true; table.add(top);
+  const edge = new THREE.Mesh(new THREE.TorusGeometry(S.fence - 0.1, 0.05, 8, 48), dark); edge.rotation.x = Math.PI / 2; edge.position.y = -0.12; table.add(edge);
+  for (let k = 0; k < S.pockets; k++) {
+    const b = ((k + 0.5) / S.pockets) * Math.PI * 2, mid = (0.72 + S.fence - 0.1) / 2, len = S.fence - 0.1 - 0.72;
+    const d = new THREE.Mesh(new THREE.BoxGeometry(len, 0.36, 0.05), paint); d.position.set(mid * Math.cos(b), 0.06, -mid * Math.sin(b)); d.rotation.y = b; d.castShadow = true; table.add(d);
+  }
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.72, 0.5, 32), wood); hub.position.y = 0.06; hub.castShadow = true; table.add(hub);
+  const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.5, 24, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), mat(0xf4f1e8)); bowl.position.y = 0.72; table.add(bowl);
+  const fruit = [0xff9f1c, 0xe63946, 0xffd23f, 0x7bc043];
+  for (let k = 0; k < 6; k++) { const a = k * 1.1, f = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 10), mat(fruit[k % 4])); f.position.set(Math.cos(a) * 0.22, 0.62 + (k % 2) * 0.12, Math.sin(a) * 0.22); table.add(f); }
+  // A pedestal down to the ground, which does not turn.
+  const h = s.c.y - 0.25;
+  if (h > 0.2) { const post = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.5, h, 20), dark); post.position.y = -0.25 - h / 2; post.castShadow = true; group.add(post); }
+  const feed = feederView(su.feed, s.floorY, color);
+  const all = new THREE.Group(); all.add(group, feed.group);
+  return { group: all, update(clock) { feed.update(clock); table.rotation.y = -s.yaw + su.angle; } };
+}
+
 function drumsView(d: Drums, color: number): MachineView {
   if (d.spec.look === 'trampoline') return trampolineView(d, color);
   const s = d.spec, group = new THREE.Group(), heads: THREE.Object3D[] = [];
@@ -328,14 +406,20 @@ function wheelView(w: Wheel, color: number): MachineView {
   const frame = new THREE.Group();
   frame.position.set(s.c.x, s.c.y, s.c.z); frame.rotation.y = -s.yaw;      // local X runs along the wheel, local Z is the axle
   const steel = mat(0xf4f1e8), paint = mat(color), wide = B.halfWide + 0.2;
-  const spinner = new THREE.Group();
+  const spinner = new THREE.Group(), hamster = s.look === 'hamster';
   for (const z of [-wide, wide]) {
     const rim = new THREE.Mesh(new THREE.TorusGeometry(R, 0.07, 10, 72), paint); rim.position.z = z; rim.castShadow = true; spinner.add(rim);
-    const inner = new THREE.Mesh(new THREE.TorusGeometry(R * 0.55, 0.045, 8, 48), steel); inner.position.z = z; spinner.add(inner);
-    for (let k = 0; k < s.seats; k++) {
+    if (!hamster) { const inner = new THREE.Mesh(new THREE.TorusGeometry(R * 0.55, 0.045, 8, 48), steel); inner.position.z = z; spinner.add(inner); }
+    // A Ferris wheel has spokes on both sides; a hamster wheel only on the back, leaving its front open for the hamster.
+    if (!hamster || z < 0) for (let k = 0; k < s.seats; k++) {
       const a = (k / s.seats) * Math.PI * 2;
       spinner.add(strut(new THREE.Vector3(0, 0, z), new THREE.Vector3(Math.cos(a) * R, Math.sin(a) * R, z), 0.04, steel));
     }
+  }
+  if (hamster) for (let k = 0; k < 48; k++) {
+    // The wire rungs the hamster runs on.
+    const a = (k / 48) * Math.PI * 2;
+    spinner.add(strut(new THREE.Vector3(Math.cos(a) * R, Math.sin(a) * R, -wide), new THREE.Vector3(Math.cos(a) * R, Math.sin(a) * R, wide), 0.018, steel));
   }
   for (let k = 0; k < s.seats; k++) {
     const a = (k / s.seats) * Math.PI * 2;                                    // the axle each bucket hangs from
@@ -364,13 +448,35 @@ function wheelView(w: Wheel, color: number): MachineView {
     add(B.halfLen + 0.05, B.wall / 2, 0.03, 0, wy, -B.halfWide - 0.03);
     buckets.push(b); group.add(b);
   }
+  // The hamster, running at the bottom of the wheel (it is what turns it, of course).
+  const pet = new THREE.Group(), legs: THREE.Mesh[] = [];
+  if (hamster) {
+    const fur = mat(0xd9923f, { roughness: 0.9 }), cream = mat(0xfff1dc, { roughness: 0.9 }), pinkM = mat(0xf2a0b0), dark = mat(INK);
+    const blob = (m: THREE.Material, r: number, sx: number, sy: number, sz: number, x: number, y: number, z: number) => { const o = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), m); o.scale.set(sx, sy, sz); o.position.set(x, y, z); o.castShadow = true; pet.add(o); return o; };
+    blob(fur, 0.3, 1.35, 1, 1, 0, 0.3, 0); blob(cream, 0.25, 1.2, 0.8, 0.9, 0.02, 0.22, 0);
+    blob(fur, 0.2, 1, 1, 1, 0.38, 0.42, 0); blob(cream, 0.1, 1, 0.8, 1, 0.53, 0.38, 0);
+    for (const z of [0.12, -0.12]) { blob(pinkM, 0.07, 0.6, 1, 1, 0.33, 0.62, z); blob(dark, 0.035, 1, 1, 1, 0.52, 0.47, z * 0.8); }
+    blob(pinkM, 0.03, 1, 1, 1, 0.58, 0.4, 0);
+    for (const [x, z] of [[0.2, 0.15], [0.2, -0.15], [-0.22, 0.15], [-0.22, -0.15]]) {
+      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.12, 4, 6), pinkM); leg.position.set(x, 0.08, z); pet.add(leg); legs.push(leg);
+    }
+    pet.scale.setScalar(2.5); pet.position.set(0, -R + 0.05, 0);
+    pet.rotation.y = Math.PI;              // facing against the way the rungs pass underneath
+    frame.add(pet);
+  }
   const feed = feederView(w.feed, s.floorY, color);
   group.add(frame, feed.group);
+  let lastAngle = w.angle, stride = 0;
   return {
     group,
     update(clock) {
       feed.update(clock);
       spinner.rotation.z = w.angle;
+      if (hamster) {
+        stride += Math.abs(w.angle - lastAngle) * R * 9; lastAngle = w.angle;
+        legs.forEach((l, i) => { l.rotation.z = Math.sin(stride + (i % 2 ? Math.PI : 0) + (i > 1 ? 1 : 0)) * 0.9; });
+        pet.position.y = -R + 0.05 + Math.abs(Math.sin(stride)) * 0.04;
+      }
       buckets.forEach((b, k) => {
         const at = w.seat(k);
         b.position.set(at.x, at.y, at.z);
@@ -385,5 +491,7 @@ export function buildMachineView(m: Machine, color: number): MachineView {
   if (m instanceof Drums) return drumsView(m, color);
   if (m instanceof Trains) return trainsView(m);
   if (m instanceof Gumball) return gumballView(m, color);
+  if (m instanceof Tornado) return tornadoView(m);
+  if (m instanceof Susan) return susanView(m, color);
   return wheelView(m as Wheel, color);
 }

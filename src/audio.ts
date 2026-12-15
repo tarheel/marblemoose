@@ -102,6 +102,23 @@ export class Sound {
   }
 
   /** level 0..1: how much rolling is going on. */
+  private windGain: GainNode | null = null;
+  private windTone: BiquadFilterNode | null = null;
+  /** A tornado's roar, 0..1: a low howl of wind that rises and swirls in pitch. Call every frame. */
+  wind(level: number) {
+    const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
+    if (!this.windGain) {
+      const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
+      this.windTone = ctx.createBiquadFilter(); this.windTone.type = 'bandpass'; this.windTone.Q.value = 2.2; this.windTone.frequency.value = 300;
+      const howl = ctx.createOscillator(), depth = ctx.createGain(); howl.frequency.value = 0.35; depth.gain.value = 140; howl.connect(depth).connect(this.windTone.frequency); howl.start();
+      this.windGain = ctx.createGain(); this.windGain.gain.value = 0;
+      src.connect(this.windTone).connect(this.windGain).connect(this.master); src.start();
+    }
+    const t = ctx.currentTime, l = Math.max(0, Math.min(1, level));
+    this.windGain.gain.setTargetAtTime(0.5 * l, t, 0.3);
+    this.windTone!.frequency.setTargetAtTime(240 + 260 * l, t, 0.3);
+  }
+
   roll(level: number) {
     if (!this.ctx || !this.rollGain || !this.rollTone) return;
     const t = this.ctx.currentTime, l = Math.max(0, Math.min(1, level));
@@ -154,6 +171,9 @@ export class Sound {
     for (let k = 0; k < 8; k++) { this.tone('square', 1100, 800, 0.06, 0.025, (k * seconds) / 8); this.tone('triangle', 2600, 2200, 0.05, 0.02, (k * seconds) / 8); }
     this.tone('sine', 160, 90, 0.35, 0.12, seconds);
   }
+
+  /** A hamster: two quick high chirps. */
+  squeak() { this.tone('sine', 2600, 3400, 0.12, 0.07); this.tone('sine', 2900, 3600, 0.1, 0.06, 0.1); }
 
   private chuffs = 0;
   /**

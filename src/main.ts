@@ -3,7 +3,7 @@ import type * as THREE from 'three';
 import './style.css';
 import { Run, DEMO_RUN, WHY } from './core/run';
 import { Sim, Marble, STEP, along } from './core/sim';
-import { Wheel, Trains, Gumball } from './core/machines';
+import { Wheel, Trains, Gumball, Tornado } from './core/machines';
 import { PIECES, pieceGeom } from './core/pieces';
 import { WORLDS, WorldName, G0, PAINTS } from './core/constants';
 import { View } from './view';
@@ -100,10 +100,15 @@ async function boot() {
     if (lookAtEnd) { const e = run.end; view.focus.set(e.x, e.y, e.z); }
   }
 
+  /**
+   * The world choice is set aside for now: everything plays on Earth's look with Jupiter's gravity,
+   * so marbles go briskly (every piece is tested at that strength). Saves still record a world.
+   */
+  const PLAY = { look: 'earth' as WorldName, g: WORLDS.jupiter.g };
   function setWorld(name: WorldName) {
     world = name;
-    document.body.dataset.world = name;
-    sim.setGravity(WORLDS[name].g); view.setWorld(name);
+    document.body.dataset.world = PLAY.look;
+    sim.setGravity(PLAY.g); view.setWorld(PLAY.look);
     document.querySelectorAll<HTMLElement>('.world').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.world === name)));
   }
   function setCount(n: number) { count = Math.min(10, Math.max(1, Math.round(n) || 1)); $('count').textContent = String(count); }
@@ -197,7 +202,7 @@ async function boot() {
       const li = document.createElement('li');
       const name = document.createElement('span'); name.className = 'name';
       name.textContent = s.name;
-      const small = document.createElement('small'); small.textContent = `${s.ids.length - 1} pieces, ${WORLDS[s.world]?.label ?? 'Earth'}`;
+      const small = document.createElement('small'); small.textContent = `${s.ids.length - 1} pieces`;
       name.appendChild(small);
       const open = document.createElement('button'); open.className = 'toy'; open.textContent = 'Open';
       open.addEventListener('click', () => { touched = true; load(s.ids, s.world, s.count, s.colors); sheet.hidden = true; });
@@ -344,8 +349,11 @@ async function boot() {
       $('score').classList.toggle('win', total > 0 && sim.home >= total);
     }
     sound.roll(paused ? 0 : Math.min(1, rolling / 3));
+    sound.wind(paused ? 0 : Math.max(0, ...sim.machines.map(m => (m instanceof Tornado ? m.wind : 0))));
     // The Ferris wheel has its own tune, which plays while marbles ride it and a little after.
-    sound.music(!paused && sim.machines.some(m => m instanceof Wheel && m.busy), dt, 1 / slow);
+    sound.music(!paused && sim.machines.some(m => m instanceof Wheel && m.busy && m.spec.look !== 'hamster'), dt, 1 / slow);
+    // A busy hamster squeaks now and then.
+    if (!paused && sim.machines.some(m => m instanceof Wheel && m.busy && m.spec.look === 'hamster') && Math.random() < dt / 2.5) sound.squeak();
     view.render(dt, sim.clock);
     requestAnimationFrame(frame);
   }

@@ -76,3 +76,15 @@ test('a gumball machine takes a coin and a turn of the dial for each marble, and
     }
   }
 }, 600_000);
+
+test('tornado, lazy Susan and hamster wheel each carry every marble home, alone and twice in a row', async () => {
+  const runs = [
+    ['start', 'straight', 'tornado', 'straight', 'finish'], ['start', 'chute', 'tornado', 'curve-l', 'tornado', 'chute', 'finish'],
+    ['start', 'straight', 'susan', 'straight', 'finish'], ['start', 'chute', 'susan', 'susan', 'curve-r', 'finish'],
+    ['start', 'straight', 'hamster', 'straight', 'finish'],
+  ];
+  for (const ids of runs) for (const w of Object.values(WORLDS)) {
+    const out = await play(ids, w.g, 6, 16);
+    expect(clean(out), `${ids.join(' ')} on ${w.label}: ${JSON.stringify(out)}`).toEqual(CLEAN(6));
+  }
+}, 900_000);

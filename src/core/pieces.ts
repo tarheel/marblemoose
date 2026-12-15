@@ -26,10 +26,14 @@ interface Feed { wait: Vec; wall: Vec; floorY: number }
  */
 export type MachineSpec =
   | ({ kind: 'toilet'; out: number } & Bowl)
+  /** A lazy Susan: a turntable (middle `c`, pocket floors at `c.y`) that turns an eighth at a time. A feeder drops each marble into the pocket under it; half a turn later the marble rolls out through a gap in the fence. */
+  | ({ kind: 'susan'; c: Vec; out: number } & Feed)
+  /** A tornado round a rising spiral of tube: no moving parts (the air in the tube does the work), but it knows where it is, for the picture and the sound. */
+  | { kind: 'tornado'; c: Vec; high: number; radius: number; out: number }
   /** A gumball machine: marbles wait on a spiral in a glass globe (`globe` is its middle and radius), and a feeder lets one go each time the hand turns the dial. */
   | ({ kind: 'gumball'; globe: Vec & { r: number }; out: number } & Feed)
   | ({ kind: 'drums'; look: 'drums' | 'trampoline'; pads: (Vec & { r: number; tilt: number })[]; out: number } & Feed)
-  | ({ kind: 'wheel'; c: Vec; radius: number; seats: number; out: number } & Feed)
+  | ({ kind: 'wheel'; look: 'ferris' | 'hamster'; c: Vec; radius: number; seats: number; out: number } & Feed)
   /**
    * Trains going round a finished railway line. `loop` is its track (world coordinates), `stops` where on it
    * the two apexes are, `hopper` the first station's hopper. Made by the run, not by one piece.
@@ -142,7 +146,8 @@ function dish(cx: number, cy: number, cz: number, r: number, tilt: number): Mesh
  * A catching tray running forward from x0 to x1: a shallow V that gathers marbles to its middle
  * line and slopes down to the open front end, with walls on the other three sides.
  */
-function tray(x0: number, x1: number, zc: number, halfW: number, y0: number, y1: number, color: number): MeshData {
+/** A V-bottomed catch tray from x0 to x1, falling from y0 to y1, with a mouth half a unit either side of zc at its far end. `back` false leaves its near end open. */
+function tray(x0: number, x1: number, zc: number, halfW: number, y0: number, y1: number, color: number, back = true): MeshData {
   const N = 6, V = 0.32, WALL = 0.55, verts: number[] = [], idx: number[] = [];
   for (let i = 0; i <= N; i++) {
     const x = x0 + ((x1 - x0) * i) / N, y = y0 + ((y1 - y0) * i) / N;
@@ -157,7 +162,7 @@ function tray(x0: number, x1: number, zc: number, halfW: number, y0: number, y1:
     verts.push(x, yFloor + V + WALL, za, x, yFloor + V + WALL, zb, x, yFloor - 0.05, za, x, yFloor - 0.05, zb);
     idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
   };
-  wall(x0, zc - halfW, zc + halfW, y0);                        // back
+  if (back) wall(x0, zc - halfW, zc + halfW, y0);              // back
   wall(x1, zc - halfW, zc - 0.5, y1);                          // front, either side of the mouth
   wall(x1, zc + 0.5, zc + halfW, y1);
   return { verts, idx, color };
@@ -199,6 +204,16 @@ export const TRAMP_PADS = [
   { x: 5.57, y: -2.7, r: 0.85, tilt: 0 },
 ];
 export const TRAMP_TRAY = { from: 7.4, to: 11.2, below: 0.75, fall: 0.8 };
+
+/**
+ * The lazy Susan: how far its pockets' middles are from the middle, the radius of its fence, how far a
+ * marble falls from the feeder into a pocket, how many pockets, how far their floors lean outward,
+ * and where the track starts again beyond the gap in the fence.
+ */
+export const SUSAN = { pocket: 1.2, fence: 1.8, drop: 0.7, pockets: 8, lean: 0.18, out: 2.7, gap: 0.33 };
+
+/** The tornado's spiral: its radius and how steeply it climbs (rise per unit along it). Two turns climb about as high as an air lift. */
+export const TORNADO = { radius: 1.1, grade: 0.55 };
 
 /** The gumball machine: the spiral's radius and slope, how far below the feeder's floor its catch tray starts, how far it falls, and how far beyond the waiting spot it ends. */
 export const GUMBALL = { spiral: 0.95, slope: 0.26, drop: 0.9, fall: 0.5, tray: 1.9 };
@@ -324,6 +339,21 @@ export const PIECES: PieceDef[] = [
   { id: 'trampoline', name: 'Trampoline', icon: 'side', machine: 'drums',
     glyph: '<ellipse class="line" cx="28" cy="34" rx="20" ry="6"/><path class="line" d="M10 36l-3 12M46 36l3 12M28 28V8"/><circle class="dot" cx="28" cy="10" r="4"/>',
     draw: t => bouncerPath(t, 'trampoline') },
+  { id: 'susan', name: 'Lazy Susan', icon: 'top', machine: 'susan',
+    glyph: '<circle class="line" cx="28" cy="28" r="20"/><circle class="line" cx="28" cy="28" r="7"/><path class="line" d="M28 8v13M28 35v13M8 28h13M35 28h13"/><circle class="dot" cx="16" cy="16" r="3"/>',
+    draw: t => {
+      t.run(0.4); t.tube = true; t.run(0.5).run(0.5, STD_SLOPE, 0.45); t.tube = false;     // queue in a clear tube for the feeder
+      t.jump(FEED.ahead + SUSAN.pocket + SUSAN.out, -FEED.floor - SUSAN.drop - 0.3, 0, 0.3).run(1.4);
+    } },
+  { id: 'tornado', name: 'Tornado', icon: 'side', machine: 'tornado',
+    glyph: '<path class="line" d="M8 8h40M12 16h32M17 24h22M21 32h14M24 40h8M27 48h3"/><circle class="dot" cx="40" cy="20" r="3"/>',
+    draw: t => {
+      // Into a clear tube, then round and round and up on the air, two whole turns, out at the top heading the way it came in.
+      t.run(0.3); t.tube = true; t.run(1.3);         // into the tube early: a marble arriving fast cannot hop out first
+      t.flow = FLOW_RISE; t.turn(4 * Math.PI, TORNADO.radius, -TORNADO.grade, 0.8);
+      t.flow = FLOW_SETTLE; t.run(2.1, -0.1, STD_SLOPE);      // as long as an air lift's, so marbles leave as calmly
+      t.tube = false; t.flow = FLOW_NONE; t.run(1.2);
+    } },
   { id: 'gumball', name: 'Gumball', icon: 'side', machine: 'gumball',
     glyph: '<circle class="line" cx="28" cy="18" r="13"/><path class="line" d="M17 30h22l3 18H14zM24 40h8"/><circle class="dot" cx="24" cy="16" r="3"/><circle class="dot" cx="32" cy="20" r="3"/>',
     draw: t => {
@@ -333,6 +363,18 @@ export const PIECES: PieceDef[] = [
     } },
   { id: 'wheel', name: 'Ferris wheel', icon: 'side', machine: 'wheel',
     glyph: '<circle class="line" cx="28" cy="24" r="17"/><path class="line" d="M28 7v34M11 24h34M16 12l24 24M40 12L16 36M28 24L16 50M28 24l12 26"/><circle class="dot" cx="28" cy="41" r="4"/>',
+    draw: t => {
+      // In along the piece's heading, then a right turn into the bottom of the wheel, in a clear tube marbles queue in.
+      t.run(0.6); t.tube = true; t.turn(-HALF, 1.0, 0.2, 0.5).run(0.5, 0.2, 0.45); t.tube = false;
+      // The track picks up beside the top of the wheel, facing the original way again.
+      // (Heading is now "right", so "forward" here is across the wheel and "side" is back along the piece.)
+      const rise = -FEED.floor - 0.4 + 2 * WHEEL_R - 1.52;
+      t.jump(FEED.ahead - WHEEL_ASIDE, rise, -1.5, 0.3);
+      t.yaw -= HALF;
+      t.run(1.8);
+    } },
+  { id: 'hamster', name: 'Hamster wheel', icon: 'side', machine: 'wheel',
+    glyph: '<circle class="line" cx="28" cy="24" r="18"/><circle class="line" cx="28" cy="24" r="14"/><ellipse class="dot" cx="28" cy="35" rx="7" ry="4"/><path class="line" d="M16 42l-6 10M40 42l6 10"/>',
     draw: t => {
       // In along the piece's heading, then a right turn into the bottom of the wheel, in a clear tube marbles queue in.
       t.run(0.6); t.tube = true; t.turn(-HALF, 1.0, 0.2, 0.5).run(0.5, 0.2, 0.45); t.tube = false;
@@ -451,6 +493,22 @@ export function pieceGeom(id: string): PieceGeom {
       geom.extras.push(box(cx + BOWL_R, cx + BOWL_R + TANK.deep, rim - 0.3, rim + TANK.top, -TANK.half, TANK.half, 0xfdfdfd));   // the tank, which also stops fast marbles
       geom.machine = { kind: 'toilet', c: { x: cx, y: rim, z: 0 }, rimR: BOWL_R, plugY, plugR: 0.52, out };
       geom.blobs.push({ x: cx, y: rim - 0.5, z: 0, r: 1.5 }, { x: cx + BOWL_R + 0.5, y: rim + 0.8, z: 0, r: 1.4 }, { x: cx, y: rim + 0.9, z: 0, r: 1.2 }, { x: cx + BOWL_R + 0.5, y: rim + 2.6, z: 0, r: 1.1 });
+    } else if (def.machine === 'susan') {
+      const S = SUSAN, floorY = E.y - FEED.floor, wait = { x: E.x + FEED.ahead, y: floorY + FEED.rest, z: 0 }, wall = { ...wait, x: wait.x + 0.25 };
+      geom.extras.push(...feederShell(E, 1, 0, floorY));
+      const c = { x: wait.x + S.pocket, y: floorY - S.drop, z: 0 };
+      // The fence round the table, with a gap where it faces on along the track.
+      geom.extras.push(revolve([[S.fence, c.y + 0.5], [S.fence, c.y - 0.35]], c.x, 0, 0xfdfdfd, a => Math.min(a, 2 * Math.PI - a) < S.gap));
+      geom.extras.push(tray(c.x + S.fence - 0.12, X.x, 0, 0.55, c.y - 0.3, X.y - R, 0xfdfdfd, false));     // open at the back, where marbles roll in from the table
+      geom.blobs.push({ ...c, r: S.fence + 0.3 }, { x: c.x, y: c.y + 0.9, z: 0, r: 1.4 });
+      low = Math.min(low, c.y - 0.6);
+      geom.machine = { kind: 'susan', c, wait, wall, floorY, out };
+    } else if (def.machine === 'tornado') {
+      // The middle of the spiral: one radius to the left of where it starts climbing.
+      const rising = samples.filter(s => s.flow === FLOW_RISE), a = rising[0], b = rising[rising.length - 1];
+      const c = { x: a.x, y: a.y, z: a.z - TORNADO.radius };
+      geom.blobs.push({ x: c.x, y: (a.y + b.y) / 2, z: c.z, r: TORNADO.radius + 1.2 });
+      geom.machine = { kind: 'tornado', c, high: b.y - a.y, radius: TORNADO.radius, out: samples.length - 1 };
     } else if (def.machine === 'gumball') {
       const floorY = E.y - FEED.floor, wait = { x: E.x + FEED.ahead, y: floorY + FEED.rest, z: 0 }, wall = { ...wait, x: wait.x + 0.25 };
       geom.extras.push(...feederShell(E, 1, 0, floorY));
@@ -483,7 +541,7 @@ export function pieceGeom(id: string): PieceGeom {
       geom.blobs.push({ x: E.x, y: floorY + 0.5, z: wait.z - FEED.dropAt, r: 0.8 });
       // The tray at the top, beside and partly under the buckets, leading into the track again.
       geom.extras.push(tray(c.x - 1.1, X.x, c.z - WHEEL_ASIDE, 0.95, top - 1.5, X.y - R, 0xfdfdfd));
-      geom.machine = { kind: 'wheel', c, radius: WHEEL_R, seats: WHEEL_SEATS, wait, wall, floorY, out };
+      geom.machine = { kind: 'wheel', look: def.id === 'hamster' ? 'hamster' : 'ferris', c, radius: WHEEL_R, seats: WHEEL_SEATS, wait, wall, floorY, out };
       // Keep other track out of the buckets' way, but let it pass close beside the wheel.
       for (let k = 0; k < 44; k++) { const a = (k / 44) * Math.PI * 2; geom.blobs.push({ x: c.x + Math.cos(a) * WHEEL_R, y: c.y + Math.sin(a) * WHEEL_R, z: c.z, r: 0.45 }); }
       geom.blobs.push({ x: c.x, y: c.y, z: c.z + 0.4, r: 1.2 }, { x: c.x - 0.2, y: top - 1.2, z: c.z - WHEEL_ASIDE, r: 1.1 });

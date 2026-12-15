@@ -6,6 +6,7 @@ import type { Vec } from './pieces';
 import { BUCKET, FEED } from './pieces';
 import { MR, G0 } from './constants';
 import { Loop, HOPPER, RAIL } from './rails';
+import { SUSAN } from './pieces';
 
 /** Something a mechanism did that the game may want to make a noise or a picture for. */
 /** `chuff` and `whistle` come from train `which`; a chuff's `strength` is how fast it is going (0..1). */
@@ -26,7 +27,7 @@ export interface Machine {
 }
 
 type BowlSpec = Extract<PlacedMachine, { kind: 'toilet' }>;
-type FeedSpec = Extract<PlacedMachine, { kind: 'drums' | 'wheel' | 'gumball' }>;
+type FeedSpec = Extract<PlacedMachine, { kind: 'drums' | 'wheel' | 'gumball' | 'susan' }>;
 
 /**
  * The solid parts of the feeder's drum, as seen from its own middle: a full cylinder for the
@@ -321,6 +322,93 @@ export class Drums implements Machine {
       this.falling.set(m, vy);
     }
     for (const m of this.falling.keys()) if (!sim.marbles.includes(m)) this.falling.delete(m);
+  }
+}
+
+/**
+ * A lazy Susan: a turntable with pockets, turning an eighth at a time and pausing between. While it
+ * pauses, the feeder drops the next marble into the pocket under it. The pocket floors lean outward,
+ * so a marble rides against the fixed fence round the table; half a turn on, the fence has a gap,
+ * and the marble rolls out through it onto a tray.
+ */
+export class Susan implements Machine {
+  readonly kind = 'susan';
+  readonly piece: number;
+  feed: Feeder;
+  /** How far the table has turned (radians, from its starting place). */
+  angle = 0;
+  static readonly TURN = 0.7;      // seconds for an eighth of a turn, on Earth
+  static readonly PAUSE = 0.6;     // seconds still between turns
+  private clock = 0;               // seconds (on Earth) into the current turn-and-pause
+  private dropped = false;
+  private table: RAPIER_NS.RigidBody;
+
+  constructor(readonly spec: Extract<PlacedMachine, { kind: 'susan' }>, sim: Sim) {
+    const R = sim.RAPIER, S = SUSAN;
+    this.piece = spec.piece; this.feed = new Feeder(spec, sim);
+    this.table = sim.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(spec.c.x, spec.c.y, spec.c.z));
+    const part = (hx: number, hy: number, hz: number, x: number, y: number, z: number, q: { x: number; y: number; z: number; w: number }) =>
+      sim.world.createCollider(R.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setRotation(q).setFriction(grip(0.5)).setRestitution(0.05), this.table);
+    // In the table's own frame: pocket k's middle is at angle k * 2pi/8, measured from +X toward -Z.
+    for (let k = 0; k < S.pockets; k++) {
+      const a = (k / S.pockets) * Math.PI * 2, qa = { w: Math.cos(a / 2), x: 0, y: Math.sin(a / 2), z: 0 };
+      // The floor leans down toward the fence: turn about Z (outer end down), then round to the pocket's angle.
+      const floor = qmul(qa, { w: Math.cos(-S.lean / 2), x: 0, y: 0, z: Math.sin(-S.lean / 2) });
+      const mid = (0.72 + S.fence - 0.1) / 2, half = (S.fence - 0.1 - 0.72) / 2;
+      part(half, 0.03, 0.45, mid * Math.cos(a), -0.03 - 0.06, -mid * Math.sin(a), floor);
+      // The divider after this pocket.
+      const b = a + Math.PI / S.pockets, qb = { w: Math.cos(b / 2), x: 0, y: Math.sin(b / 2), z: 0 };
+      part(half, 0.2, 0.025, mid * Math.cos(b), 0.12, -mid * Math.sin(b), qb);
+    }
+    sim.world.createCollider(R.ColliderDesc.cylinder(0.25, 0.72).setTranslation(0, 0.1, 0).setFriction(grip(0.5)), this.table);
+    this.place(true);
+  }
+
+  adopt(old: Machine) { if (old instanceof Susan) { this.angle = old.angle; this.clock = old.clock; this.feed.adopt(old.feed); this.place(true); } }
+  dispose(sim: Sim) { this.feed.dispose(sim); sim.world.removeRigidBody(this.table); }
+
+  /** The table's turn as a quaternion: the piece's heading, then the table's own angle, about the vertical. */
+  private place(jump: boolean) {
+    const a = -this.spec.yaw + this.angle, q = { w: Math.cos(a / 2), x: 0, y: Math.sin(a / 2), z: 0 };
+    if (jump) this.table.setRotation(q, true); else this.table.setNextKinematicRotation(q);
+  }
+
+  step(sim: Sim, dt: number) {
+    const s = this.spec, S = SUSAN, rate = Math.sqrt(sim.g / G0), step = (Math.PI * 2) / S.pockets;
+    for (const m of sim.marbles) {
+      if (m.at >= 0 && m.at < s.out && sim.pieceOf(m.at) === s.piece) m.held = true;    // queueing is not being stuck
+      const p = m.body.translation();
+      if (Math.hypot(p.x - s.c.x, p.z - s.c.z) < S.fence && Math.abs(p.y - s.c.y) < 0.8) m.held = true;   // riding the table
+    }
+    const ready = this.feed.update(sim, dt);
+    this.clock += dt * rate;
+    const turning = this.clock < Susan.TURN;
+    if (turning) {
+      const u = this.clock / Susan.TURN, ease = u * u * (3 - 2 * u);
+      this.angle = this.base + step * ease;
+    } else {
+      this.angle = this.base + step;
+      // Still: the pocket under the feeder is empty (it was emptied at the gap), so let the next marble go, early in the pause.
+      if (ready && !this.dropped && this.clock < Susan.TURN + Susan.PAUSE * 0.4) { this.feed.drop(ready); this.dropped = true; }
+      if (this.clock >= Susan.TURN + Susan.PAUSE) { this.clock = 0; this.base += step; this.dropped = false; }
+    }
+    this.place(false);
+  }
+  private base = 0;
+}
+
+/** A tornado: the air in its tube does the lifting. This only notes when marbles are in it, so the cloud can spin up and roar. */
+export class Tornado implements Machine {
+  readonly kind = 'tornado';
+  readonly piece: number;
+  /** 0..1: how hard the wind is blowing, rising while marbles are inside and dying away after. */
+  wind = 0;
+  constructor(readonly spec: Extract<PlacedMachine, { kind: 'tornado' }>, _sim: Sim) { this.piece = spec.piece; }
+  adopt(old: Machine) { if (old instanceof Tornado) this.wind = old.wind; }
+  dispose() {}
+  step(sim: Sim, dt: number) {
+    const inside = sim.marbles.some(m => m.at >= 0 && sim.pieceOf(m.at) === this.piece);
+    this.wind += ((inside ? 1 : 0) - this.wind) * Math.min(1, dt * (inside ? 2 : 0.6));
   }
 }
 
@@ -727,6 +815,8 @@ export function buildMachine(spec: PlacedMachine, sim: Sim): Machine {
     case 'toilet': return new Toilet(spec, sim);
     case 'drums': return new Drums(spec, sim);
     case 'gumball': return new Gumball(spec, sim);
+    case 'tornado': return new Tornado(spec, sim);
+    case 'susan': return new Susan(spec, sim);
     case 'wheel': return new Wheel(spec, sim);
     case 'train': return new Trains(spec, sim);
   }
