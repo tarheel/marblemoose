@@ -1,11 +1,17 @@
 import * as THREE from 'three';
 import type { Run } from './core/run';
-import { RAIL, Track, layTracks } from './core/rails';
+import { RAIL, STATION, Track, layTracks } from './core/rails';
 import { Trains, TRAIN, VehiclePose } from './core/machines';
-import { PAINTS } from './core/constants';
 
+/*
+ * Railways are drawn the traditional way, the same on every piece: steel rails on wooden ties
+ * on a bed of gray ballast, carried on concrete piers. The player's paint does not apply to them.
+ */
 const INK = 0x1b2238;
-const mat = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.55, ...extra });
+const mat = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...extra });
+const BALLAST = mat(0x8d8a84, { roughness: 0.95, side: THREE.DoubleSide }), TIE = mat(0x6e4a33, { roughness: 0.9 }), STEEL = mat(0xaeb4bf, { metalness: 0.5, roughness: 0.35 });
+const CONCRETE = mat(0xc9c6bd, { roughness: 0.85 }), BRICK = mat(0xa4493d, { roughness: 0.8 }), ROOF = mat(0x4a4f5c, { roughness: 0.7 });
+const CREAM = mat(0xf2e8cf, { roughness: 0.7 }), GLASS = mat(0x9fd4f0, { roughness: 0.15 }), GREEN = mat(0x2e6b3f);
 
 /** Heading and right-hand side of a track at point i, in plan. */
 function frame(t: Track, i: number) {
@@ -15,36 +21,70 @@ function frame(t: Track, i: number) {
   return { tx, tz, rx: -tz, rz: tx };
 }
 
+/** A box in a group, from its middle and size. */
+function block(g: THREE.Object3D, m: THREE.Material, x: number, y: number, z: number, sx: number, sy: number, sz: number) {
+  const b = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), m); b.position.set(x, y, z); b.castShadow = true; b.receiveShadow = true; g.add(b); return b;
+}
+
 /**
- * Everything drawn for the railways in a run: a deck under each track in the piece's paint (also
- * what a tap hits), ties, two steel rails, and piers down to the ground.
+ * A station's deck, platform and house, built in the station's frame: +X along the line, +Z to its
+ * right, Y=0 at the rails, the origin at the middle of the turnaround loop. The first station's
+ * loop apex is behind (-X); the far station's is ahead.
  */
-export function buildRails(run: Run, postBlocked: (x: number, z: number, below: number) => boolean): { group: THREE.Group; decks: { mesh: THREE.Mesh; pieceOf: Uint16Array }[] } {
-  const group = new THREE.Group(), decks: { mesh: THREE.Mesh; pieceOf: Uint16Array }[] = [];
-  const dummy = new THREE.Object3D(), ties: THREE.Matrix4[] = [], bars: THREE.Matrix4[] = [], piers: THREE.Matrix4[] = [], col = new THREE.Color();
+function station(first: boolean): THREE.Group {
+  const g = new THREE.Group(), P = STATION.platform, H = STATION.house, flip = first ? 1 : -1;
+  const span = (a: number, b: number) => (flip > 0 ? [a, b] : [-b, -a]);
+  const [pu0, pu1] = span(P.u0, P.u1), [hu0, hu1] = span(H.u0, H.u1), apex = -flip * RAIL.turn;
+  // A concrete deck under the loop and the platform.
+  const du0 = Math.min(pu0, apex - 0.7), du1 = Math.max(pu1, apex + 0.7), dz0 = H.v1, dz1 = RAIL.turn + 0.7;
+  block(g, CONCRETE, (du0 + du1) / 2, -RAIL.base - 0.12, (dz0 + dz1) / 2, du1 - du0, 0.2, dz1 - dz0);
+  // The platform, with a white safety edge.
+  block(g, CONCRETE, (pu0 + pu1) / 2, (P.top - RAIL.base) / 2, (P.v0 + P.v1) / 2, pu1 - pu0, P.top + RAIL.base, P.v0 - P.v1);
+  block(g, mat(0xfafafa), (pu0 + pu1) / 2, P.top + 0.01, P.v0 - 0.06, pu1 - pu0, 0.02, 0.1);
+  // The house: brick walls with cream trim, windows and a door onto the platform, a pitched roof, a chimney and a clock.
+  const hx = (hu0 + hu1) / 2, hz = (H.v0 + H.v1) / 2, w = hu1 - hu0, d = H.v0 - H.v1, top = P.top + H.walls;
+  block(g, BRICK, hx, P.top + H.walls / 2, hz, w, H.walls, d);
+  block(g, CREAM, hx, top - 0.05, hz, w + 0.04, 0.1, d + 0.04);
+  block(g, GREEN, hx, P.top + 0.36, H.v0 + 0.01, 0.4, 0.72, 0.04);
+  for (const x of [hu0 + 0.55, hu1 - 0.55]) { block(g, CREAM, x, P.top + 0.62, H.v0 + 0.01, 0.5, 0.48, 0.03); block(g, GLASS, x, P.top + 0.62, H.v0 + 0.025, 0.4, 0.38, 0.02); }
+  const roof = new THREE.Shape(); roof.moveTo(-d / 2 - 0.25, 0); roof.lineTo(d / 2 + 0.25, 0); roof.lineTo(0, 0.6); roof.closePath();
+  const rg = new THREE.ExtrudeGeometry(roof, { depth: w + 0.4, bevelEnabled: false }); rg.translate(0, 0, -(w + 0.4) / 2); rg.rotateY(Math.PI / 2);
+  const r = new THREE.Mesh(rg, ROOF); r.position.set(hx, top, hz); r.castShadow = true; g.add(r);
+  block(g, BRICK, hu1 - 0.5, top + 0.55, hz - 0.2, 0.22, 0.5, 0.22);
+  const clock = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.04, 24), mat(0xffffff)); clock.rotation.x = Math.PI / 2; clock.position.set(hx, top + 0.24, H.v0 + 0.14); g.add(clock);
+  for (const [len, ang] of [[0.1, 0.6], [0.13, -2.2]] as const) {
+    const hand = block(g, mat(INK), 0, 0, 0, 0.02, len, 0.01); hand.rotation.z = ang;
+    hand.position.set(hx - Math.sin(ang) * len / 2, top + 0.24 + Math.cos(ang) * len / 2, H.v0 + 0.17);
+  }
+  // A canopy over the platform, on two posts.
+  for (const x of [pu0 + 0.4, pu1 - 0.4]) block(g, GREEN, x, P.top + 0.65, P.v0 - 0.3, 0.08, 1.3, 0.08);
+  block(g, GREEN, (pu0 + pu1) / 2, P.top + 1.32, (P.v0 + P.v1) / 2 - 0.05, pu1 - pu0 - 0.4, 0.06, P.v0 - P.v1 + 0.2);
+  return g;
+}
+
+/**
+ * Everything drawn for the railways in a run: ballast, ties and rails along each track, concrete
+ * piers down to the ground, and the stations.
+ */
+export function buildRails(run: Run, postBlocked: (x: number, z: number, below: number) => boolean): { group: THREE.Group } {
+  const group = new THREE.Group();
+  const dummy = new THREE.Object3D(), ties: THREE.Matrix4[] = [], bars: THREE.Matrix4[] = [], piers: THREE.Matrix4[] = [];
   for (const line of run.lines) {
     for (const t of layTracks(line).tracks) {
       const n = t.pts.length / 3, seg = t.closed ? n : n - 1;
-      // The deck: a flat strip under the ties, colored by piece.
-      const pos: number[] = [], colors: number[] = [], idx: number[] = [], pieceOf: number[] = [];
-      const W = RAIL.gauge / 2 + 0.3, Y = -RAIL.base + 0.02;
+      // The ballast: a flat strip with sloping shoulders, under the ties.
+      const pos: number[] = [], idx: number[] = [];
+      const W = RAIL.gauge / 2 + 0.3, S = W + 0.14, Y = -RAIL.base + 0.06;
       for (let i = 0; i < n; i++) {
         const f = frame(t, i), x = t.pts[3 * i], y = t.pts[3 * i + 1] + Y, z = t.pts[3 * i + 2];
-        pos.push(x - f.rx * W, y, z - f.rz * W, x + f.rx * W, y, z + f.rz * W);
-        col.setHex(run.colorOf(t.piece[i]));
-        colors.push(col.r, col.g, col.b, col.r, col.g, col.b);
-        pieceOf.push(t.piece[i], t.piece[i]);
+        pos.push(x - f.rx * S, y - 0.12, z - f.rz * S, x - f.rx * W, y, z - f.rz * W, x + f.rx * W, y, z + f.rz * W, x + f.rx * S, y - 0.12, z + f.rz * S);
       }
-      for (let i = 0; i < seg; i++) { const a = 2 * i, b = 2 * ((i + 1) % n); idx.push(a, b, a + 1, a + 1, b, b + 1); }
+      for (let i = 0; i < seg; i++) { const a = 4 * i, b = 4 * ((i + 1) % n); for (let k = 0; k < 3; k++) idx.push(a + k, b + k, a + k + 1, a + k + 1, b + k, b + k + 1); }
       const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-      g.setIndex(idx); g.computeVertexNormals();
-      const deck = new THREE.Mesh(g, mat(0xffffff, { vertexColors: true, side: THREE.DoubleSide }));
-      deck.receiveShadow = true; deck.castShadow = true;
-      group.add(deck); decks.push({ mesh: deck, pieceOf: Uint16Array.from(pieceOf) });
-      // Ties every so often, and the rails as short straight bars from point to point.
-      let since = 0;
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+      const bed = new THREE.Mesh(g, BALLAST); bed.receiveShadow = true; group.add(bed);
+      // Ties every so often, the rails as short straight bars from point to point, and a pier every couple of units.
+      let since = 0, sincePier = 1.5;
       for (let i = 0; i < seg; i++) {
         const j = (i + 1) % n, a = new THREE.Vector3(t.pts[3 * i], t.pts[3 * i + 1], t.pts[3 * i + 2]), b = new THREE.Vector3(t.pts[3 * j], t.pts[3 * j + 1], t.pts[3 * j + 2]);
         const len = a.distanceTo(b), f = frame(t, i), yaw = Math.atan2(b.z - a.z, b.x - a.x), pitch = Math.atan2(b.y - a.y, Math.hypot(b.x - a.x, b.z - a.z));
@@ -53,84 +93,119 @@ export function buildRails(run: Run, postBlocked: (x: number, z: number, below: 
           dummy.position.set((a.x + b.x) / 2 + f.rx * o, (a.y + b.y) / 2 - 0.05, (a.z + b.z) / 2 + f.rz * o);
           dummy.rotation.set(0, -yaw, pitch, 'YZX'); dummy.scale.set(len + 0.01, 1, 1); dummy.updateMatrix(); bars.push(dummy.matrix.clone());
         }
-        since += len;
-        if (since >= 0.42) {
+        since += len; sincePier += len;
+        if (since >= 0.34) {
           since = 0;
-          dummy.position.set(a.x, a.y - RAIL.base + 0.12, a.z); dummy.rotation.set(0, -yaw, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); ties.push(dummy.matrix.clone());
+          dummy.position.set(a.x, a.y - 0.16, a.z); dummy.rotation.set(0, -yaw, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); ties.push(dummy.matrix.clone());
         }
-        // A pier every couple of units, where nothing built is in the way.
-        if (i % 10 === 0) {
-          const h = a.y - RAIL.base;
-          if (h > 0.25 && !postBlocked(a.x, a.z, h)) { dummy.position.set(a.x, h / 2, a.z); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, h, 1); dummy.updateMatrix(); piers.push(dummy.matrix.clone()); }
+        const h = a.y - RAIL.base - 0.12;
+        if (sincePier >= 2.2 && h > 0.25 && !postBlocked(a.x, a.z, h)) {
+          sincePier = 0;
+          dummy.position.set(a.x, h / 2, a.z); dummy.rotation.set(0, -yaw, 0); dummy.scale.set(1, h, 1); dummy.updateMatrix(); piers.push(dummy.matrix.clone());
         }
       }
     }
+    // The stations, in their own frames at the two ends of the line, each on a few piers.
+    const c = line.center, k = c.length / 3;
+    const stand = (first: boolean, i: number, j: number) => {
+      const g = station(first);
+      g.position.set(c[3 * i], c[3 * i + 1], c[3 * i + 2]);
+      g.rotation.y = -Math.atan2(c[3 * j + 2] - c[3 * i + 2], c[3 * j] - c[3 * i]) + (first ? 0 : Math.PI);
+      group.add(g);
+      const h = c[3 * i + 1] - RAIL.base - 0.22, flip = first ? 1 : -1;
+      if (h > 0.3) for (const [du, dv] of [[-1.4, -3.9], [1.8, -3.9], [-1.4, 1.6], [1.8, 1.6], [0.2, -1.2]]) {
+        const p = new THREE.Vector3(du * flip, 0, dv).applyAxisAngle(new THREE.Vector3(0, 1, 0), g.rotation.y).add(g.position);
+        const pier = block(group, CONCRETE, p.x, h / 2, p.z, 0.32, h, 0.32); pier.rotation.y = g.rotation.y;
+      }
+    };
+    if (k > 1) stand(true, 0, 1);
+    if (line.to >= 0 && k > 1) stand(false, k - 1, k - 2);     // heading from its end back along the line, turned round
   }
   const instanced = (geo: THREE.BufferGeometry, m: THREE.Material, list: THREE.Matrix4[]) => {
     if (!list.length) return;
     const im = new THREE.InstancedMesh(geo, m, list.length);
     list.forEach((x, i) => im.setMatrixAt(i, x));
-    im.castShadow = true; group.add(im);
+    im.castShadow = true; im.receiveShadow = true; group.add(im);
   };
-  instanced(new THREE.BoxGeometry(0.16, 0.1, RAIL.gauge + 0.34), mat(0x8a5a3c, { roughness: 0.9 }), ties);
-  instanced(new THREE.BoxGeometry(1, 0.08, 0.06), mat(0xb8bcc8, { metalness: 0.7, roughness: 0.3 }), bars);
-  instanced(new THREE.CylinderGeometry(0.09, 0.11, 1, 10), mat(0xf4f1e8, { roughness: 0.6 }), piers);
-  return { group, decks };
+  instanced(new THREE.BoxGeometry(0.14, 0.09, RAIL.gauge + 0.36), TIE, ties);
+  instanced(new THREE.BoxGeometry(1, 0.08, 0.06), STEEL, bars);
+  instanced(new THREE.BoxGeometry(0.32, 1, 0.32), CONCRETE, piers);
+  return { group };
 }
 
-/** A generic steam engine. Local +X is forward; the origin is on the rails under its middle. */
-function engine(color: number): THREE.Group {
-  const g = new THREE.Group(), paint = mat(color), black = mat(INK), brass = mat(0xe8c14a, { metalness: 0.6, roughness: 0.35 });
+/** Traditional colors for engines, so trains on one line differ a little: black, green, maroon, blue. */
+const LIVERY = [0x23262d, 0x2e6b3f, 0x7b2632, 0x2b4f86];
+
+/** A small tank engine. Local +X is forward; the origin is on the rails under its middle. Nothing reaches above 1.1, below the loading chute. */
+function engine(livery: number): THREE.Group {
+  const g = new THREE.Group(), body = mat(livery, { roughness: 0.4 }), black = mat(0x15171c, { roughness: 0.5 }), red = mat(0xc0392b), brass = mat(0xd9b04a, { metalness: 0.5, roughness: 0.3 });
   const L = TRAIN.engine;
-  const add = (m: THREE.Mesh) => { m.castShadow = true; g.add(m); return m; };
-  add(new THREE.Mesh(new THREE.BoxGeometry(L, 0.12, 0.7), black)).position.y = 0.24;                            // frame
-  const boiler = add(new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.8, 20), paint));
-  boiler.rotation.z = Math.PI / 2; boiler.position.set(0.2, 0.55, 0);
-  const front = add(new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.06, 20), black));
-  front.rotation.z = Math.PI / 2; front.position.set(0.62, 0.55, 0);
-  add(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 0.34, 12), black)).position.set(0.45, 0.95, 0);   // funnel
-  add(new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 8), brass)).position.set(0.12, 0.83, 0);                // dome
-  const cab = add(new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.55, 0.68), paint)); cab.position.set(-0.42, 0.6, 0);
-  const roof = add(new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.05, 0.76), black)); roof.position.set(-0.42, 0.9, 0);
-  const win = mat(0xcdeeff, { roughness: 0.1 });
-  for (const z of [0.345, -0.345]) add(new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.18, 0.01), win)).position.set(-0.42, 0.7, z);
-  add(new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.12, 0.72), mat(0xff4a3d))).position.set(L / 2, 0.24, 0);    // buffer beam
-  for (const x of [0.4, 0, -0.4]) for (const z of [0.3, -0.3]) {
-    const w = add(new THREE.Mesh(new THREE.CylinderGeometry(x === 0.4 ? 0.13 : 0.17, x === 0.4 ? 0.13 : 0.17, 0.06, 16), black));
-    w.rotation.x = Math.PI / 2; w.position.set(x, x === 0.4 ? 0.13 : 0.17, z);
+  const add = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; };
+  const across = (o: THREE.Mesh) => { o.rotation.z = Math.PI / 2; return o; }, side = (o: THREE.Mesh) => { o.rotation.x = Math.PI / 2; return o; };
+  add(new THREE.BoxGeometry(L, 0.1, 0.74), black, 0, 0.27, 0);                                          // running board
+  across(add(new THREE.CylinderGeometry(0.26, 0.26, 0.78, 24), body, 0.2, 0.58, 0));                   // boiler
+  across(add(new THREE.CylinderGeometry(0.27, 0.27, 0.16, 24), black, 0.6, 0.58, 0));                  // smokebox
+  across(add(new THREE.CylinderGeometry(0.2, 0.2, 0.03, 20), black, 0.69, 0.58, 0));
+  add(new THREE.SphereGeometry(0.05, 10, 8), brass, 0.71, 0.58, 0);
+  add(new THREE.CylinderGeometry(0.08, 0.1, 0.24, 14), black, 0.54, 0.95, 0);                          // chimney
+  add(new THREE.CylinderGeometry(0.11, 0.08, 0.04, 14), black, 0.54, 1.08, 0);
+  add(new THREE.SphereGeometry(0.11, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), brass, 0.18, 0.82, 0);   // dome
+  for (const z of [0.3, -0.3]) add(new THREE.BoxGeometry(0.62, 0.32, 0.14), body, 0.18, 0.47, z);    // side tanks
+  add(new THREE.BoxGeometry(0.46, 0.62, 0.72), body, -0.4, 0.63, 0);                                    // cab
+  add(new THREE.BoxGeometry(0.56, 0.05, 0.8), black, -0.4, 0.97, 0);
+  for (const z of [0.365, -0.365]) add(new THREE.BoxGeometry(0.2, 0.2, 0.01), GLASS, -0.38, 0.76, z);
+  add(new THREE.BoxGeometry(0.06, 0.13, 0.76), red, L / 2, 0.24, 0);                                    // buffer beams
+  add(new THREE.BoxGeometry(0.06, 0.13, 0.76), red, -L / 2, 0.24, 0);
+  across(add(new THREE.CylinderGeometry(0.06, 0.06, 0.04, 12), mat(0xfff3c4, { emissive: 0x665522 }), L / 2 + 0.02, 0.42, 0));   // lamp
+  const pilot = new THREE.Shape(); pilot.moveTo(0, 0.2); pilot.lineTo(0.18, 0.04); pilot.lineTo(0, 0.04); pilot.closePath();
+  const pg = new THREE.ExtrudeGeometry(pilot, { depth: 0.6, bevelEnabled: false }); pg.translate(0, 0, -0.3);
+  add(pg, red, L / 2 + 0.03, 0, 0);                                                                     // cowcatcher
+  for (const z of [0.31, -0.31]) across(add(new THREE.CylinderGeometry(0.08, 0.08, 0.26, 12), black, 0.45, 0.3, z));   // cylinders
+  for (const x of [0.32, -0.02, -0.36]) for (const z of [0.31, -0.31]) {
+    side(add(new THREE.CylinderGeometry(0.16, 0.16, 0.05, 18), red, x, 0.16, z));
+    side(add(new THREE.CylinderGeometry(0.05, 0.05, 0.06, 10), black, x, 0.16, z * 1.04));
   }
-  for (const z of [0.34, -0.34]) add(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.04, 0.02), mat(0xc9ccd6, { metalness: 0.6 }))).position.set(-0.2, 0.17, z);   // coupling rods
+  for (const z of [0.345, -0.345]) add(new THREE.BoxGeometry(0.72, 0.035, 0.02), STEEL, -0.02, 0.12, z);   // coupling rods
   return g;
 }
 
-/** An open car, the same box marbles will ride in. */
-function car(color: number): THREE.Group {
-  const g = new THREE.Group(), H = TRAIN.hold, paint = mat(color), black = mat(INK);
-  const add = (hx: number, hy: number, hz: number, x: number, y: number, z: number, m: THREE.Material) => {
-    const part = new THREE.Mesh(new THREE.BoxGeometry(2 * hx, 2 * hy, 2 * hz), m); part.position.set(x, y, z); part.castShadow = true; g.add(part);
-  };
+/** An open wagon of wooden planks on a black frame: the same box marbles ride in. */
+function wagon(tint: number): THREE.Group {
+  const g = new THREE.Group(), H = TRAIN.hold, wood = mat(tint, { roughness: 0.75 }), black = mat(0x15171c), plank = mat(new THREE.Color(tint).multiplyScalar(0.75).getHex());
+  const part = (hx: number, hy: number, hz: number, x: number, y: number, z: number, m: THREE.Material) => { const o = new THREE.Mesh(new THREE.BoxGeometry(2 * hx, 2 * hy, 2 * hz), m); o.position.set(x, y, z); o.castShadow = true; g.add(o); };
   const wy = H.floor + H.wall / 2;
-  add(H.halfLen + 0.05, 0.03, H.halfWide + 0.05, 0, H.floor - 0.03, 0, paint);
-  add(0.03, H.wall / 2, H.halfWide + 0.05, H.halfLen + 0.03, wy, 0, paint);
-  add(0.03, H.wall / 2, H.halfWide + 0.05, -H.halfLen - 0.03, wy, 0, paint);
-  add(H.halfLen + 0.05, H.wall / 2, 0.03, 0, wy, H.halfWide + 0.03, paint);
-  add(H.halfLen + 0.05, H.wall / 2, 0.03, 0, wy, -H.halfWide - 0.03, paint);
-  add(H.halfLen, 0.05, 0.3, 0, H.floor - 0.1, 0, black);
-  for (const x of [0.3, -0.3]) for (const z of [0.3, -0.3]) {
-    const w = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.06, 14), black); w.rotation.x = Math.PI / 2; w.position.set(x, 0.13, z); g.add(w);
+  part(H.halfLen + 0.05, 0.03, H.halfWide + 0.05, 0, H.floor - 0.03, 0, wood);
+  part(0.03, H.wall / 2, H.halfWide + 0.05, H.halfLen + 0.03, wy, 0, wood);
+  part(0.03, H.wall / 2, H.halfWide + 0.05, -H.halfLen - 0.03, wy, 0, wood);
+  part(H.halfLen + 0.05, H.wall / 2, 0.03, 0, wy, H.halfWide + 0.03, wood);
+  part(H.halfLen + 0.05, H.wall / 2, 0.03, 0, wy, -H.halfWide - 0.03, wood);
+  for (const k of [1, 2]) for (const z of [1, -1]) part(H.halfLen + 0.06, 0.008, 0.005, 0, H.floor + (k * H.wall) / 3, z * (H.halfWide + 0.065), plank);   // plank lines
+  for (const x of [H.halfLen, 0, -H.halfLen]) for (const z of [1, -1]) part(0.025, H.wall / 2 + 0.01, 0.01, x * 0.97, wy, z * (H.halfWide + 0.07), black);   // iron straps
+  part(H.halfLen + 0.1, 0.05, 0.3, 0, H.floor - 0.11, 0, black);
+  for (const x of [H.halfLen - 0.2, -H.halfLen + 0.2]) for (const z of [0.31, -0.31]) {
+    const w = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.05, 14), black); w.rotation.x = Math.PI / 2; w.position.set(x, 0.13, z); g.add(w);
   }
   return g;
 }
 
-/** The trains on one line, each in its own color, moved to where the physics has them. */
+/** The trains on one line, and the loading gate, moved to where the physics has them. */
 export function trainsView(tr: Trains): { group: THREE.Group; update(): void } {
   const group = new THREE.Group(), parts: { engine: THREE.Group; car: THREE.Group }[] = [];
   for (let k = 0; k < tr.count; k++) {
-    const color = PAINTS[(k * 3 + 1) % PAINTS.length], e = engine(color), c = car(color);
+    const e = engine(LIVERY[k % LIVERY.length]), c = wagon(k % 2 ? 0x7d5a3c : 0x8b4a32);
     group.add(e, c); parts.push({ engine: e, car: c });
   }
-  const put = (o: THREE.Object3D, p: VehiclePose) => { o.position.set(p.x, p.y, p.z); o.rotation.set(0, -p.yaw, p.pitch, 'YZX'); };
-  const update = () => { tr.poses().forEach((p, k) => { put(parts[k].engine, p.engine); put(parts[k].car, p.car); }); };
+  // The gate: a red plate across the end of the queue tube that slides up into a housing to let marbles go.
+  const l = tr.spec.loader, ux = Math.cos(l.yaw), uz = Math.sin(l.yaw);
+  const gate = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.9, 0.9), mat(0xc0392b)); gate.rotation.y = -l.yaw; group.add(gate);
+  const housing = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.5, 1.0), mat(0x3a3f4a)); housing.position.set(l.gate.x + ux * 0.05, l.gate.y + 0.95, l.gate.z + uz * 0.05); housing.rotation.y = -l.yaw; group.add(housing);
+  let lift = 0;
+  const put = (o: THREE.Object3D, p: VehiclePose) => { o.position.set(p.x, p.y, p.z); o.quaternion.set(p.q.x, p.q.y, p.q.z, p.q.w); };
+  const update = () => {
+    tr.poses().forEach((p, k) => { put(parts[k].engine, p.engine); put(parts[k].car, p.car); });
+    lift += ((tr.gateOpen ? 1 : 0) - lift) * 0.35;
+    gate.position.set(l.gate.x + ux * 0.05, l.gate.y + 0.7 * lift, l.gate.z + uz * 0.05);
+  };
   update();
   return { group, update };
 }

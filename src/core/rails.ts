@@ -18,13 +18,31 @@ export const RAIL = {
   spread: 2.6,     // how long the tracks take to spread from `apart` to `turn`; long enough to keep every curve above radius 1.4
   curve: 2.8,      // radius of the middle of the line on a rail curve (the inside track is then 2.0)
   base: 0.35,      // from the tops of the rails down to the bottom of the ties
-  dropA: 2.6,      // the first station's rails run this far below the marble track coming in
-  hopper: 2.3,     // from the start of the first station to the spot under its hopper (its loop's apex)
-  dropB: 1.4,      // the marble track leaves the far station this far below its rails
-  exitAhead: 1.4,  // and starts again this far beyond the far station's apex
+  dropA: 2.75,     // the first station's rails run this far below the marble track coming in: room for an engine under the chute
+  hopper: 1.9,     // from the start of the first station to the spot under its chute (its loop's apex): HOPPER.run + HOPPER.ahead
+  dropB: 1.3,      // the marble track leaves the far station this far below its rails
+  exitAhead: 2.4,  // and starts again this far beyond the far station's apex: a long, gentle tray, so marbles poured in arrive calmly
   /** Room a line takes up for the no-overlap rule: both tracks and a train on either, and its height. */
   room: 1.5, lift: 0.5,
 };
+
+/**
+ * The first station's loading: marbles queue single file in the track against a gate at its end
+ * (a single file cannot jam, where a heap in a hopper can). The last `tube` of the `run` into the
+ * station is a clear tube, as feeders' queues are, so marbles arriving fast cannot bounce out.
+ * When the gate opens they roll off one by one into a chute just ahead, which drops them into the
+ * car. The chute is a straight-sided tube (radius `r`, its middle `ahead` beyond the track's end,
+ * `long` deep, with a backstop `stop` high on its far side): too narrow for two marbles side by
+ * side and with no sloping sides, so nothing can wedge in it.
+ */
+export const HOPPER = { run: 1.6, tube: 1.3, ahead: 0.3, r: 0.3, long: 0.9, stop: 0.6, below: 0.05 };
+
+/**
+ * A station's buildings, beside its turnaround loop on the left: a platform along the loop and a
+ * station house behind it. In the station's own frame: `u` forward from the middle of the loop,
+ * `v` to the right, heights from the rails. The far station is the same, turned so its apex is ahead.
+ */
+export const STATION = { platform: { v0: -2.15, v1: -3.15, u0: -1.9, u1: 2.6, top: 0.25 }, house: { v0: -3.15, v1: -4.35, u0: -1.3, u1: 1.9, walls: 1.1 } };
 
 export interface P3 { x: number; y: number; z: number }
 

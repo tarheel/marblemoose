@@ -1,5 +1,8 @@
 import { expect, test } from 'vitest';
-import { play, pace, clean, CLEAN } from './helpers';
+import { play, pace, clean, CLEAN, rapier } from './helpers';
+import { Run } from '../src/core/run';
+import { Sim, STEP } from '../src/core/sim';
+import { Wheel } from '../src/core/machines';
 import { WORLDS } from '../src/core/constants';
 import { WALTZ, readPart } from '../src/audio';
 
@@ -42,4 +45,23 @@ test('a feeder keeps a brisk pace through a burst of marbles', async () => {
     expect(wheel.home, `${w.label}: ${JSON.stringify(wheel)}`).toBe(10);
     expect(wheel.mean, `${w.label}: ${JSON.stringify(wheel)}`).toBeLessThan(3.4);
   }
+});
+
+test('the Ferris wheel counts as busy (its music plays) only while it carries a marble, and a little after', async () => {
+  const R = await rapier(), run = new Run(['start', 'straight', 'wheel', 'straight', 'finish'], 22), sim = new Sim(R);
+  sim.setGravity(WORLDS.earth.g);
+  sim.setTrack(run.swept, run.extras, run.finish, run.machines);
+  const wheel = () => sim.machines.find(m => m instanceof Wheel) as Wheel;
+  for (let t = 0; t < 3; t += STEP) sim.step();
+  expect(wheel().busy, 'a newly built wheel with nobody on it').toBe(false);
+  sim.setTrack(run.swept, run.extras, run.finish, run.machines);           // what adding a piece does
+  sim.step();
+  expect(wheel().busy, 'rebuilding the track does not set it off').toBe(false);
+  sim.spawn();
+  let wasBusy = false, t = 0;
+  for (; t < 60 && sim.home < 1; t += STEP) { sim.step(); wasBusy ||= wheel().busy; }
+  expect(sim.home).toBe(1);
+  expect(wasBusy).toBe(true);
+  for (let k = 0; k < 4 / STEP; k++) sim.step();
+  expect(wheel().busy, 'quiet again once the marble has gone').toBe(false);
 });

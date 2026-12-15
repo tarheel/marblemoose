@@ -17,7 +17,7 @@ What exists and works today:
 - Three gravities (Earth, Moon, Jupiter), per-piece paint, a follow camera that moves to a clear view, see-through track.
 - Sound synthesized on the spot, including an original waltz for the Ferris wheel.
 - 171 tests that run real physics, about three minutes.
-- (Added 2026-12-13.) Railway build step 1, hidden unless the address has `?trains`: see section 6.
+- (Added 2026-12-13, 12-14.) Railways through build step 2: marbles ride trains. See section 6.
 
 ## 2. How the owner wants the work done
 
@@ -106,7 +106,18 @@ Where this departs from the proposal below:
 - Far station: marble track leaves 1.4 below the rails (proposed 1.2), 1.4 beyond the apex. The first station's rails are 2.6 below the incoming track. All in `RAIL`; step 2 will likely change them.
 - Stations draw nothing but track yet (no platform, roof, hopper or tray).
 
-Next is step 2: the hopper and plug over the first station's apex, the tip and tray at the far one.
+### Progress (2026-12-14): step 2 done, and his first round of feedback
+
+He tried step 1 with `?trains` and an air lift into a station; marbles fell to the ground. Now:
+- **Loading changed from the proposal.** A hopper (a heap over a gated funnel) jammed on every world: marbles arch over any sloped opening narrower than a few marble widths, and two marbles can wedge across anything between one and two widths. Shaking helped but not enough. What works: marbles queue single file in a clear tube against a gate (`HOPPER`, `Trains.step`), which lifts only while a car is stopped below and until five have gone through; they roll off into a straight-sided chute (0.6 across, so single file and nothing to arch against). The gate never shuts on a marble while the car is still there.
+- **Unloading:** the car tips 2.0 rad (past upright, so its side slopes down) about a hinge on its outer bottom edge (`Trains.poses`, `TRAIN.tip`) into a long gentle tray. The tray's back wall sits below the lowest the car's edge goes, after marbles got crushed between them and flung.
+- **Bugs worth remembering:** (1) a kinematic body given q one step and -q the next spins a whole turn in one step and flings what it carries; `Trains.place` keeps quaternions on the same side. (2) A queue can reach back into the start tube; `Sim.spawn` now refuses while the spawn spot is occupied, and the frame loop waits.
+- Stops: 2.2 s at the first station, 3.4 s at the far one. Car is 1.4 long with 0.5 walls. Train count: one pair per 60 units of loop (`TRAIN.pairPer`); he said 10 on a short line was too many.
+- Looks: traditional track (ballast, ties, rails, concrete piers), no paint on railways; tank engines in four liveries, plank wagons; each station has a deck, platform with canopy, and a brick house (`STATION`, `rails3d.ts`).
+- Tested: 10 marbles home with no strays on two lines (one straight after the start, one after an air lift with curves), all three worlds (`test/trains.test.ts`).
+- The Station piece is no longer hidden.
+
+Still to do on trains: step 3 (hills), step 4 (sounds: chuff, whistle). Not checked on an iPad.
 
 The owner's brief: a train station is a piece; the player then builds a rail line from rail pieces until it ends at another station; a steam engine is waiting to carry the marble; the destination station connects back to ordinary pieces.
 
@@ -158,6 +169,9 @@ Build order **(proposed)**:
 
 ## 7. Backlog
 
+Done 2026-12-14 from his feedback: sound starts from more kinds of tap (Safari only allows it from some); Ferris wheel music plays only while a marble rides and a little after, picks up where it left off, and no longer blips when a piece is added; see-through wheel cars; drum kit with different shells, a hi-hat and its own sound per drum; a toilet that looks like one (deep tank with lid, white seat, a big hand that takes hold of a lever) and a slower flush in which the water swirls marbles round the bowl (a force on marbles below the water line) before the drain opens.
+
+
 - **Pieces he approved as a list, not yet built**: trebuchet, trampoline, rubber duck, gondola, rollercoaster, bullfrog, lazy Susan, jack-in-the-box, hamster wheel, black hole and white hole, volcano, tornado, rocket, claw crane, gumball machine, dominoes. The detailed ideas for each were discussed earlier in the session and are not recorded; ask him again before building one.
 - Holding pieces: he chose "wait indefinitely" for pieces that hold marbles until something happens, then changed the toilet to flush for a single marble. Ask per piece.
 - Terrain and natural disasters.
@@ -168,7 +182,7 @@ Build order **(proposed)**:
 
 ## 8. Suggested first steps for the next session
 
-(Updated 2026-12-13: steps 3 and 4 below are done. Trains are at build step 2. The iPad checks in section 5 had still not been done.)
+(Updated 2026-12-14: steps 3 and 4 below are done. Trains are through build step 2; see section 6. The iPad checks in section 5 had still not been done.)
 
 1. Read the README, then this file.
 2. `npm install`, `npm test` (171 pass at `5e733af`), `npm run dev`.

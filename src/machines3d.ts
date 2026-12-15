@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Machine, Feeder } from './core/machines';
 import { Toilet, Drums, Wheel, Trains } from './core/machines';
 import { trainsView } from './rails3d';
-import { BUCKET, FEED } from './core/pieces';
+import { BUCKET, FEED, TANK } from './core/pieces';
 import { PAINTS } from './core/constants';
 
 /** The moving and decorative parts of a mechanism. The fixed solid parts marbles touch are drawn with the track. */
@@ -56,66 +56,87 @@ function feederView(f: Feeder, floorY: number, color: number): MachineView {
   };
 }
 
-/** A white-gloved hand on a striped sleeve. Its origin is the wrist; the fingers point along -Y. */
-function glove(): THREE.Group {
-  const g = new THREE.Group(), white = mat(0xffffff, { roughness: 0.7 });
-  const palm = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 12), white); palm.scale.set(1, 1.1, 0.6); palm.position.y = -0.2;
+/**
+ * A big white cartoon glove. Its origin is the wrist; the fingers point along -Y, spread along X,
+ * and `curl(k)` bends them round toward +Z (the palm's side), as a hand closing on a bar that runs along X.
+ */
+function glove(): { group: THREE.Group; curl(k: number): void } {
+  const g = new THREE.Group(), white = mat(0xffffff, { roughness: 0.7 }), fingers: THREE.Group[] = [];
+  const palm = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 12), white); palm.scale.set(1.05, 1.1, 0.6); palm.position.y = -0.2;
   g.add(palm);
   for (let k = 0; k < 4; k++) {
-    const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 0.2, 4, 8), white);
-    finger.position.set(-0.13 + k * 0.087, -0.47 + (k === 0 || k === 3 ? 0.04 : 0), 0); g.add(finger);
+    // Each finger bends at its knuckle.
+    const knuckle = new THREE.Group(); knuckle.position.set(-0.13 + k * 0.087, -0.34 + (k === 0 || k === 3 ? 0.03 : 0), 0);
+    const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 0.2, 4, 8), white); finger.position.y = -0.13;
+    knuckle.add(finger); g.add(knuckle); fingers.push(knuckle);
   }
-  const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.14, 4, 8), white); thumb.position.set(0.22, -0.18, 0); thumb.rotation.z = 0.9; g.add(thumb);
+  const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.14, 4, 8), white); thumb.position.set(0.22, -0.18, 0.04); thumb.rotation.z = 0.9; g.add(thumb);
   const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.06, 8, 18), white); cuff.rotation.x = Math.PI / 2; g.add(cuff);
   g.traverse(o => { if (o instanceof THREE.Mesh) o.castShadow = true; });
-  return g;
+  return { group: g, curl(k) { for (const f of fingers) f.rotation.x = -1.9 * k; } };
 }
 
 function toiletView(t: Toilet, color: number): MachineView {
-  const s = t.spec, group = new THREE.Group();
-  group.position.set(s.c.x, s.c.y, s.c.z); group.rotation.y = -s.yaw;      // local +X is the way the track runs
-  const seat = new THREE.Mesh(new THREE.TorusGeometry(s.rimR - 0.02, 0.1, 10, 36), mat(color));
-  seat.rotation.x = Math.PI / 2; seat.position.y = 0.32; seat.castShadow = true;
-  const water = new THREE.Mesh(new THREE.CircleGeometry(s.rimR - 0.12, 32), mat(0x4db8ff, { transparent: true, opacity: 0.55, roughness: 0.1, depthWrite: false }));
+  const s = t.spec, group = new THREE.Group(), white = mat(0xfdfdfd, { roughness: 0.25 }), chrome = mat(0xdfe3ea, { metalness: 0.3, roughness: 0.3 });     // no reflections to pick up, so not too metallic or it goes dark
+  group.position.set(s.c.x, s.c.y, s.c.z); group.rotation.y = -s.yaw;      // local +X is the way the track runs; the tank is at +X
+  // A white seat on the rim, flat and a little wider than the bowl, and a lid on the tank.
+  const seat = new THREE.Mesh(new THREE.TorusGeometry(s.rimR - 0.02, 0.15, 12, 48), white);
+  seat.rotation.x = Math.PI / 2; seat.scale.z = 0.35; seat.position.y = 0.34; seat.castShadow = true;
+  const lid = new THREE.Mesh(new THREE.BoxGeometry(TANK.deep + 0.14, 0.12, 2 * TANK.half + 0.14), white);
+  lid.position.set(s.rimR + TANK.deep / 2, TANK.top + 0.06, 0); lid.castShadow = true;
+  const water = new THREE.Mesh(new THREE.CircleGeometry(s.rimR - 0.12, 32), mat(0x4db8ff, { transparent: true, opacity: 0.5, roughness: 0.1, depthWrite: false }));
   water.rotation.x = -Math.PI / 2;
   const swirl = new THREE.Mesh(new THREE.RingGeometry(0.25, s.rimR - 0.3, 24, 1, 0, 4.2), mat(0xffffff, { transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }));
   swirl.rotation.x = -Math.PI / 2;
-  // The handle on the front of the tank, and where its tip is when it is up.
-  const HX = s.rimR - 0.08, HY = 1.9, HZ = -0.75;
-  const pivot = new THREE.Group(); pivot.position.set(HX, HY, HZ);
-  const handle = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.12, 0.6), mat(0xc9ccd6, { metalness: 0.6, roughness: 0.3 }));
-  handle.position.z = 0.25; pivot.add(handle);
-  // The hand lives in the tank. It comes up through a hatch in the lid, reaches over the front, and pushes the handle down.
-  const TOP = 2.3, HOLE = new THREE.Vector3(s.rimR + 0.3, TOP, HZ + 0.45);
-  const hatch = new THREE.Mesh(new THREE.CircleGeometry(0.3, 20), mat(INK)); hatch.rotation.x = -Math.PI / 2; hatch.position.copy(HOLE).y += 0.012;
-  const hand = glove(), sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 1, 12), mat(color)); sleeve.castShadow = true;
-  hand.visible = sleeve.visible = false;
-  const wrist = new THREE.Vector3(), root = HOLE.clone().setY(TOP - 0.5);
-  const above = new THREE.Vector3(HOLE.x, TOP + 0.95, HOLE.z), over = new THREE.Vector3(HX - 0.2, HY + 0.75, HZ + 0.4), grip = new THREE.Vector3(HX - 0.1, HY + 0.52, HZ + 0.45);
+  // The flush lever, on the front of the tank near its corner. It points in along the face (+Z) and swings down.
+  // It stands out from the tank on a short stem, so the hand can get its fingers round it.
+  const LX = s.rimR - 0.3, LY = TANK.top - 0.4, LZ = -TANK.half + 0.2, LEN = 0.75;
+  const pivot = new THREE.Group(); pivot.position.set(LX, LY, LZ);
+  const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.05, 20), chrome); plate.rotation.z = Math.PI / 2; plate.position.set(s.rimR - 0.02, LY, LZ);
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.3, 10), chrome); stem.rotation.z = Math.PI / 2; stem.position.set(s.rimR - 0.16, LY, LZ);
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, LEN), chrome); arm.position.set(0, 0, LEN / 2); arm.castShadow = true;
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.1, 14, 10), chrome); knob.position.set(0, 0, LEN);
+  pivot.add(arm, knob);
+  // The hand lives in the tank. It comes up through a hatch in the lid, reaches over the front, takes hold of the lever, pulls it down, lets go, and goes back.
+  const TOP = TANK.top + 0.12, HOLE = new THREE.Vector3(s.rimR + TANK.deep / 2, TOP, LZ + 0.3), HAND = 1.4;
+  const hatch = new THREE.Mesh(new THREE.CircleGeometry(0.36, 24), mat(INK)); hatch.rotation.x = -Math.PI / 2; hatch.position.copy(HOLE).y += 0.012;
+  const hand = glove(); hand.group.scale.setScalar(HAND);
+  const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 1, 14), mat(color)); sleeve.castShadow = true;
+  hand.group.visible = sleeve.visible = false;
   const ease = (u: number) => { const k = Math.min(1, Math.max(0, u)); return k * k * (3 - 2 * k); };
-  group.add(seat, water, swirl, pivot, hatch, sleeve, hand);
+  const tip = new THREE.Vector3(), wrist = new THREE.Vector3(), root = HOLE.clone().setY(TOP - 0.8), above = new THREE.Vector3(HOLE.x - 0.3, TOP + 1.3, HOLE.z);
+  // The hand hangs just in front of the lever near its end, fingers down past it; closing them hooks them under it, toward the tank.
+  const onKnob = (out: THREE.Vector3, angle: number) => { tip.set(0, -(LEN - 0.12) * Math.sin(angle), (LEN - 0.12) * Math.cos(angle)).add(pivot.position); return out.copy(tip).add(new THREE.Vector3(-0.13 * HAND, 0.4 * HAND, 0)); };
+  group.add(seat, lid, water, swirl, plate, stem, pivot, hatch, sleeve, hand.group);
+  let lever = 0;
   return {
     group,
     update(clock) {
-      const going = t.flushing > 0, u = t.reach, P = Toilet.PULL;
-      // Water sits near the rim, and drops away down the funnel while it flushes.
-      const level = going ? -0.85 : -0.22;
-      water.position.y += (level - water.position.y) * 0.12; swirl.position.y = water.position.y + 0.01;
-      const k = 1 - Math.min(1, Math.max(0, (-0.22 - water.position.y) / 0.7)) * 0.55;
+      const u = t.reach, swirling = t.swirling > 0, draining = t.flushing > 0;
+      // Water sits near the rim; it spins while it swirls, and drops away down the drain.
+      const level = draining ? -0.75 : -0.22;
+      water.position.y += (level - water.position.y) * 0.06; swirl.position.y = water.position.y + 0.01;
+      const k = 1 - Math.min(1, Math.max(0, (-0.22 - water.position.y) / 0.6)) * 0.55;
       water.scale.setScalar(k); swirl.scale.setScalar(k);
-      swirl.rotation.z = going ? clock * 9 : clock * 0.4;
-      // Up out of the tank, over to the handle, push, and back the way it came.
-      const push = u > 0 ? ease((u - (P - 0.08)) / 0.08) * (1 - ease((u - P - 0.1) / 0.1)) : 0;
-      pivot.rotation.x += ((going || push > 0.5 ? 0.9 : 0) - pivot.rotation.x) * 0.3;
-      hand.visible = sleeve.visible = u > 0;
+      swirl.rotation.z = swirling || draining ? clock * 4 : clock * 0.3;
+      // The hand's visit, by how far through it is: up and over, down onto the knob, close, pull, hold, let go, back.
+      const grip = ease((u - 0.38) / 0.08) * (1 - ease((u - 0.68) / 0.06));
+      const pull = u > 0 ? ease((u - 0.47) / 0.08) * (1 - ease((u - 0.7) / 0.08)) : 0;
+      lever += (pull * 0.75 - lever) * (pull > 0 ? 1 : 0.25);          // held down by the hand; springs back when let go
+      pivot.rotation.x = lever;
+      hand.group.visible = sleeve.visible = u > 0;
       if (u > 0) {
-        const out = u < P ? u / P : (1 - u) / (1 - P);                           // 0 in the tank .. 1 at the handle
-        const a = ease(out / 0.45), b = ease((out - 0.45) / 0.4);
-        wrist.lerpVectors(root, above, a).lerp(over, b).lerp(grip, ease((out - 0.85) / 0.15));
-        wrist.y -= 0.22 * push;
-        hand.position.copy(wrist);
-        hand.rotation.set(0, 0, 0.5 * b * (1 - push));                           // tips forward over the edge, then flat onto the handle
-        const from = HOLE.clone().setY(TOP - 0.3), len = from.distanceTo(wrist);
+        const near = onKnob(new THREE.Vector3(), lever), hover = near.clone().add(new THREE.Vector3(0, 0.45, 0));
+        if (u < 0.38) {
+          const a = ease(u / 0.2), b = ease((u - 0.2) / 0.18);
+          wrist.lerpVectors(root, above, a).lerp(hover, b);
+          if (u > 0.3) wrist.lerp(near, ease((u - 0.3) / 0.08));
+        } else if (u < 0.74) wrist.copy(near);
+        else { const back = ease((u - 0.74) / 0.26); wrist.copy(near).lerp(hover, ease(back * 3)).lerp(above, ease(back * 2 - 0.5)).lerp(root, ease(back * 2 - 1)); }
+        hand.group.position.copy(wrist);
+        hand.group.rotation.set(0, Math.PI / 2, 0);              // fingers spread along the lever, closing round it
+        hand.curl(grip);
+        const from = HOLE.clone().setY(TOP - 0.4), len = from.distanceTo(wrist);
         sleeve.position.copy(from).add(wrist).multiplyScalar(0.5);
         sleeve.scale.set(1, Math.max(0.05, len), 1);
         sleeve.quaternion.setFromUnitVectors(UP, wrist.clone().sub(from).normalize());
@@ -124,26 +145,64 @@ function toiletView(t: Toilet, color: number): MachineView {
   };
 }
 
+/**
+ * The kit, in the order a marble plays it. Each pad is the drum's top; what hangs below it is for looks.
+ * shell: how deep the drum is; wrap: its finish ('paint' takes the piece's color).
+ */
+const KIT: ({ kind: 'drum'; shell: number; wrap: 'wood' | 'chrome' | 'paint' | 'pearl' } | { kind: 'hihat' | 'crash' })[] = [
+  { kind: 'drum', shell: 0.75, wrap: 'wood' },      // floor tom
+  { kind: 'drum', shell: 0.3, wrap: 'chrome' },     // snare
+  { kind: 'drum', shell: 0.5, wrap: 'paint' },      // high tom
+  { kind: 'drum', shell: 0.45, wrap: 'pearl' },     // mid tom
+  { kind: 'hihat' },
+  { kind: 'crash' },
+];
+
 function drumsView(d: Drums, color: number): MachineView {
   const s = d.spec, group = new THREE.Group(), heads: THREE.Object3D[] = [];
-  const steel = mat(0xc9ccd6, { metalness: 0.6, roughness: 0.3 }), last = s.pads.length - 1;
+  const steel = mat(0xdfe3ea, { metalness: 0.3, roughness: 0.3 }), brass = mat(0xe8c14a, { metalness: 0.45, roughness: 0.3 });
+  const finish = { wood: mat(0xa0582c, { roughness: 0.45 }), chrome: mat(0xe9edf3, { metalness: 0.35, roughness: 0.15 }), paint: mat(color, { roughness: 0.25 }), pearl: mat(0xf7f2e6, { roughness: 0.2 }) };
   s.pads.forEach((p, i) => {
+    const kit = KIT[i] ?? { kind: 'drum', shell: 0.5, wrap: 'paint' };
     const stand = new THREE.Group(); stand.position.set(p.x, p.y, p.z); stand.rotation.y = -s.yaw;
     const part = new THREE.Group(); part.rotation.z = -p.tilt;                 // the first drum leans forward
-    if (i < last) {
-      const shell = new THREE.Mesh(new THREE.CylinderGeometry(p.r, p.r * 0.94, 0.5, 28), mat(i % 2 ? PAINTS[(i * 3) % PAINTS.length] : color));
-      shell.position.y = -0.27; shell.castShadow = true;
-      const head = new THREE.Mesh(new THREE.CylinderGeometry(p.r * 0.97, p.r * 0.97, 0.04, 28), mat(0xfff6e0, { roughness: 0.8 }));
+    let bottom = 0.5;
+    if (kit.kind === 'drum') {
+      const shell = new THREE.Mesh(new THREE.CylinderGeometry(p.r, p.r, kit.shell, 32), finish[kit.wrap]);
+      shell.position.y = -0.03 - kit.shell / 2; shell.castShadow = true;
+      const head = new THREE.Mesh(new THREE.CylinderGeometry(p.r * 0.97, p.r * 0.97, 0.04, 32), mat(0xfff6e0, { roughness: 0.8 }));
       head.position.y = -0.02;
-      const hoop = new THREE.Mesh(new THREE.TorusGeometry(p.r, 0.04, 8, 28), steel); hoop.rotation.x = Math.PI / 2; hoop.position.y = -0.02;
-      part.add(shell, head, hoop);
+      part.add(shell, head);
+      for (const y of [-0.02, -0.04 - kit.shell]) { const hoop = new THREE.Mesh(new THREE.TorusGeometry(p.r + 0.01, 0.035, 8, 32), steel); hoop.rotation.x = Math.PI / 2; hoop.position.y = y; part.add(hoop); }
+      // Tuning lugs round the shell.
+      const lugs = Math.round(p.r * 12);
+      for (let k = 0; k < lugs; k++) {
+        const a = (k / lugs) * Math.PI * 2, lug = new THREE.Mesh(new THREE.BoxGeometry(0.05, Math.min(0.2, kit.shell * 0.5), 0.07), steel);
+        lug.position.set(Math.cos(a) * (p.r + 0.025), -0.03 - kit.shell / 2, Math.sin(a) * (p.r + 0.025)); lug.rotation.y = -a; part.add(lug);
+      }
+      bottom = kit.shell + 0.05;
+    } else if (kit.kind === 'hihat') {
+      // Two cymbals face to face on a rod; the marble lands on the top one.
+      const top = new THREE.Mesh(new THREE.CylinderGeometry(p.r, p.r * 0.25, 0.05, 32), brass); top.position.y = -0.025; top.castShadow = true;
+      const low = new THREE.Mesh(new THREE.CylinderGeometry(p.r * 0.25, p.r, 0.05, 32), brass); low.position.y = -0.16;
+      const nut = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.1, 10), mat(INK)); nut.position.y = 0.02;
+      part.add(top, low, nut);
+      bottom = 0.2;
     } else {
-      const cymbal = new THREE.Mesh(new THREE.CylinderGeometry(p.r, p.r * 0.2, 0.05, 28), mat(0xe8c14a, { metalness: 0.75, roughness: 0.3 }));
+      const cymbal = new THREE.Mesh(new THREE.CylinderGeometry(p.r, p.r * 0.2, 0.05, 32), brass);
       cymbal.position.y = -0.025; cymbal.castShadow = true;
-      part.add(cymbal);
+      const bell = new THREE.Mesh(new THREE.SphereGeometry(p.r * 0.22, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), brass); bell.position.y = -0.01;
+      part.add(cymbal, bell);
+      bottom = 0.05;
     }
     stand.add(part); group.add(stand); heads.push(part);
-    group.add(strut(new THREE.Vector3(p.x, 0, p.z), new THREE.Vector3(p.x, p.y - (i < last ? 0.5 : 0.05), p.z), i < last ? 0.07 : 0.05, steel));
+    // A stand down to the ground: tripod legs for the hi-hat and crash, a single post for the drums.
+    const foot = new THREE.Vector3(p.x, 0, p.z), under = new THREE.Vector3(p.x, p.y - bottom, p.z);
+    group.add(strut(foot, under, kit.kind === 'drum' ? 0.07 : 0.04, steel));
+    if (kit.kind !== 'drum') for (let k = 0; k < 3; k++) {
+      const a = (k / 3) * Math.PI * 2 + 0.4, out = new THREE.Vector3(p.x + Math.cos(a) * 0.45, 0, p.z + Math.sin(a) * 0.45);
+      group.add(strut(out, new THREE.Vector3(p.x, Math.min(0.9, p.y * 0.3), p.z), 0.03, steel));
+    }
   });
   const feed = feederView(d.feed, s.floorY, color);
   group.add(feed.group);
@@ -152,9 +211,10 @@ function drumsView(d: Drums, color: number): MachineView {
     update(clock) {
       feed.update(clock);
       heads.forEach((part, i) => {
-        const since = clock - d.hitAt[i], ring = Math.exp(-since * (i === last ? 3 : 10));
-        if (i === last) { part.rotation.z = 0.3 * ring * Math.sin(since * 26); part.rotation.x = 0.2 * ring * Math.cos(since * 21); }
-        else part.scale.y = 1 - 0.22 * ring * Math.cos(since * 30);
+        const kind = (KIT[i] ?? { kind: 'drum' }).kind, since = clock - d.hitAt[i];
+        if (kind === 'crash') { const ring = Math.exp(-since * 3); part.rotation.z = -s.pads[i].tilt + 0.3 * ring * Math.sin(since * 26); part.rotation.x = 0.2 * ring * Math.cos(since * 21); }
+        else if (kind === 'hihat') { const ring = Math.exp(-since * 14); part.position.y = -0.06 * ring; part.rotation.x = 0.08 * ring * Math.sin(since * 40); }
+        else { const ring = Math.exp(-since * 10); part.scale.y = 1 - 0.22 * ring * Math.cos(since * 30); }
       });
     },
   };
@@ -186,8 +246,14 @@ function wheelView(w: Wheel, color: number): MachineView {
   // Buckets hang level, and tip over sideways at the top. They are the same boxes the marbles ride in.
   const buckets: THREE.Group[] = [], qy = new THREE.Quaternion().setFromAxisAngle(UP, -s.yaw), tipQ = new THREE.Quaternion();
   for (let k = 0; k < s.seats; k++) {
-    const b = new THREE.Group(), m = mat(PAINTS[k % PAINTS.length]), wy = B.wall / 2 - B.floor;
-    const add = (hx: number, hy: number, hz: number, x: number, y: number, z: number) => { const part = new THREE.Mesh(new THREE.BoxGeometry(2 * hx, 2 * hy, 2 * hz), m); part.position.set(x, y, z); part.castShadow = true; b.add(part); };
+    // See-through, like the track, so a marble riding inside shows. A solid outline keeps the shape readable.
+    const b = new THREE.Group(), tint = PAINTS[k % PAINTS.length], wy = B.wall / 2 - B.floor;
+    const m = mat(tint, { transparent: true, opacity: 0.38, roughness: 0.15, depthWrite: false, side: THREE.DoubleSide });
+    const edge = new THREE.LineBasicMaterial({ color: new THREE.Color(tint).multiplyScalar(0.7) });
+    const add = (hx: number, hy: number, hz: number, x: number, y: number, z: number) => {
+      const box = new THREE.BoxGeometry(2 * hx, 2 * hy, 2 * hz), part = new THREE.Mesh(box, m), line = new THREE.LineSegments(new THREE.EdgesGeometry(box), edge);
+      part.position.set(x, y, z); line.position.set(x, y, z); part.renderOrder = 2; b.add(part, line);
+    };
     add(B.halfLen + 0.05, 0.03, B.halfWide + 0.05, 0, -B.floor - 0.03, 0);
     add(0.03, B.wall / 2, B.halfWide + 0.05, B.halfLen + 0.03, wy, 0);
     add(0.03, B.wall / 2, B.halfWide + 0.05, -B.halfLen - 0.03, wy, 0);

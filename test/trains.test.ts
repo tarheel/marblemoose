@@ -4,7 +4,7 @@ import { Sim, STEP } from '../src/core/sim';
 import { Trains, TRAIN } from '../src/core/machines';
 import { Loop, layTracks } from '../src/core/rails';
 import { PIECES } from '../src/core/pieces';
-import { rapier } from './helpers';
+import { rapier, play, clean, CLEAN } from './helpers';
 import { WORLDS, G0 } from '../src/core/constants';
 
 const rail = PIECES.filter(p => p.role === 'rail').map(p => p.id);
@@ -60,7 +60,7 @@ test('every curve trains take is gentle: no radius under 1.4 anywhere on a loop'
 
 test('trains go round, stop at both stations, and never come close to the one in front', async () => {
   const R = await rapier();
-  const lines = [['start', 'station', 'rail', 'station-end'], ['start', 'station', 'rail-l', 'rail-long', 'rail-r', 'rail-long', 'rail-long', 'station-end']];
+  const lines = [['start', 'station', 'rail', 'station-end'], ['start', 'station', ...Array(8).fill('rail-long'), 'station-end']];
   const counts: number[] = [];
   for (const ids of lines) for (const w of Object.values(WORLDS)) {
     const run = new Run(ids, 20), sim = new Sim(R);
@@ -88,9 +88,29 @@ test('trains go round, stop at both stations, and never come close to the one in
     }
     const label = `${ids.length} pieces on ${w.label}`;
     expect(seen, label).toEqual([seen[0] ? 1 : 0, 1]);   // it starts stopped at the first station; it may just get back there as the period ends
-    for (const d of dwell) expect(d, label).toBeCloseTo(TRAIN.dwell, 1);
+    dwell.forEach((d, i) => expect(d, label).toBeCloseTo(TRAIN.dwell[i], 1));
     expect(travelled, label).toBeCloseTo(tr.loop.length, 0);
     expect(closest, label).toBeGreaterThan(TRAIN.clear - 0.1);
   }
-  expect(counts[1], 'a longer line gets more trains').toBeGreaterThan(counts[0]);
+  expect(counts[0], 'a short line gets one pair').toBe(2);
+  expect(counts[1], 'a very long line gets more').toBeGreaterThan(2);
+});
+
+test('marbles queue for the gate, ride the train, are tipped out at the far station, and carry on home', async () => {
+  // One line straight after the start (so the queue backs up into it), one after an air lift with curves.
+  for (const ids of [['start', 'station', 'rail', 'station-end', 'straight', 'finish'], ['start', 'straight', 'lift', 'station', 'rail-l', 'rail-long', 'station-end', 'curve-r', 'finish']]) {
+    for (const w of Object.values(WORLDS)) {
+      const out = await play(ids, w.g, 10, 16);
+      expect(clean(out), `${ids.length} pieces on ${w.label}: ${JSON.stringify(out)}`).toEqual(CLEAN(10));
+    }
+  }
+}, 900_000);
+
+test('a car tips over its outside edge at the far station, and is back down before it leaves', () => {
+  expect(Trains.tipAt(0)).toBe(0);
+  const P = TRAIN.tip;
+  expect(Trains.tipAt(P.from + P.up + P.hold / 2)).toBeCloseTo(P.angle, 6);
+  expect(Trains.tipAt(P.from + P.up + P.hold + P.down)).toBe(0);
+  expect(P.from + P.up + P.hold + P.down).toBeLessThan(TRAIN.dwell[1]);
+  expect(P.angle, 'past upright, so its side slopes down and marbles roll off it').toBeGreaterThan(Math.PI / 2);
 });

@@ -70,8 +70,12 @@ export class Sound {
   private nextTime = 0;        // when it is due, on the audio clock
   private pace = 1;
 
+  /**
+   * Call from every kind of touch, click and key press. Safari only lets sound start from some of
+   * them (touchend and click, not pointerdown), and can pause it again ("interrupted"), so each one tries.
+   */
   unlock() {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {}); return; }
+    if (this.ctx) { if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {}); return; }
     try {
       const Ctx: typeof AudioContext = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       const ctx = new Ctx();
@@ -86,6 +90,9 @@ export class Sound {
       this.rollGain = ctx.createGain(); this.rollGain.gain.value = 0;
       src.connect(this.rollTone).connect(this.rollGain).connect(this.master);
       src.start();
+      // Older iPads only wake the sound once something has actually played inside the touch.
+      const blip = ctx.createBufferSource(); blip.buffer = ctx.createBuffer(1, 1, ctx.sampleRate); blip.connect(ctx.destination); blip.start(0);
+      if (ctx.state !== 'running') ctx.resume().catch(() => {});
     } catch { this.ctx = null; }
   }
 
@@ -128,28 +135,36 @@ export class Sound {
     this.tone('sine', 1900 + Math.random() * 500, 1500, 0.12 * s, 0.03);
   }
 
-  /** The drum kit, in the order a marble plays it: floor tom, snare, three toms going up, cymbal. `strength` 0..1 is how hard the hit was. */
+  /** The drum kit, in the order a marble plays it: floor tom, snare, high tom, mid tom, hi-hat, crash. `strength` 0..1 is how hard the hit was. */
   drum(which: number, strength = 1) {
     const s = 0.35 + 0.65 * Math.max(0, Math.min(1, strength));
-    if (which === 0) { this.tone('sine', 150, 62, 0.9 * s, 0.32); this.burst('lowpass', 500, 0.3 * s, 0.06); }
-    else if (which === 1) { this.burst('highpass', 1400, 0.55 * s, 0.17); this.tone('triangle', 230, 170, 0.4 * s, 0.1); }
-    else if (which < 5) { const f = 150 + 45 * which; this.tone('sine', f, f / 2, 0.8 * s, 0.24); this.burst('lowpass', 900, 0.25 * s, 0.05); }
-    else { this.burst('highpass', 6500, 0.4 * s, 0.9); this.burst('bandpass', 9000, 0.25 * s, 0.5, 3); this.tone('square', 5200, 5100, 0.03 * s, 0.4); }
+    switch (which) {
+      case 0: this.tone('sine', 120, 55, 0.95 * s, 0.45); this.tone('triangle', 240, 110, 0.2 * s, 0.12); this.burst('lowpass', 400, 0.3 * s, 0.07); break;     // floor tom: deep and long
+      case 1: this.burst('highpass', 1800, 0.6 * s, 0.2); this.burst('bandpass', 4500, 0.3 * s, 0.12, 1.5); this.tone('triangle', 260, 190, 0.45 * s, 0.08); break;   // snare: crack and rattle
+      case 2: this.tone('sine', 280, 170, 0.8 * s, 0.2); this.tone('triangle', 560, 300, 0.12 * s, 0.06); this.burst('lowpass', 1200, 0.22 * s, 0.04); break;      // high tom
+      case 3: this.tone('sine', 200, 115, 0.85 * s, 0.28); this.tone('triangle', 400, 220, 0.12 * s, 0.07); this.burst('lowpass', 1000, 0.24 * s, 0.05); break;     // mid tom
+      case 4: this.burst('highpass', 8000, 0.5 * s, 0.06); this.burst('bandpass', 11000, 0.3 * s, 0.04, 2); this.tone('square', 6100, 6000, 0.03 * s, 0.04); break;   // hi-hat, closed: a short chick
+      default: this.burst('highpass', 6500, 0.4 * s, 1.1); this.burst('bandpass', 9000, 0.25 * s, 0.6, 3); this.tone('square', 5200, 5100, 0.03 * s, 0.5);              // crash
+    }
   }
 
   plop() { this.tone('sine', 520, 170, 0.35, 0.11); }
 
-  flush() {
+  /** The flush: water rushing round the bowl, then a gurgle as the drain opens (Toilet.SWIRL and DRAIN, on Earth). */
+  flush(slow = 1) {
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
-    const t = ctx.currentTime, src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
-    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.2;
-    f.frequency.setValueAtTime(1100, t); f.frequency.exponentialRampToValueAtTime(180, t + 1.7);
+    const t = ctx.currentTime, swirl = 2.4 * slow, all = (2.4 + 1.8) * slow, src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.1;
+    f.frequency.setValueAtTime(1300, t); f.frequency.linearRampToValueAtTime(800, t + swirl); f.frequency.exponentialRampToValueAtTime(170, t + all);
+    // A slow wobble in the rush, like water going round.
+    const wob = ctx.createOscillator(), depth = ctx.createGain(); wob.frequency.value = 2.2; depth.gain.value = 250; wob.connect(depth).connect(f.frequency);
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.7, t + 0.25); g.gain.exponentialRampToValueAtTime(0.001, t + 1.9);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.6, t + 0.35); g.gain.setValueAtTime(0.6, t + swirl); g.gain.exponentialRampToValueAtTime(0.001, t + all + 0.2);
     src.connect(f).connect(g).connect(this.master);
-    src.start(t); src.stop(t + 2);
-    this.tone('sine', 95, 55, 0.35, 0.9, 0.9);                 // the gurgle at the end
-    this.tone('sine', 130, 70, 0.25, 0.5, 1.4);
+    src.start(t); src.stop(t + all + 0.3); wob.start(t); wob.stop(t + all + 0.3);
+    this.tone('sine', 95, 55, 0.35, 0.9, swirl + 0.1);          // the gurgle as the drain opens
+    this.tone('sine', 130, 70, 0.25, 0.6, swirl + 0.8);
+    this.tone('sine', 85, 50, 0.3, 0.7, all - 0.5);
   }
 
   /** A marble dropping into a bucket. */
@@ -160,7 +175,7 @@ export class Sound {
 
   /**
    * Call every frame. While `on`, the fairground tune plays; when it stops being wanted the tune
-   * fades out and, a little later, stops, so the next ride starts it from the top.
+   * fades out and, a little later, stops. The next ride picks the tune up where it stopped.
    * `pace` speeds it up or slows it down (the wheel turns faster on heavier worlds).
    */
   music(on: boolean, dt: number, pace = 1) {
@@ -168,7 +183,7 @@ export class Sound {
     if (!this.musicGain) { this.musicGain = ctx.createGain(); this.musicGain.gain.value = 0; this.musicGain.connect(this.master); }
     this.quietFor = on ? 0 : this.quietFor + dt;
     this.pace = Math.max(0.75, Math.min(1.3, pace));
-    if (on && !this.musicOn) { this.musicOn = true; this.nextStep = 0; this.nextTime = ctx.currentTime + 0.08; }
+    if (on && !this.musicOn) { this.musicOn = true; this.nextTime = ctx.currentTime + 0.08; }
     if (!on && this.musicOn && this.quietFor > 2.5) this.musicOn = false;
     this.musicGain.gain.setTargetAtTime(on ? 0.5 : 0, ctx.currentTime, on ? 0.15 : 0.5);
     if (!this.musicOn) return;

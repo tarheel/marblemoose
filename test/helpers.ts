@@ -17,12 +17,13 @@ export async function play(ids: string[], g: number, marbles = 6, startHeight = 
   sim.setGravity(g);
   sim.setTrack(run.swept, run.extras, run.finish, run.machines);
   // Feeders let marbles through one at a time, so each one adds to the time a run needs.
-  const metered = run.machines.filter(m => m.kind !== 'toilet').length;
+  // Trains carry five marbles a trip and come round every half minute or more, so count them as several feeders.
+  const metered = run.machines.reduce((n, m) => n + (m.kind === 'toilet' ? 0 : m.kind === 'train' ? 3 : 1), 0);
   const scale = Math.sqrt(G0 / g), gap = 0.5 * scale, limit = (30 + run.swept.n * 0.2 * 1.2 + metered * (25 + marbles * 4)) * scale;
   let t = 0, spawned = 0, maxSpeed = 0, bad = false, strays = 0;
   const seen = new Set<object>(), events: Record<string, number> = {};
   while (t < limit && sim.home < marbles) {
-    if (spawned < marbles && t >= spawned * gap) { sim.spawn(); spawned++; }
+    if (spawned < marbles && t >= spawned * gap && sim.spawn()) spawned++;          // waits while the top of the track is occupied
     sim.step(); t += STEP;
     for (const e of sim.events) { const k = e.type + (e.type === 'drum' ? e.which : ''); events[k] = (events[k] ?? 0) + 1; }
     sim.events.length = 0;
@@ -53,7 +54,7 @@ export async function pace(ids: string[], g: number, marbles: number) {
   const feed = (sim.machines.find(m => 'feed' in m) as unknown as { feed: { open: boolean } }).feed;
   let spawned = 0, t = 0, was = false;
   while (t < (40 + marbles * 8) * scale && sim.home < marbles) {
-    if (spawned < marbles && t >= spawned * 0.5 * scale) { sim.spawn(); spawned++; }
+    if (spawned < marbles && t >= spawned * 0.5 * scale && sim.spawn()) spawned++;
     sim.step(); t += STEP; sim.events.length = 0;
     if (feed.open && !was) drops.push(t / scale);
     was = feed.open;

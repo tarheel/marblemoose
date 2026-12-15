@@ -106,11 +106,15 @@ export class Sim {
     });
   }
 
-  /** Drops a marble into the top of the track with a small push. */
+  /** Drops a marble into the top of the track with a small push. Not while another is still sitting where it would go (a queue can reach back that far); try again later. */
   spawn(): Marble | null {
     const sw = this.swept, RAPIER = this.RAPIER;
     if (!sw || sw.n < 4) return null;
     const c = 6, d = R - MR - 0.01, v = SPAWN_SPEED * this.scale;
+    for (const o of this.marbles) {
+      const p = o.body.translation();
+      if (Math.hypot(p.x - sw.P[c], p.y - sw.P[c + 1], p.z - sw.P[c + 2]) < 4 * MR) return null;
+    }
     const desc = RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(sw.P[c] - sw.N[c] * d, sw.P[c + 1] - sw.N[c + 1] * d, sw.P[c + 2] - sw.N[c + 2] * d)
       .setLinvel(sw.T[c] * v, sw.T[c + 1] * v, sw.T[c + 2] * v)

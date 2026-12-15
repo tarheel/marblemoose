@@ -53,19 +53,22 @@ A track piece is a centerline drawn with a small turtle (`src/core/pieces.ts`). 
 
 The drum pads sit where the engine actually lands a marble. `test/drums.test.ts` checks that and fails if the engine or the tuning moves; `VITE_CALIBRATE=1 npx vitest run test/drums.test.ts` prints fresh numbers for `DRUM_PADS`.
 
-## Railways (being built)
+## Railways
 
 A **Station** starts a railway line. The strip then holds only rail pieces (Rail, Long rail, Left, Right, Station) until the far station ends the line, and then the ordinary pieces again. The player builds the middle of the line; the game lays two tracks along it and a turnaround loop in each station, and steam trains go round: out on one track, back on the other, stopping at each station.
 
-Trains run to one timetable, each a fixed time behind the one in front, so they never bunch up. The number of trains is automatic: as many pairs as fit with at least 2 units between one train and the next. Engines and cars are solid moving bodies.
+- **Loading.** Marbles queue single file in a clear tube against a gate at the end of the first station's track. While a car stands under it the gate lifts and they roll off one by one into a straight chute and down into the car, at most five a car. (A heap in a funnel jams; a single file in a straight chute cannot.)
+- **Unloading.** At the far station the car tips over its outside edge on a hinge, like a dump car, into a long tray that leads into the track again.
+- **Trains** run one timetable, each a fixed time behind the one in front, so they never bunch. One pair of trains per 60 units of loop (a short line gets two), never so many that one comes within 2 units of the one in front.
+- Engines and cars are solid moving bodies; marbles ride by friction alone. Railways are drawn the traditional way (ballast, ties, steel rails, concrete piers, a station house and platform at each end) and do not take the player's paint.
 
 | Rule | Tag |
 |---|---|
 | Only rail pieces on an unfinished line, and the far station needs at least one rail piece before it | (hidden), too short |
-| A line needs room for both tracks, a train on each, and the turnaround loops | no room |
+| A line needs room for both tracks, a train on each, the turnaround loops and the station buildings | no room |
 | Rails need about 0.65 under them | too low |
 
-Not done yet: marbles do not ride the trains (the first station's track ends in the air), no hills, no train sounds. Until marbles ride, the Station piece only appears with `?trains` on the address.
+Not done yet: hills, train sounds.
 
 ## Layout
 
@@ -76,7 +79,7 @@ Not done yet: marbles do not ride the trains (the first station's track ends in 
 | `src/view.ts` | three.js scene: ground, see-through track, marbles, camera. |
 | `src/machines3d.ts` | The moving and decorative parts of mechanisms. |
 | `src/core/rails.ts` | Railway lines: sizes, the two tracks and turnaround loops laid along the middle of a line, and the closed loop trains run on. |
-| `src/rails3d.ts` | Drawing railways (decks, ties, rails, piers) and trains. |
+| `src/rails3d.ts` | Drawing railways (ballast, ties, rails, piers, stations) and trains. |
 | `src/audio.ts` | Sound, synthesized with Web Audio. No sound files. The Ferris wheel's tune is an original waltz, written as note strings in the format the white-elephant game uses (`pitch/length`, lengths in sixteenths, `r` rests, `+` chords). |
 | `src/main.ts` | Controls, piece strip, frame loop. |
 | `src/save.ts` | Local saves. Versioned format (`v: 2`), a run is a list of piece ids. |

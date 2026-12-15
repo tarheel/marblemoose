@@ -1,7 +1,8 @@
 import { Turtle, RawPt } from './turtle';
 import { STD_SLOPE, R, MR, WALL, LIFT_RISE, FLOW_RISE, FLOW_SETTLE, FLOW_NONE } from './constants';
 import { sweep } from './sweep';
-import { RAIL, halfWidth } from './rails';
+import { RAIL, HOPPER, STATION, halfWidth } from './rails';
+export { HOPPER };
 
 /** A solid shape. `hidden` shapes are felt but not drawn (the view draws something nicer in their place). `bounce` makes a springy, slippery surface. */
 export interface MeshData { verts: number[]; idx: number[]; color: number; hidden?: boolean; bounce?: boolean }
@@ -9,6 +10,8 @@ export interface Vec { x: number; y: number; z: number }
 
 /** A funnel-shaped bowl whose drain is closed by a plug. `c` is on the bowl's axis at rim height. */
 interface Bowl { c: Vec; rimR: number; plugY: number; plugR: number }
+/** A railway's loading gate at the end of the track (`gate`, the track heading `yaw` there), the funnel under it (middle of its rim `c`), and the track samples marbles queue on. */
+export interface Loader { gate: Vec; yaw: number; c: Vec; rimR: number; queue: [number, number] }
 
 /**
  * A feeder at the end of a stretch of track (see FEED). `wait` is where the middle of a marble
@@ -25,8 +28,11 @@ export type MachineSpec =
   | ({ kind: 'toilet'; out: number } & Bowl)
   | ({ kind: 'drums'; pads: (Vec & { r: number; tilt: number })[]; out: number } & Feed)
   | ({ kind: 'wheel'; c: Vec; radius: number; seats: number; out: number } & Feed)
-  /** Trains going round a finished railway line. `loop` is its track (world coordinates), `stops` where on it the two apexes are. Made by the run, not by one piece. */
-  | { kind: 'train'; loop: number[]; stops: number[]; out: number };
+  /**
+   * Trains going round a finished railway line. `loop` is its track (world coordinates), `stops` where on it
+   * the two apexes are, `hopper` the first station's hopper. Made by the run, not by one piece.
+   */
+  | { kind: 'train'; loop: number[]; stops: number[]; loader: Loader; out: number };
 
 export interface Blob { x: number; y: number; z: number; r: number }
 export interface FinishZone { x: number; y: number; z: number; r: number; rim: number }
@@ -50,6 +56,8 @@ export interface PieceDef {
 }
 
 export interface PieceGeom {
+  /** For the first station: its loading gate and funnel, in the piece's own coordinates (queue filled in by the run). */
+  loader?: Omit<Loader, 'queue'>;
   def: PieceDef;
   samples: RawPt[];
   exit: { x: number; y: number; z: number; yaw: number };
@@ -153,7 +161,8 @@ function tray(x0: number, x1: number, zc: number, halfW: number, y0: number, y1:
   return { verts, idx, color };
 }
 
-/* The toilet's bowl, whose drain is closed by a plug. */
+/* The toilet's bowl, whose drain is closed by a plug, and the tank behind it (sizes from the bowl's rim). */
+export const TANK = { deep: 1.0, half: 1.0, top: 1.9 };
 const BOWL_R = 1.3, BOWL_DEEP = 0.9, THROAT = 0.5, TOILET_DROP = R + WALL + 0.05 + BOWL_DEEP + THROAT + 0.1;
 
 /*
@@ -296,7 +305,7 @@ export const PIECES: PieceDef[] = [
   { id: 'station', name: 'Station', role: 'station', icon: 'top',
     glyph: '<path class="line" d="M8 22h40M12 22v22M44 22v22M6 44h44M14 22l14-12 14 12"/><circle class="dot" cx="28" cy="34" r="4"/>',
     draw: t => {
-      t.run(1.0);                                                         // the marble track in, which will end over a hopper
+      t.run(HOPPER.run - HOPPER.tube); t.tube = true; t.run(HOPPER.tube); t.tube = false;   // the marble track in, where marbles queue for the gate at its end
       t.rail = true; t.jump(RAIL.hopper + RAIL.turn - t.x, -RAIL.dropA - t.y);   // the middle of the line starts at the middle of the turnaround loop
       t.run(RAIL.spread, 0, 0);
     } },
@@ -354,6 +363,26 @@ export function pieceGeom(id: string): PieceGeom {
     const w = def.role === 'station' ? halfWidth(along, Infinity, false) : def.id === 'station-end' ? halfWidth(left, Infinity, false) : RAIL.apart;
     geom.blobs.push({ x: s.x, y: s.y + RAIL.lift, z: s.z, r: w + 0.7 });
   });
+  if (def.role === 'station') {
+    // The chute just beyond the end of the track, over the loop's apex: open at the back where the track comes in, a backstop opposite.
+    const E = samples[samples.findIndex(s => s.brk) - 1], H = HOPPER, cx = E.x + H.ahead, rim = E.y - (R + WALL) - H.below, out = rim - H.long;
+    geom.extras.push(revolve([[H.r, rim + H.stop], [H.r, rim], [H.r, out]], cx, 0, 0xfdfdfd, (a, row) => row === 0 && Math.abs(a - Math.PI) < 1.1));
+    geom.loader = { gate: { x: E.x, y: E.y, z: 0 }, yaw: 0, c: { x: cx, y: rim, z: 0 }, rimR: H.r + 0.1 };
+    geom.blobs.push({ x: cx, y: rim - 0.4, z: 0, r: 0.8 });
+  }
+  if (def.id === 'station-end') {
+    // The tray beyond the loop's apex. A car tips over its outside edge into it; it leads into the track again.
+    const X = samples[samples.findIndex(s => s.brk)], C = rails[rails.length - 1], apex = C.x + RAIL.turn;
+    // Its back wall stays below the lowest the tipping car's edge goes, so nothing is ever caught between them.
+    geom.extras.push(tray(apex + 0.6, X.x, 0, 0.75, C.y - 0.8, X.y - R, 0xfdfdfd));
+    geom.blobs.push({ x: (apex + X.x) / 2 + 0.3, y: C.y - 0.8, z: 0, r: 1.1 });
+  }
+  if (def.role === 'station' || def.id === 'station-end') {
+    // Room for the platform and the station house, on the left of the loop.
+    const c = def.role === 'station' ? rails[0] : rails[rails.length - 1], flip = def.role === 'station' ? 1 : -1, P = STATION.platform, H = STATION.house;
+    for (const u of [P.u0 + 0.6, (P.u0 + P.u1) / 2, P.u1 - 0.6]) geom.blobs.push({ x: c.x + flip * u, y: c.y + 0.6, z: c.z + (P.v0 + P.v1) / 2, r: 0.7 });
+    for (const u of [H.u0 + 0.7, H.u1 - 0.7]) geom.blobs.push({ x: c.x + flip * u, y: c.y + 0.9, z: c.z + (H.v0 + H.v1) / 2, r: 1.1 });
+  }
   if (rails.length && def.role !== 'rail' || def.id === 'station-end') {
     // The far half of the turnaround loop, round the apex.
     const c = def.id === 'station-end' ? rails[rails.length - 1] : rails[0], dir = def.id === 'station-end' ? 1 : -1;
@@ -372,13 +401,13 @@ export function pieceGeom(id: string): PieceGeom {
   if (def.machine) {
     const out = samples.findIndex(s => s.brk), E = samples[out - 1], X = samples[out];
     if (def.machine === 'toilet') {
-      const cx = E.x + BOWL_R, rim = E.y - (R + WALL) - 0.05, plugY = rim - BOWL_DEEP - THROAT;
+      const cx = E.x + BOWL_R, rim = E.y - (R + WALL) - 0.05, plugY = rim - BOWL_DEEP - 0.04;     // at the bottom of the bowl, where the swirl can reach a marble
       // Rim wall with a gap where the track pours in, the funnel, and the throat the plug closes.
       geom.extras.push(revolve([[BOWL_R, rim + 0.3], [BOWL_R, rim], [0.5, rim - BOWL_DEEP], [0.5, plugY - 0.12]], cx, 0, 0xfdfdfd,
         (a, row) => row === 0 && Math.abs(a - Math.PI) < 0.5));
-      geom.extras.push(box(cx + BOWL_R, cx + BOWL_R + 0.6, rim - 0.3, rim + 2.3, -1.15, 1.15, 0xfdfdfd));   // the tank, which also stops fast marbles
+      geom.extras.push(box(cx + BOWL_R, cx + BOWL_R + TANK.deep, rim - 0.3, rim + TANK.top, -TANK.half, TANK.half, 0xfdfdfd));   // the tank, which also stops fast marbles
       geom.machine = { kind: 'toilet', c: { x: cx, y: rim, z: 0 }, rimR: BOWL_R, plugY, plugR: 0.52, out };
-      geom.blobs.push({ x: cx, y: rim - 0.5, z: 0, r: 1.5 }, { x: cx + BOWL_R + 0.3, y: rim + 1.0, z: 0, r: 1.4 }, { x: cx, y: rim + 0.9, z: 0, r: 1.2 }, { x: cx + BOWL_R + 0.3, y: rim + 2.8, z: 0, r: 1.0 });
+      geom.blobs.push({ x: cx, y: rim - 0.5, z: 0, r: 1.5 }, { x: cx + BOWL_R + 0.5, y: rim + 0.8, z: 0, r: 1.4 }, { x: cx, y: rim + 0.9, z: 0, r: 1.2 }, { x: cx + BOWL_R + 0.5, y: rim + 2.6, z: 0, r: 1.1 });
     } else if (def.machine === 'drums') {
       const floorY = E.y - FEED.floor, wait = { x: E.x + FEED.ahead, y: floorY + FEED.rest, z: 0 }, wall = { ...wait, x: wait.x + 0.25 };
       geom.extras.push(...feederShell(E, 1, 0, floorY));

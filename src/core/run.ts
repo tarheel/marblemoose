@@ -207,7 +207,9 @@ export class Run {
     for (const line of this.lines) {
       if (line.to < 0) continue;
       const { tracks, stops } = layTracks(line);
-      out.push({ kind: 'train', loop: tracks[0].pts, stops, out: -1, piece: line.from, yaw: 0 });
+      const st = this.placements[line.from], l = st.geom.loader!;
+      const loader = { gate: place(l.gate, st.at), yaw: st.at.yaw + l.yaw, c: place(l.c, st.at), rimR: l.rimR, queue: [Math.max(0, st.to - 80), st.to] as [number, number] };
+      out.push({ kind: 'train', loop: tracks[0].pts, stops, loader, out: -1, piece: line.from, yaw: 0 });
     }
     return out;
   }

@@ -5,7 +5,7 @@ import type { PlacedMachine } from './run';
 import type { Vec } from './pieces';
 import { BUCKET, FEED } from './pieces';
 import { MR, G0 } from './constants';
-import { Loop } from './rails';
+import { Loop, HOPPER } from './rails';
 
 /** Something a mechanism did that the game may want to make a noise or a picture for. */
 export interface MachineEvent { type: 'plop' | 'flush' | 'drum' | 'feed' | 'load'; piece: number; which?: number; strength?: number }
@@ -197,26 +197,63 @@ class Plug {
   set(open: boolean) { this.open = open; this.solid.setEnabled(!open); }
 }
 
-/** Marbles pour into the bowl and sit on a plug. A hand comes out of the tank, pulls the handle, and they go down the drain. */
+/**
+ * Marbles pour into the bowl and sit on a plug. A hand comes out of the tank and pulls the
+ * handle. The water swirls first, with the drain still shut, pushing marbles round the bowl;
+ * then the drain opens and they spiral down it. The water's push is a force on each marble, like
+ * drag from moving water: nothing is moved by hand.
+ */
 export class Toilet implements Machine {
   readonly kind = 'toilet';
   readonly piece: number;
   /** 0 when idle. Otherwise how far through its visit the hand is, 0..1: it pulls the handle at PULL. */
   reach = 0;
-  flushing = 0;                // seconds of flush left; 0 when the plug is shut
-  static readonly PULL = 0.62;
-  private static readonly VISIT = 1.5;      // seconds for the hand to come out, pull, and go back in
+  /** Seconds of swirling left before the drain opens. */
+  swirling = 0;
+  flushing = 0;                // seconds of open drain left; 0 when the plug is shut
+  static readonly PULL = 0.55;
+  static readonly VISIT = 3.2;              // seconds for the hand to come out, take hold of the handle, pull, and go back in
+  static readonly SWIRL = 2.4;              // seconds the water swirls before the drain opens (on Earth)
+  static readonly DRAIN = 1.8;              // seconds the drain stays open (on Earth), still swirling
+  /** How fast the water goes round, in units a second on Earth. */
+  static readonly WATER = 3.3;
   private plug: Plug;
   private settled = 0;
   private inside = new Set<Marble>();
 
   constructor(readonly spec: Extract<PlacedMachine, { kind: 'toilet' }>, sim: Sim) { this.piece = spec.piece; this.plug = new Plug(spec, sim); }
 
+  /**
+   * The water pulls each marble in the bowl toward its own speed: round and round, a little outward
+   * while the drain is shut; once it opens, slowing down and flowing in toward the drain.
+   */
+  private stir(sim: Sim, inBowl: Marble[], dt: number) {
+    const s = this.spec, rate = Math.sqrt(sim.g / G0), pull = Math.min(1, 6 * dt * rate);
+    for (const m of inBowl) {
+      const p = m.body.translation(), v = m.body.linvel();
+      if (p.y > s.c.y - 0.25) continue;            // the water only pushes what is under its surface, so nothing is carried up to the rim
+      let dx = p.x - s.c.x, dz = p.z - s.c.z, d = Math.hypot(dx, dz);
+      if (d < 1e-3) { dx = 1; dz = 0; d = 1; }
+      dx /= d; dz /= d;
+      const tx = -dz, tz = dx, vt = v.x * tx + v.z * tz, vr = v.x * dx + v.z * dz;
+      const draining = this.swirling > 0 ? 0 : 1 - this.flushing * rate / Toilet.DRAIN;     // 0 as the drain opens .. 1 when it shuts
+      const want = Toilet.WATER * rate * Math.min(1, 0.4 + d) * (1 - 0.8 * Math.min(1, draining * 2.5));
+      const wantOut = this.swirling > 0 ? 0.6 * rate : -1.4 * rate;
+      const kt = (want - vt) * pull, kr = (wantOut - vr) * pull * 0.5;
+      m.body.setLinvel({ x: v.x + tx * kt + dx * kr, y: v.y, z: v.z + tz * kt + dz * kr }, true);
+    }
+  }
+
   step(sim: Sim, dt: number) {
-    const { inBowl, resting, inDrain } = this.plug.look(sim);
+    const { inBowl, resting, inDrain } = this.plug.look(sim), slow = Math.sqrt(G0 / sim.g);
     for (const m of inBowl) { if (!this.inside.has(m)) sim.emit({ type: 'plop', piece: this.piece }); if (!this.plug.open) m.held = true; }
     this.inside = new Set(inBowl);
-    if (this.flushing > 0) {
+    if (this.swirling > 0) {
+      this.stir(sim, inBowl, dt);
+      this.swirling -= dt;
+      if (this.swirling <= 0) { this.swirling = 0; this.flushing = Toilet.DRAIN * slow; this.plug.set(true); for (const m of inBowl) m.body.wakeUp(); }
+    } else if (this.flushing > 0) {
+      this.stir(sim, inBowl, dt);
       this.flushing -= dt;
       if (this.flushing <= 0) { if (inDrain) this.flushing = 0.05; else { this.flushing = 0; this.plug.set(false); } }   // never shut the plug on a marble
     }
@@ -224,16 +261,15 @@ export class Toilet implements Machine {
       const before = this.reach;
       this.reach = Math.min(1, this.reach + dt / Toilet.VISIT);
       if (before < Toilet.PULL && this.reach >= Toilet.PULL) {
-        this.flushing = 0.9 * Math.sqrt(G0 / sim.g);
-        this.plug.set(true);
+        this.swirling = Toilet.SWIRL * slow;
         for (const m of inBowl) m.body.wakeUp();
         sim.emit({ type: 'flush', piece: this.piece });
       }
       if (this.reach >= 1) this.reach = 0;
-    } else if (!this.flushing) {
+    } else if (!this.flushing && !this.swirling) {
       // One marble sitting still on the plug is enough to bring the hand out.
       this.settled = resting ? this.settled + dt : 0;
-      if (this.settled > 0.3 * Math.sqrt(G0 / sim.g)) { this.settled = 0; this.reach = 0.001; }
+      if (this.settled > 0.3 * slow) { this.settled = 0; this.reach = 0.001; }
     }
   }
 }
@@ -298,12 +334,13 @@ export class Wheel implements Machine {
   angle = 0;                                   // seat 0's place on the rim; the wheel turns so its top moves forward
   /** How far each bucket is tipped, in radians. For drawing. */
   tip: number[];
-  /** True while marbles are waiting for, or riding in, the buckets. */
+  /** True while a marble is riding in a bucket, and for a little while after the last one gets out. */
   busy = false;
   static readonly SPEED = 0.42;                // radians a second on Earth; scaled with gravity so the timing holds on every world
   feed: Feeder;
   private buckets: RAPIER_NS.RigidBody[] = [];
-  private quiet = 0;
+  /** Seconds since a marble last rode. Starts long ago, so a newly built wheel is not busy. */
+  private quiet = Infinity;
 
   constructor(readonly spec: Extract<PlacedMachine, { kind: 'wheel' }>, sim: Sim) {
     const R = sim.RAPIER, s = spec, B = BUCKET;
@@ -325,7 +362,7 @@ export class Wheel implements Machine {
     this.place(true);
   }
 
-  adopt(old: Machine) { if (old instanceof Wheel) { this.angle = old.angle; this.place(true); this.feed.adopt(old.feed); } }
+  adopt(old: Machine) { if (old instanceof Wheel) { this.angle = old.angle; this.quiet = old.quiet; this.busy = old.busy; this.place(true); this.feed.adopt(old.feed); } }
   dispose(sim: Sim) { for (const b of this.buckets) sim.world.removeRigidBody(b); this.buckets = []; this.feed.dispose(sim); }
 
   /** Where seat `k` is on the rim, and its angle round from "straight ahead" (so the top is at a quarter turn). */
@@ -359,12 +396,15 @@ export class Wheel implements Machine {
     this.angle = (((this.angle - speed * dt) % TAU) + TAU) % TAU;
     this.place(false);
 
-    let riders = 0, queued = 0;
+    let riders = 0;
+    const seats = Array.from({ length: s.seats }, (_, k) => this.seat(k));
     for (const m of sim.marbles) {
       const p = m.body.translation();
-      if (m.at >= 0 && m.at < s.out && sim.pieceOf(m.at) === s.piece) { m.held = true; queued++; }
+      if (m.at >= 0 && m.at < s.out && sim.pieceOf(m.at) === s.piece) m.held = true;
       const along = (p.x - s.c.x) * Math.cos(s.yaw) + (p.z - s.c.z) * Math.sin(s.yaw), across = -(p.x - s.c.x) * Math.sin(s.yaw) + (p.z - s.c.z) * Math.cos(s.yaw);
-      if (Math.abs(Math.hypot(along, p.y - s.c.y) - s.radius) < 0.9 && Math.abs(across) < 0.6) { riders++; m.held = true; }
+      if (Math.abs(Math.hypot(along, p.y - s.c.y) - s.radius) < 0.9 && Math.abs(across) < 0.6) m.held = true;
+      // Riding: in a bucket, not waiting in the feeder below the wheel.
+      if (seats.some(q => Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) < 0.75)) riders++;
     }
     // The floor gives way when a bucket will be underneath by the time the marble has fallen into it.
     const fall = Math.sqrt((2 * (0.4 + BUCKET.floor + 0.02)) / sim.g), lead = speed * fall;
@@ -372,8 +412,8 @@ export class Wheel implements Machine {
     let coming = false;
     for (let k = 0; k < s.seats; k++) if (Math.abs(this.seat(k).phi - (1.5 * Math.PI + lead)) < speed * dt * 0.75 + 1e-4) coming = true;
     if (m && coming) { this.feed.drop(m); sim.emit({ type: 'load', piece: this.piece }); }
-    this.quiet = riders + queued > 0 ? 0 : this.quiet + dt;
-    this.busy = this.quiet < 1.5 * slow;
+    this.quiet = riders > 0 ? 0 : this.quiet + dt;
+    this.busy = this.quiet < 2 * slow;
   }
 }
 
@@ -381,18 +421,34 @@ export class Wheel implements Machine {
 export const TRAIN = {
   speed: 2,          // units a second between stations
   ramp: 2.5,         // seconds to get up to speed, and to slow down again: the push is gentle and has no jolt
-  dwell: 1.2,        // seconds stopped at each station
+  /** Seconds stopped at each station: long enough at the first for the hopper to empty, at the far one for the car to tip and come back. */
+  dwell: [2.2, 3.4],
   clear: 2,          // the closest one train comes to the back of the one in front
-  engine: 1.3, car: 1.1, gap: 0.2,          // lengths, and the space between engine and car
+  pairPer: 60,       // one pair of trains for each this much loop
+  engine: 1.3, car: 1.4, gap: 0.2,          // lengths, and the space between engine and car
   wheelbase: 0.3,                           // the ends of each vehicle sit this far in from its ends, on the track
   /** The car's inside: half its length, half its width, its wall height, and its floor above the rails. */
-  hold: { halfLen: 0.45, halfWide: 0.38, wall: 0.45, floor: 0.32 },
+  hold: { halfLen: 0.6, halfWide: 0.42, wall: 0.5, floor: 0.32 },
+  load: 5,           // the gate lets at most this many marbles into one car: about what fits below its rim
+  /** At the far station: when the car starts to tip and is back down (seconds into the stop), and how far it goes. */
+  tip: { from: 0.3, up: 1.0, hold: 1.0, down: 0.8, angle: 2.0 },
+  /** At the first station: when the loading gate opens and shuts (seconds into the stop). */
+  gate: { open: 0.2, shut: 1.6 },
 };
 
-/** Where a vehicle is: its middle, which way it heads (yaw, as track pieces use it) and how far its nose is tipped up. */
-export interface VehiclePose { x: number; y: number; z: number; yaw: number; pitch: number }
+/** Where a vehicle is: its middle, which way it heads (yaw, as track pieces use it), how far its nose is tipped up, and its whole turn as a quaternion. */
+export interface VehiclePose { x: number; y: number; z: number; yaw: number; pitch: number; q: { x: number; y: number; z: number; w: number } }
 
 type TrainSpec = Extract<PlacedMachine, { kind: 'train' }>;
+type Q = { x: number; y: number; z: number; w: number };
+const qmul = (a: Q, b: Q): Q => ({
+  w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z, x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+  y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x, z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+});
+const qrot = (q: Q, v: Vec): Vec => {
+  const p = qmul(qmul(q, { w: 0, ...v }), { w: q.w, x: -q.x, y: -q.y, z: -q.z });
+  return { x: p.x, y: p.y, z: p.z };
+};
 
 /**
  * Trains going round a finished railway line. Every train runs the same timetable, a fixed
@@ -400,7 +456,10 @@ type TrainSpec = Extract<PlacedMachine, { kind: 'train' }>;
  * So trains never bunch up. One that is running closes on one that is stopped, by about the
  * distance it covers while the other waits, and drops back again when it makes its own stop.
  *
- * Engines and cars are solid moving bodies. In this first stage nothing loads them.
+ * At the first station marbles queue in the track against a gate, over the loop's apex. It opens
+ * only while a car is stopped right under it, and they roll off one by one into a funnel and the car. At the far station the car tips over its outside edge, on a
+ * hinge along the bottom like a real dump car, and pours its marbles into a tray. Engines and
+ * cars are solid moving bodies; marbles ride in the cars by friction alone.
  */
 export class Trains implements Machine {
   readonly kind = 'train';
@@ -411,8 +470,15 @@ export class Trains implements Machine {
   tau = 0;
   /** Seconds the timetable takes to come round again. */
   readonly period: number;
+  /** The loading gate is open. For drawing. */
+  gateOpen = false;
   private legs: { at: number; dwell: number; run: number; dist: number }[];
   private bodies: { engine: RAPIER_NS.RigidBody; car: RAPIER_NS.RigidBody }[] = [];
+  private gate: RAPIER_NS.Collider;
+  /** The train being loaded now, and how many marbles have gone through the gate for it. */
+  private loading = -1;
+  private loaded = 0;
+  private through = new Set<Marble>();
 
   constructor(readonly spec: TrainSpec, sim: Sim) {
     const R = sim.RAPIER, T = TRAIN;
@@ -420,19 +486,20 @@ export class Trains implements Machine {
     this.loop = new Loop(spec.loop);
     const L = this.loop.length, sA = this.loop.cum[spec.stops[0]], sB = this.loop.cum[spec.stops[1]];
     const ride = (d: number) => d / T.speed + T.ramp;
-    this.legs = [{ at: sA, dwell: T.dwell, dist: sB - sA, run: ride(sB - sA) }, { at: sB, dwell: T.dwell, dist: L - (sB - sA), run: ride(L - (sB - sA)) }];
+    this.legs = [{ at: sA, dwell: T.dwell[0], dist: sB - sA, run: ride(sB - sA) }, { at: sB, dwell: T.dwell[1], dist: L - (sB - sA), run: ride(L - (sB - sA)) }];
     this.period = this.legs.reduce((t, l) => t + l.dwell + l.run, 0);
-    // As many trains as fit, in pairs. A running train closes on a stopped one by what it covers while
-    // the other slows, waits and speeds up again, so that much gap comes on top of the clearance.
-    const long = T.car + T.gap + T.engine, spacing = T.clear + long + T.speed * (T.dwell + T.ramp);
-    this.count = Math.max(2, 2 * Math.floor((T.speed * this.period) / (2 * spacing)));
+    // A pair of trains per so much loop, and never so many that one comes too close to the one in front:
+    // a running train closes on a stopped one by what it covers while the other slows, waits and speeds up again.
+    const long = T.car + T.gap + T.engine, spacing = T.clear + long + T.speed * (Math.max(...T.dwell) + T.ramp);
+    const fit = Math.floor((T.speed * this.period) / (2 * spacing)), want = Math.floor(L / T.pairPer);
+    this.count = 2 * Math.max(1, Math.min(fit, want));
     const H = T.hold;
     for (let k = 0; k < this.count; k++) {
       const engine = sim.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased());
-      sim.world.createCollider(R.ColliderDesc.cuboid(T.engine / 2, 0.32, 0.36).setTranslation(0, 0.5, 0).setFriction(grip(0.6)).setRestitution(0.1), engine);
+      sim.world.createCollider(R.ColliderDesc.cuboid(T.engine / 2, 0.3, 0.36).setTranslation(0, 0.5, 0).setFriction(grip(0.6)).setRestitution(0.1), engine);
       const car = sim.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased());
       const part = (hx: number, hy: number, hz: number, x: number, y: number, z: number) =>
-        sim.world.createCollider(R.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setFriction(grip(0.7)).setRestitution(0.05), car);
+        sim.world.createCollider(R.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setFriction(grip(0.8)).setRestitution(0.02), car);
       const wy = H.floor + H.wall / 2;
       part(H.halfLen + 0.05, 0.03, H.halfWide + 0.05, 0, H.floor - 0.03, 0);
       part(0.03, H.wall / 2, H.halfWide + 0.05, H.halfLen + 0.03, wy, 0);
@@ -441,44 +508,63 @@ export class Trains implements Machine {
       part(H.halfLen + 0.05, H.wall / 2, 0.03, 0, wy, -H.halfWide - 0.03);
       this.bodies.push({ engine, car });
     }
+    // The gate: a wall across the end of the track, the full height of the tube, so no marble can ride over it on another's back.
+    const l = spec.loader, half = -l.yaw / 2;
+    this.gate = sim.addFixed(R.ColliderDesc.cuboid(0.05, 0.6, 0.6).setTranslation(l.gate.x + Math.cos(l.yaw) * 0.05, l.gate.y, l.gate.z + Math.sin(l.yaw) * 0.05)
+      .setRotation({ w: Math.cos(half), x: 0, y: Math.sin(half), z: 0 }).setFriction(grip(0.3)).setRestitution(0.05));
     this.place(true);
   }
 
   adopt(old: Machine) { if (old instanceof Trains) { this.tau = old.tau; this.place(true); } }
   dispose(sim: Sim) { for (const b of this.bodies) { sim.world.removeRigidBody(b.engine); sim.world.removeRigidBody(b.car); } this.bodies = []; }
 
-  /** How far round the loop the middle of train k's car is, and whether it is stopped. */
-  carAt(k: number): { s: number; stopped: boolean; station: number } {
+  /** How far round the loop the middle of train k's car is; whether it is stopped, at which station, and for how long so far. */
+  carAt(k: number): { s: number; stopped: boolean; station: number; since: number } {
     const T = TRAIN, v = T.speed, ta = T.ramp;
     let t = (((this.tau + (k * this.period) / this.count) % this.period) + this.period) % this.period;
     for (let i = 0; i < this.legs.length; i++) {
       const leg = this.legs[i];
-      if (t < leg.dwell) return { s: leg.at, stopped: true, station: i };
+      if (t < leg.dwell) return { s: leg.at, stopped: true, station: i, since: t };
       t -= leg.dwell;
       if (t < leg.run) {
         // Speed eases up as half a cosine wave, holds, and eases down the same way.
         const ramp = (u: number) => (v / 2) * (u - (ta / Math.PI) * Math.sin((Math.PI * u) / ta));
         const d = t < ta ? ramp(t) : t > leg.run - ta ? leg.dist - ramp(leg.run - t) : (v * ta) / 2 + v * (t - ta);
-        return { s: leg.at + d, stopped: false, station: -1 };
+        return { s: leg.at + d, stopped: false, station: -1, since: 0 };
       }
       t -= leg.run;
     }
-    return { s: this.legs[0].at, stopped: true, station: 0 };
+    return { s: this.legs[0].at, stopped: true, station: 0, since: 0 };
+  }
+
+  /** How far a car stopped at the far station is tipped, `since` seconds into the stop. */
+  static tipAt(since: number): number {
+    const P = TRAIN.tip, ease = (u: number) => { const k = Math.min(1, Math.max(0, u)); return k * k * (3 - 2 * k); };
+    return P.angle * ease((since - P.from) / P.up) * (1 - ease((since - P.from - P.up - P.hold) / P.down));
   }
 
   /** Where a vehicle whose middle is `s` along the loop sits, from the track under its two ends. */
   private pose(s: number, len: number): VehiclePose {
     const half = len / 2 - TRAIN.wheelbase, a = this.loop.at(s + half), b = this.loop.at(s - half);
-    const dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
-    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2, yaw: Math.atan2(dz, dx), pitch: Math.atan2(dy, Math.hypot(dx, dz)) };
+    const dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z, yaw = Math.atan2(dz, dx), pitch = Math.atan2(dy, Math.hypot(dx, dz));
+    // Turn to the heading (about the vertical), then tip the nose up (about the vehicle's own sideways axis).
+    const q = qmul({ w: Math.cos(-yaw / 2), x: 0, y: Math.sin(-yaw / 2), z: 0 }, { w: Math.cos(pitch / 2), x: 0, y: 0, z: Math.sin(pitch / 2) });
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2, yaw, pitch, q };
   }
 
-  /** Engine then car, for each train. */
+  /** Engine then car, for each train. A car at the far station tips toward its right, which there is the outside of the loop. */
   poses(): { engine: VehiclePose; car: VehiclePose }[] {
-    const T = TRAIN, out: { engine: VehiclePose; car: VehiclePose }[] = [];
+    const T = TRAIN, H = T.hold, out: { engine: VehiclePose; car: VehiclePose }[] = [];
     for (let k = 0; k < this.count; k++) {
-      const s = this.carAt(k).s;
-      out.push({ car: this.pose(s, T.car), engine: this.pose(s + T.car / 2 + T.gap + T.engine / 2, T.engine) });
+      const c = this.carAt(k), car = this.pose(c.s, T.car);
+      const tip = c.station === 1 ? Trains.tipAt(c.since) : 0;
+      if (tip > 0) {
+        // Turn about the hinge along the bottom of the outside wall: the hinge stays put, the car swings up and over it.
+        const hinge = { x: 0, y: H.floor - 0.06, z: H.halfWide + 0.06 }, roll = { w: Math.cos(tip / 2), x: Math.sin(tip / 2), y: 0, z: 0 };
+        const moved = qrot(roll, { x: -hinge.x, y: -hinge.y, z: -hinge.z }), off = qrot(car.q, { x: hinge.x + moved.x, y: hinge.y + moved.y, z: hinge.z + moved.z });
+        car.x += off.x; car.y += off.y; car.z += off.z; car.q = qmul(car.q, roll);
+      }
+      out.push({ car, engine: this.pose(c.s + T.car / 2 + T.gap + T.engine / 2, T.engine) });
     }
     return out;
   }
@@ -487,12 +573,11 @@ export class Trains implements Machine {
     const ps = this.poses();
     this.bodies.forEach((b, k) => {
       for (const [body, p] of [[b.engine, ps[k].engine], [b.car, ps[k].car]] as const) {
-        // Turn to the heading (about the vertical), then tip the nose up (about the vehicle's own sideways axis).
-        const hy = -p.yaw / 2, hz = p.pitch / 2, cy = Math.cos(hy), sy = Math.sin(hy), cz = Math.cos(hz), sz = Math.sin(hz);
-        const q = { w: cy * cz, x: sy * sz, y: sy * cz, z: cy * sz };
-        const at = { x: p.x, y: p.y, z: p.z };
-        if (jump) { body.setTranslation(at, true); body.setRotation(q, true); }
-        else { body.setNextKinematicTranslation(at); body.setNextKinematicRotation(q); }
+        const at = { x: p.x, y: p.y, z: p.z }, was = body.rotation();
+        // q and -q are the same turn, but a moving body read as going from one to the other spins a whole turn in one step.
+        if (p.q.w * was.w + p.q.x * was.x + p.q.y * was.y + p.q.z * was.z < 0) p.q = { w: -p.q.w, x: -p.q.x, y: -p.q.y, z: -p.q.z };
+        if (jump) { body.setTranslation(at, true); body.setRotation(p.q, true); }
+        else { body.setNextKinematicTranslation(at); body.setNextKinematicRotation(p.q); }
       }
     });
   }
@@ -500,6 +585,34 @@ export class Trains implements Machine {
   step(sim: Sim, dt: number) {
     this.tau += dt * Math.sqrt(sim.g / G0);
     this.place(false);
+    const l = this.spec.loader, T = TRAIN, ux = Math.cos(l.yaw), uz = Math.sin(l.yaw);
+    // Marbles queueing for the gate, in the funnel, or riding in a car are waiting on purpose.
+    let onGate = false;
+    for (const m of sim.marbles) {
+      const p = m.body.translation();
+      if (m.at >= l.queue[0] && m.at <= l.queue[1]) m.held = true;
+      const along = (p.x - l.gate.x) * ux + (p.z - l.gate.z) * uz, dx = p.x - l.c.x, dz = p.z - l.c.z;
+      if (Math.abs(along - 0.05) < MR + 0.06 && Math.abs(p.y - l.gate.y) < 0.7) onGate = true;          // across the gate's line right now
+      if (dx * dx + dz * dz < l.rimR * l.rimR && p.y < l.c.y + 0.3 && p.y > l.c.y - HOPPER.long - 0.3) { m.held = true; if (this.loading >= 0 && !this.through.has(m)) { this.through.add(m); this.loaded++; } }
+    }
+    for (const b of this.bodies) {
+      const c = b.car.translation(), r = b.car.rotation();
+      for (const m of sim.marbles) {
+        const p = m.body.translation(), local = qrot({ w: r.w, x: -r.x, y: -r.y, z: -r.z }, { x: p.x - c.x, y: p.y - c.y, z: p.z - c.z });
+        if (Math.abs(local.x) < T.hold.halfLen + 0.1 && Math.abs(local.z) < T.hold.halfWide + 0.1 && local.y > T.hold.floor - 0.1 && local.y < T.hold.floor + 0.9) { m.held = true; m.body.wakeUp(); }
+      }
+    }
+    // The gate opens while a car stands under it, until that car has its load. It never shuts on a marble going through.
+    let open = false, stillThere = false;
+    for (let k = 0; k < this.count; k++) {
+      const c = this.carAt(k);
+      if (c.station !== 0) continue;
+      if (this.loading !== k) { this.loading = k; this.loaded = 0; }
+      if (c.since > T.gate.open && c.since < T.gate.shut && this.loaded < T.load) open = true;
+      if (c.since < T.dwell[0] - 0.35) stillThere = true;
+    }
+    if (!open && this.gateOpen && onGate && stillThere) open = true;
+    if (open !== this.gateOpen) { this.gateOpen = open; this.gate.setEnabled(!open); if (open) for (const m of sim.marbles) if (m.at >= l.queue[0]) m.body.wakeUp(); }
   }
 }
 

@@ -14,8 +14,6 @@ import { Sound } from './audio';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const MAX_MARBLES = 60;
 const TAG: Record<string, string> = { low: 'too low', blocked: 'no room', ended: 'done', high: 'too high', slow: 'too slow', rails: '', short: 'too short', unknown: '' };
-/** Railways are still being built. Until marbles can ride the trains, the Station piece only shows with ?trains in the address (or when developing). */
-const TRAINS = import.meta.env.DEV || new URLSearchParams(location.search).has('trains');
 
 /** A small line drawing of a piece, made from its own centerline. */
 function icon(id: string): string {
@@ -39,8 +37,8 @@ async function boot() {
   const view = new View(canvas), sim = new Sim(RAPIER), sound = new Sound();
   if (import.meta.env.DEV) (window as unknown as { marblemoose: unknown }).marblemoose = { view, sim };      // for poking at it while developing; not in the built site
   try { sound.muted = localStorage.getItem('marblemoose.sound') === 'off'; } catch { /* storage is optional */ }
-  // Browsers only allow sound after a touch, so the first touch anywhere switches it on.
-  window.addEventListener('pointerdown', () => sound.unlock(), { capture: true });
+  // Browsers only allow sound after a touch, so touches switch it on (see Sound.unlock for why so many kinds).
+  for (const kind of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) window.addEventListener(kind, () => sound.unlock(), { capture: true, passive: true });
   const saved = loadCurrent();
   let run = new Run(saved?.ids?.length ? saved.ids : DEMO_RUN, undefined, saved?.colors);
   let paint: number | null = null;       // the chosen paint pot; null is the rainbow
@@ -83,7 +81,7 @@ async function boot() {
     const rails = run.onRails;
     for (const [id, b] of cards) {
       const role = PIECES.find(p => p.id === id)!.role;
-      b.hidden = rails !== (role === 'rail') || (role === 'station' && !TRAINS);
+      b.hidden = rails !== (role === 'rail');
       if (b.hidden) continue;
       const v = run.check(id);
       b.classList.toggle('no', !v.ok);
@@ -259,9 +257,9 @@ async function boot() {
     const dt = Math.min(0.05, (now - last) / 1000 || 0); last = now;
     clock += dt; acc += dt;
     while (queue.length && queue[0] <= clock) {
-      queue.shift();
       const m = sim.spawn();
-      if (!m) { total = Math.max(0, total - 1); continue; }
+      if (!m) { if (sim.marbles.length) break; queue.shift(); total = Math.max(0, total - 1); continue; }     // the top is still occupied: wait for room
+      queue.shift();
       const v0 = m.body.linvel();
       looks.set(m, { mesh: view.addMarble(), shrink: 1, vx: v0.x, vy: v0.y, vz: v0.z });
     }
@@ -272,7 +270,7 @@ async function boot() {
     // Sounds for what the mechanisms just did.
     for (const e of sim.events) {
       if (e.type === 'drum') sound.drum(e.which ?? 0, e.strength);
-      else if (e.type === 'flush') sound.flush();
+      else if (e.type === 'flush') sound.flush(Math.sqrt(G0 / sim.g));
       else if (e.type === 'plop') sound.plop();
       else if (e.type === 'feed') sound.tick();
       else sound.ding();
@@ -319,7 +317,7 @@ async function boot() {
       $('score').classList.toggle('win', total > 0 && sim.home >= total);
     }
     sound.roll(Math.min(1, rolling / 3));
-    // The Ferris wheel has its own tune, which plays while marbles are waiting for it or riding it.
+    // The Ferris wheel has its own tune, which plays while marbles ride it and a little after.
     sound.music(sim.machines.some(m => m instanceof Wheel && m.busy), dt, 1 / slow);
     view.render(dt, sim.clock);
     requestAnimationFrame(frame);
