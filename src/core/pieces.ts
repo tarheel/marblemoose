@@ -6,7 +6,7 @@ export { HOPPER };
 
 /** A solid shape. `hidden` shapes are felt but not drawn (the view draws something nicer in their place). `bounce` makes a springy, slippery surface. */
 /** `clear`: drawn as thin glass, whatever the piece's paint. `solid`: drawn opaque in its own color. */
-export interface MeshData { verts: number[]; idx: number[]; color: number; hidden?: boolean; bounce?: boolean; slick?: boolean; clear?: boolean; solid?: boolean }
+export interface MeshData { verts: number[]; idx: number[]; color: number; hidden?: boolean; bounce?: boolean; slick?: boolean; kick?: boolean; clear?: boolean; solid?: boolean }
 export interface Vec { x: number; y: number; z: number }
 
 /** A funnel-shaped bowl whose drain is closed by a plug. `c` is on the bowl's axis at rim height. */
@@ -37,6 +37,8 @@ export type MachineSpec =
    * `gate` is on the track just before its end: a barrier there holds the queue while the frog is busy.
    */
   | { kind: 'frog'; c: Vec; gate: Vec; out: number }
+  /** Pinball bumpers (their bodies are part of the board): they light up and ding when a marble hits one. */
+  | { kind: 'bumpers'; at: Vec[]; r: number; out: number }
   /** A tornado round a rising spiral of tube: no moving parts (the air in the tube does the work), but it knows where it is, for the picture and the sound. */
   | { kind: 'tornado'; c: Vec; high: number; radius: number; out: number }
   /** A gumball machine: marbles wait on a spiral in a glass globe (`globe` is its middle and radius), and a feeder lets one go each time the hand turns the dial. */
@@ -344,14 +346,20 @@ function prism(outline: number[][], y0: (x: number) => number, y1: (x: number) =
   for (let k = 1; k + 1 < n; k++) idx.push(base + 1, base + 2 * k + 1, base + 2 * k + 3, base + 1, base + 2 * k + 3, base + 2 * k + 1);   // the top
 }
 
-/** The Plinko board's fixed parts: the board, its walls and wedges, and the pegs. */
-function plinko(geom: PieceGeom, samples: RawPt[]): number {
-  const P = PLINKO, out = samples.findIndex(s => s.brk), E = samples[out - 1], X = samples[out], L = X.x - E.x;
-  const yB = (x: number) => E.y - R - P.below - Math.max(0, x - E.x - P.start) * P.slope;     // level under the track's end, then sloping
+/** What a covered board needs to know: lengths along it from the end of the track in, its slope (drop per unit), half its width, and how the end narrows into the track. */
+interface BoardDims { back: number; start: number; slope: number; below: number; halfWide: number; narrow: number; wall: number; lid: number }
+
+/**
+ * A covered board the track drops onto: level under the track's end, then sloping, with walls, a clear cover, and
+ * an end that narrows into the track again. Returns the board's height and half-width along it.
+ */
+function board(geom: PieceGeom, samples: RawPt[], P: BoardDims) {
+  const out = samples.findIndex(s => s.brk), E = samples[out - 1], X = samples[out], L = X.x - E.x;
+  const yB = (x: number) => E.y - R - P.below - Math.max(0, x - E.x - P.start) * P.slope;
   const half = (x: number) => { const u = x - E.x, k = (u - (L - P.narrow)) / P.narrow; return u <= L - P.narrow ? P.halfWide : P.halfWide + (R - P.halfWide) * Math.min(1, k); };
   const verts: number[] = [], idx: number[] = [];
   const quad = (a: number[], b: number[], c: number[], d: number[]) => { const n = verts.length / 3; verts.push(...a, ...b, ...c, ...d); idx.push(n, n + 1, n + 2, n, n + 2, n + 3); };
-  const xs = [E.x + P.back, E.x + P.start, E.x + L - P.narrow, E.x + L - P.narrow * 0.66, E.x + L - P.narrow * 0.33, E.x + L + 0.05];
+  const xs = [E.x + P.back, E.x + P.start, ...[0, 0.33, 0.66].map(u => E.x + L - P.narrow * (1 - u)), E.x + L + 0.05];
   for (let i = 0; i + 1 < xs.length; i++) {
     const a = xs[i], b = xs[i + 1];
     quad([a, yB(a), -half(a)], [a, yB(a), half(a)], [b, yB(b), half(b)], [b, yB(b), -half(b)]);
@@ -360,16 +368,30 @@ function plinko(geom: PieceGeom, samples: RawPt[]): number {
   const a = xs[0], top = E.y - R - 0.04;    // the back wall stops just under the track that feeds the board
   quad([a, yB(a), -P.halfWide], [a, yB(a), P.halfWide], [a, top, P.halfWide], [a, top, -P.halfWide]);
   geom.extras.push({ verts, idx, color: 0xfdfdfd });
-  // A clear cover, as on a real board, from just past where the marbles land to the bottom.
-  const cv: number[] = [], ci: number[] = [], c0 = E.x + P.start + 0.45;
-  const lid = (x: number) => yB(x) + P.lid;
-  const cx = [c0, ...xs.slice(1)];
+  // A clear cover, as on a real board, from where the slope starts (just past where the marbles land) to the bottom.
+  const cv: number[] = [], ci: number[] = [], lid = (x: number) => yB(x) + P.lid, cx = xs.slice(1);
   for (let i = 0; i + 1 < cx.length; i++) {
     const p = cx[i], q = cx[i + 1], n = cv.length / 3;
     cv.push(p, lid(p), -half(p), p, lid(p), half(p), q, lid(q), half(q), q, lid(q), -half(q));
     ci.push(n, n + 1, n + 2, n, n + 2, n + 3);
   }
+  // A hood over the landing, from over the track's end (high enough for a marble to come in under it) down to the
+  // cover, so one that bounces back hard can only go back up the track, never out over the board's back.
+  const h0 = a, h1 = cx[0], n = cv.length / 3;
+  const hood = Math.max(...samples.slice(0, out).filter(q => q.x >= a - 0.25).map(q => q.y), E.y) - R + 0.6;    // clear of the track wherever it runs under
+  cv.push(h0, hood, -P.halfWide, h0, hood, P.halfWide, h1, lid(h1), P.halfWide, h1, lid(h1), -P.halfWide);
+  ci.push(n, n + 1, n + 2, n, n + 2, n + 3);
+  // The back wall goes on up to the hood either side of where the track comes in.
+  for (const side of [-1, 1]) { const m = cv.length / 3, z0 = side * (R + 0.08), z1 = side * P.halfWide; cv.push(a, top, z0, a, top, z1, a, hood, z1, a, hood, z0); ci.push(m, m + 1, m + 2, m, m + 2, m + 3); }
+  for (const side of [-1, 1]) { const m = cv.length / 3; cv.push(a, yB(a), side * P.halfWide, h1, yB(h1), side * P.halfWide, h1, lid(h1), side * P.halfWide, a, hood, side * P.halfWide); ci.push(m, m + 1, m + 2, m, m + 2, m + 3); }
   geom.extras.push({ verts: cv, idx: ci, color: 0xcfeaff, clear: true });
+  for (let x = E.x + 1; x < X.x; x += 1.1) geom.blobs.push({ x, y: yB(x) + 0.2, z: 0, r: P.halfWide + 0.2 });
+  return { E, X, L, out, yB, half };
+}
+
+/** The Plinko board's fixed parts: the board, its walls and wedges, and the pegs. */
+function plinko(geom: PieceGeom, samples: RawPt[]): number {
+  const P = PLINKO, { E, X, yB } = board(geom, samples, P);
   // The pegs and wall wedges.
   const pv: number[] = [], pi: number[] = [], down = (x: number) => yB(x) - 0.02, up = (x: number) => yB(x) + P.high;
   for (let r = 0; r < P.rows; r++) {
@@ -382,7 +404,27 @@ function plinko(geom: PieceGeom, samples: RawPt[]): number {
     }
   }
   geom.extras.push({ verts: pv, idx: pi, color: 0xe8c14a, solid: true, slick: true });
-  for (let x = E.x + 1; x < X.x; x += 1.1) geom.blobs.push({ x, y: yB(x) + 0.2, z: 0, r: P.halfWide + 0.2 });
+  return yB(X.x) - 0.1;
+}
+
+/**
+ * Pinball: a covered board with round bumpers that kick marbles off at speed (restitution near 1, no friction),
+ * set out so every gap, bumper to bumper and bumper to wall, is wider than a marble.
+ * `at`: bumpers as [along from where the slope starts, across]. The first is off the middle line, which every marble arrives on, so even a fast one glances off it rather than bouncing straight back up the track.
+ */
+export const PINBALL = { back: -0.3, start: 0.35, len: 4.8, slope: 0.42, below: 0.15, halfWide: 1.6, narrow: 2.6, wall: 0.6, lid: 0.58, r: 0.26, high: 0.4,
+  at: [[1.6, 0.35], [2.6, -0.7], [2.6, 0.7], [3.6, 0], [4.5, -0.75], [4.5, 0.75]] as number[][] };
+const pinballLength = () => PINBALL.start + PINBALL.len + PINBALL.narrow;
+
+function pinball(geom: PieceGeom, samples: RawPt[]): number {
+  const P = PINBALL, { E, X, yB, out } = board(geom, samples, P), v: number[] = [], ix: number[] = [], at: Vec[] = [];
+  for (const [u, z] of P.at) {
+    const x = E.x + P.start + u;
+    prism(Array.from({ length: 14 }, (_, k) => [x + Math.cos((k / 14) * Math.PI * 2) * P.r, z - Math.sin((k / 14) * Math.PI * 2) * P.r]), q => yB(q) - 0.02, q => yB(q) + P.high, v, ix);
+    at.push({ x, y: yB(x), z });
+  }
+  geom.extras.push({ verts: v, idx: ix, color: 0x30343f, solid: true, kick: true });
+  geom.machine = { kind: 'bumpers', at, r: P.r, out };
   return yB(X.x) - 0.1;
 }
 
@@ -579,6 +621,13 @@ export const PIECES: PieceDef[] = [
       const F = FROG;
       t.run(1.6).jump(F.gap + F.long + 2 * F.behind + F.tray, -F.drop - F.under - F.fall, 0, 0.3).run(1.4);
     } },
+  { id: 'pinball', name: 'Pinball', icon: 'top',
+    glyph: '<path class="line" d="M8 6v30l14 14h12l14-14V6"/><circle class="line" cx="28" cy="14" r="5"/><circle class="line" cx="18" cy="26" r="5"/><circle class="line" cx="38" cy="26" r="5"/><path class="line" d="M28 6v3M24 10l-2-2M32 10l2-2"/>',
+    draw: t => {
+      const P = PINBALL, L = pinballLength();
+      t.run(0.3).jump(L, -P.below - (L - P.start) * P.slope - 0.03, 0, 0.3).run(1.4);
+    },
+    build: (geom, samples) => pinball(geom, samples) },
   { id: 'susan', name: 'Lazy Susan', icon: 'top', machine: 'susan',
     glyph: '<circle class="line" cx="28" cy="28" r="20"/><circle class="line" cx="28" cy="28" r="7"/><path class="line" d="M28 8v13M28 35v13M8 28h13M35 28h13"/><circle class="dot" cx="16" cy="16" r="3"/>',
     draw: t => {

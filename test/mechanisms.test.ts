@@ -97,3 +97,11 @@ test('the bullfrog carries mouthfuls round, croaking on every hop, and spits eve
     expect(out.events.croak, 'croaks').toBeGreaterThanOrEqual(6 * out.events.spit - 2);
   }
 }, 900000);
+
+test('pinball bumpers light up and ding when marbles hit them, and every marble gets home', async () => {
+  for (const w of Object.values(WORLDS)) {
+    const out = await play(['start', 'chute', 'pinball', 'finish'], w.g, 6, 16);
+    expect(clean(out), `${w.label}: ${JSON.stringify(out)}`).toEqual(CLEAN(6));
+    expect(out.events.bumper, 'dings').toBeGreaterThanOrEqual(4);
+  }
+}, 600000);

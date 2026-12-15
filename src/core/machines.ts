@@ -10,7 +10,7 @@ import { SUSAN, FROG } from './pieces';
 
 /** Something a mechanism did that the game may want to make a noise or a picture for. */
 /** `chuff` and `whistle` come from train `which`; a chuff's `strength` is how fast it is going (0..1). */
-export interface MachineEvent { type: 'plop' | 'flush' | 'drum' | 'boing' | 'feed' | 'load' | 'chuff' | 'whistle' | 'coin' | 'crank' | 'beep' | 'start' | 'croak' | 'spit'; piece: number; which?: number; strength?: number }
+export interface MachineEvent { type: 'plop' | 'flush' | 'drum' | 'boing' | 'feed' | 'load' | 'chuff' | 'whistle' | 'coin' | 'crank' | 'beep' | 'start' | 'croak' | 'spit' | 'bumper'; piece: number; which?: number; strength?: number }
 
 /**
  * A mechanism only ever moves its own parts: a plug, a trapdoor, a drum, a bucket. Marbles are never
@@ -398,6 +398,37 @@ export class Susan implements Machine {
 }
 
 /**
+ * Pinball bumpers. Their bodies are springy parts of the board; this only notices hits, to light them and ding.
+ * A hit is a marble arriving in touching distance of a bumper it was not touching a moment ago.
+ */
+export class Bumpers implements Machine {
+  readonly kind = 'bumpers';
+  readonly piece: number;
+  /** Seconds each bumper stays lit after a hit. */
+  static readonly GLOW = 0.3;
+  lit: number[];
+  hits = 0;
+  private touching = new Set<string>();
+  constructor(readonly spec: Extract<PlacedMachine, { kind: 'bumpers' }>) { this.piece = spec.piece; this.lit = spec.at.map(() => 0); }
+  adopt(old: Machine) { if (old instanceof Bumpers) { this.lit = old.lit.slice(0, this.lit.length); this.hits = old.hits; } }
+  dispose() {}
+  step(sim: Sim, dt: number) {
+    const s = this.spec, near = s.r + MR + 0.04, now = new Set<string>();
+    for (let k = 0; k < s.at.length; k++) {
+      this.lit[k] = Math.max(0, this.lit[k] - dt);
+      const b = s.at[k];
+      sim.marbles.forEach(m => {
+        const t = m.body.translation();
+        if (Math.abs(t.y - b.y - MR) > 0.35 || Math.hypot(t.x - b.x, t.z - b.z) > near) return;
+        const key = `${k}:${m.body.handle}`; now.add(key);
+        if (!this.touching.has(key)) { this.lit[k] = Bumpers.GLOW; this.hits++; sim.emit({ type: 'bumper', piece: this.piece, which: k }); }
+      });
+    }
+    this.touching = now;
+  }
+}
+
+/**
  * The bullfrog. Its lower jaw is a kinematic box with a lip at the mouth; marbles roll off the track into it.
  * Once some are in, a barrier drops across the track behind them, and the frog hops round in three hops to face
  * the other way, drops its jaw so they spill onto the tray, closes it, and hops back. Then the barrier lifts.
@@ -415,6 +446,7 @@ export class Frog implements Machine {
   static readonly JAW = 1.8;         // radians the jaw drops to spit
   static readonly OPEN = 0.9;        // seconds the jaw takes to drop, and to close
   static readonly HOLD = 1.0;        // seconds it hangs open
+  static readonly SQUAT = 0.3;       // how far it sinks to gulp
   /** 'wait' (mouth open to the track), 'gulp' (barrier down, settling), 'go' / 'back' (hopping), 'spit'. */
   phase: 'wait' | 'gulp' | 'go' | 'spit' | 'back' = 'wait';
   /** How far round it has turned (0 facing the track, pi facing away), how high it is, and how far its jaw is dropped. */
@@ -424,8 +456,10 @@ export class Frog implements Machine {
   private clock = 0;
   private first = -1;
   private hop = 0;
+  private rising = -1;
   private barrier: RAPIER_NS.Collider;
   private body: RAPIER_NS.RigidBody;
+  private throat: RAPIER_NS.RigidBody;
 
   constructor(readonly spec: Extract<PlacedMachine, { kind: 'frog' }>, sim: Sim) {
     const R = sim.RAPIER, F = FROG, g = spec.gate, half = -spec.yaw / 2;
@@ -440,29 +474,32 @@ export class Frog implements Machine {
     part(F.long / 2, 0.04, F.wide + 0.04, -F.long / 2, -0.04, 0);                       // floor
     for (const side of [-1, 1]) part(F.long / 2, F.sides / 2, 0.04, -F.long / 2, F.sides / 2, side * (F.wide + 0.04));
     part(0.04, F.lip / 2, F.wide + 0.08, -F.long - 0.04, F.lip / 2, 0);                  // the lip, at the mouth
-    part(0.04, F.sides / 2 + 0.1, F.wide + 0.08, 0.04, F.sides / 2 + 0.1, 0);            // the throat
+    // The throat is part of the frog, not the jaw: it stays upright when the jaw drops, or it would swing out flat
+    // into a shelf that catches marbles and flicks them away when the jaw closes.
+    this.throat = sim.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased());
+    sim.world.createCollider(R.ColliderDesc.cuboid(0.04, F.sides / 2 + 0.1, F.wide + 0.08).setTranslation(0.04, F.sides / 2 + 0.1, 0).setFriction(grip(0.6)).setRestitution(0.05), this.throat);
     this.place(true);
   }
 
   adopt(old: Machine) {
     if (!(old instanceof Frog)) return;
-    Object.assign(this, { phase: old.phase, turn: old.turn, lift: old.lift, jaw: old.jaw, hopping: old.hopping, clock: old.clock, first: old.first, hop: old.hop });
+    Object.assign(this, { phase: old.phase, turn: old.turn, lift: old.lift, jaw: old.jaw, hopping: old.hopping, clock: old.clock, first: old.first, hop: old.hop, rising: old.rising });
     this.barrier.setEnabled(old.barrier.isEnabled());
     this.place(true);
   }
-  dispose(sim: Sim) { sim.world.removeRigidBody(this.body); }
+  dispose(sim: Sim) { sim.world.removeRigidBody(this.body); sim.world.removeRigidBody(this.throat); }
 
   /** The jaw's hinge and turn in the world. */
-  pose(): { x: number; y: number; z: number; q: Q; yaw: number } {
+  pose(): { x: number; y: number; z: number; q: Q; turn: Q; yaw: number } {
     const s = this.spec, F = FROG, a = -s.yaw + this.turn;
     const qy: Q = { w: Math.cos(a / 2), x: 0, y: Math.sin(a / 2), z: 0 }, qz: Q = { w: Math.cos(this.jaw / 2), x: 0, y: 0, z: Math.sin(this.jaw / 2) };
     const h = qrot(qy, { x: -F.behind, y: 0, z: 0 });
-    return { x: s.c.x + h.x, y: s.c.y + this.lift, z: s.c.z + h.z, q: qmul(qy, qz), yaw: s.yaw - this.turn };
+    return { x: s.c.x + h.x, y: s.c.y + this.lift, z: s.c.z + h.z, q: qmul(qy, qz), turn: qy, yaw: s.yaw - this.turn };
   }
   private place(jump: boolean) {
     const p = this.pose();
-    if (jump) { this.body.setTranslation(p, true); this.body.setRotation(p.q, true); }
-    else { this.body.setNextKinematicTranslation(p); this.body.setNextKinematicRotation(p.q); }
+    if (jump) { this.body.setTranslation(p, true); this.body.setRotation(p.q, true); this.throat.setTranslation(p, true); this.throat.setRotation(p.turn, true); }
+    else { this.body.setNextKinematicTranslation(p); this.body.setNextKinematicRotation(p.q); this.throat.setNextKinematicTranslation(p); this.throat.setNextKinematicRotation(p.turn); }
   }
 
   /** Marbles in its mouth (within the jaw's box, near the floor). */
@@ -471,6 +508,15 @@ export class Frog implements Machine {
     return sim.marbles.filter(m => {
       const t = m.body.translation(), l = qrot(back, { x: t.x - p.x, y: t.y - p.y, z: t.z - p.z });
       return l.x < 0.1 && l.x > -F.long - 0.1 && Math.abs(l.z) < F.wide + 0.1 && l.y > -0.1 && l.y < 0.9;
+    });
+  }
+  /** Marbles past the barrier but not in its mouth (on the track's end, or perched on the mouthful). */
+  private stragglers(sim: Sim, mouth: Marble[]): boolean {
+    const g = this.spec.gate, dx = Math.cos(this.spec.yaw), dz = Math.sin(this.spec.yaw);
+    return sim.marbles.some(m => {
+      if (mouth.includes(m)) return false;
+      const t = m.body.translation(), along = (t.x - g.x) * dx + (t.z - g.z) * dz, across = -(t.x - g.x) * dz + (t.z - g.z) * dx;
+      return along > 0.05 && along < 1.2 && Math.abs(across) < 0.8 && Math.abs(t.y - g.y) < 1.2;
     });
   }
   /** Is anyone where the barrier would come down? */
@@ -501,9 +547,19 @@ export class Frog implements Machine {
           this.barrier.setEnabled(true); this.phase = 'gulp'; this.clock = 0;
         }
         break;
-      case 'gulp':
-        if (this.clock > Frog.SETTLE) { this.phase = 'go'; this.clock = 0; this.hop = 0; }
+      case 'gulp': {
+        // Squat, so a marble propped on the mouthful at the track's end drops in, and rise again only once no one is
+        // left between the barrier and the mouth (or it has waited long enough that someone must be stuck).
+        const t = this.clock, S = Frog.SQUAT;
+        if (this.rising < 0) {
+          this.lift = -S * Math.min(1, t / 0.4);
+          if (t > Frog.SETTLE && (!this.stragglers(sim, mouth) || t > 4)) this.rising = t;
+        } else {
+          const u = Math.min(1, (t - this.rising) / 0.4); this.lift = -S * (1 - u * u * (3 - 2 * u));
+          if (u >= 1) { this.lift = 0; this.rising = -1; this.phase = 'go'; this.clock = 0; this.hop = 0; }
+        }
         break;
+      }
       case 'go':
         hops(1, () => { this.phase = 'spit'; this.clock = 0; });
         break;
@@ -1004,6 +1060,7 @@ export function buildMachine(spec: PlacedMachine, sim: Sim): Machine {
     case 'gumball': return new Gumball(spec, sim);
     case 'tornado': return new Tornado(spec, sim);
     case 'frog': return new Frog(spec, sim);
+    case 'bumpers': return new Bumpers(spec);
     case 'susan': return new Susan(spec, sim);
     case 'gate': return new Gate(spec, sim);
     case 'wheel': return new Wheel(spec, sim);

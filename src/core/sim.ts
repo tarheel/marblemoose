@@ -100,6 +100,8 @@ export class Sim {
       // A drum head: springy, and slippery so a bounce does not turn sideways speed into spin.
       if (e.bounce) d.setRestitution(BOUNCE).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max).setFriction(0).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
       // Pegs: lively and slick, so marbles glance off them instead of leaning on them.
+      // Pinball bumpers: lively, though not as much as a drum, so a fast marble isn't sent flying back out.
+      else if (e.kick) d.setRestitution(0.7).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max).setFriction(0).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
       else if (e.slick) d.setRestitution(0.55).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max).setFriction(0).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
       else d.setFriction(grip(0.7)).setRestitution(0.2);
       this.world.createCollider(d, this.track);

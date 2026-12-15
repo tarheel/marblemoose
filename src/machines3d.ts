@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { Machine, Feeder } from './core/machines';
-import { Toilet, Drums, Wheel, Trains, Gumball, Tornado, Susan, Gate, Frog } from './core/machines';
+import { Toilet, Drums, Wheel, Trains, Gumball, Tornado, Susan, Gate, Frog, Bumpers } from './core/machines';
 import { trainsView } from './rails3d';
-import { BUCKET, FEED, TANK, GUMBALL, SUSAN, FROG } from './core/pieces';
+import { BUCKET, FEED, TANK, GUMBALL, SUSAN, FROG, PINBALL } from './core/pieces';
 import { PAINTS } from './core/constants';
 
 /** The moving and decorative parts of a mechanism. The fixed solid parts marbles touch are drawn with the track. */
@@ -315,6 +315,20 @@ function tornadoView(t: Tornado): MachineView {
   };
 }
 
+/** Pinball bumper caps: a colored rim and a white top that lights up when hit. */
+function bumpersView(b: Bumpers): MachineView {
+  const group = new THREE.Group(), colors = [0xff3b30, 0x1e90ff, 0xffe14d, 0x2fd36b, 0xff7ad9, 0xff9f1a];
+  const tops = b.spec.at.map((p, k) => {
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(b.spec.r + 0.03, b.spec.r + 0.03, 0.1, 24), mat(colors[k % 6], { roughness: 0.3 }));
+    rim.position.set(p.x, p.y + PINBALL.high - 0.02, p.z); group.add(rim);
+    const m = mat(0xffffff, { emissive: colors[k % 6], emissiveIntensity: 0, roughness: 0.2 });
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(b.spec.r * 0.75, b.spec.r * 0.85, 0.08, 24), m);
+    top.position.set(p.x, p.y + PINBALL.high + 0.06, p.z); group.add(top);
+    return m;
+  });
+  return { group, update() { tops.forEach((m, k) => { m.emissiveIntensity = 1.6 * b.lit[k] / Bumpers.GLOW; }); } };
+}
+
 /** The bullfrog: a fat green body on a lily pad, bulging eyes on top, the jaw the marbles ride in, and legs that kick on each hop. */
 function frogView(f: Frog): MachineView {
   const s = f.spec, F = FROG, group = new THREE.Group(), frog = new THREE.Group();
@@ -568,5 +582,6 @@ export function buildMachineView(m: Machine, color: number): MachineView {
   if (m instanceof Susan) return susanView(m, color);
   if (m instanceof Gate) return gateView(m);
   if (m instanceof Frog) return frogView(m);
+  if (m instanceof Bumpers) return bumpersView(m);
   return wheelView(m as Wheel, color);
 }

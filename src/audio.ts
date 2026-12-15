@@ -173,6 +173,12 @@ export class Sound {
     o.start(t); o.stop(t + 0.4); am.start(t); am.stop(t + 0.4);
   }
 
+  /** A pinball bumper: a bright two-note electric ding, pitched by which bumper it was. */
+  bumper(which = 0) {
+    const f = [880, 988, 1175, 1319, 1047, 1568][which % 6];
+    this.tone('square', f, f, 0.08, 0.12); this.tone('sine', f * 1.5, f * 1.5, 0.12, 0.25, 0.05);
+  }
+
   /** The frog spitting: a wet burst of noise and a pop. */
   spit() {
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
