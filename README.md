@@ -80,6 +80,21 @@ A **Station** starts a railway line. The strip then holds only rail pieces (Rail
 
 Not done yet: hills, train sounds.
 
+## Rollercoaster (in progress, behind ?coaster)
+
+The ridden coaster is being built in steps (design and progress in [docs/COASTER.md](docs/COASTER.md)). It is hidden from the strip unless the address has `?coaster`, because marbles cannot ride yet: a marble that reaches a coaster station waits at its shut gate for good. Saved runs with a coaster still load and play.
+
+- A **Coaster station** starts a coaster line. The strip then holds only coaster pieces (Track, Lift hill, Drop, Hill, Left, Right, Loop, End station) until the End station, and then the ordinary pieces again. The line is one track, drawn with real slopes.
+- One train of two cars rides it with nobody aboard yet: it waits in the station, runs out to the end station, stops, tips both cars over a tray, and is hauled back backward at about 14 units a second, then goes again.
+- Its speed comes from height (a forecast with a small rolling loss, a short push out of the station, a chain on each lift hill, trim brakes, and gentle brakes into the end station), worked out once when the line is built. Each car's floor faces apparent gravity, which banks the turns and turns the cars over in the loop.
+- Rails take the piece's paint (red unless painted), on plain white posts. Cars are blue unless the station is painted.
+
+| Rule | Tag |
+|---|---|
+| Only coaster pieces on an unfinished line, and the End station needs at least one piece before it | (hidden), too short |
+| The train must get over every crest with some speed to spare, and be going fast enough over a loop's top (v*v/r at least 1.5 g). A Lift hill may go anywhere and always helps; a Drop gives the speed for a Hill or a Loop | too slow |
+| Room for the train everywhere it goes, the loop included; the rails need about 0.65 under them; nothing above 40 | no room, too low, too high |
+
 ## Layout
 
 | Path | What it holds |
@@ -90,6 +105,8 @@ Not done yet: hills, train sounds.
 | `src/machines3d.ts` | The moving and decorative parts of mechanisms. |
 | `src/core/rails.ts` | Railway lines: sizes, the two tracks and turnaround loops laid along the middle of a line, and the closed loop trains run on. |
 | `src/rails3d.ts` | Drawing railways (ballast, ties, rails, piers, stations) and trains. |
+| `src/core/coaster.ts` | The ridden coaster: sizes and speeds, the station layouts, and the worked-out track (frames, speed forecast, the car's "up", timetable). The machine that runs the train is `Coaster` in `src/core/machines.ts`. |
+| `src/coaster3d.ts` | Drawing the coaster (rails, ties, posts) and its cars. |
 | `src/audio.ts` | Sound, synthesized with Web Audio. No sound files. The Ferris wheel's tune is an original waltz, written as note strings in the format the white-elephant game uses (`pitch/length`, lengths in sixteenths, `r` rests, `+` chords). |
 | `src/main.ts` | Controls, piece strip, frame loop. |
 | `src/save.ts` | Local saves. Versioned format (`v: 2`), a run is a list of piece ids. |

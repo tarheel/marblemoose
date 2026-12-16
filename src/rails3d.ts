@@ -70,6 +70,7 @@ export function buildRails(run: Run, postBlocked: (x: number, z: number, below: 
   const group = new THREE.Group();
   const dummy = new THREE.Object3D(), ties: THREE.Matrix4[] = [], bars: THREE.Matrix4[] = [], piers: THREE.Matrix4[] = [];
   for (const line of run.lines) {
+    if (line.kind !== 'rail') continue;                       // the coaster is drawn in coaster3d.ts
     for (const t of layTracks(line).tracks) {
       const n = t.pts.length / 3, seg = t.closed ? n : n - 1;
       // The ballast: a flat strip with sloping shoulders, under the ties.

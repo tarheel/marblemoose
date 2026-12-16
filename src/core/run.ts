@@ -2,11 +2,12 @@ import { PieceGeom, pieceGeom, pieceDef, MeshData, Blob, FinishZone, MachineSpec
 import { PathData, Swept, sweep } from './sweep';
 import { R, WALL, START_HEIGHT, GROUND_CLEAR, MAX_HEIGHT, PAINTS } from './constants';
 import { Line, layTracks } from './rails';
+import { CoasterTrack, FLAG_CHAIN, FLAG_LOOP, coasterTrack } from './coaster';
 
 export interface Pose { x: number; y: number; z: number; yaw: number }
 /** `from`..`to` are the piece's marble track samples; `railFrom` is where its railway samples start (see Run.lines). */
 export interface Placement { geom: PieceGeom; at: Pose; from: number; to: number; railFrom: number }
-export type Verdict = { ok: true } | { ok: false; why: 'ended' | 'low' | 'high' | 'blocked' | 'slow' | 'rails' | 'short' | 'unknown' };
+export type Verdict = { ok: true } | { ok: false; why: 'ended' | 'low' | 'high' | 'blocked' | 'slow' | 'rails' | 'coaster' | 'short' | 'unknown' };
 
 export const WHY: Record<string, string> = {
   ended: 'The run is finished.',
@@ -15,9 +16,12 @@ export const WHY: Record<string, string> = {
   blocked: 'No room. Try a turn.',
   slow: 'Too slow. Add a chute first.',
   rails: 'Finish the railway with a station.',
+  coaster: 'Finish the coaster with an end station.',
   short: 'Lay some rail first.',
   unknown: 'That piece is missing.',
 };
+/** "Too slow" on a coaster line: the cure is different. */
+export const WHY_COASTER_SLOW = 'Too slow. Add a drop or a lift hill first.';
 
 /** A mechanism placed in the world: its spec in world coordinates, the piece it belongs to, and the way that piece faces. */
 export type PlacedMachine = MachineSpec & { piece: number; yaw: number };
@@ -50,6 +54,8 @@ export class Run {
   /** The middle of every railway line, sampled, and the piece each sample belongs to. */
   private railPts: number[] = [];
   private railPiece: number[] = [];
+  /** FLAG_CHAIN and FLAG_LOOP for each of those samples (coaster lines use them). */
+  private railFlags: number[] = [];
   private sweptCache: Swept | null = null;
   startHeight: number;
 
@@ -73,16 +79,18 @@ export class Run {
     return { x: c.x, y: c.y, z: c.z, r: f.r, rim: last.at.y + f.rim };
   }
 
-  /** A railway line has been started and not yet finished: only rail pieces may go on. */
-  get onRails(): boolean {
+  /** The kind of line started and not yet finished, if any: only that line's pieces may go on. */
+  get onLine(): 'rail' | 'coaster' | null {
     for (let i = this.ids.length - 1; i >= 0; i--) {
-      const role = pieceDef(this.ids[i])?.role;
-      if (this.ids[i] === 'station-end') return false;
-      if (role === 'station') return true;
-      if (role !== 'rail') return false;
+      const def = pieceDef(this.ids[i]);
+      if (def?.ends) return null;
+      if (def?.role === 'station') return def.line ?? 'rail';
+      if (def?.role !== 'rail') return null;
     }
-    return false;
+    return null;
   }
+  /** A line (a railway or the coaster) has been started and not yet finished. */
+  get onRails(): boolean { return this.onLine !== null; }
 
   /** May this piece go on the end? Checks height, room, railways, and whether the run is already finished. */
   check(id: string): Verdict {
@@ -91,9 +99,10 @@ export class Run {
     if (def.role === 'start') return this.ids.length ? { ok: false, why: 'unknown' } : { ok: true };
     if (!this.ids.length) return { ok: false, why: 'unknown' };
     if (this.ended) return { ok: false, why: 'ended' };
-    const rails = this.onRails;
-    if (rails !== (def.role === 'rail')) return { ok: false, why: rails ? 'rails' : 'unknown' };
-    if (id === 'station-end' && pieceDef(this.ids[this.ids.length - 1])?.role === 'station') return { ok: false, why: 'short' };
+    const line = this.onLine;
+    if (line && (def.role !== 'rail' || (def.line ?? 'rail') !== line)) return { ok: false, why: line === 'rail' ? 'rails' : 'coaster' };
+    if (!line && def.role === 'rail') return { ok: false, why: 'unknown' };
+    if (def.ends && pieceDef(this.ids[this.ids.length - 1])?.role === 'station') return { ok: false, why: 'short' };
     const geom = pieceGeom(id), at = this.end;
     if (at.y + geom.lowest < GROUND_CLEAR) return { ok: false, why: 'low' };
     let top = -Infinity;
@@ -101,6 +110,8 @@ export class Run {
     if (top > MAX_HEIGHT) return { ok: false, why: 'high' };
     // Speed: some pieces (loops) only work if marbles arrive fast enough.
     if (geom.minQ > 0) { const sw = this.swept; if (sw.q[sw.n - 1] < geom.minQ) return { ok: false, why: 'slow' }; }
+    // On a coaster line: the train must get over every crest and loop top, with the speed the forecast gives it.
+    if (line === 'coaster' && !this.coasterWith(id).ok) return { ok: false, why: 'slow' };
     // Room: compare against everything already built, except the stretch right behind the joint.
     // Railway takes up room through its blobs, not its samples. Two railway pieces in a row join up, so they may touch.
     const skipFrom = this.pts.length / 3 - 8, mine: Blob[] = [], railish = (r?: string) => r === 'rail' || r === 'station';
@@ -137,7 +148,7 @@ export class Run {
     geom.samples.forEach((s, i) => {
       if (i === 0 && ix > 0) return;                  // shares its first sample with the piece before
       const w = place(s, at);
-      if (s.rail) { this.railPts.push(w.x, w.y, w.z); this.railPiece.push(ix); return; }
+      if (s.rail) { this.railPts.push(w.x, w.y, w.z); this.railPiece.push(ix); this.railFlags.push((s.chain ? FLAG_CHAIN : 0) | (s.roll ? FLAG_LOOP : 0)); return; }
       this.pts.push(w.x, w.y, w.z); this.tube.push(s.tube ? 1 : 0); this.flow.push(s.flow); this.pieceIx.push(ix);
       this.brk.push(s.brk ? 1 : 0); this.roll.push(s.roll ? 1 : 0); this.qset.push(s.q);
     });
@@ -156,24 +167,32 @@ export class Run {
     this.pts.length = last.from * 3;
     for (const a of [this.tube, this.flow, this.pieceIx, this.brk, this.roll, this.qset]) a.length = last.from;
     this.blobs = this.blobs.filter(b => b.piece !== ix);
-    this.railPts.length = last.railFrom * 3; this.railPiece.length = last.railFrom;
+    this.railPts.length = last.railFrom * 3; this.railPiece.length = last.railFrom; this.railFlags.length = last.railFrom;
     this.sweptCache = null;
     return true;
   }
 
-  /** Every railway line, finished or not, with its middle in world coordinates. */
+  /** Every line (railways and coasters), finished or not, with its middle in world coordinates. */
   get lines(): Line[] {
     const out: Line[] = [];
     let cur: Line | null = null;
     this.placements.forEach((p, ix) => {
-      const role = p.geom.def.role;
+      const def = p.geom.def, role = def.role;
       if (role !== 'station' && role !== 'rail') return;
-      if (role === 'station') { cur = { from: ix, to: -1, center: [], piece: [] }; out.push(cur); }
+      if (role === 'station') { cur = { kind: def.line ?? 'rail', from: ix, to: -1, center: [], piece: [], flags: [] }; out.push(cur); }
       const end = ix + 1 < this.placements.length ? this.placements[ix + 1].railFrom : this.railPiece.length;
-      for (let k = p.railFrom; k < end; k++) { cur!.center.push(this.railPts[3 * k], this.railPts[3 * k + 1], this.railPts[3 * k + 2]); cur!.piece.push(ix); }
-      if (p.geom.def.id === 'station-end') { cur!.to = ix; cur = null; }
+      for (let k = p.railFrom; k < end; k++) { cur!.center.push(this.railPts[3 * k], this.railPts[3 * k + 1], this.railPts[3 * k + 2]); cur!.piece.push(ix); cur!.flags.push(this.railFlags[k]); }
+      if (def.ends) { cur!.to = ix; cur = null; }
     });
     return out;
+  }
+
+  /** The coaster line being built, worked out as it would be with piece `id` added to its end. */
+  coasterWith(id: string): CoasterTrack {
+    const line = this.lines[this.lines.length - 1], geom = pieceGeom(id), at = this.end;
+    const pts = [...line.center], flags = [...line.flags];
+    geom.samples.forEach((s, i) => { if (i === 0 || !s.rail) return; const w = place(s, at); pts.push(w.x, w.y, w.z); flags.push((s.chain ? FLAG_CHAIN : 0) | (s.roll ? FLAG_LOOP : 0)); });
+    return coasterTrack(pts, flags, !!geom.def.ends);
   }
 
   get path(): PathData {
@@ -215,11 +234,17 @@ export class Run {
       else if (m.kind === 'gumball') out.push({ ...m, ...base, globe: { ...w(m.globe), r: m.globe.r }, wait: w(m.wait), wall: w(m.wall), floorY: p.at.y + m.floorY });
     });
     for (const line of this.lines) {
-      if (line.to < 0) continue;
+      if (line.to < 0 || line.kind !== 'rail') continue;
       const { tracks, stops } = layTracks(line);
       const st = this.placements[line.from], l = st.geom.loader!;
       const loader = { gate: place(l.gate, st.at), yaw: st.at.yaw + l.yaw, c: place(l.c, st.at), rimR: l.rimR, queue: [Math.max(0, st.to - 80), st.to] as [number, number] };
       out.push({ kind: 'train', loop: tracks[0].pts, stops, loader, out: -1, piece: line.from, yaw: 0 });
+    }
+    for (const line of this.lines) {
+      if (line.kind !== 'coaster') continue;
+      const st = this.placements[line.from], g = st.geom.coasterGate!;
+      out.push({ kind: 'coaster', pts: line.center, flags: line.flags, finished: line.to >= 0, gate: place(g, st.at), chute: place(g.chute, st.at),
+        queue: [Math.max(0, st.to - 80), st.to], out: -1, piece: line.from, yaw: st.at.yaw });
     }
     return out;
   }

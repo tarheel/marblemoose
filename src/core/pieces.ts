@@ -2,6 +2,7 @@ import { Turtle, RawPt } from './turtle';
 import { STD_SLOPE, R, MR, WALL, LIFT_RISE, FLOW_RISE, FLOW_SETTLE, FLOW_NONE, FLOW_BRAKE } from './constants';
 import { sweep } from './sweep';
 import { RAIL, HOPPER, STATION, halfWidth } from './rails';
+import { COASTER, stationLayout, endLayout } from './coaster';
 export { HOPPER };
 
 /** A solid shape. `hidden` shapes are felt but not drawn (the view draws something nicer in their place). `bounce` makes a springy, slippery surface. */
@@ -64,7 +65,13 @@ export type MachineSpec =
    * Trains going round a finished railway line. `loop` is its track (world coordinates), `stops` where on it
    * the two apexes are, `hopper` the first station's hopper. Made by the run, not by one piece.
    */
-  | { kind: 'train'; loop: number[]; stops: number[]; loader: Loader; out: number };
+  | { kind: 'train'; loop: number[]; stops: number[]; loader: Loader; out: number }
+  /**
+   * The ridden coaster on one line: its track (`pts`, world coordinates, with FLAG_CHAIN/FLAG_LOOP per point), whether the
+   * end station is built, the station's gate (the end of the marble track in, heading the piece's yaw) and chute, and the
+   * marble track samples marbles queue on. Made by the run, not by one piece.
+   */
+  | { kind: 'coaster'; pts: number[]; flags: number[]; finished: boolean; gate: Vec; chute: Vec; queue: [number, number]; out: number };
 
 export interface Blob { x: number; y: number; z: number; r: number }
 export interface FinishZone { x: number; y: number; z: number; r: number; rim: number }
@@ -77,6 +84,12 @@ export interface PieceDef {
    * and only they can: while a line is unfinished, the strip shows nothing else.
    */
   role?: 'start' | 'finish' | 'station' | 'rail';
+  /**
+   * Which kind of line a 'station' starts or a 'rail' piece belongs to: a railway, or the ridden
+   * rollercoaster. `ends` marks the piece that finishes a line (the far station, the end station).
+   */
+  line?: 'rail' | 'coaster';
+  ends?: boolean;
   /** Sample spacing, for pieces with bends too tight for the usual one. */
   ds?: number;
   /** Which way to draw the palette icon: looking down, or from the side. */
@@ -92,6 +105,8 @@ export interface PieceDef {
 export interface PieceGeom {
   /** For the first station: its loading gate and funnel, in the piece's own coordinates (queue filled in by the run). */
   loader?: Omit<Loader, 'queue'>;
+  /** For a coaster station: where its gate is (the end of the marble track in, heading +X), and the middle of the chute's rim. */
+  coasterGate?: Vec & { chute: Vec };
   def: PieceDef;
   samples: RawPt[];
   exit: { x: number; y: number; z: number; yaw: number };
@@ -762,6 +777,104 @@ function camelback(t: Turtle) {
   t.run(0.6); t.tube = false; t.run(0.6);
 }
 
+
+/*
+ * The ridden coaster's pieces (docs/COASTER.md, Part B). Each draws the coaster's single track with real
+ * slopes, starting and ending level, so any piece joins any other. The track is kept apart from marble
+ * track (the `rail` flag), as railway lines are.
+ */
+
+/**
+ * A crest from level down to `pitch` (radians, positive), shaped so that a car on top at speed `q`
+ * (v*v/g) is pressed into its seat with `press` of its weight all the way down: the bend eases off
+ * as the track steepens and the car speeds up. Returns each short arc as [radius, pitch from, pitch to].
+ */
+function crestArcs(q: number, press: number, pitch: number): [number, number, number][] {
+  const out: [number, number, number][] = [], h = 0.1;
+  let p = 0;
+  while (p > -pitch + 1e-6) {
+    const k = Math.max(0.03, (Math.cos(p) - press) / q), dp = Math.min(k * h, p + pitch);
+    out.push([dp / k > 0.05 ? 1 / k : 0.05 / dp, p, p - dp]);
+    q += 2 * Math.sin(-(p - dp / 2)) * (dp / k); p -= dp;
+  }
+  return out;
+}
+/** The same crest climbed from the other side: from `pitch` up to level. */
+const crestUp = (arcs: [number, number, number][]) => arcs.slice().reverse().map(([r, a, b]) => [r, -b, -a] as [number, number, number]);
+
+/** Draws a coaster piece twice if need be: once with no straight to measure the fixed parts, then with enough straight to rise or fall `want`. */
+function coasterFit(draw: (t: Turtle, straight: number) => void, want: number, pitch: number, t: Turtle) {
+  const probe = new Turtle(); draw(probe, 0);
+  draw(t, Math.max(0, (want - Math.abs(probe.y)) / Math.tan(pitch)));
+}
+
+/** Lift hill: a chain carries the train up `rise`, at `pitch`, and over a gentle crest, then lets it go on the level. */
+function coasterLift(t: Turtle) {
+  const L = COASTER.lift;
+  coasterFit((u, plan) => { u.onRails(); u.chain = true; u.run(0.3, 0, 0).pitchArc(L.foot, 0, L.pitch).run(plan, -Math.tan(L.pitch), -Math.tan(L.pitch)).pitchArc(L.crest, L.pitch, 0); u.chain = false; u.run(0.6, 0, 0); },
+    L.rise, L.pitch, t);
+}
+/** Drop: over a crest shaped for the speed it is taken at, straight down at `pitch`, and a pull-out to the level. */
+function coasterDrop(t: Turtle) {
+  const D = COASTER.drop, arcs = crestArcs(D.q, D.press, D.pitch);
+  coasterFit((u, plan) => { u.onRails().run(0.3, 0, 0); for (const [r, a, b] of arcs) u.pitchArc(r, a, b); u.run(plan, Math.tan(D.pitch), Math.tan(D.pitch)).pitchArc(D.pull, -D.pitch, 0).run(0.6, 0, 0); },
+    D.fall, D.pitch, t);
+}
+/** Hill: up `rise` and down again, over a crest shaped like the drop's, for a slower car. */
+function coasterHill(t: Turtle) {
+  const H = COASTER.hill, down = crestArcs(H.q, H.press, H.pitch), up = crestUp(down), tan = Math.tan(H.pitch);
+  const draw = (u: Turtle, plan: number) => {
+    u.onRails().run(0.6, 0, 0).pitchArc(H.foot, 0, H.pitch).run(plan, -tan, -tan);
+    for (const [r, a, b] of up) u.pitchArc(r, a, b);
+    for (const [r, a, b] of down) u.pitchArc(r, a, b);
+    u.run(plan, tan, tan).pitchArc(H.foot, -H.pitch, 0).run(0.6, 0, 0);
+  };
+  // The top is the highest point: measure it with no straights, then add straights for the rest of the rise.
+  const probe = new Turtle(); draw(probe, 0);
+  const top = Math.max(...probe.pts.map(p => p.y));
+  draw(t, Math.max(0, (H.rise - top) / Math.sin(H.pitch) * Math.cos(H.pitch)));
+}
+
+/** Fixed parts and room for a coaster piece. Returns the lowest point it built. */
+function coasterBuild(def: PieceDef, geom: PieceGeom, samples: RawPt[]): number {
+  const C = COASTER, rails = samples.filter(s => s.rail);
+  let low = Infinity;
+  // Room for the train: blobs along the track, toward where the car sits. In a loop the car is on the inside;
+  // elsewhere it sits above the rails, or leans into a bend.
+  rails.forEach((s, i) => {
+    low = Math.min(low, s.y - C.base);
+    if (i % 3 && i !== rails.length - 1) return;
+    const a = rails[Math.max(0, i - 4)], b = rails[Math.min(rails.length - 1, i + 4)];
+    let ux = 0, uy = 1, uz = 0;
+    // Toward the middle of the bend, from three points: the middle of the chord minus this point.
+    const mx = (a.x + b.x) / 2 - s.x, my = (a.y + b.y) / 2 - s.y, mz = (a.z + b.z) / 2 - s.z, ml = Math.hypot(mx, my, mz);
+    if (s.roll && ml > 1e-4) { ux = mx / ml; uy = my / ml; uz = mz / ml; }
+    else if (Math.hypot(mx, mz) > 0.02) {
+      // A bend in plan: the car may lean anywhere from upright to steeply into it, depending on its speed. Room for both.
+      const hx = mx / Math.hypot(mx, mz), hz = mz / Math.hypot(mx, mz), lean = { x: hx * 0.95, y: 0.3, z: hz * 0.95 };
+      geom.blobs.push({ x: s.x + lean.x * C.room.up, y: s.y + lean.y * C.room.up, z: s.z + lean.z * C.room.up, r: C.room.r });
+    }
+    geom.blobs.push({ x: s.x + ux * C.room.up, y: s.y + uy * C.room.up, z: s.z + uz * C.room.up, r: C.room.r });
+  });
+  if (def.role === 'station') {
+    // The chute just beyond the end of the marble track in, over where a car's tub stops: open at the back
+    // where the track comes in, a backstop opposite. In this step the gate at the track's end stays shut.
+    const E = samples[samples.findIndex(s => s.brk) - 1], H = HOPPER, cx = E.x + H.ahead, rim = E.y - (R + WALL) - H.below, out = rim - H.long;
+    geom.extras.push(revolve([[H.r, rim + H.stop], [H.r, rim], [H.r, out]], cx, 0, 0xfdfdfd, (a, row) => row === 0 && Math.abs(a - Math.PI) < 1.1));
+    geom.coasterGate = { x: E.x, y: E.y, z: 0, chute: { x: cx, y: rim, z: 0 } };
+    geom.blobs.push({ x: cx, y: rim - 0.4, z: 0, r: 0.8 });
+  }
+  if (def.ends) {
+    // The tray beside the stopping place, on the right. Both cars tip over their right-hand edges into it; it
+    // narrows into marble track again, heading the way the line was heading. Its walls stay below the lowest
+    // the tipping cars' edges go.
+    const X = samples[samples.findIndex(s => s.brk)], E = endLayout(), y0 = rails[0].y - C.end.trayBelow;
+    geom.extras.push(tray(E.tray0, X.x, E.aside, C.end.trayHalf, y0, X.y - R, 0xfdfdfd));
+    for (let x = E.tray0 + 0.6; x < X.x; x += 1.1) geom.blobs.push({ x, y: y0 + 0.1, z: E.aside, r: 1.0 });
+  }
+  return low;
+}
+
 export const PIECES: PieceDef[] = [
   { id: 'start', name: 'Start', role: 'start', icon: 'top', machine: 'gate', draw: t => { t.run(1.6); } },
   { id: 'straight', name: 'Straight', icon: 'top', draw: t => { t.run(5); } },
@@ -904,22 +1017,45 @@ export const PIECES: PieceDef[] = [
     draw: wheelPath },
   { id: 'finish', name: 'Finish', role: 'finish', icon: 'top', draw: t => { t.run(1.6); } },
   // Railway. The first station takes marbles off the track; the far station puts them back on.
-  { id: 'station', name: 'Station', role: 'station', icon: 'top',
+  { id: 'station', name: 'Station', role: 'station', line: 'rail', icon: 'top',
     glyph: '<path class="line" d="M8 22h40M12 22v22M44 22v22M6 44h44M14 22l14-12 14 12"/><circle class="dot" cx="28" cy="34" r="4"/>',
     draw: t => {
       t.run(HOPPER.run - HOPPER.tube); t.tube = true; t.run(HOPPER.tube); t.tube = false;   // the marble track in, where marbles queue for the gate at its end
       t.rail = true; t.jump(RAIL.hopper + RAIL.turn - t.x, -RAIL.dropA - t.y);   // the middle of the line starts at the middle of the turnaround loop
       t.run(RAIL.spread, 0, 0);
     } },
-  { id: 'rail', name: 'Rail', role: 'rail', icon: 'top', draw: t => { t.onRails().run(4, 0, 0); } },
-  { id: 'rail-long', name: 'Long rail', role: 'rail', icon: 'top', draw: t => { t.onRails().run(8, 0, 0); } },
-  { id: 'rail-l', name: 'Left', role: 'rail', icon: 'top', draw: t => { t.onRails().run(0.4, 0, 0).turn(HALF, RAIL.curve, 0).run(0.4, 0, 0); } },
-  { id: 'rail-r', name: 'Right', role: 'rail', icon: 'top', draw: t => { t.onRails().run(0.4, 0, 0).turn(-HALF, RAIL.curve, 0).run(0.4, 0, 0); } },
-  { id: 'station-end', name: 'Station', role: 'rail', icon: 'top',
+  { id: 'rail', name: 'Rail', role: 'rail', line: 'rail', icon: 'top', draw: t => { t.onRails().run(4, 0, 0); } },
+  { id: 'rail-long', name: 'Long rail', role: 'rail', line: 'rail', icon: 'top', draw: t => { t.onRails().run(8, 0, 0); } },
+  { id: 'rail-l', name: 'Left', role: 'rail', line: 'rail', icon: 'top', draw: t => { t.onRails().run(0.4, 0, 0).turn(HALF, RAIL.curve, 0).run(0.4, 0, 0); } },
+  { id: 'rail-r', name: 'Right', role: 'rail', line: 'rail', icon: 'top', draw: t => { t.onRails().run(0.4, 0, 0).turn(-HALF, RAIL.curve, 0).run(0.4, 0, 0); } },
+  { id: 'station-end', name: 'Station', role: 'rail', line: 'rail', ends: true, icon: 'top',
     glyph: '<path class="line" d="M8 22h40M12 22v22M44 22v22M6 44h44M14 22l14-12 14 12"/><path class="line" d="M22 34h12M30 30l4 4-4 4"/>',
     draw: t => {
       t.onRails().run(RAIL.spread, 0, 0);                                 // the line ends at the middle of this station's turnaround loop
       t.rail = false; t.jump(RAIL.turn + RAIL.exitAhead, -RAIL.dropB, 0, 0.3).run(1.4);   // marble track again, beyond the loop's apex
+    } },
+  // The ridden coaster. The station takes marbles off the track (in this step they wait at its gate); the end
+  // station puts them back on. Hidden from the strip unless the address has ?coaster (see main.ts).
+  { id: 'coaster', name: 'Coaster station', role: 'station', line: 'coaster', icon: 'top', ds: COASTER.ds,
+    glyph: '<path class="line" d="M4 44h48M8 44c6-30 14-30 18-10s10 20 14-6 8-18 12-4"/><circle class="dot" cx="12" cy="20" r="4"/>',
+    draw: t => {
+      const S = stationLayout(), St = COASTER.station;
+      t.run(St.run - St.tube); t.tube = true; t.run(St.tube); t.tube = false;                // the marble track in, where marbles queue for the gate at its end
+      t.rail = true; t.jump(S.railStart - t.x, S.railY - t.y); t.run(S.railEnd - S.railStart, 0, 0);   // the coaster's track, below
+    } },
+  { id: 'cst-track', name: 'Track', role: 'rail', line: 'coaster', icon: 'top', ds: COASTER.ds, draw: t => { t.onRails().run(COASTER.track, 0, 0); } },
+  { id: 'cst-lift', name: 'Lift hill', role: 'rail', line: 'coaster', icon: 'side', ds: COASTER.ds, draw: coasterLift },
+  { id: 'cst-drop', name: 'Drop', role: 'rail', line: 'coaster', icon: 'side', ds: COASTER.ds, draw: coasterDrop },
+  { id: 'cst-hill', name: 'Hill', role: 'rail', line: 'coaster', icon: 'side', ds: COASTER.ds, draw: coasterHill },
+  { id: 'cst-l', name: 'Left', role: 'rail', line: 'coaster', icon: 'top', ds: COASTER.ds, draw: t => { t.onRails().run(0.4, 0, 0).turn(HALF, COASTER.turn, 0, COASTER.turnRamp).run(0.4, 0, 0); } },
+  { id: 'cst-r', name: 'Right', role: 'rail', line: 'coaster', icon: 'top', ds: COASTER.ds, draw: t => { t.onRails().run(0.4, 0, 0).turn(-HALF, COASTER.turn, 0, COASTER.turnRamp).run(0.4, 0, 0); } },
+  { id: 'cst-loop', name: 'Loop', role: 'rail', line: 'coaster', icon: 'side', ds: COASTER.ds, draw: t => { t.onRails().run(0.6, 0, 0).loop(COASTER.loop.r, COASTER.loop.drift, 0).run(1.2, 0, 0); } },
+  { id: 'cst-end', name: 'End station', role: 'rail', line: 'coaster', ends: true, icon: 'top', ds: COASTER.ds,
+    glyph: '<path class="line" d="M4 30h34M38 22v16M42 22v16"/><path class="line" d="M24 40h22l-4 8H28z"/><circle class="dot" cx="16" cy="26" r="4"/>',
+    draw: t => {
+      const E = endLayout(), C = COASTER.end;
+      t.onRails().run(E.railEnd, 0, 0);                                                       // brakes, the stopping place, and a little track beyond
+      t.rail = false; t.jump(E.tray1 - t.x, -C.outBelow, C.trayAside, 0.3).run(1.4);           // marble track again, beside the end of the tray
     } },
 ];
 
@@ -958,14 +1094,15 @@ export function pieceGeom(id: string): PieceGeom {
   let low = Infinity;
   for (const s of samples) low = Math.min(low, s.y - (s.rail ? RAIL.base : R + WALL));
   // A railway takes up room for both tracks and a train on each, and in a station for its turnaround loop.
-  const rails = samples.filter(s => s.rail);
+  const rails = def.line === 'rail' ? samples.filter(s => s.rail) : [];
+  if (def.line === 'coaster') low = Math.min(low, coasterBuild(def, geom, samples));
   rails.forEach((s, i) => {
     if (i % 5 && i !== rails.length - 1) return;
     const along = i * (def.ds ?? 0.2), left = (rails.length - 1 - i) * (def.ds ?? 0.2);
     const w = def.role === 'station' ? halfWidth(along, Infinity, false) : def.id === 'station-end' ? halfWidth(left, Infinity, false) : RAIL.apart;
     geom.blobs.push({ x: s.x, y: s.y + RAIL.lift, z: s.z, r: w + 0.7 });
   });
-  if (def.role === 'station') {
+  if (def.role === 'station' && def.line === 'rail') {
     // The chute just beyond the end of the track, over the loop's apex: open at the back where the track comes in, a backstop opposite.
     const E = samples[samples.findIndex(s => s.brk) - 1], H = HOPPER, cx = E.x + H.ahead, rim = E.y - (R + WALL) - H.below, out = rim - H.long;
     geom.extras.push(revolve([[H.r, rim + H.stop], [H.r, rim], [H.r, out]], cx, 0, 0xfdfdfd, (a, row) => row === 0 && Math.abs(a - Math.PI) < 1.1));
@@ -979,7 +1116,7 @@ export function pieceGeom(id: string): PieceGeom {
     geom.extras.push(tray(apex + 0.6, X.x, 0, TRAIN_TRAY, C.y - 0.8, X.y - R, 0xfdfdfd));      // wider than the car is long, so marbles pouring from its ends land well inside
     geom.blobs.push({ x: (apex + X.x) / 2 + 0.3, y: C.y - 0.8, z: 0, r: 1.1 });
   }
-  if (def.role === 'station' || def.id === 'station-end') {
+  if ((def.role === 'station' && def.line === 'rail') || def.id === 'station-end') {
     // Room for the platform and the station house, on the left of the loop.
     const c = def.role === 'station' ? rails[0] : rails[rails.length - 1], flip = def.role === 'station' ? 1 : -1, P = STATION.platform, H = STATION.house;
     for (const u of [P.u0 + 0.6, (P.u0 + P.u1) / 2, P.u1 - 0.6]) geom.blobs.push({ x: c.x + flip * u, y: c.y + 0.6, z: c.z + (P.v0 + P.v1) / 2, r: 0.7 });
@@ -1114,7 +1251,7 @@ export function pieceGeom(id: string): PieceGeom {
   const built = def.build?.(geom, samples);
   if (typeof built === 'number') low = Math.min(low, built);
   geom.lowest = low;
-  if (samples.some(s => s.roll)) geom.minQ = minEntrySpeed(samples);
+  if (samples.some(s => s.roll && !s.rail)) geom.minQ = minEntrySpeed(samples);     // a coaster loop has its own rule (see Run.check)
   cache.set(id, geom);
   return geom;
 }

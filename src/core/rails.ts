@@ -46,8 +46,11 @@ export const STATION = { platform: { v0: -2.15, v1: -3.15, u0: -1.9, u1: 2.6, to
 
 export interface P3 { x: number; y: number; z: number }
 
-/** A railway line: the pieces it spans, and its middle, sampled. `to` is -1 until the far station is built. */
-export interface Line { from: number; to: number; center: number[]; piece: number[] }
+/**
+ * A line: the pieces it spans, and its middle, sampled. `to` is -1 until the far station is built.
+ * `kind` says whether it is a railway or the coaster; `flags` (coaster lines) are FLAG_CHAIN and FLAG_LOOP per sample.
+ */
+export interface Line { kind: 'rail' | 'coaster'; from: number; to: number; center: number[]; piece: number[]; flags: number[] }
 
 /** How far a track is from the middle of the line, `s` along a line of length `len`. */
 export function halfWidth(s: number, len: number, closed: boolean): number {

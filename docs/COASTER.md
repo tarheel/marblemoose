@@ -134,3 +134,50 @@ Each was raced with ten marbles after 30 lead-ins (slow ones, chutes, big drops,
 - `test/race.test.ts`: the frog, toilet and well are in the full-field block, and a new block races each after five fast lead-ins from 30 up, at Jupiter's and Earth's gravity.
 - The owner chose to keep the camelback as a slide and rename it "Wave slide" (id unchanged, so saves load), because hills tall enough to be hills strand marbles.
 
+
+### 2026-12-15: Part B, build step 2 (line, pieces, rules, forecast, empty train)
+
+Hidden from the strip unless the address has `?coaster` (`COASTER_ON` in `src/main.ts`): marbles cannot ride yet, and a marble that reaches a coaster station waits at its shut gate for good. Saved runs with a coaster still load. Not in the random-run tests or the per-piece certification (`middle` in `test/pieces.test.ts` leaves them out explicitly); step 3 adds them once marbles ride.
+
+What exists:
+- Pieces (`PIECES`, role `station` or `rail`, `line: 'coaster'`): `coaster` (Coaster station), `cst-track`, `cst-lift`, `cst-drop`, `cst-hill`, `cst-l`, `cst-r`, `cst-loop`, `cst-end` (`ends: true`). Railway pieces now carry `line: 'rail'`; the far station has `ends: true`. `Run.onLine` says which kind of line is open (`onRails` is now "any line"); `Run.lines` carries `kind` and per-sample `flags` (chain, loop). Coaster samples use the railway's `rail` flag, so the sweep never sees them.
+- `src/core/coaster.ts`: `COASTER` (all numbers below), `stationLayout`, `endLayout`, and `CoasterTrack`: the line resampled every 0.1, tangents and curvature, the forecast, apparent gravity, the car's "up", and the timetable.
+- `Coaster` in `src/core/machines.ts`: two kinematic cars, a shut gate collider at the end of the station's marble track, and the cycle as a state machine: `wait` (2.5 s; step 3: loading and dispatch) → `out` (timetable) → `stop` (0.5 s) → `tip` (the railway's dump-car motion, now `dumpAngle`/`tipAbout`; step 3: tip again while a marble is aboard) → `back` → `wait`. An unfinished line's train waits in its station. A rebuild with the same track carries on exactly; a changed track sends the train home from where it was.
+- `src/coaster3d.ts`: two round rails and a spine in the piece's paint (red, `COASTER_PAINT.rails`, unless painted), ties, plain white posts (none where the track is tipped past about 53 degrees, or where built track or other coaster track is below). Cars are boxes in the station's paint (blue unless painted).
+- `test/coaster.test.ts` (12 tests, about 4 s): rules and the strip switch, rebuild and undo, too slow, ground, ceiling and room, room covering every car corner along six lines, the forecast on six lines, banking, two full cycles on all three gravities for six lines (body matches machine, cars on the track, no flips, speed matches forecast within 5%, tip reaches 2.0, fast return), timetable scaling, mid-ride rebuild and undo, and marbles held at the gate.
+
+Numbers as built (lengths in board units, speeds as q = v*v/g, times Earth seconds):
+
+| Piece | Shape | Height | Path |
+|---|---|---|---|
+| Coaster station | Marble track in 3.2 (last 1.3 a clear tube) to the gate; the railway's chute (HOPPER) 0.3 beyond. Rails 3.45 below the track in, level, 7.9 long, from 0.8 to 8.7 along | rails 3.45 below entry | 7.9 |
+| Track | Straight, level | 0 | 4.0 |
+| Lift hill | Chain from its start to the top of its crest: foot radius 2.5 up to 0.8 rad (46 degrees), straight climb, crest radius 2.5, then 0.6 level without chain | +6.0 | 11.2 |
+| Drop | 0.3 level, a shaped crest (below), straight down at 0.75 rad, pull-out radius 2.5, 0.6 level | -5.0 | 10.1 |
+| Hill | Foot radius 2.5 up to 0.7 rad, straight, a shaped crest both ways, straight, foot, level ends | up 2.5 and down | 12.8 |
+| Left, Right | Level quarter turn, radius 2.2, the bend (and banking) coming in and out over 2.0 | 0 | 6.3 |
+| Loop | Vertical circle, radius 1.5, sliding 1.6 to the right on the way round, level in and out | top 3.0 up | 11.4 |
+| End station | Rails 7.2: brake run 5.0 to the stop, then 2.2 more. Tray on the right (middle 1.55 from the track, 0.95 half-width) from behind the rear car to past the front one, floor 0.8 below the rails at the back, falling to the marble track out, which starts 1.4 below the rails, 1.55 to the right, heading the way the line was | marble track out 1.6 below | 7.2 |
+
+Cars: 1.7 long, 0.15 apart (pitch 1.85). Tub inside 1.0 long by 0.9 wide, walls 0.75, floor 0.35 above the rails; a seat block 0.55 long, 0.4 high in front. The rear car's tub stops under the chute when the train waits; the car's top passes 0.35 under the chute. The station's rails reach one car pitch further back, for step 3 (fill the front car, creep, fill the rear one).
+
+Forecast (`COASTER`): push out of the station to q 0.9 over 1.5; chain q 0.6; global cap q 10 (about 9.9 a second on Earth); coasting q at least 0.4 everywhere ("crests with a margin"); apparent gravity at least 0.35 g everywhere from dispatch to the stop, and trim brakes keep it at 0.45 or more; loop top v*v/r at least 1.5 g; rolling loss: q falls 2 * 0.012 * (apparent gravity) a unit; trim brakes up to 0.8 g, the end station's brakes 0.4 g. Example lines (from 12 up): station, lift, drop, end: 30 units in 10.0 s; with hill and turns: 60 units in 14.3 s; with a loop: 46 units in 11.8 s. Return: 14 a second, eased over 0.9 s at each end (slower on a line too short to reach it).
+
+Where this differs from the design above, and why:
+- **Crests are shaped, and trim brakes act before them.** The design said the speed cap plus the Hill's crest radius would keep apparent gravity above 0.35 g. A circular crest cannot: going over a circle into a slope steeper than about 38 degrees, apparent gravity where the circle meets the slope drops below 0.35 g at any speed (it is 3 cos(angle) - 2 g even starting from rest). So the Drop's and the Hill's crests are drawn by integrating the bend that keeps a car at a design speed (Drop: q 1.0; Hill: q 1.2 at the top) pressed in with 0.5 g; the bend eases off as the track steepens. Faster than that, the forecast works out, for every point, the fastest the car may go there and keep 0.45 g, and brakes the train before it (trim brakes, worked backward along the track with room to brake, gravity included). So "too fast" never refuses a piece; the train is slowed.
+- **One "too slow" rule for the whole line.** Each check works out the whole line with the new piece added. "Too slow" is refused if the train would stall, drop below q 0.4 anywhere it is not deliberately braked, fall below 0.35 g, or be too slow over a loop top. This also catches a long flat stretch: the station's push lasts about 17 units of level track (four Track pieces; the fifth is too slow).
+- The far station's turnaround logic is not used: the coaster has one track and no turnaround.
+- Unpainted rails are red, not the rainbow cycle, and the cars blue: the rainbow's white and yellow looked washed out.
+
+Lessons, and things tried and dropped:
+- A drop crest designed for q 1.6 and a 0.9 rad drop fell 7.4 by itself; the shaped crest is long when it is gentle. q 1.0 and 0.75 rad give a crest that falls about 1.8, leaving room for a straight.
+- The marble loop's speed rule (`minQ`, from the `roll` flag) fired on the coaster's loop and refused it after any station. It now applies to marble samples only.
+- Linear interpolation of the timetable inside a sample made the speed jump by up to 8% between samples; positions inside a sample now assume constant acceleration.
+- Banking that came in over 1.2 (the marble turns' ramp) rolled the car 1.6 rad a unit at full speed: on Jupiter's fast return that was 0.29 rad a step. The bend now comes in over 2.0.
+- Room blobs placed upright only missed the top corners of a car banked 70 degrees; bends now also get a blob leaning into the turn. The test checks every corner of a car along each test line.
+
+Not done or not verified:
+- Marbles do not ride. The gate never opens; nothing loads or unloads; the tray and chute have not carried a marble.
+- Apparent gravity at a loop's bottom reaches about 7.5 g at the speed cap (a circle, no easing curve), and trim brakes decelerate at up to 0.8 g. Both are fine for an empty train; whether marbles in an open tub survive them is for step 3 **(speculation: the loop bottom presses them into the floor, which is harmless; the 0.8 g trims push them hard against the front wall)**.
+- Looked at in headless Chrome with software rendering only: a line with lift, drop, loop, hill and a right turn from above, from two angles and from the side; the train in the station under the chute, mid-drop, in the banked turn, upside down at the loop's top, and tipping over the tray. Not on an iPad.
+- People, sounds, lattice supports, station buildings: step 4.

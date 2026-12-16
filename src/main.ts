@@ -1,7 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import type * as THREE from 'three';
 import './style.css';
-import { Run, DEMO_RUN, WHY } from './core/run';
+import { Run, DEMO_RUN, WHY, WHY_COASTER_SLOW } from './core/run';
 import { Sim, Marble, STEP, along } from './core/sim';
 import { Wheel, Trains, Gumball, Tornado, Gate, Volcano } from './core/machines';
 import { PIECES, pieceGeom } from './core/pieces';
@@ -13,7 +13,12 @@ import { Sound } from './audio';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const MAX_MARBLES = 60;
-const TAG: Record<string, string> = { low: 'too low', blocked: 'no room', ended: 'done', high: 'too high', slow: 'too slow', rails: '', short: 'too short', unknown: '' };
+const TAG: Record<string, string> = { low: 'too low', blocked: 'no room', ended: 'done', high: 'too high', slow: 'too slow', rails: '', coaster: '', short: 'too short', unknown: '' };
+/**
+ * The ridden coaster is unfinished (marbles wait at its station's gate for good), so its station is only in the strip when the
+ * address has ?coaster. Saved runs with a coaster still load and play without it.
+ */
+const COASTER_ON = new URLSearchParams(location.search).has('coaster');
 
 /** A small line drawing of a piece, made from its own centerline. */
 function icon(id: string): string {
@@ -67,7 +72,7 @@ async function boot() {
     b.addEventListener('click', () => {
       const v = run.append(p.id, paint);
       if (!v.ok) {
-        say(WHY[v.why]);
+        say(v.why === 'slow' && run.onLine === 'coaster' ? WHY_COASTER_SLOW : WHY[v.why]);
         b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake');
         return;
       }
@@ -77,11 +82,11 @@ async function boot() {
     palette.appendChild(b); cards.set(p.id, b);
   }
   function refreshPalette() {
-    // While a railway line is unfinished the strip holds rail pieces only, and the other way round.
-    const rails = run.onRails;
+    // While a line (a railway or the coaster) is unfinished the strip holds that line's pieces only, and the other way round.
+    const line = run.onLine;
     for (const [id, b] of cards) {
-      const role = PIECES.find(p => p.id === id)!.role;
-      b.hidden = rails !== (role === 'rail');
+      const def = PIECES.find(p => p.id === id)!;
+      b.hidden = line ? def.role !== 'rail' || (def.line ?? 'rail') !== line : def.role === 'rail' || (def.line === 'coaster' && !COASTER_ON);
       if (b.hidden) continue;
       const v = run.check(id);
       b.classList.toggle('no', !v.ok);

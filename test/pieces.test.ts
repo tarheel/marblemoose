@@ -8,7 +8,10 @@ const gravities = Object.values(WORLDS).map(w => w.g);
 // Random layouts run at the gravities play uses (Jupiter's, since the world buttons went) and Earth's as a second check.
 // Moon gravity still has known edge cases in long random layouts (see docs/HANDOFF.md); every piece is still tested there above.
 const playGravities = [WORLDS.jupiter.g, WORLDS.earth.g];
-const middle = PIECES.filter(p => !p.role).map(p => p.id);
+// Pieces with a role (start, finish, railway and coaster stations and their line pieces) are left out. Coaster pieces in
+// particular must stay out for now: marbles cannot ride the coaster yet (its station's gate stays shut), so a coaster
+// station would hold marbles for good. Build step 3 (docs/COASTER.md) will add coaster lines here once marbles ride.
+const middle = PIECES.filter(p => !p.role && p.line !== 'coaster').map(p => p.id);
 
 /** "Pieces just work": every piece must carry every marble through, however fast the marble arrives. */
 describe('every piece carries marbles to the finish', () => {

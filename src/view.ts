@@ -3,9 +3,10 @@ import { Run } from './core/run';
 import { troughMesh, coverMesh, Swept } from './core/sweep';
 import { R, WALL, MR, WorldName, RACERS } from './core/constants';
 import type { Angles } from './core/vantage';
-import type { Machine } from './core/machines';
+import { Coaster, type Machine } from './core/machines';
 import { buildMachineView, MachineView } from './machines3d';
 import { buildRails } from './rails3d';
+import { buildCoaster, COASTER_PAINT } from './coaster3d';
 
 const LOOK: Record<WorldName, { sky: number; ground: number; hemi: number; bounce: number }> = {
   earth: { sky: 0x8fd0ff, ground: 0x58b973, hemi: 0xffffff, bounce: 0x9fd8ae },
@@ -202,6 +203,7 @@ export class View {
     // Railways.
     const rails = buildRails(run, (x, z, below) => run.postBlocked(x, z, below, -100));
     this.track.add(rails.group);
+    this.track.add(buildCoaster(run, (x, z, below) => run.postBlocked(x, z, below, -100)));
 
     // (The top end of the track opens into the race start's pen, drawn with the pieces' fixed parts.)
 
@@ -221,7 +223,8 @@ export class View {
       mats.forEach(mat => { mat.map?.dispose(); mat.dispose(); });
     });
     this.machineGroup.clear();
-    this.machineViews = machines.map(m => buildMachineView(m, run.colorOf(m.piece)));
+    // Coaster cars take the station's paint if it has one, and a strong blue if not (the rainbow's white or yellow looks washed out on them).
+    this.machineViews = machines.map(m => buildMachineView(m, m instanceof Coaster ? run.colors[m.piece] ?? COASTER_PAINT.cars : run.colorOf(m.piece)));
     for (const v of this.machineViews) this.machineGroup.add(v.group);
   }
 

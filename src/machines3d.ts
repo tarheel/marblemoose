@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { Machine, Feeder } from './core/machines';
-import { Toilet, Drums, Wheel, Trains, Gumball, Tornado, Susan, Gate, Frog, Bumpers, Volcano, Pileup, Dominoes, Pegs } from './core/machines';
+import { Toilet, Drums, Wheel, Trains, Gumball, Tornado, Susan, Gate, Frog, Bumpers, Volcano, Pileup, Dominoes, Pegs, Coaster } from './core/machines';
 import { trainsView } from './rails3d';
+import { coasterView } from './coaster3d';
 import { BUCKET, FEED, TANK, GUMBALL, SUSAN, FROG, PINBALL, VOLCANO, DOMINO, HOLD, Hold } from './core/pieces';
 import { PAINTS } from './core/constants';
 
@@ -709,6 +710,7 @@ export function buildMachineView(m: Machine, color: number): MachineView {
   if (m instanceof Toilet) return toiletView(m, color);
   if (m instanceof Drums) return drumsView(m, color);
   if (m instanceof Trains) return trainsView(m);
+  if (m instanceof Coaster) return coasterView(m, color);
   if (m instanceof Gumball) return gumballView(m, color);
   if (m instanceof Tornado) return tornadoView(m);
   if (m instanceof Susan) return susanView(m, color);

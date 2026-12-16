@@ -6,6 +6,7 @@ import type { Vec } from './pieces';
 import { BUCKET, FEED } from './pieces';
 import { MR, G0 } from './constants';
 import { Loop, HOPPER, RAIL } from './rails';
+import { COASTER, CoasterTrack, PITCH, HALF_TRAIN, coasterTrack } from './coaster';
 import { SUSAN, FROG, VOLCANO, DOMINO, Hold } from './pieces';
 
 /** Something a mechanism did that the game may want to make a noise or a picture for. */
@@ -1167,6 +1168,28 @@ const qrot = (q: Q, v: Vec): Vec => {
   return { x: p.x, y: p.y, z: p.z };
 };
 
+/** How far a dump car is tipped `since` seconds into its stop: up, held, and back down, each eased. */
+export function dumpAngle(since: number, P: { from: number; up: number; hold: number; down: number; angle: number }): number {
+  const ease = (u: number) => { const k = Math.min(1, Math.max(0, u)); return k * k * (3 - 2 * k); };
+  return P.angle * ease((since - P.from) / P.up) * (1 - ease((since - P.from - P.up - P.hold) / P.down));
+}
+
+/** Tips a car's pose by `tip` about a hinge along its length (in its own frame): the hinge stays put, the car swings up and over it. */
+export function tipAbout(car: { x: number; y: number; z: number; q: Q }, tip: number, hinge: Vec) {
+  const roll = { w: Math.cos(tip / 2), x: Math.sin(tip / 2), y: 0, z: 0 };
+  const moved = qrot(roll, { x: -hinge.x, y: -hinge.y, z: -hinge.z }), off = qrot(car.q, { x: hinge.x + moved.x, y: hinge.y + moved.y, z: hinge.z + moved.z });
+  car.x += off.x; car.y += off.y; car.z += off.z; car.q = qmul(car.q, roll);
+}
+
+/** Moves a kinematic body to a pose, keeping its quaternion on the same side as last step's (q and -q are the same turn, but a body read as going from one to the other spins a whole turn in one step). */
+function moveBody(body: RAPIER_NS.RigidBody, p: { x: number; y: number; z: number; q: Q }, jump: boolean) {
+  const was = body.rotation();
+  if (p.q.w * was.w + p.q.x * was.x + p.q.y * was.y + p.q.z * was.z < 0) p.q = { w: -p.q.w, x: -p.q.x, y: -p.q.y, z: -p.q.z };
+  const at = { x: p.x, y: p.y, z: p.z };
+  if (jump) { body.setTranslation(at, true); body.setRotation(p.q, true); }
+  else { body.setNextKinematicTranslation(at); body.setNextKinematicRotation(p.q); }
+}
+
 /**
  * Trains going round a finished railway line. Every train runs the same timetable, a fixed
  * time behind the one in front: stop at the first station, run to the far one, stop, run back.
@@ -1267,10 +1290,7 @@ export class Trains implements Machine {
   }
 
   /** How far a car stopped at the far station is tipped, `since` seconds into the stop. */
-  static tipAt(since: number): number {
-    const P = TRAIN.tip, ease = (u: number) => { const k = Math.min(1, Math.max(0, u)); return k * k * (3 - 2 * k); };
-    return P.angle * ease((since - P.from) / P.up) * (1 - ease((since - P.from - P.up - P.hold) / P.down));
-  }
+  static tipAt(since: number): number { return dumpAngle(since, TRAIN.tip); }
 
   /** Where a vehicle whose middle is `s` along the loop sits, from the track under its two ends. */
   private pose(s: number, len: number): VehiclePose {
@@ -1287,12 +1307,7 @@ export class Trains implements Machine {
     for (let k = 0; k < this.count; k++) {
       const c = this.carAt(k), car = this.pose(c.s, T.car);
       const tip = c.station === 1 ? Trains.tipAt(c.since) : 0;
-      if (tip > 0) {
-        // Turn about the hinge along the bottom of the outside wall: the hinge stays put, the car swings up and over it.
-        const hinge = { x: 0, y: H.floor - 0.06, z: H.halfWide + 0.06 }, roll = { w: Math.cos(tip / 2), x: Math.sin(tip / 2), y: 0, z: 0 };
-        const moved = qrot(roll, { x: -hinge.x, y: -hinge.y, z: -hinge.z }), off = qrot(car.q, { x: hinge.x + moved.x, y: hinge.y + moved.y, z: hinge.z + moved.z });
-        car.x += off.x; car.y += off.y; car.z += off.z; car.q = qmul(car.q, roll);
-      }
+      if (tip > 0) tipAbout(car, tip, { x: 0, y: H.floor - 0.06, z: H.halfWide + 0.06 });
       out.push({ car, engine: this.pose(c.s + T.car / 2 + T.gap + T.engine / 2, T.engine) });
     }
     return out;
@@ -1300,15 +1315,7 @@ export class Trains implements Machine {
 
   private place(jump: boolean) {
     const ps = this.poses();
-    this.bodies.forEach((b, k) => {
-      for (const [body, p] of [[b.engine, ps[k].engine], [b.car, ps[k].car]] as const) {
-        const at = { x: p.x, y: p.y, z: p.z }, was = body.rotation();
-        // q and -q are the same turn, but a moving body read as going from one to the other spins a whole turn in one step.
-        if (p.q.w * was.w + p.q.x * was.x + p.q.y * was.y + p.q.z * was.z < 0) p.q = { w: -p.q.w, x: -p.q.x, y: -p.q.y, z: -p.q.z };
-        if (jump) { body.setTranslation(at, true); body.setRotation(p.q, true); }
-        else { body.setNextKinematicTranslation(at); body.setNextKinematicRotation(p.q); }
-      }
-    });
+    this.bodies.forEach((b, k) => { moveBody(b.engine, ps[k].engine, jump); moveBody(b.car, ps[k].car, jump); });
   }
 
   /**
@@ -1395,6 +1402,154 @@ export class Trains implements Machine {
   }
 }
 
+
+type CoasterSpec = Extract<PlacedMachine, { kind: 'coaster' }>;
+/** Where the coaster's train is in its cycle. Step 3 adds loading (in place of `wait`) and checks the tubs are empty after `tip`. */
+export type CoasterPhase = 'wait' | 'out' | 'stop' | 'tip' | 'back';
+
+/**
+ * The ridden coaster on one line: one train of two cars, solid kinematic bodies placed from the
+ * line's timetable (see src/core/coaster.ts). The cycle is a small state machine, each phase
+ * timed in Earth seconds and scaled by gravity like every other machine:
+ *
+ *   wait  in the station (a fixed time for now; step 3: loading, and the dispatch rule)
+ *   out   along the timetable, from the station to the stop at the end station
+ *   stop  a moment at rest
+ *   tip   both cars tip over their right-hand edges and come back up (the railway's dump-car motion;
+ *         step 3: tip again while a marble is still aboard)
+ *   back  hauled backward, empty and fast, eased at both ends, to the station
+ *
+ * In this step marbles do not ride: the gate at the end of the station's marble track stays shut,
+ * and marbles that reach it wait there, held.
+ */
+export class Coaster implements Machine {
+  readonly kind = 'coaster';
+  readonly piece: number;
+  readonly track: CoasterTrack;
+  phase: CoasterPhase = 'wait';
+  /** Earth seconds into the current phase. */
+  t = 0;
+  /** Where the current haul back started. */
+  private from = 0;
+  private bodies: RAPIER_NS.RigidBody[] = [];
+  private gate: RAPIER_NS.Collider;
+  constructor(readonly spec: CoasterSpec, sim: Sim) {
+    const R = sim.RAPIER, C = COASTER.car;
+    this.piece = spec.piece;
+    this.track = coasterTrack(spec.pts, spec.flags, spec.finished);
+    for (let k = 0; k < 2; k++) {
+      const body = sim.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased());
+      const part = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number) =>
+        sim.world.createCollider(R.ColliderDesc.cuboid((x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2).setTranslation((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2).setFriction(grip(0.8)).setRestitution(0.02), body);
+      const T = C.tub, th = C.thick, top = C.floor + C.wall, w = T.halfWide + th;
+      part(T.x0 - th, C.seat.x1, C.floor - th, C.floor, -w, w);              // floor, under the tub and the seat
+      part(T.x0 - th, T.x0, C.floor, top, -w, w);                            // back wall
+      part(T.x1, T.x1 + th, C.floor, top, -w, w);                            // front wall of the tub, the back of the seat
+      part(T.x0, T.x1, C.floor, top, T.halfWide, w);                         // side walls
+      part(T.x0, T.x1, C.floor, top, -w, -T.halfWide);
+      part(T.x1 + th, C.seat.x1, C.floor, C.floor + C.seat.high, -w, w);     // the seat block (people sit on it; step 4 draws them)
+      this.bodies.push(body);
+    }
+    // The gate: a wall across the end of the marble track in, the full height of the tube. Shut in this step.
+    const half = -spec.yaw / 2;
+    this.gate = sim.addFixed(R.ColliderDesc.cuboid(0.05, 0.6, 0.6).setTranslation(spec.gate.x + Math.cos(spec.yaw) * 0.05, spec.gate.y, spec.gate.z + Math.sin(spec.yaw) * 0.05)
+      .setRotation({ w: Math.cos(half), x: 0, y: Math.sin(half), z: 0 }).setFriction(grip(0.3)).setRestitution(0.05));
+    this.place(true);
+  }
+
+  /** The gate is shut. For drawing (always, until step 3). */
+  get gateShut() { return this.gate.isEnabled(); }
+
+  /** Carries on from an old machine on the same line: exactly, if the track is unchanged; otherwise the train heads home from where it was. */
+  adopt(old: Machine) {
+    if (!(old instanceof Coaster)) return;
+    const a = old.track, b = this.track;
+    const same = a.n === b.n && a.finished === b.finished && Math.abs(a.length - b.length) < 1e-9 && a.P[3 * a.n - 3] === b.P[3 * b.n - 3] && a.P[3 * a.n - 1] === b.P[3 * b.n - 1];
+    if (same) { this.phase = old.phase; this.t = old.t; this.from = old.from; }
+    else {
+      const s = Math.min(b.length - HALF_TRAIN, Math.max(b.s0, old.s()));
+      if (old.phase === 'wait' && Math.abs(s - b.s0) < 1e-6) { this.phase = 'wait'; this.t = old.t; }
+      else { this.phase = 'back'; this.t = 0; this.from = s; }
+    }
+    this.place(true);
+  }
+  dispose(sim: Sim) { for (const b of this.bodies) sim.world.removeRigidBody(b); this.bodies = []; }
+
+  /** How long the haul back from `from` takes (Earth seconds), and its top speed. */
+  private backLeg(from: number) {
+    const B = COASTER.back, d = Math.max(0, from - this.track.s0), v = Math.min(B.speed, d / B.ramp || B.speed);
+    return { d, v, dur: d > 0 ? d / v + B.ramp : 0 };
+  }
+
+  /** How long the tip takes. */
+  static get tipTime() { const P = COASTER.tip; return P.from + P.up + P.hold + P.down; }
+
+  /** Where the train's middle is along the track now. */
+  s(): number {
+    const tr = this.track;
+    switch (this.phase) {
+      case 'wait': return tr.s0;
+      case 'out': return tr.sAt(this.t);
+      case 'stop': case 'tip': return tr.s1;
+      case 'back': {
+        // Speed eases up as half a cosine wave, holds, and eases down the same way (as the railway's trains do).
+        const { d, v, dur } = this.backLeg(this.from), ta = COASTER.back.ramp, t = Math.min(this.t, dur);
+        if (d <= 0) return tr.s0;
+        const ramp = (u: number) => (v / 2) * (u - (ta / Math.PI) * Math.sin((Math.PI * u) / ta));
+        const gone = t < ta ? ramp(t) : t > dur - ta ? d - ramp(dur - t) : (v * ta) / 2 + v * (t - ta);
+        return this.from - Math.min(d, Math.max(0, gone));
+      }
+    }
+  }
+
+  /** Both cars' poses: front car first. Origins on the rails under each car's middle. */
+  poses(): (VehiclePose & { up: Vec })[] {
+    const tr = this.track, s = this.s(), C = COASTER.car, tip = this.phase === 'tip' ? dumpAngle(this.t, COASTER.tip) : 0;
+    return [s + PITCH / 2, s - PITCH / 2].map(cs => {
+      const p = tr.carPose(cs), pose = { x: p.x, y: p.y, z: p.z, q: p.q };
+      if (tip > 0) tipAbout(pose, tip, { x: 0, y: C.floor - C.thick - 0.01, z: C.tub.halfWide + C.thick + 0.01 });
+      return { ...pose, yaw: Math.atan2(p.fwd.z, p.fwd.x), pitch: Math.asin(Math.max(-1, Math.min(1, p.fwd.y))), up: p.up };
+    });
+  }
+
+  private place(jump: boolean) { const ps = this.poses(); this.bodies.forEach((b, k) => moveBody(b, ps[k], jump)); }
+
+  /** Moves the cycle on by `dt` Earth seconds. */
+  advance(dt: number) {
+    this.t += dt;
+    for (let guard = 0; guard < 6; guard++) {
+      const tr = this.track, C = COASTER;
+      if (this.phase === 'wait') {
+        // Step 3: wait for marbles, load, and leave by the dispatch rule.
+        if (!tr.finished || !tr.ok || this.t < C.wait) return;
+        this.phase = 'out'; this.t -= C.wait;
+      } else if (this.phase === 'out') {
+        if (this.t < tr.duration) return;
+        this.phase = 'stop'; this.t -= tr.duration;
+      } else if (this.phase === 'stop') {
+        if (this.t < C.stop) return;
+        this.phase = 'tip'; this.t -= C.stop;
+      } else if (this.phase === 'tip') {
+        // Step 3: if a marble is still aboard, tip again.
+        if (this.t < Coaster.tipTime) return;
+        this.phase = 'back'; this.t -= Coaster.tipTime; this.from = tr.s1;
+      } else {
+        const dur = this.backLeg(this.from).dur;
+        if (this.t < dur) return;
+        this.phase = 'wait'; this.t -= dur;
+      }
+    }
+  }
+
+  step(sim: Sim, dt: number) {
+    this.advance(dt * Math.sqrt(sim.g / G0));
+    this.place(false);
+    // Marbles queueing at the shut gate are waiting on purpose.
+    const q = this.spec.queue;
+    for (const m of sim.marbles) if (m.at >= q[0] && m.at <= q[1]) m.held = true;
+  }
+}
+
 export function buildMachine(spec: PlacedMachine, sim: Sim): Machine {
   switch (spec.kind) {
     case 'toilet': return new Toilet(spec, sim);
@@ -1411,5 +1566,6 @@ export function buildMachine(spec: PlacedMachine, sim: Sim): Machine {
     case 'gate': return new Gate(spec, sim);
     case 'wheel': return new Wheel(spec, sim);
     case 'train': return new Trains(spec, sim);
+    case 'coaster': return new Coaster(spec, sim);
   }
 }
