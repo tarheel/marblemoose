@@ -47,6 +47,19 @@ export class View {
   goal: Angles | null = null;
   /** A distance the camera is easing to, or null. */
   radiusGoal: number | null = null;
+  /**
+   * The ride view (riding along on a coaster), or null for the usual camera. Set every frame it is wanted; the camera
+   * glides into it and back out. Its look and up are damped, so the view rolls and turns smoothly.
+   */
+  ride: { eye: THREE.Vector3; look: THREE.Vector3; up: THREE.Vector3 } | null = null;
+  private rideBlend = 0;
+  private rideEye = new THREE.Vector3();
+  private rideDir = new THREE.Vector3(1, 0, 0);
+  private rideUp = new THREE.Vector3(0, 1, 0);
+  private scratch = { m: new THREE.Matrix4(), q: new THREE.Quaternion(), oq: new THREE.Quaternion(), op: new THREE.Vector3(), v: new THREE.Vector3() };
+  /** The camera's field of view, and in the ride view. */
+  static readonly FOV = 42;
+  static readonly RIDE_FOV = 70;
 
   constructor(private canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -288,6 +301,30 @@ export class View {
     this.focus.z += st * dx * k - ct * dy * k;
   }
 
+  /**
+   * Blends the camera, already placed for orbiting, toward the ride view by how far in it is (gliding in and out over
+   * about 0.7 s). Returns the point shadows should be centered on.
+   */
+  private rideView(dt: number): THREE.Vector3 {
+    const R = this.ride, S = this.scratch;
+    if (R) {
+      const dir = S.v.subVectors(R.look, R.eye).normalize();
+      if (this.rideBlend <= 0) { this.rideDir.copy(dir); this.rideUp.copy(R.up); }
+      else { this.rideDir.lerp(dir, 1 - Math.exp(-dt * 9)).normalize(); this.rideUp.lerp(R.up, 1 - Math.exp(-dt * 4)).normalize(); }
+      this.rideEye.copy(R.eye);
+    }
+    this.rideBlend = clamp(this.rideBlend + (R ? dt : -dt) / 0.7, 0, 1);
+    const b = this.rideBlend * this.rideBlend * (3 - 2 * this.rideBlend), fov = View.FOV + (View.RIDE_FOV - View.FOV) * b;
+    if (this.camera.fov !== fov) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
+    if (b <= 0) return this.target;
+    S.op.copy(this.camera.position); S.oq.copy(this.camera.quaternion);
+    S.m.lookAt(this.rideEye, S.v.copy(this.rideEye).add(this.rideDir), this.rideUp);
+    S.q.setFromRotationMatrix(S.m);
+    this.camera.position.lerpVectors(S.op, this.rideEye, b);
+    this.camera.quaternion.slerpQuaternions(S.oq, S.q, b);
+    return S.v.lerpVectors(this.target, this.rideEye, b);
+  }
+
   render(dt: number, simClock = 0) {
     this.time += dt;
     for (const v of this.machineViews) v.update(simClock);
@@ -304,8 +341,9 @@ export class View {
     const { theta, phi, radius } = this.cam, sp = Math.sin(phi);
     this.camera.position.set(this.target.x + radius * sp * Math.sin(theta), Math.max(0.6, this.target.y + radius * Math.cos(phi)), this.target.z + radius * sp * Math.cos(theta));
     this.camera.lookAt(this.target);
-    this.sun.position.set(this.target.x + 22, this.target.y + 60, this.target.z + 26);
-    this.sun.target.position.copy(this.target);
+    const shade = this.rideView(dt);
+    this.sun.position.set(shade.x + 22, shade.y + 60, shade.z + 26);
+    this.sun.target.position.copy(shade);
     this.stars.position.copy(this.camera.position);
     if (this.marker.visible) this.marker.scale.setScalar(1 + 0.15 * Math.sin(this.time * 5));
     this.glass.sort((a, b) => b.at.distanceToSquared(this.camera.position) - a.at.distanceToSquared(this.camera.position));

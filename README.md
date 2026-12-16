@@ -99,7 +99,7 @@ Not done yet: hills, train sounds.
 
 ## Rollercoaster
 
-Marbles ride a coaster train (design and progress notes in [docs/COASTER.md](docs/COASTER.md)). Not done yet: the people in the cars, sounds, lattice supports and station buildings (build step 4).
+Marbles ride a coaster train (design and progress notes in [docs/COASTER.md](docs/COASTER.md)). Not done yet: tunnels, and a listen to the sounds on a real device.
 
 - A **Coaster station** starts a coaster line. The strip then holds only coaster pieces (Track, Lift hill, Drop, Hill, Left, Right, Loop, End station) until the End station, and then the ordinary pieces again. The line is one track, drawn with real slopes.
 - **Loading.** Marbles come into the station through a clear tube with an air brake at its start (the bullfrog's), and queue single file against a gate. While a car stands under the chute beyond it, the gate slides up, they roll off into the chute, and a door across the chute slides open to let them drop into the car's tub (five fit on its floor). The gate and the door never close on a marble: they wait while one is in the way. About four or five go into the front car, the train creeps one car length, and about four or five go into the rear car.
@@ -107,7 +107,10 @@ Marbles ride a coaster train (design and progress notes in [docs/COASTER.md](doc
 - **Riding.** Each car has a padded harness: two flaps that come down over the tub before the car moves on, stop just above the highest marble, and lift again at the End station. Marbles are held by the tub and the harness, nothing else. Each car's floor faces apparent gravity, which banks the turns and turns the cars over in the loop, and the car rolls about its heartline (where the marbles ride), not its wheels.
 - **Unloading.** At the End station both cars tip over their right-hand edges into a wide tray (with a clear screen on its far side), which narrows into the marble track out; that starts with a short clear tube. The cars tip again while a marble is still aboard. Then, harnesses down, the train is hauled back backward, empty, at about 14 units a second.
 - Its speed comes from height (a forecast with a small rolling loss, a short push out of the station, a chain on each lift hill, trim brakes, and gentle brakes into the end station), worked out once when the line is built.
-- Rails take the piece's paint (red unless painted), on plain white posts. Cars are blue unless the station is painted.
+- Rails take the piece's paint (red unless painted), on white lattice supports. Each lift hill has a catwalk with a handrail beside it and a chain between the rails. Each station has a platform on its left with a roof and a bench; the Coaster station's roof carries a sign.
+- **Cars** take the station's paint (blue unless painted): a padded seat well for the marbles, a stripe, a rounded nose on the front car, and the harness flaps drawn as padded lap bars over clear plates. Two riders sit in the seat at the front of each car (generic round-headed people, a different shirt each). They put their arms up over drops and in the loop, lean into turns, and their ponytails blow back with speed. Wheel sets ride the rails at each end of a car, joined to its frame by links that stretch where the car rolls about its heartline; at the End station the tub tips off its frame. All of this is drawing only: the physics' car is unchanged.
+- **Sounds:** a bell as the train leaves, the lift chain's clack, a roar that follows the train's speed, the riders screaming (each in their own voice) as each car tips into a drop or a loop, a hiss of air at trim brakes, the End station's brakes and the tip, and the harnesses' ratchet, clunk and puff. Nobody screams on the empty haul back.
+- **Ride view:** the Ride button (beside Follow; shown only when the run has a coaster, off at first, not saved) makes the camera ride along behind the front car, looking ahead along the track, while the marble it is following is aboard. It goes round the loop with the car but rolls only a little in banked turns, and glides back to the usual camera once the marbles are tipped out.
 
 | Rule | Tag |
 |---|---|
@@ -126,8 +129,10 @@ Marbles ride a coaster train (design and progress notes in [docs/COASTER.md](doc
 | `src/core/rails.ts` | Railway lines: sizes, the two tracks and turnaround loops laid along the middle of a line, and the closed loop trains run on. |
 | `src/rails3d.ts` | Drawing railways (ballast, ties, rails, piers, stations) and trains. |
 | `src/core/coaster.ts` | The ridden coaster: sizes and speeds, the station layouts, and the worked-out track (heartline, frames, speed forecast, the car's "up", timetable). The machine that runs the train, the gate, the harnesses and the loading is `Coaster` in `src/core/machines.ts`. |
-| `src/coaster3d.ts` | Drawing the coaster (rails, ties, posts), its cars and their harnesses. |
-| `src/audio.ts` | Sound, synthesized with Web Audio. No sound files. The music voices (organ pipe, chord, bass, flute, pad, bell, pluck, tick), the tune players and their cross-fades. |
+| `src/coaster3d.ts` | Drawing the coaster: rails, ties, lattice supports, catwalks, stations and sign (one merged mesh), and the train (`coasterView`). |
+| `src/coasterCar.ts` | The coaster's car body, frame, wheel sets, riders and dressed harness, as merged geometries with a color per vertex. |
+| `src/coasterRide.ts` | What the coaster's looks and sounds read from the ride (no drawing, no physics): the rails' frame without allocating, where the thrills and brakes are, the sounds driver, and the ride view's eye. |
+| `src/audio.ts` | Sound, synthesized with Web Audio. No sound files. The music voices (organ pipe, chord, bass, flute, pad, bell, pluck, tick), the tune players and their cross-fades, and the coaster's voices (chain, roar, screams, brakes, harness, bell). |
 | `src/music.ts` | The tunes: the Ferris wheel's waltz and the four ambient tunes, written as note strings in the format the white-elephant game uses (`pitch/length`, lengths in sixteenths, `r` rests, `+` chords), with key and chords for the tests. |
 | `src/settings.ts`, `src/settingsPanel.ts` | Settings storage, and the settings sheet (built from sections, so new settings are one more section). |
 | `src/main.ts` | Controls, piece strip, frame loop. |

@@ -1,0 +1,106 @@
+/*
+ * The coaster's looks and sounds (build step 4) read the ride; they never change it. These check
+ * that what they read is right: the non-allocating rail frame matches the physics' car pose, the
+ * thrills and brakes are where the track says, and the sounds come at the right moments (no
+ * screams on the empty haul back, chain clacks only on a lift hill).
+ */
+import { describe, expect, test } from 'vitest';
+import { Run } from '../src/core/run';
+import { coasterTrack, PITCH, COASTER, type CoasterTrack } from '../src/core/coaster';
+import type { Coaster } from '../src/core/machines';
+import { railFrame, frame, RideNotes, CoasterSounds, rideEye, rideEyeBuf, type CoasterVoice } from '../src/coasterRide';
+import { FLAG_LOOP } from '../src/core/coaster';
+
+const line = (ids: string[]): CoasterTrack => {
+  const l = new Run(ids).lines.find(x => x.kind === 'coaster')!;
+  return coasterTrack(l.center, l.flags, l.to >= 0);
+};
+const LOOP = ['start', 'coaster', 'cst-lift', 'cst-drop', 'cst-loop', 'cst-track', 'cst-end', 'straight', 'finish'];
+const TURNS = ['start', 'coaster', 'cst-lift', 'cst-drop', 'cst-hill', 'cst-l', 'cst-track', 'cst-r', 'cst-end', 'straight', 'finish'];
+
+describe('coaster looks', () => {
+  test('the rail frame is the car pose, without new objects', () => {
+    for (const ids of [LOOP, TURNS]) {
+      const tr = line(ids), o = frame();
+      for (let s = -1; s < tr.length + 1; s += 0.37) {
+        const p = tr.carPose(s);
+        railFrame(tr, s, o);
+        expect(Math.hypot(o.x - p.x, o.y - p.y, o.z - p.z)).toBeLessThan(1e-9);
+        expect(Math.hypot(o.ux - p.up.x, o.uy - p.up.y, o.uz - p.up.z)).toBeLessThan(1e-9);
+        expect(Math.hypot(o.fx - p.fwd.x, o.fy - p.fwd.y, o.fz - p.fwd.z)).toBeLessThan(1e-9);
+      }
+    }
+  });
+
+  test('thrills on the drop and in the loop, none on the lift; brakes into the end station', () => {
+    const tr = line(LOOP), notes = new RideNotes(tr);
+    expect(notes.thrills.length).toBeGreaterThanOrEqual(2);
+    expect(notes.thrills.some(z => z.loop)).toBe(true);
+    // Nothing on the lift: it climbs.
+    for (const z of notes.thrills) for (let s = z.a; s <= z.b; s += 0.1) expect(notes.chainAt(s)).toBe(false);
+    const lift = notes.thrills[0];
+    expect(lift.size).toBeGreaterThan(3);                           // the first drop falls about 5
+    const end = notes.brakes[notes.brakes.length - 1];
+    expect(end.b).toBeGreaterThan(tr.s1 - 0.5);
+    expect(end.a).toBeLessThan(tr.s1 - 1);
+    // Turns lean opposite ways.
+    const t2 = line(TURNS), n2 = new RideNotes(t2);
+    let lo = 0, hi = 0;
+    for (let i = 0; i < t2.n; i++) { lo = Math.min(lo, n2.side[i]); hi = Math.max(hi, n2.side[i]); }
+    expect(lo).toBeLessThan(-0.2); expect(hi).toBeGreaterThan(0.2);
+  });
+
+  test('sounds: bell at dispatch, chain only on the lift, screams on drops and the loop only, none on the haul back', () => {
+    const tr = line(LOOP), notes = RideNotes.of(tr);
+    const fake = { phase: 'wait', creep: -1, bar: [COASTER.bar.open, COASTER.bar.open], ride: tr, at: tr.s0, s() { return this.at; } };
+    const heard: Record<string, number> = {}, when: [string, number][] = [];
+    let now = 0;
+    const note = (k: string) => { heard[k] = (heard[k] ?? 0) + 1; when.push([k, fake.at]); };
+    const voice: CoasterVoice = { chain: () => note('chain'), roar: () => {}, scream: () => note('scream'), hiss: () => note('hiss'), ratchet: () => note('ratchet'), clunk: () => note('clunk'), puff: () => note('puff'), bell: () => note('bell') };
+    const ears = new CoasterSounds(), m = fake as unknown as Coaster, dt = 1 / 60;
+    const tick = () => { now += dt; ears.update(m, now, 1, voice); };
+    tick();
+    // The harnesses come down, and the train leaves.
+    for (let k = 0; k < 80; k++) { fake.bar = fake.bar.map(a => Math.max(0.4, a - 1.4 * dt)); tick(); }
+    expect(heard.ratchet).toBeGreaterThan(4); expect(heard.clunk).toBe(2);
+    fake.phase = 'out';
+    let loud = 0;
+    for (let t = 0; t <= tr.duration; t += dt) { fake.at = tr.sAt(t); now += dt; loud = Math.max(loud, ears.update(m, now, 1, voice)); }
+    expect(heard.bell).toBe(1);
+    expect(loud).toBeGreaterThan(0.6);
+    const chain = when.filter(w => w[0] === 'chain').map(w => w[1]);
+    expect(chain.length).toBeGreaterThan(15);
+    for (const s of chain) expect(notes.chainAt(s + PITCH / 2) || notes.chainAt(s - PITCH / 2)).toBe(true);
+    // Each car screams once per thrill: two riders a car.
+    expect(heard.scream).toBe(notes.thrills.length * 4);
+    expect(heard.hiss).toBeGreaterThanOrEqual(1);
+    // The empty haul back: fast, and nobody screams.
+    const before = heard.scream;
+    fake.phase = 'stop'; tick(); fake.phase = 'tip'; tick();
+    fake.bar = [COASTER.bar.open, COASTER.bar.open]; tick();
+    expect(heard.puff).toBe(2);
+    fake.phase = 'back';
+    for (let s = tr.s1; s > tr.s0 - PITCH; s -= 14 * dt) { fake.at = s; tick(); }
+    expect(heard.scream).toBe(before);
+  });
+
+  test('the ride view rolls only a little in banked turns, and goes round a loop with the car', () => {
+    const b = rideEyeBuf(), F = frame();
+    const t = line(TURNS);
+    let most = 0, bank = 0;
+    for (let s = t.s0; s < t.s1; s += 0.2) {
+      expect(rideEye({ ride: t, s: () => s } as unknown as Coaster, b)).toBe(true);
+      // Roll: how far up leans out of the upright plane the view looks along.
+      const dx = b.look[0] - b.eye[0], dz = b.look[2] - b.eye[2], h = Math.hypot(dx, dz);
+      if (h > 0.3) most = Math.max(most, Math.abs(Math.asin((b.up[0] * -dz + b.up[2] * dx) / h)));
+      railFrame(t, s + PITCH / 2, F); bank = Math.max(bank, Math.acos(Math.min(1, F.uy)));
+    }
+    expect(bank).toBeGreaterThan(0.9);                 // the turns bank steeply...
+    expect(most).toBeLessThan(0.45);                   // ...the view rolls far less
+    const l = line(LOOP);
+    let top = 0;
+    for (let i = 0; i < l.n; i++) if (l.flags[i] & FLAG_LOOP && l.P[3 * i + 1] > l.P[3 * top + 1]) top = i;
+    rideEye({ ride: l, s: () => top * l.ds - PITCH / 2 } as unknown as Coaster, b);
+    expect(b.up[1]).toBeLessThan(-0.5);
+  });
+});

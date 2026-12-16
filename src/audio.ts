@@ -425,6 +425,131 @@ export class Sound {
     this.tone('sine', 85, 50, 0.3, 0.7, all - 0.5);
   }
 
+  /*
+   * The rollercoaster (src/coasterRide.ts decides when). Each of these plays through the sound-effects fader, so the
+   * effects volume and the Sound switch cover them.
+   */
+
+  /** Sound time: the audio clock, or `at` when sounds are being lined up ahead of time (rendering a ride offline). */
+  at: number | null = null;
+  private now() { return this.at ?? this.ctx!.currentTime; }
+  /** A short burst of filtered noise at time `t`. */
+  private hush(t: number, type: BiquadFilterType, freq: number, peak: number, decay: number, q = 1, attack = 0.002) {
+    const ctx = this.ctx!, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = this.noise; f.type = type; f.frequency.value = freq; f.Q.value = q;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + attack); g.gain.exponentialRampToValueAtTime(0.0005, t + attack + decay);
+    src.connect(f).connect(g).connect(this.master!);
+    src.start(t, Math.random()); src.stop(t + attack + decay + 0.02);
+  }
+  /** A tone at time `t` that falls from `from` to `to`. */
+  private ping(t: number, type: OscillatorType, from: number, to: number, peak: number, decay: number) {
+    const ctx = this.ctx!, o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + decay);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0005, t + decay);
+    o.connect(g).connect(this.master!); o.start(t); o.stop(t + decay + 0.02);
+  }
+
+  /** One clack of the lift hill's chain: a dog dropping over a link. */
+  chain() {
+    if (!this.ctx || !this.master || !this.noise) return;
+    const t = this.now();
+    this.hush(t, 'bandpass', 1700 + Math.random() * 300, 0.55, 0.03, 3);
+    this.ping(t, 'square', 210, 130, 0.1, 0.035);
+  }
+
+  private roarGain: GainNode | null = null;
+  private roarTone: BiquadFilterNode | null = null;
+  private whine: OscillatorNode | null = null;
+  private whineGain: GainNode | null = null;
+  /** The coaster's rolling roar, 0..1 by its speed: a rumble that opens up as it goes faster, and a faint whine of wheels. Call every frame. */
+  roar(level: number) {
+    const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
+    if (!this.roarGain) {
+      const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
+      this.roarTone = ctx.createBiquadFilter(); this.roarTone.type = 'lowpass'; this.roarTone.frequency.value = 200; this.roarTone.Q.value = 0.9;
+      this.roarGain = ctx.createGain(); this.roarGain.gain.value = 0;
+      src.connect(this.roarTone).connect(this.roarGain).connect(this.master); src.start();
+      this.whine = ctx.createOscillator(); this.whine.type = 'triangle'; this.whine.frequency.value = 300;
+      this.whineGain = ctx.createGain(); this.whineGain.gain.value = 0;
+      this.whine.connect(this.whineGain).connect(this.master); this.whine.start();
+    }
+    const t = this.now(), l = Math.max(0, Math.min(1, level));
+    this.roarGain.gain.setTargetAtTime(0.4 * Math.pow(l, 1.3), t, 0.12);
+    this.roarTone!.frequency.setTargetAtTime(160 + 900 * l, t, 0.12);
+    this.whine!.frequency.setTargetAtTime(240 + 520 * l, t, 0.15);
+    this.whineGain!.gain.setTargetAtTime(0.012 * l, t, 0.15);
+  }
+
+  /** When each rider's scream ends, so a rider never screams over themself and no more than four sound at once. */
+  private screaming = [0, 0, 0, 0];
+  /**
+   * A rider's happy scream ("wheee!" or "aaah!"): a buzzy voice through two vowel filters, swooping up, wobbling, and
+   * falling away. Each rider has their own pitch and vowel. `big` 0..1 makes it longer and higher.
+   */
+  scream(who: number, delay = 0, big = 0.5) {
+    const ctx = this.ctx; if (!ctx || !this.master) return;
+    const k = ((who % 4) + 4) % 4, t = this.now() + delay;
+    if (this.screaming[k] > t) return;
+    const base = [470, 360, 540, 410][k] * (1 + 0.15 * big), vowel = k % 2 === 0 ? [330, 2300] : [800, 1250];
+    const len = 1.0 + 0.7 * big + Math.random() * 0.25, end = t + len;
+    this.screaming[k] = end + 0.05;
+    const o = ctx.createOscillator(), vib = ctx.createOscillator(), depth = ctx.createGain(), g = ctx.createGain(), mix = ctx.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(base * 0.8, t); o.frequency.exponentialRampToValueAtTime(base * 1.3, t + 0.16);
+    o.frequency.exponentialRampToValueAtTime(base * 1.15, end - 0.25); o.frequency.exponentialRampToValueAtTime(base * 0.75, end);
+    vib.frequency.value = 5.5 + k * 0.4; depth.gain.value = base * 0.025; vib.connect(depth).connect(o.frequency);
+    // The vowel: two bands of the buzz, the upper one opening from "w" toward the vowel.
+    const f1 = ctx.createBiquadFilter(), f2 = ctx.createBiquadFilter(), g2 = ctx.createGain();
+    f1.type = 'bandpass'; f1.frequency.value = vowel[0]; f1.Q.value = 5;
+    f2.type = 'bandpass'; f2.frequency.setValueAtTime(700, t); f2.frequency.exponentialRampToValueAtTime(vowel[1], t + 0.12); f2.Q.value = 7;
+    g2.gain.value = k % 2 === 0 ? 2.2 : 0.7;     // "ee" has its strength high up, where the buzz is weaker
+    o.connect(f1).connect(mix); o.connect(f2).connect(g2).connect(mix);
+    const peak = k % 2 === 0 ? 0.45 : 0.55;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + 0.06); g.gain.setValueAtTime(peak, end - 0.35); g.gain.exponentialRampToValueAtTime(0.0005, end);
+    mix.connect(g).connect(this.master);
+    o.start(t); o.stop(end + 0.02); vib.start(t); vib.stop(end + 0.02);
+  }
+
+  /** Brakes: a hiss of air. `strength` 0..1. */
+  hiss(strength = 0.5) {
+    if (!this.ctx || !this.master || !this.noise) return;
+    const s = Math.max(0.1, Math.min(1, strength));
+    this.hush(this.now(), 'highpass', 3200, 0.22 * s, 0.5 + 0.5 * s, 0.7, 0.04);
+  }
+
+  /** One click of a harness's ratchet as it comes down. */
+  ratchet(delay = 0) {
+    if (!this.ctx || !this.master || !this.noise) return;
+    const t = this.now() + delay;
+    this.hush(t, 'bandpass', 3800, 0.45, 0.014, 4);
+    this.ping(t, 'square', 1500, 1100, 0.06, 0.015);
+  }
+
+  /** A harness locking down: a padded clunk. */
+  clunk() {
+    if (!this.ctx || !this.master || !this.noise) return;
+    const t = this.now();
+    this.ping(t, 'sine', 150, 70, 0.45, 0.14);
+    this.hush(t, 'lowpass', 700, 0.25, 0.06);
+  }
+
+  /** A harness letting go: a puff of air. */
+  puff() {
+    if (!this.ctx || !this.master || !this.noise) return;
+    const ctx = this.ctx, t = this.now(), src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = this.noise; f.type = 'bandpass'; f.Q.value = 1.2;
+    f.frequency.setValueAtTime(2200, t); f.frequency.exponentialRampToValueAtTime(700, t + 0.25);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.28, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.28);
+    src.connect(f).connect(g).connect(this.master); src.start(t, Math.random()); src.stop(t + 0.3);
+  }
+
+  /** The station's bell as the train leaves: ding, ding. */
+  bell() {
+    if (!this.ctx || !this.master) return;
+    const t = this.now();
+    for (const d of [0, 0.32]) { this.ping(t + d, 'sine', 1320, 1316, 0.2, 1.0); this.ping(t + d, 'sine', 1320 * 2.76, 1320 * 2.7, 0.05, 0.25); }
+  }
+
   /** A marble dropping into a bucket. */
   ding() { this.tone('triangle', 880, 875, 0.2, 0.3); }
 

@@ -1,9 +1,9 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import './style.css';
 import { Run, DEMO_RUN, WHY, WHY_COASTER_SLOW } from './core/run';
 import { Sim, Marble, STEP, along } from './core/sim';
-import { Wheel, Trains, Gumball, Tornado, Gate, Volcano } from './core/machines';
+import { Wheel, Trains, Gumball, Tornado, Gate, Volcano, Coaster } from './core/machines';
 import { PIECES, pieceGeom } from './core/pieces';
 import { WORLDS, WorldName, G0, PAINTS, RACERS } from './core/constants';
 import { View } from './view';
@@ -13,6 +13,7 @@ import { Sound } from './audio';
 import { SONGS } from './music';
 import { loadSettings, saveSettings } from './settings';
 import { SettingsPanel } from './settingsPanel';
+import { CoasterSounds, rideEye, rideEyeBuf } from './coasterRide';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const MAX_MARBLES = 60;
@@ -100,6 +101,7 @@ async function boot() {
     view.setRun(run);
     sim.setTrack(run.swept, run.extras, run.finish, run.machines);
     view.setMachines(sim.machines, run);
+    $('ride').hidden = !sim.machines.some(m => m instanceof Coaster);
     refreshPalette();
     if (lookAtEnd) { const e = run.end; view.focus.set(e.x, e.y, e.z); }
   }
@@ -149,6 +151,21 @@ async function boot() {
   document.querySelectorAll<HTMLElement>('.world').forEach(b => b.addEventListener('click', () => { setWorld(b.dataset.world as WorldName); persist(); }));
   function setFollow(on: boolean) { follow = on; $('follow').setAttribute('aria-pressed', String(on)); }
   $('follow').addEventListener('click', () => setFollow(!follow));
+  // Ride: while marbles ride a coaster and the camera follows them, it rides along behind the front car. Off at first.
+  let ride = false;
+  $('ride').addEventListener('click', () => { ride = !ride; $('ride').setAttribute('aria-pressed', String(ride)); if (ride) setFollow(true); });
+  const eye = rideEyeBuf(), rideAt = { eye: new THREE.Vector3(), look: new THREE.Vector3(), up: new THREE.Vector3() };
+  /** The coaster the followed marble is riding, if the ride view can be used now. */
+  function riddenCoaster(lead: Marble | null): Coaster | null {
+    if (!ride || !follow || !lead || !lead.riding) return null;
+    const p = lead.body.translation();
+    let best: Coaster | null = null, bd = 4;
+    for (const m of sim.machines) {
+      if (!(m instanceof Coaster) || m.riders === 0 || !(m.phase === 'out' || m.phase === 'stop' || m.phase === 'tip')) continue;
+      for (const c of m.poses()) { const d = Math.hypot(c.x - p.x, c.y - p.y, c.z - p.z); if (d < bd) { bd = d; best = m; } }
+    }
+    return best;
+  }
 
   /* Settings: things not needed mid-build or mid-race. Add a section for each new kind of setting. */
   const panel = new SettingsPanel(), keep = () => saveSettings(settings);
@@ -298,6 +315,7 @@ async function boot() {
   }
 
   /* Frame loop */
+  const ears = new CoasterSounds();
   let acc = 0, last = 0, hidden = 0, sinceLook = 0, handsOff = 10;
   const shown = { home: -1, total: -1 };
   function frame(now: number) {
@@ -366,11 +384,15 @@ async function boot() {
     }
     lead ??= inside;                                                // with nothing left on the track, watch the mechanisms finish
     if (follow && lead) { const p = lead.body.translation(); view.focus.set(p.x, p.y, p.z); }
+    // The ride view, if it is on and the followed marble is riding a coaster; otherwise (or if anything is odd) the usual camera.
+    const riding = riddenCoaster(lead);
+    if (riding && rideEye(riding, eye)) { rideAt.eye.fromArray(eye.eye); rideAt.look.fromArray(eye.look); rideAt.up.fromArray(eye.up); view.ride = rideAt; }
+    else view.ride = null;
 
     // If built pieces stand between the camera and the marble it is following, swing round to a clear view.
     handsOff = touches.size ? 0 : handsOff + dt;
     sinceLook += dt;
-    if (follow && lead && lead.at >= 0 && sinceLook > 0.2) {
+    if (follow && lead && !view.ride && lead.at >= 0 && sinceLook > 0.2) {
       const p = lead.body.translation(), sw = run.swept, angles = view.goal ?? view.cam;
       hidden = blocked(sw, run.occluders, eyeAt(p, angles, view.cam.radius), p, lead.at) ? hidden + sinceLook : 0;
       sinceLook = 0;
@@ -387,6 +409,10 @@ async function boot() {
     }
     sound.roll(paused ? 0 : Math.min(1, rolling / 3));
     sound.wind(paused ? 0 : Math.max(0, ...sim.machines.map(m => (m instanceof Tornado ? m.wind : 0))));
+    // The coaster: chain, screams, brakes, harnesses and the bell, and its roar (the loudest coaster's).
+    let roar = 0;
+    for (const m of sim.machines) if (m instanceof Coaster) roar = Math.max(roar, ears.update(m, sim.clock, 1 / slow, sound));
+    sound.roar(paused ? 0 : roar);
     // The Ferris wheel has its own tune, which plays while marbles ride it and a little after.
     sound.music(!paused && sim.machines.some(m => m instanceof Wheel && m.busy && m.spec.look !== 'hamster'), dt, 1 / slow);
     // A busy hamster squeaks now and then.
