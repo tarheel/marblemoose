@@ -2,7 +2,7 @@ import { Turtle, RawPt } from './turtle';
 import { STD_SLOPE, R, MR, WALL, LIFT_RISE, FLOW_RISE, FLOW_SETTLE, FLOW_NONE, FLOW_BRAKE } from './constants';
 import { sweep } from './sweep';
 import { RAIL, HOPPER, STATION, halfWidth } from './rails';
-import { COASTER, stationLayout, endLayout } from './coaster';
+import { COASTER, CHUTE, stationLayout, endLayout } from './coaster';
 export { HOPPER };
 
 /** A solid shape. `hidden` shapes are felt but not drawn (the view draws something nicer in their place). `bounce` makes a springy, slippery surface. */
@@ -868,19 +868,27 @@ function coasterBuild(def: PieceDef, geom: PieceGeom, samples: RawPt[]): number 
   });
   if (def.role === 'station') {
     // The chute just beyond the end of the marble track in, over where a car's tub stops: open at the back
-    // where the track comes in, a backstop opposite. In this step the gate at the track's end stays shut.
-    const E = samples[samples.findIndex(s => s.brk) - 1], H = HOPPER, cx = E.x + H.ahead, rim = E.y - (R + WALL) - H.below, out = rim - H.long;
-    geom.extras.push(revolve([[H.r, rim + H.stop], [H.r, rim], [H.r, out]], cx, 0, 0xfdfdfd, (a, row) => row === 0 && Math.abs(a - Math.PI) < 1.1));
+    // where the track comes in, walled all round elsewhere.
+    const E = samples[samples.findIndex(s => s.brk) - 1], H = CHUTE, cx = E.x + H.ahead, rim = E.y - (R + WALL) - H.below, out = rim - H.long;
+    geom.extras.push({ ...revolve([[H.r, rim + H.stop], [H.r, rim + WALL - 0.02], [H.r, rim], [H.r, out]], cx, 0, 0xcfeaff, (a, row) => row === 0 && Math.abs(a - Math.PI) < 1.1), clear: true });   // the opening where the track comes in starts just under the track
+    // Clear cheeks from the sides of the track's tube to the edges of the chute's opening: the tube is wider than the chute,
+    // and a fast marble knocked sideways at the gate fell out through the gap beside it.
+    const wx = cx - 0.9 * H.r * Math.cos(1.3), wz = 0.9 * H.r * Math.sin(1.3), tz = R + WALL + 0.02, top = rim + H.stop;   // ends inside the chute's wall, so no seam of two open edges
+    for (const sz of [-1, 1]) geom.extras.push({ verts: [E.x - 0.3, rim - 0.1, sz * tz, wx, rim - 0.1, sz * wz, wx, top, sz * wz, E.x - 0.3, top, sz * tz], idx: [0, 1, 2, 0, 2, 3], color: 0xcfeaff, clear: true });
     geom.coasterGate = { x: E.x, y: E.y, z: 0, chute: { x: cx, y: rim, z: 0 } };
     geom.blobs.push({ x: cx, y: rim - 0.4, z: 0, r: 0.8 });
   }
   if (def.ends) {
-    // The tray beside the stopping place, on the right. Both cars tip over their right-hand edges into it; it
+    // The tray beside the stopping place, on the right, reaching in under the cars to catch anything that falls between or
+    // beside them while they tip. Both cars tip over their right-hand edges into it; it
     // narrows into marble track again, heading the way the line was heading. Its walls stay below the lowest
     // the tipping cars' edges go.
     const X = samples[samples.findIndex(s => s.brk)], E = endLayout(), y0 = rails[0].y - C.end.trayBelow;
-    geom.extras.push(tray(E.tray0, X.x, E.aside, C.end.trayHalf, y0, X.y - R, 0xfdfdfd));
-    for (let x = E.tray0 + 0.6; x < X.x; x += 1.1) geom.blobs.push({ x, y: y0 + 0.1, z: E.aside, r: 1.0 });
+    geom.extras.push(tray(E.tray0, X.x, E.aside, C.end.trayHalf, y0, X.y - R, 0xfdfdfd, true, C.end.trayTaper));
+    // A clear screen along the tray's far side: marbles poured from a tipping car can fly further than the tray is wide.
+    const zf = E.aside + C.end.trayHalf, yb = (x: number) => y0 + ((X.y - R - y0) * (x - E.tray0)) / (X.x - E.tray0) + 0.6, x1 = X.x - 0.3;
+    geom.extras.push({ verts: [E.tray0, yb(E.tray0), zf, x1, yb(x1), zf, x1, yb(x1) + C.end.screen, zf, E.tray0, yb(E.tray0) + C.end.screen, zf], idx: [0, 1, 2, 0, 2, 3], color: 0xcfeaff, clear: true });
+    for (let x = E.tray0 + 0.6; x < X.x; x += 1.1) geom.blobs.push({ x, y: y0 + 0.1, z: E.aside + 0.6, r: 1.0 });
   }
   return low;
 }
@@ -1052,7 +1060,9 @@ export const PIECES: PieceDef[] = [
     glyph: '<path class="line" d="M4 44h48M8 44c6-30 14-30 18-10s10 20 14-6 8-18 12-4"/><circle class="dot" cx="12" cy="20" r="4"/>',
     draw: t => {
       const S = stationLayout(), St = COASTER.station;
-      t.run(St.run - St.tube); t.tube = true; t.run(St.tube); t.tube = false;                // the marble track in, where marbles queue for the gate at its end
+      // The marble track in, where marbles queue for the gate at its end: a clear tube, which starts with the bullfrog's air
+      // brake, so a fast crowd arrives at the gate no faster than a slow lead-in would bring it.
+      t.run(St.run - St.tube); t.tube = true; t.run(0.1); t.flow = FLOW_BRAKE; t.run(0.7); t.flow = FLOW_NONE; t.run(St.tube - 0.8); t.tube = false;
       t.rail = true; t.jump(S.railStart - t.x, S.railY - t.y); t.run(S.railEnd - S.railStart, 0, 0);   // the coaster's track, below
     } },
   { id: 'cst-track', name: 'Track', role: 'rail', line: 'coaster', icon: 'top', ds: COASTER.ds, draw: t => { t.onRails().run(COASTER.track, 0, 0); } },
@@ -1067,7 +1077,9 @@ export const PIECES: PieceDef[] = [
     draw: t => {
       const E = endLayout(), C = COASTER.end;
       t.onRails().run(E.railEnd, 0, 0);                                                       // brakes, the stopping place, and a little track beyond
-      t.rail = false; t.jump(E.tray1 - t.x, -C.outBelow, C.trayAside, 0.3).run(1.4);           // marble track again, beside the end of the tray
+      // Marble track again, beside the end of the tray: the tray narrows into it, and its first stretch is a short clear tube,
+      // which calms a marble still hopping from the pour.
+      t.rail = false; t.jump(E.tray1 - t.x, -C.outBelow, C.trayAside, 0.3); t.tube = true; t.run(0.9); t.tube = false; t.run(0.5);
     } },
 ];
 

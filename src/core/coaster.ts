@@ -15,7 +15,6 @@
  * are Earth seconds; every world scales them by the square root of gravity.
  */
 import { STD_SLOPE, R, WALL, G0 } from './constants';
-import { HOPPER } from './rails';
 
 /** Per-sample flags a coaster line carries. */
 export const FLAG_CHAIN = 1, FLAG_LOOP = 2;
@@ -27,21 +26,37 @@ export const COASTER = {
   gauge: 0.5,          // between the two rails
   base: 0.35,          // from the rails down to the bottom of the spine under them
   /** Room the train takes up for the no-overlap rule: blobs this far along the car's "up" from the rails, of this radius. */
-  room: { up: 0.5, r: 1.1 },
-  /** One car: its middle is the origin, on the rails. +X forward, +Z right. A seat block in front, a tub for five marbles behind it. */
-  car: { len: 1.7, bogie: 0.6, floor: 0.35, wall: 0.75, thick: 0.05, tub: { x0: -0.8, x1: 0.2, halfWide: 0.45 }, seat: { x1: 0.8, high: 0.4 } },
-  gap: 0.15,           // between the two cars
-  /** Station: marble track in (`run`, the last `tube` a clear tube) to a gate; a chute just beyond it (HOPPER's); the car's top passes `under` below the chute. */
-  station: { run: 3.2, tube: 1.3, under: 0.35, behind: 0.3, after: 2.5 },
+  room: { up: 0.7, r: 1.27 },
+  /**
+   * One car: the origin is on the rails under the middle of its tub (the car turns about its tub, so marbles are not thrown to
+   * one end in a loop). +X forward, +Z right. A tub (five marbles fit on its floor, two, one and two), a seat block in front of it. `len` is the car's length for
+   * spacing; it reaches from `tub.x0 - thick` to `seat.x1`. Walls and floor are thick solid boxes: under several g, marbles
+   * pressed into a thin wall went through it. Walls taper to `rim` at the top, so no wall top is a shelf; the end walls stand `ends` above the side walls (a marble that
+   * bounced forward while loading rolled over the front wall). Over the seat a cowl slopes up from the top of the tub's front wall by `cowl`
+   * to the nose, so a marble that bounces over the front wall while loading rolls back into the tub.
+   */
+  car: { len: 1.7, bogie: 0.6, floor: 0.35, wall: 0.95, thick: 0.2, tub: { x0: -0.5, x1: 0.5, halfWide: 0.6 }, seat: { x1: 1.15, high: 0.4 }, rim: 0.06, ends: 0.3, cowl: 0.15 },
+  gap: 0.25,           // between the two cars
+  /**
+   * The harness: two padded flaps over each tub, hinged along the outer top edges of its side walls. Open, they stand up
+   * and out (`open` radians), clear of the station's chute; shut, they meet across the top of the tub. They come down
+   * slowly (`down` radians a second on Earth) and stop just above the highest marble (`gap`), so they never squeeze one.
+   * At the End station the right-hand flap swings on by `flare` to hang down the outside of the car while it tips.
+   */
+  bar: { open: 1.75, down: 1.4, up: 3.0, thick: 0.08, gap: 0.03, flare: 2.8 },
+  /** The heartline: the car rolls about a line this far above its rails, about where the marbles ride. */
+  heart: 0.65,
+  /** Station: marble track in (`run`, the last `tube` a clear tube) to a gate; a chute just beyond it (CHUTE); the car's top passes `under` below the chute. */
+  station: { run: 3.2, tube: 2.8, under: 0.35, behind: 0.3, after: 2.5 },
   /** End station: brake run before the stop, track past it, and the tray beside it on the right. */
-  end: { brakeRun: 5.0, after: 0.4, trayAside: 1.55, trayHalf: 0.95, trayBelow: 0.8, outBelow: 1.4, trayBack: 0.25, trayAhead: 0.6 },
+  end: { brakeRun: 5.0, after: 0.4, trayAside: 0.9, trayHalf: 1.6, trayBelow: 1.1, outBelow: 1.4, trayBack: 0.25, trayAhead: 2.4, trayTaper: 2.2, screen: 2.4 },
   /** Pieces. */
   lift: { rise: 6, pitch: 0.8, foot: 2.5, crest: 2.5 },
   drop: { fall: 5, pitch: 0.75, q: 1.0, press: 0.5, pull: 2.5 },
   hill: { rise: 2.5, pitch: 0.7, q: 1.2, press: 0.5, foot: 2.5 },
   turn: 2.2,
   turnRamp: 2.0,       // the bend (and so the banking) comes in and goes out over this distance
-  loop: { r: 1.5, drift: 1.6 },
+  loop: { r: 2.2, drift: 1.8 },
   track: 4,
   /** The forecast. */
   push: { q: 0.9, len: 1.5 },      // a short push out of the station, from a standstill to this q over this distance
@@ -54,19 +69,28 @@ export const COASTER = {
   mu: 0.012,                       // rolling loss: q falls by 2 * mu * (apparent gravity) per unit
   trim: 0.8, brake: 0.4,           // braking (in g): trim brakes anywhere, the gentle brakes into the end station
   /** The cycle. */
-  wait: 2.5,                       // seconds in the station before leaving (step 3: loading and dispatch rules)
+  wait: 2.5,                       // seconds the train takes to creep one car length in the station (an empty train, run by tests, leaves after just that)
   stop: 0.5,                       // seconds stopped at the end station before tipping
-  tip: { from: 0, up: 0.9, hold: 0.8, down: 0.8, angle: 2.0 },
+  tip: { from: 0, up: 1.6, hold: 1.0, down: 1.0, angle: 2.3 },
   back: { speed: 14, ramp: 0.9 },  // hauled back at this speed, eased in and out over this many seconds
 };
 
+/**
+ * The station's chute: a straight-sided clear tube (radius `r`, its middle `ahead` beyond the end of the marble track in,
+ * `long` deep, its rim `below` the bottom of the track, with a wall `stop` high above the rim all round except where the
+ * track comes in: taller than the clear tube at the end of the track, so a fast marble cannot fly over it). As wide as the track:
+ * a crowd pushed up the sides of the track rolls off its end off the middle line, and the railway's narrower chute
+ * (HOPPER) let those fall beside it. Straight sides, so nothing can arch across it.
+ */
+export const CHUTE = { r: 0.5, ahead: 0.45, long: 0.9, stop: 1.4, below: 0.05 };
+
 /** Half the train's length, and the distance between the two cars' middles. */
 export const PITCH = COASTER.car.len + COASTER.gap;
-export const HALF_TRAIN = PITCH / 2 + COASTER.car.len / 2;
+export const HALF_TRAIN = PITCH / 2 + Math.max(COASTER.car.seat.x1, COASTER.car.thick - COASTER.car.tub.x0);
 
 /** The station, worked out in its own frame (+X along the line, entry at the origin). */
 export function stationLayout() {
-  const S = COASTER.station, C = COASTER.car, H = HOPPER;
+  const S = COASTER.station, C = COASTER.car, H = CHUTE;
   const gateX = S.run, gateY = -STD_SLOPE * S.run;
   const load = gateX + H.ahead;                                     // the middle of the chute: where a tub is filled
   const chuteBottom = gateY - (R + WALL) - H.below - H.long;
@@ -102,13 +126,49 @@ export function basisQuat(f: V, u: V, r: V): Q {
 /** What a forecast found wrong with a line, if anything. */
 export interface Problem { what: 'stall' | 'slow' | 'light' | 'loop'; s: number; value: number }
 
+/** Points resampled evenly by distance, about `ds` apart; each new point's flags, and the index of the nearest old point. */
+function resample(pts: ArrayLike<number>, flags: ArrayLike<number>, ds: number) {
+  const m = pts.length / 3, cum = [0];
+  for (let i = 1; i < m; i++) cum.push(cum[i - 1] + Math.hypot(pts[3 * i] - pts[3 * i - 3], pts[3 * i + 1] - pts[3 * i - 2], pts[3 * i + 2] - pts[3 * i - 1]));
+  const L = cum[m - 1], n = Math.max(2, Math.round(L / ds) + 1);
+  const P = new Float64Array(3 * n), F = new Uint8Array(n), src = new Int32Array(n);
+  let j = 0;
+  for (let i = 0; i < n; i++) {
+    const s = Math.min(L, (i * L) / (n - 1));
+    while (j < m - 2 && cum[j + 1] < s) j++;
+    const w = cum[j + 1] > cum[j] ? (s - cum[j]) / (cum[j + 1] - cum[j]) : 0;
+    for (let k = 0; k < 3; k++) P[3 * i + k] = pts[3 * j + k] + (pts[3 * j + 3 + k] - pts[3 * j + k]) * w;
+    src[i] = Math.min(m - 1, w > 0.5 ? j + 1 : j); F[i] = flags[src[i]] ?? 0;
+  }
+  return { P, F, src, n, ds: L / (n - 1) };
+}
+
+/** Tangents and curvature along evenly spaced points, from points two samples either side. */
+function frames(P: Float64Array, n: number, ds: number) {
+  const T = new Float64Array(3 * n), K = new Float64Array(3 * n), cl = (i: number) => Math.min(n - 1, Math.max(0, i));
+  for (let i = 0; i < n; i++) {
+    const a = cl(i - 2), b = cl(i + 2);
+    let tx = P[3 * b] - P[3 * a], ty = P[3 * b + 1] - P[3 * a + 1], tz = P[3 * b + 2] - P[3 * a + 2];
+    const l = Math.hypot(tx, ty, tz) || 1; tx /= l; ty /= l; tz /= l;
+    T[3 * i] = tx; T[3 * i + 1] = ty; T[3 * i + 2] = tz;
+  }
+  for (let i = 0; i < n; i++) {
+    const a = cl(i - 2), b = cl(i + 2), span = (b - a) * ds || 1;
+    let kx = (T[3 * b] - T[3 * a]) / span, ky = (T[3 * b + 1] - T[3 * a + 1]) / span, kz = (T[3 * b + 2] - T[3 * a + 2]) / span;
+    const along = kx * T[3 * i] + ky * T[3 * i + 1] + kz * T[3 * i + 2];
+    kx -= along * T[3 * i]; ky -= along * T[3 * i + 1]; kz -= along * T[3 * i + 2];
+    K[3 * i] = kx; K[3 * i + 1] = ky; K[3 * i + 2] = kz;
+  }
+  return { T, K };
+}
+
 /**
  * A coaster line worked out: the track resampled evenly, its frames, the speed forecast, the
  * car's "up" everywhere, and (for a finished line) the timetable from leaving the station to
  * stopping at the end station.
  */
 export class CoasterTrack {
-  readonly ds = COASTER.ds;
+  readonly ds: number = COASTER.ds;
   readonly n: number;
   readonly length: number;
   /** Where the train's middle waits in the station, and where it stops at the end station (the end of an unfinished line). */
@@ -134,39 +194,28 @@ export class CoasterTrack {
   readonly problems: Problem[] = [];
 
   constructor(pts: number[], flags: number[], finished: boolean, sDispatch: number, stopFromEnd: number) {
-    const C = COASTER, ds = this.ds, m = pts.length / 3;
-    // Resample evenly by distance.
-    const cum = [0];
-    for (let i = 1; i < m; i++) cum.push(cum[i - 1] + Math.hypot(pts[3 * i] - pts[3 * i - 3], pts[3 * i + 1] - pts[3 * i - 2], pts[3 * i + 2] - pts[3 * i - 1]));
-    const L = cum[m - 1], n = Math.max(2, Math.round(L / ds) + 1);
-    this.n = n; this.length = (n - 1) * ds; this.finished = finished;
-    const P = (this.P = new Float64Array(3 * n)), F = (this.flags = new Uint8Array(n)), src = (this.src = new Int32Array(n));
-    let j = 0;
-    for (let i = 0; i < n; i++) {
-      const s = Math.min(L, (i * L) / (n - 1));
-      while (j < m - 2 && cum[j + 1] < s) j++;
-      const w = cum[j + 1] > cum[j] ? (s - cum[j]) / (cum[j + 1] - cum[j]) : 0;
-      for (let k = 0; k < 3; k++) P[3 * i + k] = pts[3 * j + k] + (pts[3 * j + 3 + k] - pts[3 * j + k]) * w;
-      src[i] = Math.min(m - 1, w > 0.5 ? j + 1 : j); F[i] = flags[src[i]] ?? 0;
+    const C = COASTER;
+    // The rails as drawn, resampled evenly by distance, with their tangents and curvature.
+    const drawn = resample(pts, flags, this.ds), f0 = frames(drawn.P, drawn.n, drawn.ds);
+    // The heartline: where the marbles ride, `heart` above the rails as drawn, measured across the track and upward (in a
+    // loop, toward its middle). Everything below (the forecast, the car's up, the timetable) is worked out along it, and the
+    // car rolls about it, so marbles are not swung sideways as the car banks. The rails then sit `heart` below it, along the
+    // car's own up: on level, straight track exactly where they were drawn; in a banked turn they swing out under it.
+    const H: number[] = [];
+    for (let i = 0; i < drawn.n; i++) {
+      const T0 = f0.T, K0 = f0.K, ty = T0[3 * i + 1], kl = Math.hypot(K0[3 * i], K0[3 * i + 1], K0[3 * i + 2]);
+      let x = -ty * T0[3 * i], y = 1 - ty * ty, z = -ty * T0[3 * i + 2];
+      if (drawn.F[i] & FLAG_LOOP && kl > 0.2) { x = K0[3 * i]; y = K0[3 * i + 1]; z = K0[3 * i + 2]; }
+      const l = Math.hypot(x, y, z) || 1;
+      H.push(drawn.P[3 * i] + (C.heart * x) / l, drawn.P[3 * i + 1] + (C.heart * y) / l, drawn.P[3 * i + 2] + (C.heart * z) / l);
     }
-    const realDs = L / (n - 1);
-    this.ds = realDs;
-    // Tangents and curvature, from points two samples either side.
-    const T = (this.T = new Float64Array(3 * n)), K = (this.K = new Float64Array(3 * n));
+    const hl = resample(H, Array.from(drawn.F), this.ds), n = hl.n, realDs = hl.ds;
+    this.n = n; this.length = (n - 1) * realDs; this.finished = finished; this.ds = realDs;
+    const P = (this.P = hl.P), F = (this.flags = hl.F), src = (this.src = new Int32Array(n));
+    for (let i = 0; i < n; i++) src[i] = drawn.src[hl.src[i]];
+    const { T, K } = frames(P, n, realDs);
+    this.T = T; this.K = K;
     const cl = (i: number) => Math.min(n - 1, Math.max(0, i));
-    for (let i = 0; i < n; i++) {
-      const a = cl(i - 2), b = cl(i + 2);
-      let tx = P[3 * b] - P[3 * a], ty = P[3 * b + 1] - P[3 * a + 1], tz = P[3 * b + 2] - P[3 * a + 2];
-      const l = Math.hypot(tx, ty, tz) || 1; tx /= l; ty /= l; tz /= l;
-      T[3 * i] = tx; T[3 * i + 1] = ty; T[3 * i + 2] = tz;
-    }
-    for (let i = 0; i < n; i++) {
-      const a = cl(i - 2), b = cl(i + 2), span = (b - a) * realDs || 1;
-      let kx = (T[3 * b] - T[3 * a]) / span, ky = (T[3 * b + 1] - T[3 * a + 1]) / span, kz = (T[3 * b + 2] - T[3 * a + 2]) / span;
-      const along = kx * T[3 * i] + ky * T[3 * i + 1] + kz * T[3 * i + 2];
-      kx -= along * T[3 * i]; ky -= along * T[3 * i + 1]; kz -= along * T[3 * i + 2];
-      K[3 * i] = kx; K[3 * i + 1] = ky; K[3 * i + 2] = kz;
-    }
     // Gravity's part across the track (as "up", in g), and apparent gravity for a speed q.
     const gp = (i: number) => { const ty = T[3 * i + 1]; return { x: -ty * T[3 * i], y: 1 - ty * ty, z: -ty * T[3 * i + 2] }; };
     const feel = (i: number, q: number) => { const g = gp(i); return Math.hypot(q * K[3 * i] + g.x, q * K[3 * i + 1] + g.y, q * K[3 * i + 2] + g.z); };
@@ -266,7 +315,9 @@ export class CoasterTrack {
     const f = Math.min(this.n - 1, Math.max(0, s / this.ds)), i = Math.min(this.n - 2, Math.floor(f));
     return [i, f - i];
   }
-  /** A point `s` along the track. */
+  /** The middle of the rails at `s`: where a car whose middle is there sits (`heart` below the heartline, along the car's up). */
+  railAt(s: number): V { const p = this.carPose(s); return { x: p.x, y: p.y, z: p.z }; }
+  /** A point `s` along the heartline. */
   at(s: number): V {
     const [i, w] = this.idx(s), P = this.P;
     return { x: P[3 * i] + (P[3 * i + 3] - P[3 * i]) * w, y: P[3 * i + 1] + (P[3 * i + 4] - P[3 * i + 1]) * w, z: P[3 * i + 2] + (P[3 * i + 5] - P[3 * i + 2]) * w };
@@ -295,7 +346,7 @@ export class CoasterTrack {
   }
   /** Where a car whose middle is `s` along sits: its middle on the rails, and its turn. */
   carPose(s: number): { x: number; y: number; z: number; q: Q; up: V; fwd: V } {
-    const b = COASTER.car.bogie, A = this.at(s + b), B = this.at(s - b);
+    const b = COASTER.car.bogie, A = this.at(s + b), B = this.at(s - b), h = COASTER.heart;
     let f = { x: A.x - B.x, y: A.y - B.y, z: A.z - B.z };
     const fl = Math.hypot(f.x, f.y, f.z) || 1; f = { x: f.x / fl, y: f.y / fl, z: f.z / fl };
     let u = this.upAt(s);
@@ -303,7 +354,7 @@ export class CoasterTrack {
     u = { x: u.x - d * f.x, y: u.y - d * f.y, z: u.z - d * f.z };
     const ul = Math.hypot(u.x, u.y, u.z) || 1; u = { x: u.x / ul, y: u.y / ul, z: u.z / ul };
     const r = { x: f.y * u.z - f.z * u.y, y: f.z * u.x - f.x * u.z, z: f.x * u.y - f.y * u.x };
-    return { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2, z: (A.z + B.z) / 2, q: basisQuat(f, u, r), up: u, fwd: f };
+    return { x: (A.x + B.x) / 2 - h * u.x, y: (A.y + B.y) / 2 - h * u.y, z: (A.z + B.z) / 2 - h * u.z, q: basisQuat(f, u, r), up: u, fwd: f };
   }
 }
 

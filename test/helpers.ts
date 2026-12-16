@@ -19,7 +19,7 @@ export async function play(ids: string[], g: number, marbles = 6, startHeight = 
   sim.setTrack(run.swept, run.extras, run.finish, run.machines);
   // Feeders let marbles through one at a time, so each one adds to the time a run needs.
   // Trains carry five marbles a trip and come round every half minute or more, so count them as several feeders.
-  const metered = run.machines.reduce((n, m) => n + (m.kind === 'toilet' ? 0 : m.kind === 'train' ? 3 : 1), 0);
+  const metered = run.machines.reduce((n, m) => n + (m.kind === 'toilet' ? 0 : m.kind === 'train' || m.kind === 'coaster' ? 3 : 1), 0);
   const scale = Math.sqrt(G0 / g), gap = 0.5 * scale, limit = (30 + run.swept.n * 0.2 * 1.2 + metered * (25 + marbles * 4)) * scale;
   let t = 0, spawned = 0, maxSpeed = 0, bad = false, strays = 0;
   const seen = new Set<object>(), events: Record<string, number> = {};
@@ -75,7 +75,7 @@ export async function race(ids: string[], g: number, n: number, start = START_HE
   sim.setGravity(g); sim.setTrack(run.swept, run.extras, run.finish, run.machines);
   const gate = sim.machines.find(m => m instanceof Gate) as Gate;
   gate.race(sim, n);
-  const metered = run.machines.reduce((k, m) => k + (m.kind === 'toilet' || m.kind === 'gate' || m.kind === 'tornado' || m.kind === 'pegs' ? 0 : m.kind === 'train' ? 3 : 1), 0);
+  const metered = run.machines.reduce((k, m) => k + (m.kind === 'toilet' || m.kind === 'gate' || m.kind === 'tornado' || m.kind === 'pegs' ? 0 : m.kind === 'train' || m.kind === 'coaster' ? 3 : 1), 0);
   const scale = Math.sqrt(G0 / g), limit = (30 + run.swept.n * 0.2 * 1.2 + metered * (25 + n * 4)) * scale;
   let t = 0, maxSpeed = 0, bad = false, strays = 0;
   const seen = new Set<object>();

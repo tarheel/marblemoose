@@ -11,7 +11,7 @@ Working notes, what has and has not been checked, and the plan for trains are in
 ```sh
 npm install
 npm run dev      # local server with reload
-npm test         # physics certification and rule tests (about three minutes)
+npm test         # physics certification and rule tests (about eight minutes on two cores)
 npm run build    # typecheck and production build into dist/
 ```
 
@@ -21,7 +21,7 @@ Pushing to `main` runs the tests, builds, and deploys to GitHub Pages. The repo'
 
 Two promises, kept by different parts of the code:
 
-- **Every piece just works.** A piece never needs its angle or position tuned. The track generator banks and covers each stretch for the speed a marble will have there, and `test/pieces.test.ts` proves it: every piece, after every kind of lead-in (slow start, fast chutes, lift, spiral, Ferris wheel, toilet, drum set), under all three gravities, must account for every marble. So must 30 random runs built only from allowed moves.
+- **Every piece just works.** A piece never needs its angle or position tuned. The track generator banks and covers each stretch for the speed a marble will have there, and `test/pieces.test.ts` proves it: every piece, after every kind of lead-in (slow start, fast chutes, lift, spiral, Ferris wheel, toilet, drum set), under all three gravities, must account for every marble. So must 30 random runs built only from allowed moves (which may include whole coaster lines).
 - **Connecting takes thought.** A piece can only go on if the rules in `src/core/run.ts` allow it. The strip dims what does not fit and says why.
 
 | Rule | Tag on the piece | What the player does about it |
@@ -80,13 +80,16 @@ A **Station** starts a railway line. The strip then holds only rail pieces (Rail
 
 Not done yet: hills, train sounds.
 
-## Rollercoaster (in progress, behind ?coaster)
+## Rollercoaster
 
-The ridden coaster is being built in steps (design and progress in [docs/COASTER.md](docs/COASTER.md)). It is hidden from the strip unless the address has `?coaster`, because marbles cannot ride yet: a marble that reaches a coaster station waits at its shut gate for good. Saved runs with a coaster still load and play.
+Marbles ride a coaster train (design and progress notes in [docs/COASTER.md](docs/COASTER.md)). Not done yet: the people in the cars, sounds, lattice supports and station buildings (build step 4).
 
 - A **Coaster station** starts a coaster line. The strip then holds only coaster pieces (Track, Lift hill, Drop, Hill, Left, Right, Loop, End station) until the End station, and then the ordinary pieces again. The line is one track, drawn with real slopes.
-- One train of two cars rides it with nobody aboard yet: it waits in the station, runs out to the end station, stops, tips both cars over a tray, and is hauled back backward at about 14 units a second, then goes again.
-- Its speed comes from height (a forecast with a small rolling loss, a short push out of the station, a chain on each lift hill, trim brakes, and gentle brakes into the end station), worked out once when the line is built. Each car's floor faces apparent gravity, which banks the turns and turns the cars over in the loop.
+- **Loading.** Marbles come into the station through a clear tube with an air brake at its start (the bullfrog's), and queue single file against a gate. While a car stands under the chute beyond it, the gate slides up, they roll off into the chute, and a door across the chute slides open to let them drop into the car's tub (five fit on its floor). The gate and the door never close on a marble: they wait while one is in the way. About four or five go into the front car, the train creeps one car length, and about four or five go into the rear car.
+- **Leaving.** The train leaves when the rear car has its load or ten are aboard, or when at least one is aboard and no marble is still on its way to the station (the pile-up gate's rule). One marble alone gets a ride. Marbles that arrive while the train is away wait at the gate and on the chute's door.
+- **Riding.** Each car has a padded harness: two flaps that come down over the tub before the car moves on, stop just above the highest marble, and lift again at the End station. Marbles are held by the tub and the harness, nothing else. Each car's floor faces apparent gravity, which banks the turns and turns the cars over in the loop, and the car rolls about its heartline (where the marbles ride), not its wheels.
+- **Unloading.** At the End station both cars tip over their right-hand edges into a wide tray (with a clear screen on its far side), which narrows into the marble track out; that starts with a short clear tube. The cars tip again while a marble is still aboard. Then, harnesses down, the train is hauled back backward, empty, at about 14 units a second.
+- Its speed comes from height (a forecast with a small rolling loss, a short push out of the station, a chain on each lift hill, trim brakes, and gentle brakes into the end station), worked out once when the line is built.
 - Rails take the piece's paint (red unless painted), on plain white posts. Cars are blue unless the station is painted.
 
 | Rule | Tag |
@@ -105,8 +108,8 @@ The ridden coaster is being built in steps (design and progress in [docs/COASTER
 | `src/machines3d.ts` | The moving and decorative parts of mechanisms. |
 | `src/core/rails.ts` | Railway lines: sizes, the two tracks and turnaround loops laid along the middle of a line, and the closed loop trains run on. |
 | `src/rails3d.ts` | Drawing railways (ballast, ties, rails, piers, stations) and trains. |
-| `src/core/coaster.ts` | The ridden coaster: sizes and speeds, the station layouts, and the worked-out track (frames, speed forecast, the car's "up", timetable). The machine that runs the train is `Coaster` in `src/core/machines.ts`. |
-| `src/coaster3d.ts` | Drawing the coaster (rails, ties, posts) and its cars. |
+| `src/core/coaster.ts` | The ridden coaster: sizes and speeds, the station layouts, and the worked-out track (heartline, frames, speed forecast, the car's "up", timetable). The machine that runs the train, the gate, the harnesses and the loading is `Coaster` in `src/core/machines.ts`. |
+| `src/coaster3d.ts` | Drawing the coaster (rails, ties, posts), its cars and their harnesses. |
 | `src/audio.ts` | Sound, synthesized with Web Audio. No sound files. The Ferris wheel's tune is an original waltz, written as note strings in the format the white-elephant game uses (`pitch/length`, lengths in sixteenths, `r` rests, `+` chords). |
 | `src/main.ts` | Controls, piece strip, frame loop. |
 | `src/save.ts` | Local saves. Versioned format (`v: 2`), a run is a list of piece ids. |
@@ -117,7 +120,7 @@ The ridden coaster is being built in steps (design and progress in [docs/COASTER
 - Marbles are Rapier rigid bodies rolling on a triangle-mesh collider built from the same sweep as the visible track.
 - Marbles grip the track (friction 0.6) but slide on each other (0.09), as glass does. With grippy marbles, a queue wedges itself solid across the track and stays put even when the way ahead clears.
 - Marble drag scales with the square root of gravity, so a run plays out identically on every world, only faster or slower. The air lift is the exception: its blower has a fixed strength, so marbles rise fastest on the Moon and slowest on Jupiter.
-- Moving air is the one force that acts on marbles directly: the air lift and the tornado blow them along, and the bullfrog's air brake slows only marbles faster than a slow lead-in gives (`BRAKE_Q`, as v*v/g, so the same on every world).
+- Moving air is the one force that acts on marbles directly: the air lift and the tornado blow them along, and the air brakes (at the bullfrog and the coaster station) slow only marbles faster than a slow lead-in gives (`BRAKE_Q`, as v*v/g, so the same on every world).
 - A speed forecast along the run (`q = v*v/g`, the same number in every gravity) drives the banking and the "too slow" rule. Its loss terms are fitted to the engine, and `test/model.test.ts` fails if forecast and engine drift apart.
 - Covers come from the forecast too: where a marble would be nearly weightless, where banking falls short, and where marbles are fast enough (q above about 4) that one knocked by another in a pack would fly out of an open trough.
 - A cover leaves a slot along its top that is too narrow for a marble. In the collider that slot is shut: the engine ignores contacts on a mesh's open edges, and a marble aimed at the middle of the slot went through it.

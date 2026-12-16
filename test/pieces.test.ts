@@ -8,10 +8,12 @@ const gravities = Object.values(WORLDS).map(w => w.g);
 // Random layouts run at the gravities play uses (Jupiter's, since the world buttons went) and Earth's as a second check.
 // Moon gravity still has known edge cases in long random layouts (see docs/HANDOFF.md); every piece is still tested there above.
 const playGravities = [WORLDS.jupiter.g, WORLDS.earth.g];
-// Pieces with a role (start, finish, railway and coaster stations and their line pieces) are left out. Coaster pieces in
-// particular must stay out for now: marbles cannot ride the coaster yet (its station's gate stays shut), so a coaster
-// station would hold marbles for good. Build step 3 (docs/COASTER.md) will add coaster lines here once marbles ride.
-const middle = PIECES.filter(p => !p.role && p.line !== 'coaster').map(p => p.id);
+// Pieces with a role (start, finish, railway and coaster stations and their line pieces) are left out: a coaster or
+// railway piece is not valid alone, only as part of a line. The random runs below can place whole coaster lines
+// (COASTER_LINES), and test/coaster.test.ts certifies the coaster itself.
+const middle = PIECES.filter(p => !p.role).map(p => p.id);
+/** Whole coaster lines the random-run builder may place as if each were one piece. */
+const COASTER_LINES = [['coaster', 'cst-lift', 'cst-drop', 'cst-end'], ['coaster', 'cst-lift', 'cst-drop', 'cst-loop', 'cst-end'], ['coaster', 'cst-lift', 'cst-drop', 'cst-hill', 'cst-r', 'cst-end']];
 
 /** "Pieces just work": every piece must carry every marble through, however fast the marble arrives. */
 describe('every piece carries marbles to the finish', () => {
@@ -48,15 +50,23 @@ describe('every piece carries marbles to the finish', () => {
 
 function lcg(seed: number) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 
+/** Whether a whole coaster line could go on the end of the run now, piece by piece. */
+function fits(run: Run, line: string[]): boolean {
+  const probe = new Run(run.ids, run.startHeight);
+  return probe.ids.length === run.ids.length && line.every(id => probe.append(id).ok);
+}
+
 /** Builds a run the way a player would: only ever adding a piece the rules allow. */
 function randomRun(seed: number, length: number): string[] {
   const rnd = lcg(seed), run = new Run();
   for (let guard = 0; guard < 80 && !run.ended; guard++) {
     const wantFinish = run.ids.length >= length;
     if (wantFinish && run.append('finish').ok) break;
-    const ok = middle.filter(id => run.check(id).ok && (!wantFinish || id === 'lift' || id === 'straight'));
+    const ok: (string | string[])[] = middle.filter(id => run.check(id).ok && (!wantFinish || id === 'lift' || id === 'straight'));
+    if (!wantFinish) for (const line of COASTER_LINES) if (fits(run, line)) ok.push(line);
     if (!ok.length) { if (!run.append('finish').ok) run.undo(); continue; }
-    run.append(ok[Math.floor(rnd() * ok.length)]);
+    const pick = ok[Math.floor(rnd() * ok.length)];
+    for (const id of typeof pick === 'string' ? [pick] : pick) run.append(id);
   }
   // Boxed in: back up until a finish fits.
   while (!run.ended && !run.append('finish').ok) { if (!run.undo()) break; }

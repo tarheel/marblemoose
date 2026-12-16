@@ -1,15 +1,15 @@
 import { expect, test } from 'vitest';
 import { Run } from '../src/core/run';
-import { Sim, STEP } from '../src/core/sim';
-import { Coaster, CoasterPhase } from '../src/core/machines';
+import { Sim, STEP, along } from '../src/core/sim';
+import { Coaster, CoasterPhase, Gate, Pileup } from '../src/core/machines';
 import { COASTER, PITCH, FLAG_LOOP, coasterTrack } from '../src/core/coaster';
 import { PIECES, pieceGeom } from '../src/core/pieces';
-import { rapier } from './helpers';
-import { WORLDS, G0 } from '../src/core/constants';
+import { rapier, race, play, clean, CLEAN } from './helpers';
+import { WORLDS, G0, MR } from '../src/core/constants';
 
 /*
- * The ridden coaster, build step 2 (docs/COASTER.md): the line, its pieces and rules, the speed
- * forecast, and an empty train going out and back. Marbles do not ride yet.
+ * The ridden coaster (docs/COASTER.md). Build step 2: the line, its pieces and rules, the speed forecast, and an empty
+ * train going out and back (`runEmpty`: normally a train never leaves empty). Build step 3: loading, riding, unloading.
  */
 
 const coaster = PIECES.filter(p => p.line === 'coaster' && p.role === 'rail').map(p => p.id);
@@ -107,11 +107,11 @@ test('the room a line takes covers everywhere the train goes, the loop included'
       const c = Math.cos(p.at.yaw), s = Math.sin(p.at.yaw);
       return { x: p.at.x + b.x * c - b.z * s, y: p.at.y + b.y, z: p.at.z + b.x * s + b.z * c, r: b.r };
     }));
-    const C = COASTER.car, w = C.tub.halfWide + C.thick, top = C.floor + C.wall;
+    const C = COASTER.car, w = C.tub.halfWide + C.thick, top = C.floor + C.wall, back = C.tub.x0 - C.thick, front = C.seat.x1;
     let worst = 0;
-    for (let s = tr.s0 - PITCH; s <= tr.s1; s += 0.2) {        // from where step 3's loading starts to the stop
+    for (let s = tr.s0 - PITCH; s <= tr.s1; s += 0.2) {        // from where loading starts to the stop
       const p = tr.carPose(s), u = p.up, f = p.fwd, r = { x: f.y * u.z - f.z * u.y, y: f.z * u.x - f.x * u.z, z: f.x * u.y - f.y * u.x };
-      for (const [a, b, c] of [[-C.len / 2, 0, -w], [-C.len / 2, 0, w], [C.len / 2, 0, -w], [C.len / 2, 0, w], [-C.len / 2, top, -w], [-C.len / 2, top, w], [C.len / 2, top, -w], [C.len / 2, top, w], [0, top / 2, 0]]) {
+      for (const [a, b, c] of [[back, 0, -w], [back, 0, w], [front, 0, -w], [front, 0, w], [back, top + C.ends, -w], [back, top + C.ends, w], [front, top + C.cowl, -w], [front, top + C.cowl, w], [C.tub.x1 + C.thick, top + C.ends, -w], [C.tub.x1 + C.thick, top + C.ends, w], [0, top / 2, 0]]) {
         const x = p.x + f.x * a + u.x * b + r.x * c, y = p.y + f.y * a + u.y * b + r.y * c, z = p.z + f.z * a + u.z * b + r.z * c;
         let best = Infinity;
         for (const bl of blobs) best = Math.min(best, Math.hypot(x - bl.x, y - bl.y, z - bl.z) - bl.r);
@@ -164,12 +164,13 @@ async function ride(ids: string[], g: number) {
   sim.setGravity(g);
   sim.setTrack(run.swept, run.extras, run.finish, run.machines);
   const co = machine(sim), tr = co.track, rate = Math.sqrt(g / G0);
-  const cycle = COASTER.wait + tr.duration + COASTER.stop + Coaster.tipTime;
+  co.runEmpty = true;
+  const cycle = COASTER.wait + tr.duration + COASTER.stop + 1 + Coaster.tipTime;
   const phases: CoasterPhase[] = [co.phase];
-  let prev = co.poses(), prevS = co.s(), worstDot = 1, worstBody = 0, worstTrack = 0, worstSpeed = 0, maxTip = 0, fastBack = 0;
+  let worstEnds = 0, prev = co.poses(), prevS = co.s(), worstDot = 1, worstBody = 0, worstTrack = 0, worstSpeed = 0, maxTip = 0, fastBack = 0;
   const bodies = (co as unknown as { bodies: { translation(): { x: number; y: number; z: number }; rotation(): { x: number; y: number; z: number; w: number } }[] }).bodies;
-  const back = (tr.s1 - tr.s0) / Math.min(COASTER.back.speed, (tr.s1 - tr.s0) / COASTER.back.ramp) + COASTER.back.ramp;
-  for (let t = 0; phases.length < 11 && t < (2 * (cycle + back) + 2) / rate; t += STEP) {
+  const back = (tr.s1 - co.sLoad) / Math.min(COASTER.back.speed, (tr.s1 - co.sLoad) / COASTER.back.ramp) + COASTER.back.ramp;
+  for (let t = 0; phases.length < 11 && t < (2 * (cycle + back) + 12) / rate; t += STEP) {
     sim.step();
     if (co.phase !== phases[phases.length - 1]) phases.push(co.phase);
     const now = co.poses(), s = co.s();
@@ -183,9 +184,15 @@ async function ride(ids: string[], g: number) {
       const q0 = prev[k].q, q1 = now[k].q, d = q0.w * q1.w + q0.x * q1.x + q0.y * q1.y + q0.z * q1.z;
       if (co.phase !== 'tip') worstDot = Math.min(worstDot, Math.abs(d));
       if (co.phase !== 'tip') {
-        // The car sits on the track: its middle is on the chord between the points under its two ends.
-        const cs = s + (k === 0 ? PITCH / 2 : -PITCH / 2), a = tr.at(cs + COASTER.car.bogie), bb = tr.at(cs - COASTER.car.bogie);
-        worstTrack = Math.max(worstTrack, Math.hypot(now[k].x - (a.x + bb.x) / 2, now[k].y - (a.y + bb.y) / 2, now[k].z - (a.z + bb.z) / 2));
+        // The car sits on the track: its middle is on the rails, between the rails under its two ends.
+        const cs = s + (k === 0 ? PITCH / 2 : -PITCH / 2), a = tr.railAt(cs);
+        worstTrack = Math.max(worstTrack, Math.hypot(now[k].x - a.x, now[k].y - a.y, now[k].z - a.z));
+        // ...and its ends are near the rails there too (the car rolls about its heartline, so not exactly).
+        for (const e of [-1, 1]) {
+          const b = COASTER.car.bogie, f = now[k].q, at = tr.railAt(cs + e * b);
+          const fx = 1 - 2 * (f.y * f.y + f.z * f.z), fy = 2 * (f.x * f.y + f.w * f.z), fz = 2 * (f.x * f.z - f.w * f.y);
+          worstEnds = Math.max(worstEnds, Math.hypot(now[k].x + e * b * fx - at.x, now[k].y + e * b * fy - at.y, now[k].z + e * b * fz - at.z));
+        }
       }
     }
     if (co.phase === 'tip') {
@@ -201,7 +208,7 @@ async function ride(ids: string[], g: number) {
     if (co.phase === 'back') fastBack = Math.max(fastBack, (prevS - s) / (STEP * rate));
     prev = now.map(p => ({ ...p })); prevS = s;
   }
-  return { phases, worstDot, worstBody, worstTrack, worstSpeed, maxTip, fastBack, tr, co };
+  return { worstEnds, phases, worstDot, worstBody, worstTrack, worstSpeed, maxTip, fastBack, tr, co };
 }
 
 test('an empty train goes out, stops, tips, and is hauled back fast, twice over, on every world', async () => {
@@ -211,10 +218,11 @@ test('an empty train goes out, stops, tips, and is hauled back fast, twice over,
     expect(r.phases.slice(0, 11), name).toEqual(['wait', 'out', 'stop', 'tip', 'back', 'wait', 'out', 'stop', 'tip', 'back', 'wait']);
     expect(r.worstBody, `${name}: bodies follow the machine`).toBeLessThan(1e-3);
     expect(r.worstTrack, `${name}: cars on the track`).toBeLessThan(1e-6);
+    expect(r.worstEnds, `${name}: car ends near the rails (it rolls and pitches about its heartline, not its wheels, so in loops and where the banking changes fastest its ends are up to about 0.45 off the drawn rails)`).toBeLessThan(0.5);
     expect(r.worstDot, `${name}: no flips between steps`).toBeGreaterThan(0.99);
     expect(r.worstSpeed, `${name}: speed matches the forecast`).toBeLessThan(0.05);
     expect(r.maxTip, `${name}: the cars tip`).toBeGreaterThan(COASTER.tip.angle - 0.05);
-    expect(r.fastBack, `${name}: hauled back fast`).toBeGreaterThan(Math.min(COASTER.back.speed, (r.tr.s1 - r.tr.s0) / COASTER.back.ramp) - 0.1);
+    expect(r.fastBack, `${name}: hauled back fast`).toBeGreaterThan(Math.min(COASTER.back.speed, (r.tr.s1 - r.co.sLoad) / COASTER.back.ramp) - 0.1);
     expect(r.fastBack, name).toBeLessThan(COASTER.back.speed + 1e-6);
   }
 }, 300_000);
@@ -225,6 +233,7 @@ test('the train keeps the timetable: out takes the forecast time, scaled by grav
     const run = new Run(LINES.loop, HEIGHT), sim = new Sim(R);
     sim.setGravity(w.g); sim.setTrack(run.swept, run.extras, run.finish, run.machines);
     const co = machine(sim);
+    co.runEmpty = true;
     let t = 0, left = -1, stopped = -1;
     while (stopped < 0 && t < 60) { sim.step(); t += STEP; if (left < 0 && co.phase === 'out') left = t; if (co.phase === 'stop') stopped = t; }
     expect(left * Math.sqrt(w.g / G0)).toBeCloseTo(COASTER.wait, 1);
@@ -237,6 +246,7 @@ test('rebuilding mid-ride carries on smoothly; undoing the end station sends the
   const R = await rapier(), ids = LINES['hill and both turns'], run = new Run(ids, HEIGHT), sim = new Sim(R);
   sim.setTrack(run.swept, run.extras, run.finish, run.machines);
   let co = machine(sim);
+  co.runEmpty = true;
   while (!(co.phase === 'out' && co.t > co.track.duration / 2)) sim.step();
   // Adding a piece after the line rebuilds every machine: the train carries on exactly where it was.
   const before = co.poses()[0], phase = co.phase, t = co.t;
@@ -260,7 +270,7 @@ test('rebuilding mid-ride carries on smoothly; undoing the end station sends the
   for (let k = 0; k < 120 * 10; k++) { sim.step(); const s = co.s(); if (Math.abs(s - last) > 0.5) jumps++; last = s; }
   expect(jumps).toBe(0);
   expect(co.phase).toBe('wait');
-  expect(co.s()).toBe(co.track.s0);
+  expect([co.sLoad, co.track.s0], 'in the station, at one of the two loading places').toContain(co.s());
   for (let k = 0; k < 120 * 5; k++) sim.step();
   expect(co.phase, 'an unfinished line never leaves').toBe('wait');
   // Finish it again: it runs.
@@ -271,16 +281,22 @@ test('rebuilding mid-ride carries on smoothly; undoing the end station sends the
   expect(co.phase).toBe('out');
 });
 
-test('marbles that reach a coaster station wait at its shut gate, held, and none is lost', async () => {
-  const R = await rapier(), run = new Run(LINES['after a chute'], HEIGHT), sim = new Sim(R);
+test('on an unfinished line, marbles load into both cars and the rest wait at the gate or on the chute door, held; none is lost', async () => {
+  const ids = LINES['after a chute'], run = new Run(ids.slice(0, ids.indexOf('cst-end')), HEIGHT), R = await rapier(), sim = new Sim(R);
   sim.setTrack(run.swept, run.extras, run.finish, run.machines);
   const co = machine(sim), q = co.spec.queue;
   let spawned = 0;
-  for (let t = 0; t < 30; t += STEP) { if (spawned < 6 && t >= spawned * 0.5 && sim.spawn()) spawned++; sim.step(); }
-  expect(spawned).toBe(6);
+  for (let t = 0; t < 50; t += STEP) { if (spawned < 14 && t >= spawned * 0.5 && sim.spawn()) spawned++; sim.step(); }
+  expect(spawned).toBe(14);
+  expect(co.phase, 'an unfinished line never leaves').toBe('wait');
+  const aboard = co.aboard(sim);
+  expect(aboard.size, 'both cars loaded').toBeGreaterThanOrEqual(8);
+  expect(co.door, 'the chute door is shut').toBe(0);
   for (const m of sim.marbles) {
-    expect(m.at, 'in the queue for the gate').toBeGreaterThanOrEqual(q[0]);
-    expect(m.at).toBeLessThanOrEqual(q[1]);
+    if (aboard.has(m)) { expect(m.held).toBe(true); continue; }
+    // In the queue for the gate, or waiting in the chute on its shut door.
+    const p = m.body.translation(), c = co.spec.chute, inChute = Math.hypot(p.x - c.x, p.z - c.z) < 0.6 && p.y < c.y + 0.6 && p.y > c.y - 1;
+    if (!inChute) { expect(m.at, 'in the queue for the gate').toBeGreaterThanOrEqual(q[0]); expect(m.at).toBeLessThanOrEqual(q[1]); }
     expect(m.held).toBe(true);
     const v = m.body.linvel();
     expect(Math.hypot(v.x, v.y, v.z)).toBeLessThan(0.3);
@@ -294,3 +310,175 @@ test('coaster pieces are drawn level at both ends, so any joins any', () => {
     expect(Math.abs(z.y - y.y), id).toBeLessThan(1e-6);
   }
 });
+
+/*
+ * Build step 3: loading, riding, unloading. Every marble must board at the Coaster station, ride the whole line, be
+ * tipped out into the End station's tray and go on home: in a race of ten, and in streams of 1, 5, 12 and 25.
+ */
+
+/** Lines the riding tests build, each with the height it starts from. */
+const RIDES: Record<string, [string[], number]> = {
+  'lift, drop': [LINES['lift, drop'], HEIGHT],
+  'hill and both turns': [LINES['hill and both turns'], HEIGHT],
+  'loop': [LINES.loop, HEIGHT],
+  'two lift hills': [LINES['two lift hills'], HEIGHT],
+  'after a chute': [LINES['after a chute'], HEIGHT],
+  'after a big drop': [['start', 'drop', 'coaster', 'cst-lift', 'cst-drop', 'cst-r', 'cst-end', 'straight', 'finish'], 20],
+  'after an air lift': [LINES['after an air lift'], HEIGHT],
+  'then a pile-up gate': [['start', 'coaster', 'cst-lift', 'cst-drop', 'cst-end', 'pileup', 'straight', 'finish'], HEIGHT],
+  'then dominoes': [['start', 'coaster', 'cst-lift', 'cst-drop', 'cst-l', 'cst-end', 'dominoes', 'straight', 'finish'], HEIGHT],
+};
+
+for (const [label, [ids, h]] of Object.entries(RIDES)) for (const w of Object.values(WORLDS)) {
+  test(`marbles ride ${label} on ${w.label}: a race of ten and streams of 1, 5, 12 and 25, all home`, async () => {
+    const r = await race(ids, w.g, 10, h);
+    expect({ home: r.home, strays: r.strays, bad: r.bad }, `race: ${JSON.stringify(r)}`).toEqual(CLEAN(10));
+    for (const n of [1, 5, 12, 25]) {
+      const out = await play(ids, w.g, n, h);
+      expect(clean(out), `${n} marbles: ${JSON.stringify(out)}`).toEqual(CLEAN(n));
+    }
+  }, 600_000);
+}
+
+/** Starts a race on a fresh sim and returns it with the coaster. */
+async function racing(ids: string[], g: number, h = HEIGHT) {
+  const R = await rapier(), run = new Run(ids, h), sim = new Sim(R);
+  expect(run.ids).toEqual(ids);
+  sim.setGravity(g); sim.setTrack(run.swept, run.extras, run.finish, run.machines);
+  (sim.machines.find(m => m instanceof Gate) as Gate).race(sim, 10);
+  return { run, sim, co: machine(sim) };
+}
+const stepFor = (sim: Sim, secs: number, until: () => boolean = () => false) => { for (let t = 0; t < secs * Math.sqrt(G0 / sim.g) && !until(); t += STEP) sim.step(); };
+
+test('two races in a row through the same coaster: the train is back and ready for the second', async () => {
+  for (const w of [WORLDS.jupiter, WORLDS.earth]) {
+    const { sim, co } = await racing(LINES.loop, w.g);
+    stepFor(sim, 200, () => sim.home === 10);
+    expect(sim.home, w.label).toBe(10);
+    stepFor(sim, 30, () => co.phase === 'wait' && co.bay === 0);
+    expect(co.phase).toBe('wait');
+    sim.clearMarbles();
+    (sim.machines.find(m => m instanceof Gate) as Gate).race(sim, 10);
+    stepFor(sim, 200, () => sim.home === 10);
+    expect(sim.home, `second race on ${w.label}`).toBe(10);
+    expect(sim.marbles.filter(m => !m.home).length).toBe(0);
+  }
+}, 600_000);
+
+test('riders stay in their tubs between the stations: no marble is ever more than a little outside its tub', async () => {
+  const C = COASTER.car, worst: Record<string, number> = {};
+  for (const name of ['loop', 'hill and both turns', 'two lift hills']) for (const w of Object.values(WORLDS)) {
+    const { sim, co } = await racing(LINES[name], w.g);
+    const bodies = (co as unknown as { bodies: { translation(): { x: number; y: number; z: number }; rotation(): { x: number; y: number; z: number; w: number } }[] }).bodies;
+    const riders = new Map<object, number>();
+    let most = 0, rode = 0;
+    for (let t = 0; t < 200 * Math.sqrt(G0 / w.g) && sim.home < 10; t += STEP) {
+      sim.step();
+      if (co.phase === 'wait' && co.creep < 0) { riders.clear(); for (const [m, k] of co.aboard(sim)) riders.set(m, k); continue; }
+      if (co.phase !== 'out') continue;
+      if (riders.size) rode = Math.max(rode, riders.size);
+      for (const [m, k] of riders as Map<typeof sim.marbles[0], number>) {
+        // The marble's middle in its car's frame, and how far it is outside the space a marble's middle has in the tub.
+        const c = bodies[k].translation(), r = bodies[k].rotation(), p = m.body.translation(), v = { x: p.x - c.x, y: p.y - c.y, z: p.z - c.z };
+        const q = { w: r.w, x: -r.x, y: -r.y, z: -r.z }, tx = 2 * (q.y * v.z - q.z * v.y), ty = 2 * (q.z * v.x - q.x * v.z), tz = 2 * (q.x * v.y - q.y * v.x);
+        const lx = v.x + q.w * tx + q.y * tz - q.z * ty, ly = v.y + q.w * ty + q.z * tx - q.x * tz, lz = v.z + q.w * tz + q.x * ty - q.y * tx;
+        const T = C.tub, dx = Math.max(0, T.x0 + MR - lx, lx - (T.x1 - MR)), dz = Math.max(0, Math.abs(lz) - (T.halfWide - MR)), dy = Math.max(0, C.floor + MR - ly, ly - (C.floor + C.wall - MR));
+        most = Math.max(most, Math.hypot(dx, dy, dz));
+      }
+    }
+    expect(sim.home, `${name} on ${w.label}`).toBe(10);
+    expect(rode, 'someone rode').toBeGreaterThan(0);
+    worst[`${name} on ${w.label}`] = most;
+  }
+  for (const [k, v] of Object.entries(worst)) expect(v, `${k}: furthest a rider's middle got outside the space it has in its tub (measured up to about 0.1)`).toBeLessThan(0.15);
+}, 600_000);
+
+test('the harness comes down before the train leaves, lifts at the end station before tipping, and never presses on a marble', async () => {
+  const { sim, co } = await racing(LINES.loop, WORLDS.jupiter.g);
+  const bars = (co as unknown as { bars: { translation(): { x: number; y: number; z: number }; rotation(): { x: number; y: number; z: number; w: number } }[] }).bars;
+  let leftDown = 0, tippedUp = 0, deepest = 0, tips = 0;
+  for (let t = 0; t < 120 && sim.home < 10; t += STEP) {
+    const was = co.phase;
+    sim.step();
+    if (was === 'wait' && co.phase === 'out') leftDown = Math.max(...co.bar);
+    if (co.phase === 'tip' && co.t < Coaster.tipTime) { tips++; tippedUp = Math.max(tippedUp, COASTER.bar.open - Math.min(...co.bar)); }
+    // How far any marble's middle is inside the harness's plate (its underside is the plate's local y = 0).
+    for (let k = 0; k < 4; k++) {
+      const c = bars[k].translation(), r = bars[k].rotation(), q = { w: r.w, x: -r.x, y: -r.y, z: -r.z };
+      for (const m of sim.marbles) {
+        const p = m.body.translation(), v = { x: p.x - c.x, y: p.y - c.y, z: p.z - c.z };
+        const tx = 2 * (q.y * v.z - q.z * v.y), ty = 2 * (q.z * v.x - q.x * v.z), tz = 2 * (q.x * v.y - q.y * v.x);
+        const lx = v.x + q.w * tx + q.y * tz - q.z * ty, ly = v.y + q.w * ty + q.z * tx - q.x * tz, lz = v.z + q.w * tz + q.x * ty - q.y * tx;
+        if (Math.abs(lx) < C_W && lz < 0 && lz > -Coaster.barLen && ly < MR && ly > -MR) deepest = Math.max(deepest, MR - Math.abs(ly));
+      }
+    }
+  }
+  expect(sim.home).toBe(10);
+  expect(leftDown, 'both harnesses down (or resting just above a marble) as the train leaves').toBeLessThan(0.3);
+  expect(tips).toBeGreaterThan(0);
+  expect(tippedUp, 'harnesses right up while the cars tip').toBeLessThan(1e-6);
+  expect(deepest, 'never pressed into a marble').toBeLessThan(0.03);
+}, 300_000);
+const C_W = COASTER.car.tub.halfWide + COASTER.car.thick;
+
+test('rebuilding while marbles are aboard, queued or in the tray loses and strands none', async () => {
+  for (const w of [WORLDS.jupiter, WORLDS.earth]) {
+    const ids = LINES['hill and both turns'], { run, sim, co } = await racing(ids, w.g);
+    const rebuild = () => sim.setTrack(run.swept, run.extras, run.finish, run.machines);
+    const coaster = () => machine(sim);
+    // While some are aboard and some are queued: add and take away a piece after the line.
+    stepFor(sim, 60, () => coaster().phase === 'wait' && coaster().aboard(sim).size > 2);
+    run.undo(); run.append('curve-l'); run.append('finish'); rebuild();
+    stepFor(sim, 1);
+    run.undo(); run.undo(); run.append('finish'); rebuild();
+    // Mid-ride: rebuild the run behind the line.
+    stepFor(sim, 60, () => coaster().phase === 'out' && coaster().t > 3);
+    expect(coaster().aboard(sim).size).toBeGreaterThan(0);
+    run.undo(); run.append('finish'); rebuild();
+    // While the tray has marbles in it.
+    stepFor(sim, 60, () => coaster().phase === 'tip' && coaster().t > 2.5);
+    run.undo(); run.append('finish'); rebuild();
+    stepFor(sim, 240, () => sim.home === 10);
+    expect({ world: w.label, home: sim.home }).toEqual({ world: w.label, home: 10 });
+    expect(co).not.toBe(coaster());
+  }
+}, 600_000);
+
+test('deleting the end station mid-ride brings the riders home to the station; finishing the line again sends them on', async () => {
+  const ids = LINES.loop, { run, sim } = await racing(ids, WORLDS.jupiter.g);
+  const rebuild = () => sim.setTrack(run.swept, run.extras, run.finish, run.machines);
+  stepFor(sim, 60, () => machine(sim).phase === 'out' && machine(sim).t > 2);
+  const riding = machine(sim).aboard(sim).size;
+  expect(riding).toBeGreaterThan(0);
+  const tail = run.ids.slice(run.ids.indexOf('cst-end'));
+  while (run.ids.length > ids.indexOf('cst-end')) run.undo();
+  rebuild();
+  stepFor(sim, 60, () => machine(sim).phase === 'wait');
+  expect(machine(sim).phase).toBe('wait');
+  expect(machine(sim).aboard(sim).size, 'riders came home aboard').toBe(riding);
+  stepFor(sim, 10);
+  expect(machine(sim).phase, 'an unfinished line keeps them in the station').toBe('wait');
+  for (const id of tail) run.append(id);
+  rebuild();
+  stepFor(sim, 240, () => sim.home === 10);
+  expect(sim.home).toBe(10);
+}, 300_000);
+
+test('the camera follows a marble riding the coaster, not one waiting at the gate; a pile-up gate after the line waits for riders', async () => {
+  const { sim, co } = await racing(RIDES['then a pile-up gate'][0], WORLDS.earth.g);
+  const pile = sim.machines.find(m => m instanceof Pileup) as Pileup;
+  let sawRider = false, opened = false;
+  for (let t = 0; t < 200 && sim.home < 10; t += STEP) {
+    sim.step();
+    // On the first ride nobody is further on than the riders: the one the camera follows (the leader) is aboard.
+    const riding = [...co.aboard(sim).keys()];
+    if (co.phase === 'out' && riding.length && sim.home === 0 && !sim.marbles.some(m => !riding.includes(m) && m.reach > co.spec.queue[1])) {
+      sawRider = true;
+      const lead = sim.marbles.filter(m => !m.home).reduce((a, b) => (along(b) > along(a) ? b : a));
+      expect(riding, 'the leader is riding').toContain(lead);
+    }
+    if (pile.gate.open && !opened) { opened = true; expect(sim.marbles.filter(m => co.aboard(sim).has(m)).length, 'nobody still aboard when the pile-up gate opens').toBe(0); }
+  }
+  expect(sawRider).toBe(true);
+  expect(sim.home).toBe(10);
+}, 300_000);

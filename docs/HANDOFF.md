@@ -30,6 +30,7 @@ Standing instructions, in his words where quoted:
 - **Which model does what (2026-12-15):** Fable for planning, and for debugging something really tricky; Opus for implementation; Sonnet when that is all a job needs.
 - **Delegate to a cheaper model when appropriate.** Tightly coupled physics tuning is not a fit. Models, sounds, README updates and other well-specified, checkable work are.
 - **Nothing copyrighted.** Music is original; characters and machines are generic (the toilet's hand is a plain white glove, the planned steam engine has no face).
+- Do not hide unfinished features behind URL parameters; nobody is playing the game yet (2026-12-15). Say in the README what is unfinished instead.
 - Commit messages are plain sentences about what changed. Each session supplies its own attribution lines to end them with.
 
 ## 3. Design principles he has set
@@ -219,6 +220,18 @@ Done 2026-12-14 from his feedback: sound starts from more kinds of tap (Safari o
 - Deleting or swapping a piece in the middle of a run (today: end only).
 - Ferris wheel throughput is capped by bucket spacing; more buckets or a faster wheel would raise it.
 - Educational content, if a natural place for it turns up.
+
+### Decisions and queue, 2026-12-16
+
+He wants rapid progress and everything discussed built. Work one item at a time, merging each when tests pass. The session's server can stop while idle, so stay in an active turn while an agent works, and have agents keep a running log in /tmp.
+
+Queue, in order: rare failures (volcano floor, Wave slide dip, crest tilt, the frog's way out); coaster people, sounds, lattice, ride-along camera; rough track and marbles of different weights; train hills; delete or swap a piece mid-run (tap a piece; the rest is re-laid; refused with a reason if a later piece no longer fits); new pieces (trebuchet, jack-in-the-box, rubber duck, gondola, claw crane, rocket, black/white hole), each firing for a single marble; small leftovers (Ferris wheel throughput, wishing well roof and bucket, a rounder frog); terrain and disasters; server.
+
+His answers:
+- **Black/white hole:** may teleport. He is fine breaking the no-teleport rule here because the piece is deliberately fanciful.
+- **Disasters:** player-triggered, and they may wreck the run, provided the player can reset afterward (undo the disaster). Write up the list before building.
+- **Terrain:** shaped ground the run has to deal with; themed scenery also interests him. Write up before building.
+- **Server:** a social side: share creations with the world, others try them and +1 them, and it is a more reliable save. Needs a backend; he must create the project (Firebase proposed). Proposed, not yet answered: auto-generated build names and no comments, so there is nothing to moderate.
 
 ## 8. Suggested first steps for the next session
 

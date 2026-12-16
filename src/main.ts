@@ -14,11 +14,6 @@ import { Sound } from './audio';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const MAX_MARBLES = 60;
 const TAG: Record<string, string> = { low: 'too low', blocked: 'no room', ended: 'done', high: 'too high', slow: 'too slow', rails: '', coaster: '', short: 'too short', unknown: '' };
-/**
- * The ridden coaster is unfinished (marbles wait at its station's gate for good), so its station is only in the strip when the
- * address has ?coaster. Saved runs with a coaster still load and play without it.
- */
-const COASTER_ON = new URLSearchParams(location.search).has('coaster');
 
 /** A small line drawing of a piece, made from its own centerline. */
 function icon(id: string): string {
@@ -86,7 +81,7 @@ async function boot() {
     const line = run.onLine;
     for (const [id, b] of cards) {
       const def = PIECES.find(p => p.id === id)!;
-      b.hidden = line ? def.role !== 'rail' || (def.line ?? 'rail') !== line : def.role === 'rail' || (def.line === 'coaster' && !COASTER_ON);
+      b.hidden = line ? def.role !== 'rail' || (def.line ?? 'rail') !== line : def.role === 'rail';
       if (b.hidden) continue;
       const v = run.check(id);
       b.classList.toggle('no', !v.ok);

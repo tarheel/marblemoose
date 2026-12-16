@@ -4,9 +4,9 @@ import { grip, PROPS } from './sim';
 import type { PlacedMachine } from './run';
 import type { Vec } from './pieces';
 import { BUCKET, FEED } from './pieces';
-import { MR, G0 } from './constants';
+import { MR, G0, R as TROUGH_R, WALL } from './constants';
 import { Loop, HOPPER, RAIL } from './rails';
-import { COASTER, CoasterTrack, PITCH, HALF_TRAIN, coasterTrack } from './coaster';
+import { COASTER, CHUTE, CoasterTrack, PITCH, coasterTrack } from './coaster';
 import { SUSAN, FROG, VOLCANO, DOMINO, Hold } from './pieces';
 
 /** Something a mechanism did that the game may want to make a noise or a picture for. */
@@ -735,6 +735,15 @@ class PenGate {
 }
 
 /**
+ * Whether any marble is still on its way to a mechanism whose way out is track sample `out`: not home, not one of the
+ * mechanism's own (`mine`), further back along the run, and neither fallen to the ground nor stuck (sitting still for
+ * PATIENCE seconds without a mechanism holding it). The pile-up gate and the coaster both wait on this.
+ */
+export function stillComing(sim: Sim, out: number, mine: (m: Marble) => boolean): boolean {
+  return sim.marbles.some(m => !m.home && !mine(m) && m.rest < Pileup.PATIENCE && (m.at >= 0 ? m.at : m.reach) < out - 2 && (m.at >= 0 || m.body.translation().y > 0.6));
+}
+
+/**
  * The pile-up gate. Marbles gather in a pen behind it until everyone still on the run behind has caught up
  * (however long that takes), or the pen has a full field. Then it opens and they all go at once.
  */
@@ -762,7 +771,7 @@ export class Pileup implements Machine {
       return;
     }
     // Still to come: on the run, but not as far along as this. One that has fallen to the ground, or is stuck somewhere, is not coming.
-    const behind = sim.marbles.some(m => !m.home && !inside.includes(m) && m.rest < Pileup.PATIENCE && (m.at >= 0 ? m.at : m.reach) < this.spec.out - 2 && (m.at >= 0 || m.body.translation().y > 0.6));
+    const behind = stillComing(sim, this.spec.out, m => inside.includes(m));
     this.waiting = inside.length > 0;
     if (!inside.length || (behind && inside.length < Pileup.FULL)) this.clock = 0;
     if (this.clock > Pileup.SETTLE) {
@@ -1404,80 +1413,252 @@ export class Trains implements Machine {
 
 
 type CoasterSpec = Extract<PlacedMachine, { kind: 'coaster' }>;
-/** Where the coaster's train is in its cycle. Step 3 adds loading (in place of `wait`) and checks the tubs are empty after `tip`. */
-export type CoasterPhase = 'wait' | 'out' | 'stop' | 'tip' | 'back';
+/** Where the coaster's train is in its cycle. */
+export type CoasterPhase = 'wait' | 'out' | 'stop' | 'tip' | 'back' | 'home';
+
+/** Timing of the coaster's loading, in Earth seconds. */
+export const COASTER_LOAD = {
+  train: 10,      // the train leaves once this many are aboard
+  load: 4,        // the chute's door starts to close once this many have dropped through it for a car; one or two more may get in first.
+                  // Once the rear car has its load (or the train has `train` aboard), the train leaves; anyone left waits for the next ride.
+  open: 0.3,      // after the car stops under the chute, before the gate opens
+  settle: 0.7,    // the chute empty and the gate shut this long before the train creeps on or leaves
+  creep: COASTER.wait,   // to move one car length, from the first car's place under the chute to the second's
+};
 
 /**
  * The ridden coaster on one line: one train of two cars, solid kinematic bodies placed from the
  * line's timetable (see src/core/coaster.ts). The cycle is a small state machine, each phase
  * timed in Earth seconds and scaled by gravity like every other machine:
  *
- *   wait  in the station (a fixed time for now; step 3: loading, and the dispatch rule)
+ *   wait  in the station, loading. Marbles queue single file against a gate at the end of the marble track
+ *         in; while a car stands under the chute beyond it, the gate lifts and they roll off into the chute, and
+ *         the chute's door opens to let them drop into the tub. About four or five into the front car (`bay` 0),
+ *         then the train creeps one car length and as many into the rear car (`bay` 1). A car's harness comes
+ *         down before it moves on. The train leaves when the rear car has its load or ten are aboard, or when at
+ *         least one is aboard and no marble is still on its way (the pile-up gate's rule, `stillComing`), with
+ *         nobody falling through the chute and its door shut.
  *   out   along the timetable, from the station to the stop at the end station
- *   stop  a moment at rest
- *   tip   both cars tip over their right-hand edges and come back up (the railway's dump-car motion;
- *         step 3: tip again while a marble is still aboard)
- *   back  hauled backward, empty and fast, eased at both ends, to the station
+ *   stop  a moment at rest; the harnesses lift, and the right-hand flaps swing down out of the way
+ *   tip   both cars tip over their right-hand edges into the tray and come back up; again, while a marble is
+ *         still aboard
+ *   back  harnesses down, hauled backward, empty and fast, eased at both ends, to the front car's place under the chute
+ *   home  only when the line was changed under a train that was out: back to the station along the track it
+ *         was on, playing its timetable backward (so marbles aboard feel what they felt on the way out)
  *
- * In this step marbles do not ride: the gate at the end of the station's marble track stays shut,
- * and marbles that reach it wait there, held.
+ * The train only ever moves itself, its harnesses, and the station's gate and door. Marbles ride because the tub's
+ * floor and walls and the harness hold them.
  */
 export class Coaster implements Machine {
   readonly kind = 'coaster';
   readonly piece: number;
+  /** The line as built now. */
   readonly track: CoasterTrack;
+  /** The track the train is on: the line as built, except while it finishes a ride on a line that has since changed. */
+  ride: CoasterTrack;
   phase: CoasterPhase = 'wait';
-  /** Earth seconds into the current phase. */
+  /** Earth seconds into the current phase (in `wait`, since the train stopped under the chute). */
   t = 0;
+  /** In `wait`: which car is under the chute (0 front, 1 rear), and seconds into the creep from one to the other (-1: not creeping). */
+  bay = 0;
+  creep = -1;
+  /** How many tips this stop. */
+  tips = 0;
+  /** The loading gate is open. For drawing. */
+  gateOpen = false;
+  /** Marbles aboard at the last step. */
+  riders = 0;
+  /** Lets an empty train go round (step 2's tests of the bare cycle). Normally a train never leaves empty. */
+  runEmpty = false;
   /** Where the current haul back started. */
   private from = 0;
+  /** Seconds the dispatch rule (or the rule to creep on) has held without a break. */
+  private ready = 0;
+  /** Marbles that have gone through the gate for the car under the chute now. */
+  private through = new Set<Marble>();
   private bodies: RAPIER_NS.RigidBody[] = [];
-  private gate: RAPIER_NS.Collider;
+  /** Each car's harness: its body, and how far it is swung up from shut (radians). */
+  private bars: RAPIER_NS.RigidBody[] = [];
+  bar = [COASTER.bar.open, COASTER.bar.open];
+  /** Whether each harness is meant to be down (it comes down only as far as the marbles let it). */
+  private barWant = [false, false];
+  private gate: RAPIER_NS.RigidBody;
   constructor(readonly spec: CoasterSpec, sim: Sim) {
     const R = sim.RAPIER, C = COASTER.car;
     this.piece = spec.piece;
-    this.track = coasterTrack(spec.pts, spec.flags, spec.finished);
+    this.track = this.ride = coasterTrack(spec.pts, spec.flags, spec.finished);
     for (let k = 0; k < 2; k++) {
       const body = sim.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased());
       const part = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number) =>
         sim.world.createCollider(R.ColliderDesc.cuboid((x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2).setTranslation((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2).setFriction(grip(0.8)).setRestitution(0.02), body);
-      const T = C.tub, th = C.thick, top = C.floor + C.wall, w = T.halfWide + th;
+      const T = C.tub, th = C.thick, w = T.halfWide + th;
       part(T.x0 - th, C.seat.x1, C.floor - th, C.floor, -w, w);              // floor, under the tub and the seat
-      part(T.x0 - th, T.x0, C.floor, top, -w, w);                            // back wall
-      part(T.x1, T.x1 + th, C.floor, top, -w, w);                            // front wall of the tub, the back of the seat
-      part(T.x0, T.x1, C.floor, top, T.halfWide, w);                         // side walls
-      part(T.x0, T.x1, C.floor, top, -w, -T.halfWide);
-      part(T.x1 + th, C.seat.x1, C.floor, C.floor + C.seat.high, -w, w);     // the seat block (people sit on it; step 4 draws them)
+      // The walls: solid, thick at the floor and thin at the top (a flat top as thick as the floor was a shelf a marble once
+      // landed on while loading and rode out on).
+      for (const pts of Coaster.walls()) sim.world.createCollider(R.ColliderDesc.convexHull(new Float32Array(pts))!.setFriction(grip(0.8)).setRestitution(0.02), body);
       this.bodies.push(body);
+      // The harness: two padded flaps, one hinged along the top of each side wall, which meet over the middle of the tub.
+      // In a flap's own frame its hinge is the origin and it reaches toward the middle along -z, its underside at y = 0.
+      for (let f = 0; f < 2; f++) {
+        const bar = sim.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased()), B = COASTER.bar, len = Coaster.barLen, x0 = C.tub.x0 + 0.005, x1 = C.tub.x1 - 0.005;
+        sim.world.createCollider(R.ColliderDesc.cuboid((x1 - x0) / 2, B.thick / 2, len / 2).setTranslation((x0 + x1) / 2, B.thick / 2, -len / 2).setFriction(grip(0.5)).setRestitution(0.05), bar);
+        this.bars.push(bar);
+      }
     }
-    // The gate: a wall across the end of the marble track in, the full height of the tube. Shut in this step.
+    // The gate: a plate across the end of the marble track in, as wide and tall as the tube, which slides up to open and
+    // down to shut. It is a moving part of the station, so it is a kinematic body.
     const half = -spec.yaw / 2;
-    this.gate = sim.addFixed(R.ColliderDesc.cuboid(0.05, 0.6, 0.6).setTranslation(spec.gate.x + Math.cos(spec.yaw) * 0.05, spec.gate.y, spec.gate.z + Math.sin(spec.yaw) * 0.05)
-      .setRotation({ w: Math.cos(half), x: 0, y: Math.sin(half), z: 0 }).setFriction(grip(0.3)).setRestitution(0.05));
+    this.gate = sim.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased());
+    sim.world.createCollider(R.ColliderDesc.cuboid(Coaster.GATE.half, Coaster.GATE.tall / 2, 0.6).setFriction(0).setFrictionCombineRule(R.CoefficientCombineRule.Min).setRestitution(0.05), this.gate);
+    this.gateRot = { w: Math.cos(half), x: 0, y: Math.sin(half), z: 0 };
+    this.moveGate(true);
+    // Solid blocks under the end of the track in, filling the space between the underside of its trough and the top of the
+    // chute's back wall. A marble knocked back out of the top of the chute went in under the end of the track: as a thin
+    // mesh this blocker let marbles through its open top edge, so it is solid, in slices that stay below the trough.
+    {
+      const E = spec.gate, c = Math.cos(spec.yaw), sn = Math.sin(spec.yaw), rr = TROUGH_R + WALL, yb = spec.chute.y - 0.15, N = 10, zMax = 0.6;
+      const w = (x: number, y: number, z: number) => [E.x + x * c - z * sn, y, E.z + x * sn + z * c];
+      for (let k = 0; k < N; k++) {
+        const z0 = -zMax + (2 * zMax * k) / N, z1 = z0 + (2 * zMax) / N, zn = z0 <= 0 && z1 >= 0 ? 0 : Math.min(Math.abs(z0), Math.abs(z1));
+        const top = E.y - Math.sqrt(Math.max(0, rr * rr - Math.min(zn, rr) ** 2)) - 0.005;
+        if (top <= yb + 0.02) continue;
+        const pts: number[] = [];
+        for (const x of [-0.3, 0.015]) for (const y of [yb, top]) for (const z of [z0, z1]) pts.push(...w(x, y, z));
+        sim.addFixed(R.ColliderDesc.convexHull(new Float32Array(pts))!.setFriction(grip(0.6)).setRestitution(0.1));
+      }
+    }
+    this.doorBody = sim.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased());
+    sim.world.createCollider(R.ColliderDesc.cylinder(Coaster.DOOR.thick / 2, CHUTE.r - 0.02).setFriction(grip(0.5)).setRestitution(0.05), this.doorBody);   // a disc just inside the chute: nothing can rest on it outside the chute
+    this.moveDoor(true);
     this.place(true);
   }
 
-  /** The gate is shut. For drawing (always, until step 3). */
-  get gateShut() { return this.gate.isEnabled(); }
+  /**
+   * The gate's plate: half its thickness, its height, its lower edge (from the middle of the track's end) shut and open,
+   * and how fast it moves (units a second on Earth). It goes down slowly and never onto a marble: it stops just above any
+   * marble under it and waits for it to roll on (see `step`). So when a crowd is pouring through, it comes down behind
+   * the marble passing and in front of the next. Below `pass` (the bottom of the track's end is 0.5 below its middle, a
+   * marble 0.44 across) no marble fits under it.
+   */
+  static readonly GATE = { half: 0.05, tall: 1.2, shut: -0.6, open: 0.32, up: 3, down: 5, pass: -0.0605 };
+  /** The lower edge of the gate's plate, from the middle of the end of the track. */
+  edge = Coaster.GATE.shut;
+  private gateRot: Q;
+  /**
+   * The tub's walls and the seat block with its cowl, as point clouds (car frame) for solid convex shapes. Each wall is `thick`
+   * at the floor and only `rim` at the top, so its top is no shelf for a marble; the cowl slopes up from the front wall to the nose.
+   */
+  static walls(): number[][] {
+    const C = COASTER.car, T = C.tub, th = C.thick, y0 = C.floor, top = C.floor + C.wall, w = T.halfWide + th, h = T.halfWide, t = C.rim, end = top + C.ends;
+    const out: number[][] = [];
+    // Back and front walls, the full width, thinning toward the top, and taller than the side walls except toward the
+    // right-hand end, where they come down to the side wall's height: the cars tip to the right, and a step there held a marble.
+    for (const [xi, xo, xt] of [[T.x0, T.x0 - th, T.x0 - t], [T.x1, T.x1 + th, T.x1 + t]]) {
+      const zs = 0.2;
+      out.push([xi, y0, -w, xi, y0, w, xo, y0, -w, xo, y0, w, xi, end, -w, xt, end, -w, xi, end, zs, xt, end, zs, xi, top, w, xt, top, w]);
+    }
+    // Side walls, between them, the same.
+    for (const sz of [-1, 1]) out.push([T.x0, y0, sz * h, T.x1, y0, sz * h, T.x0, y0, sz * w, T.x1, y0, sz * w, T.x0, top, sz * h, T.x1, top, sz * h, T.x0, top, sz * (h + t), T.x1, top, sz * (h + t)]);
+    // The seat block and its cowl (people sit in it; step 4 draws them), in front of the front wall.
+    const x0 = T.x1 + t, x1 = C.seat.x1, xb = T.x1 + th;
+    out.push([xb, y0, -w, xb, y0, w, x1, y0, -w, x1, y0, w, x0, top, -w, x0, top, w, x1, top + C.cowl, -w, x1, top + C.cowl, w]);
+    return out;
+  }
 
-  /** Carries on from an old machine on the same line: exactly, if the track is unchanged; otherwise the train heads home from where it was. */
+  /**
+   * The harness flaps' hinges (car frame: on the outer top edge of each side wall; the one on the right first) and their
+   * length, from the hinge to the middle of the tub. Swinging up under the chute, they stay clear of marbles waiting on its door.
+   */
+  static get barHinge(): Vec { const C = COASTER.car; return { x: 0, y: C.floor + C.wall, z: C.tub.halfWide + C.rim }; }
+  static get barLen() { return Coaster.barHinge.z; }
+  /**
+   * At the End station the right-hand flaps, on the side the cars tip toward, swing on round (by `bar.flare`) to hang down
+   * the outside of the car, out of the way of the marbles pouring out. 0 to 1.
+   */
+  flare = 0;
+  /** Both harnesses are where they are meant to be: right up, or down as far as the marbles let them. */
+  private barsSettled = true;
+
+  /**
+   * The chute's door: a disc across the chute, `below` its rim, that slides out sideways
+   * (`slide`, at `speed` units a second on Earth) to open. It opens while a car under the chute has room and closes when
+   * that car has its load; marbles that come on wait on it. The gate above cannot stop a crowd pressing behind a marble
+   * that is passing under it, but marbles drop away from each other as they fall through the door, so it can close in the
+   * gap. Like the gate it never closes on a marble: it waits while one is in its way.
+   */
+  static readonly DOOR = { thick: 0.04, below: 0.45, slide: 1.25, speed: 6 };
+  /** How far open the door is, 0 to 1; seconds it has been stopped closing by a marble in its way; and whether it is opening again to let that one through. */
+  door = 0;
+  private doorHung = 0;
+  private reopen = 0;
+  private doorBody: RAPIER_NS.RigidBody;
+  private moveDoor(jump: boolean) {
+    const c = this.spec.chute, D = Coaster.DOOR, y = this.spec.yaw, d = this.door * D.slide;
+    const at = { x: c.x - Math.sin(y) * d, y: c.y - D.below - D.thick / 2, z: c.z + Math.cos(y) * d };
+    if (jump) { this.doorBody.setTranslation(at, true); this.doorBody.setRotation(this.gateRot, true); } else this.doorBody.setNextKinematicTranslation(at);
+  }
+
+  /** The gate is right down. For drawing. */
+  get gateShut() { return this.edge <= Coaster.GATE.shut + 1e-6; }
+  /**
+   * No marble can pass under the gate: it is low enough, or a marble is held under its edge (a crowd pushed it in as the gate
+   * came down; it is wedged there, and so is everyone behind it).
+   */
+  gateBarred = true;
+  /** Seconds the gate has hung part way down without barring the way. */
+  private hung = 0;
+  private moveGate(jump: boolean) {
+    const g = this.spec.gate, G = Coaster.GATE, a = G.half, at = { x: g.x + Math.cos(this.spec.yaw) * a, y: g.y + this.edge + G.tall / 2, z: g.z + Math.sin(this.spec.yaw) * a };
+    if (jump) { this.gate.setTranslation(at, true); this.gate.setRotation(this.gateRot, true); }
+    else this.gate.setNextKinematicTranslation(at);
+  }
+  /** The lowest the gate's edge may come without touching a marble: just above the highest any marble reaches under it. */
+  private gateFloor(sim: Sim): number {
+    const g = this.spec.gate, ux = Math.cos(this.spec.yaw), uz = Math.sin(this.spec.yaw), a = 2 * Coaster.GATE.half;
+    let floor = -Infinity;
+    for (const m of sim.marbles) {
+      const p = m.body.translation(), along = (p.x - g.x) * ux + (p.z - g.z) * uz, side = (p.z - g.z) * ux - (p.x - g.x) * uz;
+      if (Math.abs(side) > 0.7 || Math.abs(p.y - g.y) > 1.2) continue;
+      const d = along < 0 ? -along : along > a ? along - a : 0;          // from the marble's middle to the plate
+      if (d >= MR + 0.03) continue;
+      floor = Math.max(floor, p.y - g.y + Math.sqrt(Math.max(0, (MR + 0.03) ** 2 - d * d)));
+    }
+    return floor;
+  }
+
+  /**
+   * Carries on from an old machine on the same line. If the track is unchanged, exactly. If it changed while the train
+   * was in the station, it goes on loading there. If it changed while the train was out, the train finishes what it was
+   * doing on the track it was on (a train with marbles aboard comes home along it rather than tipping them where the
+   * tray may no longer be), and only then takes up the new line.
+   */
   adopt(old: Machine) {
     if (!(old instanceof Coaster)) return;
-    const a = old.track, b = this.track;
-    const same = a.n === b.n && a.finished === b.finished && Math.abs(a.length - b.length) < 1e-9 && a.P[3 * a.n - 3] === b.P[3 * b.n - 3] && a.P[3 * a.n - 1] === b.P[3 * b.n - 1];
-    if (same) { this.phase = old.phase; this.t = old.t; this.from = old.from; }
-    else {
-      const s = Math.min(b.length - HALF_TRAIN, Math.max(b.s0, old.s()));
-      if (old.phase === 'wait' && Math.abs(s - b.s0) < 1e-6) { this.phase = 'wait'; this.t = old.t; }
-      else { this.phase = 'back'; this.t = 0; this.from = s; }
+    this.phase = old.phase; this.t = old.t; this.from = old.from; this.bay = old.bay; this.creep = old.creep; this.tips = old.tips;
+    this.ready = old.ready; this.through = old.through; this.runEmpty = old.runEmpty; this.edge = old.edge; this.gateOpen = old.gateOpen; this.gateBarred = old.gateBarred; this.moveGate(true); this.door = old.door; this.moveDoor(true); this.flare = old.flare; this.bar = [...old.bar]; this.barWant = [...old.barWant]; this.barsSettled = old.barsSettled;
+    this.riders = old.riders;
+    if (!Coaster.same(old.ride, this.track) && old.phase !== 'wait') {
+      if (old.riders > 0) this.ride = old.ride;
+      else {
+        // Empty: hauled home along the new line from where it was.
+        const b = this.track, s = Math.min(b.length - PITCH, Math.max(this.sLoad, old.s()));
+        this.phase = 'back'; this.t = 0; this.from = s; this.lower(0); this.lower(1);
+      }
     }
     this.place(true);
   }
-  dispose(sim: Sim) { for (const b of this.bodies) sim.world.removeRigidBody(b); this.bodies = []; }
+  /** Two worked-out tracks are the same line. */
+  static same(a: CoasterTrack, b: CoasterTrack) {
+    return a === b || (a.n === b.n && a.finished === b.finished && Math.abs(a.length - b.length) < 1e-9 && a.P[3 * a.n - 3] === b.P[3 * b.n - 3] && a.P[3 * a.n - 1] === b.P[3 * b.n - 1] && a.P[3 * a.n - 2] === b.P[3 * b.n - 2]);
+  }
+  dispose(sim: Sim) { for (const b of this.bodies) sim.world.removeRigidBody(b); this.bodies = []; for (const b of this.bars) sim.world.removeRigidBody(b); this.bars = []; sim.world.removeRigidBody(this.gate); sim.world.removeRigidBody(this.doorBody); }
+
+  /** Where the train's middle waits while the front car is loaded: one car length short of where it leaves from. */
+  get sLoad() { return this.ride.s0 - PITCH; }
 
   /** How long the haul back from `from` takes (Earth seconds), and its top speed. */
   private backLeg(from: number) {
-    const B = COASTER.back, d = Math.max(0, from - this.track.s0), v = Math.min(B.speed, d / B.ramp || B.speed);
+    const B = COASTER.back, d = Math.max(0, from - this.sLoad), v = Math.min(B.speed, d / B.ramp || B.speed);
     return { d, v, dur: d > 0 ? d / v + B.ramp : 0 };
   }
 
@@ -1486,25 +1667,28 @@ export class Coaster implements Machine {
 
   /** Where the train's middle is along the track now. */
   s(): number {
-    const tr = this.track;
+    const tr = this.ride, ease = (u: number) => { const k = Math.min(1, Math.max(0, u)); return (1 - Math.cos(Math.PI * k)) / 2; };
     switch (this.phase) {
-      case 'wait': return tr.s0;
+      case 'wait': return this.sLoad + PITCH * (this.bay + (this.creep >= 0 ? ease(this.creep / COASTER_LOAD.creep) : 0));
       case 'out': return tr.sAt(this.t);
+      case 'home': return tr.sAt(this.homeDur() - this.t);
       case 'stop': case 'tip': return tr.s1;
       case 'back': {
         // Speed eases up as half a cosine wave, holds, and eases down the same way (as the railway's trains do).
         const { d, v, dur } = this.backLeg(this.from), ta = COASTER.back.ramp, t = Math.min(this.t, dur);
-        if (d <= 0) return tr.s0;
+        if (d <= 0) return this.sLoad;
         const ramp = (u: number) => (v / 2) * (u - (ta / Math.PI) * Math.sin((Math.PI * u) / ta));
         const gone = t < ta ? ramp(t) : t > dur - ta ? d - ramp(dur - t) : (v * ta) / 2 + v * (t - ta);
         return this.from - Math.min(d, Math.max(0, gone));
       }
     }
   }
+  /** Coming home on a changed line: the ride's timetable backward, from wherever the train was on it. */
+  private homeDur() { return this.ride.duration; }
 
-  /** Both cars' poses: front car first. Origins on the rails under each car's middle. */
+  /** Both cars' poses: front car first. Origins on the rails under the middle of each car's tub. */
   poses(): (VehiclePose & { up: Vec })[] {
-    const tr = this.track, s = this.s(), C = COASTER.car, tip = this.phase === 'tip' ? dumpAngle(this.t, COASTER.tip) : 0;
+    const tr = this.ride, s = this.s(), C = COASTER.car, tip = this.phase === 'tip' ? dumpAngle(this.t, COASTER.tip) : 0;
     return [s + PITCH / 2, s - PITCH / 2].map(cs => {
       const p = tr.carPose(cs), pose = { x: p.x, y: p.y, z: p.z, q: p.q };
       if (tip > 0) tipAbout(pose, tip, { x: 0, y: C.floor - C.thick - 0.01, z: C.tub.halfWide + C.thick + 0.01 });
@@ -1512,41 +1696,207 @@ export class Coaster implements Machine {
     });
   }
 
-  private place(jump: boolean) { const ps = this.poses(); this.bodies.forEach((b, k) => moveBody(b, ps[k], jump)); }
+  /** Each car's harness: the car's pose, moved to the hinge and turned up by the harness's angle about the car's sideways axis. */
+  barPoses(cars = this.poses()): { x: number; y: number; z: number; q: Q }[] {
+    const h = Coaster.barHinge, out: { x: number; y: number; z: number; q: Q }[] = [];
+    cars.forEach((c, k) => {
+      for (const side of [1, -1]) {
+        // The right flap swings up about +x, the left one (turned half round so it too reaches along its own -z) about -x.
+        const o = qrot(c.q, { x: 0, y: h.y, z: side * h.z }), a = this.bar[k] + (side > 0 ? this.flare * COASTER.bar.flare : 0);
+        const turn = side > 0 ? { w: 1, x: 0, y: 0, z: 0 } : { w: 0, x: 0, y: 1, z: 0 };
+        out.push({ x: c.x + o.x, y: c.y + o.y, z: c.z + o.z, q: qmul(qmul(c.q, turn), { w: Math.cos(a / 2), x: Math.sin(a / 2), y: 0, z: 0 }) });
+      }
+    });
+    return out;
+  }
+
+  private place(jump: boolean) {
+    const ps = this.poses(), bs = this.barPoses(ps);
+    this.bodies.forEach((b, k) => moveBody(b, ps[k], jump));
+    this.bars.forEach((b, k) => moveBody(b, bs[k], jump));
+  }
+
+  /**
+   * Moves each harness a step toward where it is meant to be. Coming down, it stops just above the highest marble under it:
+   * for each marble, the angle at which a flap's underside would touch it, seen from that flap's hinge.
+   */
+  private moveBars(sim: Sim, dt: number) {
+    const B = COASTER.bar, h = Coaster.barHinge, len = Coaster.barLen, w = COASTER.car.tub.halfWide + COASTER.car.thick;
+    let settled = true;
+    this.bodies.forEach((body, k) => {
+      if (!this.barWant[k]) {
+        if (this.bar[k] < B.open) { this.bar[k] = Math.min(B.open, this.bar[k] + B.up * dt); settled = false; }
+        return;
+      }
+      const c = body.translation(), r = body.rotation(), inv = { w: r.w, x: -r.x, y: -r.y, z: -r.z };
+      let least = 0;
+      const T = COASTER.car.tub;
+      for (const m of sim.marbles) {
+        if (m.home) continue;
+        const p = m.body.translation(), l = qrot(inv, { x: p.x - c.x, y: p.y - c.y, z: p.z - c.z });
+        if (l.x < T.x0 - MR || l.x > T.x1 + MR || l.y < COASTER.car.floor || Math.abs(l.z) > w + MR) continue;
+        // Seen from each flap's hinge: how far in toward the middle, and how high.
+        for (const side of [1, -1]) {
+          const vin = h.z - side * l.z, vy = l.y - h.y, d = Math.hypot(vin, vy), r2 = MR + B.gap;
+          if (d > len + r2 || d < 1e-6 || vin < -r2) continue;
+          least = Math.max(least, Math.atan2(vy, vin) + Math.asin(Math.min(1, r2 / d)));
+        }
+      }
+      const next = Math.max(least, this.bar[k] - B.down * dt);
+      if (next < this.bar[k] - 1e-4) { this.bar[k] = next; settled = false; }
+    });
+    this.barsSettled = settled;
+  }
+
+  /** Which car each marble is in (0 front, 1 rear), going by where the cars' bodies are now; -1 for none. */
+  aboard(sim: Sim): Map<Marble, number> {
+    const C = COASTER.car, T = C.tub, out = new Map<Marble, number>();
+    this.bodies.forEach((b, k) => {
+      const c = b.translation(), r = b.rotation(), inv = { w: r.w, x: -r.x, y: -r.y, z: -r.z };
+      for (const m of sim.marbles) {
+        if (m.home) continue;
+        const p = m.body.translation(), l = qrot(inv, { x: p.x - c.x, y: p.y - c.y, z: p.z - c.z });
+        if (l.x > T.x0 - 0.05 && l.x < T.x1 + 0.05 && Math.abs(l.z) < T.halfWide + 0.05 && l.y > C.floor - 0.1 && l.y < C.floor + C.wall + 0.25) out.set(m, k);
+      }
+    });
+    return out;
+  }
+
+  /** The cycle's state now, worked out from the marbles: who is in the queue, the chute, the cars. */
+  private look(sim: Sim) {
+    const q = this.spec.queue, g = this.spec.gate, c = this.spec.chute, ux = Math.cos(this.spec.yaw), uz = Math.sin(this.spec.yaw), H = CHUTE;
+    const aboard = this.aboard(sim), chute: Marble[] = [], queue: Marble[] = [], waiting: Marble[] = [];
+    let onGate = false;
+    for (const m of sim.marbles) {
+      if (m.home || aboard.has(m)) continue;
+      const p = m.body.translation(), along = (p.x - g.x) * ux + (p.z - g.z) * uz, dx = p.x - c.x, dz = p.z - c.z;
+      // Rolling across the gate's line right now. One resting against the gate, or held under its edge, is not.
+      const v = m.body.linvel(), speed = v.x * ux + v.z * uz;
+      if (Math.abs(along - 0.05) < MR + 0.06 && Math.abs(p.y - g.y) < 0.7 && speed > 0.15) onGate = true;
+      if (dx * dx + dz * dz < (H.r + 0.1) ** 2 && p.y < c.y - Coaster.DOOR.below && p.y > c.y - H.long - COASTER.station.under - 0.3) chute.push(m);
+      else if (dx * dx + dz * dz < (H.r + 0.1) ** 2 && p.y >= c.y - Coaster.DOOR.below && p.y < c.y + 0.6) { waiting.push(m); if (m.at < 0 || m.at >= q[0]) queue.push(m); }
+      else if (m.at >= q[0] && m.at <= q[1]) queue.push(m);
+    }
+    return { aboard, chute, queue, onGate, waiting };
+  }
 
   /** Moves the cycle on by `dt` Earth seconds. */
-  advance(dt: number) {
+  advance(dt: number, sim: Sim | null = null) {
     this.t += dt;
+    const L = COASTER_LOAD, C = COASTER;
+    const seen = sim ? this.look(sim) : null;
     for (let guard = 0; guard < 6; guard++) {
-      const tr = this.track, C = COASTER;
+      const tr = this.ride;
       if (this.phase === 'wait') {
-        // Step 3: wait for marbles, load, and leave by the dispatch rule.
-        if (!tr.finished || !tr.ok || this.t < C.wait) return;
-        this.phase = 'out'; this.t -= C.wait;
+        if (this.creep >= 0) {
+          this.creep += dt; dt = 0;
+          if (this.creep < L.creep) return;
+          this.creep = -1; this.bay = 1; this.t = 0; this.ready = 0; this.through = new Set();
+          continue;
+        }
+        if (this.runEmpty && !seen?.aboard.size) {
+          if (this.bay === 0) { this.creep = 0; this.lower(0); this.lower(1); return; }
+          if (!tr.finished || !tr.ok || this.t < 0 || !this.barsSettled) return;
+          this.go(); continue;
+        }
+        if (!seen) return;
+        // Loading and the dispatch rule.
+        const n = seen.aboard.size, busy = seen.chute.length > 0 || this.door > 0;
+        const coming = seen.queue.length > 0 || stillComing(sim!, this.spec.queue[1] + 3, m => seen.aboard.has(m) || seen.chute.includes(m));
+        const full = !this.room(seen);
+        const leave = !busy && (full || (n > 0 && !coming));
+        this.ready = leave ? this.ready + dt : 0; dt = 0;
+        if (!leave && this.barWant[this.bay]) { this.barWant[this.bay] = false; this.barsSettled = false; }   // someone else is coming: open up again
+        if (this.ready < L.settle) return;
+        // The harness comes down on the car that has been loaded, and the train moves on once it is down.
+        if (this.bay === 0) { if (this.lower(0) || !this.barsSettled) return; this.creep = 0; this.ready = 0; return; }
+        if (!tr.finished || !tr.ok) return;          // an unfinished line keeps its riders in the station
+        if (this.lower(0) || this.lower(1) || !this.barsSettled) return;
+        this.go(); continue;
       } else if (this.phase === 'out') {
         if (this.t < tr.duration) return;
         this.phase = 'stop'; this.t -= tr.duration;
       } else if (this.phase === 'stop') {
-        if (this.t < C.stop) return;
-        this.phase = 'tip'; this.t -= C.stop;
+        this.raise();                                // the harnesses lift, and the right-hand flaps swing down out of the way, before the cars tip
+        if (this.t < C.stop || !this.barsSettled || this.flare < 1) return;
+        // The line was changed while the train was out (the end station may be gone): bring the riders home instead.
+        if (this.ride !== this.track && !Coaster.same(this.ride, this.track)) { this.phase = 'home'; this.t = 0; return; }
+        this.phase = 'tip'; this.t = 0; this.tips = 1; return;
       } else if (this.phase === 'tip') {
-        // Step 3: if a marble is still aboard, tip again.
         if (this.t < Coaster.tipTime) return;
-        this.phase = 'back'; this.t -= Coaster.tipTime; this.from = tr.s1;
+        // Not empty yet: tip again.
+        if (seen && seen.aboard.size && this.tips < 50) { this.t -= Coaster.tipTime; this.tips++; continue; }
+        // Empty: the harnesses come down for the haul back (an open one would sweep through the chute in the station).
+        if (this.flare > 0) return;
+        if (this.lower(0) || this.lower(1) || !this.barsSettled) return;
+        this.phase = 'back'; this.t = 0; this.from = tr.s1;
+      } else if (this.phase === 'home') {
+        if (this.t < this.homeDur()) return;
+        this.ride = this.track; this.phase = 'wait'; this.bay = 1; this.creep = -1; this.t = 0; this.ready = 0; this.through = new Set();
+        return;
       } else {
         const dur = this.backLeg(this.from).dur;
         if (this.t < dur) return;
-        this.phase = 'wait'; this.t -= dur;
+        this.ride = this.track; this.phase = 'wait'; this.bay = 0; this.creep = -1; this.t -= dur; this.ready = 0; this.through = new Set();
+        this.raise();
+        return;
       }
     }
   }
+  /** Asks for car k's harness to come down. True if that is new (so it has not moved yet). */
+  private lower(k: number) { if (this.barWant[k]) return false; this.barWant[k] = true; this.barsSettled = false; return true; }
+  private raise() { if (this.barWant[0] || this.barWant[1]) { this.barWant = [false, false]; this.barsSettled = false; } }
+  /** The car under the chute can take more: the front car until `load` have gone through for it; the rear one until the train has `train` aboard, or `load` have gone into it. */
+  private room(seen: { aboard: Map<Marble, number>; chute: Marble[] }) {
+    const L = COASTER_LOAD;
+    return this.bay === 0 ? this.through.size < L.load : seen.aboard.size + seen.chute.length < L.train && this.through.size < L.load;
+  }
+  private go() { this.phase = 'out'; this.t = 0; this.ready = 0; this.through = new Set(); }
 
   step(sim: Sim, dt: number) {
-    this.advance(dt * Math.sqrt(sim.g / G0));
+    const rate = Math.sqrt(sim.g / G0), L = COASTER_LOAD;
+    this.advance(dt * rate, sim);
+    this.moveBars(sim, dt * rate);
+    const flareWant = (this.phase === 'stop' && this.barsSettled && !this.barWant[0]) || (this.phase === 'tip' && this.t < Coaster.tipTime);
+    this.flare = Math.max(0, Math.min(1, this.flare + (flareWant ? 1 : -1) * 1.2 * dt * rate));
     this.place(false);
-    // Marbles queueing at the shut gate are waiting on purpose.
-    const q = this.spec.queue;
-    for (const m of sim.marbles) if (m.at >= q[0] && m.at <= q[1]) m.held = true;
+    const seen = this.look(sim);
+    // Everyone queueing, in the chute, or aboard is waiting on purpose. A marble aboard has gone past the gate.
+    for (const m of [...seen.queue, ...seen.chute]) m.held = true;
+    this.riders = seen.aboard.size;
+    for (const m of seen.aboard.keys()) { m.held = true; m.riding = true; m.reach = Math.max(m.reach, this.spec.queue[1]); }
+    for (const m of seen.chute) if (this.phase === 'wait' && this.creep < 0) this.through.add(m);
+    // The gate lifts while a car stands under the chute and has room, until five have gone through for it. It comes down
+    // slowly, and never onto a marble: it stops above one under it until it has rolled on.
+    const stopped = this.phase === 'wait' && this.creep < 0 && this.t > L.open;
+    const room = this.room(seen);
+    // If the gate has stopped part way down over a marble that has come to rest under its edge, not quite barring the way,
+    // it lifts a little (away from the marble) so that one goes on into the car, and comes down again behind it.
+    const G = Coaster.GATE;
+    if (!this.gateOpen && !this.gateBarred && !seen.onGate && this.edge > G.shut && this.phase === 'wait' && this.creep < 0) this.hung += dt * rate; else this.hung = 0;
+    if (this.hung > 0.6) { this.hung = 0; this.edge = Math.min(G.open, this.edge + 0.1); }
+    const open = stopped && room && seen.queue.length > 0 && !this.barWant[this.bay];
+    if (open && !this.gateOpen) for (const m of seen.queue) m.body.wakeUp();
+    this.gateOpen = open;
+    const floor = this.gateFloor(sim);
+    if (open) this.edge = Math.min(G.open, this.edge + G.up * dt * rate);
+    else if (this.edge > G.shut) {
+      const lowest = Math.max(G.shut, floor);
+      if (lowest < this.edge) this.edge = Math.max(lowest, this.edge - G.down * dt * rate);
+    }
+    this.gateBarred = !open && (this.edge < Coaster.GATE.pass || floor - 0.035 > this.edge);
+    this.moveGate(false);
+    // The door opens while a car stands under the chute with room, and closes when it has its load, never onto a marble.
+    const D = Coaster.DOOR, want = stopped && room && seen.queue.length > 0 && !this.barWant[this.bay] && this.bar[this.bay] >= COASTER.bar.open - 1e-3, c = this.spec.chute, band = MR - 0.05;   // one resting on top of the door is not in its way
+    // A marble caught between the closing door's edge and the chute's wall stops it; after a moment the door opens again
+    // and lets it drop (into the car under the chute), then closes behind it.
+    if (want || this.reopen > 0) { this.door = Math.min(1, this.door + (D.speed / D.slide) * dt * rate); if (this.door >= 1) this.reopen = 0; }
+    else if (this.door > 0) {
+      const inWay = sim.marbles.some(m => { const p = m.body.translation(); return Math.hypot(p.x - c.x, p.z - c.z) < CHUTE.r + 0.15 && Math.abs(p.y - (c.y - D.below - D.thick / 2)) < band; });
+      if (!inWay) { this.door = Math.max(0, this.door - (D.speed / D.slide) * dt * rate); this.doorHung = 0; }
+      else if ((this.doorHung += dt * rate) > 0.5 && this.phase === 'wait' && this.creep < 0) { this.doorHung = 0; this.reopen = 1; }
+    }
+    this.moveDoor(false);
   }
 }
 

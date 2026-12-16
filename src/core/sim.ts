@@ -27,6 +27,13 @@ export interface Marble {
   homeFor: number;
   energy: number;    // inside a loop: the marble's rolling energy on the way in (as q + 10/7 * height), else NaN
   held: boolean;     // waiting in a mechanism on purpose (so it is not tidied away for sitting still)
+  /**
+   * Riding in a closed vehicle that moves fast (the coaster's cars), set by the machine each step. Such a marble's
+   * continuous collision detection is off while it rides: with it on, the engine held a marble resting against a fast
+   * kinematic car's wall back by up to a step's travel, pressing it 0.2 into the wall at Jupiter's gravity. Nothing
+   * else about it changes.
+   */
+  riding: boolean;
   racer: number;     // which racer it is (an index into RACERS), or -1 if it is not in a race
   tag: number;       // free for the renderer
 }
@@ -156,7 +163,7 @@ export class Sim {
       .setCcdEnabled(true).setCanSleep(false);
     const body = this.world.createRigidBody(desc);
     this.world.createCollider(RAPIER.ColliderDesc.ball(MR).setDensity(2.5).setFriction(MARBLE_FRICTION).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply).setRestitution(0.3).setCollisionGroups(MARBLES), body);
-    const m: Marble = { body, at: on, reach: on, lost: 0, rest: 0, age: 0, home: false, homeFor: 0, energy: NaN, held: false, tag: 0, racer: -1 };
+    const m: Marble = { body, at: on, reach: on, lost: 0, rest: 0, age: 0, home: false, homeFor: 0, energy: NaN, held: false, riding: false, tag: 0, racer: -1 };
     this.marbles.push(m);
     return m;
   }
@@ -189,8 +196,9 @@ export class Sim {
     this.world.step();
     this.clock += STEP;
     const sw = this.swept, f = this.finish;
-    for (const m of this.marbles) m.held = false;
+    for (const m of this.marbles) { m.held = false; m.riding = false; }
     for (const machine of this.machines) machine.step(this, STEP);
+    for (const m of this.marbles) if (m.body.isCcdEnabled() === m.riding) m.body.enableCcd(!m.riding);
     for (const m of this.marbles) {
       const p = m.body.translation(), v = m.body.linvel();
       m.age += STEP;

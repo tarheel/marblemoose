@@ -31,6 +31,8 @@ const RUNS: string[][] = [
   ['start', 'pileup', 'camelback', 'finish'],
   ['start', 'straight', 'helix-l', 'straight', 'finish'],
   ['start', 'helix-r', 'plinko', 'finish'],
+  ['start', 'coaster', 'cst-lift', 'cst-drop', 'cst-loop', 'cst-end', 'straight', 'finish'],
+  ['start', 'chute', 'coaster', 'cst-lift', 'cst-drop', 'cst-r', 'cst-end', 'pileup', 'finish'],
 ];
 
 describe('races', () => {
@@ -58,11 +60,13 @@ describe('races', () => {
 describe('a full field gets through, whatever came before', () => {
   const leads = [[], ['straight'], ['curve-l'], ['chute', 'chute'], ['drop'], ['spiral-l'], ['uturn-l'], ['plinko'], ['plinko', 'lift'], ['well'], ['frog'], ['toilet'], ['tornado'], ['pileup']];
   // The corkscrew is not here: the rules only allow it after fast lead-ins, so too few of these apply.
-  for (const id of ['plinko', 'pinball', 'pileup', 'dominoes', 'tornado', 'drop', 'camelback', 'helix-l', 'helix-r', 'frog', 'toilet', 'well']) for (const w of [WORLDS.jupiter, WORLDS.earth]) {
+  // A coaster line counts as one piece here: a Coaster station, a lift hill, a drop, a right turn and an End station.
+  const COASTER_LINE = ['coaster', 'cst-lift', 'cst-drop', 'cst-r', 'cst-end'];
+  for (const id of ['plinko', 'pinball', 'pileup', 'dominoes', 'tornado', 'drop', 'camelback', 'helix-l', 'helix-r', 'frog', 'toilet', 'well', 'coaster line']) for (const w of [WORLDS.jupiter, WORLDS.earth]) {
     it(`${id} on ${w.label}`, async () => {
       let tried = 0;
       for (const lead of leads) {
-        const ids = ['start', ...lead, id, 'straight', 'finish'];
+        const ids = ['start', ...lead, ...(id === 'coaster line' ? COASTER_LINE : [id]), 'straight', 'finish'];
         if (new Run(ids, 22).ids.length !== ids.length) continue;          // the rules refuse it (no room, or too low)
         tried++;
         const out = await race(ids, w.g, 10, 22);
