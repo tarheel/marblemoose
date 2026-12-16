@@ -3,12 +3,12 @@
  * Browsers only let a page make sound after a touch, so nothing plays until unlock() has run.
  */
 
-import { WALTZ, SONGS, readPart, type Song, type Voice } from './music';
+import { WALTZ, SONGS, DRUM_SOUNDS, isInstPart, readPart, type Song, type Voice, type Inst, type DrumSound, type Note } from './music';
 export { WALTZ, readPart } from './music';
 
 /** How loud a tune plays, before the player's music volume: the ambient tunes sit under the sound effects; the Ferris wheel's waltz is a feature. */
 const AMBIENT_LEVEL = 0.6, WALTZ_LEVEL = 0.35;
-/** At most this many oscillators sounding music at once (a note that would go over is skipped; parts listed first win). */
+/** At most this many oscillators sounding music at once. A note that would go over is skipped; each step's notes are started loudest first, so the quietest go. */
 const MUSIC_CAP = 36;
 
 /** What the music voices need from the page's (or an offline) audio graph. */
@@ -74,13 +74,158 @@ function note(rig: Rig, out: AudioNode, voice: Voice, freq: number, t: number, l
   }
 }
 
-type Tune = (Song['parts'][number] & ReturnType<typeof readPart>)[];
-const parse = (song: Song): Tune => song.parts.map(p => ({ ...p, ...readPart(p.ev) }));
+/* ---------- The white-elephant game's instruments, ported ----------
+ * Songs made from MIDI files (tools/midi2song.py) use the instruments of the white-elephant game's
+ * player: its `tone` and `noise` helpers, its ten instruments and six drums, ported line for line so
+ * a song sounds the same in both. Left out: that game's "high" effects (pitch sag, wobble, echo),
+ * which only one of its rooms uses, and its "laptop builds" (plainer arrangements).
+ */
 
-/** Every note of a tune that starts on sixteenth `step` (counted from the start, round and round). */
-function playStep(rig: Rig, out: AudioNode, tune: Tune, step: number, t: number, sixteenth: number) {
-  const at = step % tune[0].steps;
-  for (const part of tune) for (const n of part.notes) if (n.at === at) for (const f of n.freqs) note(rig, out, part.voice, f, t, n.len * sixteenth, part.vol * n.vel);
+interface ToneOpts { a?: number; r?: number; decay?: number; lp?: number; q?: number; det?: number; to?: number; vib?: number; vibd?: number }
+/** Its `tone`: one oscillator through an optional low-pass, a short attack, then a hold and release or, with `decay`, a ring that dies away. */
+function weTone(rig: Rig, out: AudioNode, type: OscillatorType, f: number, t: number, d: number, v: number, o: ToneOpts = {}) {
+  const c = rig.ctx, osc = c.createOscillator(), gn = c.createGain(), a = o.a || 0.006, r = o.r || 0.04;
+  osc.type = type; osc.frequency.setValueAtTime(f, t);
+  if (o.to) osc.frequency.exponentialRampToValueAtTime(o.to, t + d);
+  if (o.det) osc.detune.value = o.det;
+  let node: AudioNode = osc;
+  if (o.lp) { const fl = c.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = o.lp; fl.Q.value = o.q || 0.7; osc.connect(fl); node = fl; }
+  const end = o.decay ? t + Math.max(d, o.decay) : t + d + r;
+  gn.gain.setValueAtTime(0.0001, t); gn.gain.linearRampToValueAtTime(v, t + a);
+  if (o.decay) gn.gain.exponentialRampToValueAtTime(0.0001, end);
+  else { gn.gain.setValueAtTime(v, Math.max(t + a, t + d)); gn.gain.linearRampToValueAtTime(0.0001, end); }
+  node.connect(gn); gn.connect(out);
+  if (o.vib) {
+    const l = c.createOscillator(), lg = c.createGain(); l.frequency.value = o.vib;
+    lg.gain.setValueAtTime(0, t); lg.gain.linearRampToValueAtTime(o.vibd || 10, t + Math.min(d, 0.3));
+    l.connect(lg); lg.connect(osc.detune); l.start(t); l.stop(end + 0.05); rig.busy.push(end + 0.05);
+  }
+  osc.start(t); osc.stop(end + 0.05); rig.busy.push(end + 0.05);
+}
+/** Its `noise`: a burst of noise through a band-pass (or, with `hp`, a high-pass) that dies away over `d`. */
+function weNoise(rig: Rig, out: AudioNode, t: number, d: number, v: number, o: { bp?: number; hp?: number; q?: number }) {
+  const c = rig.ctx, src = c.createBufferSource(), gn = c.createGain(), fl = c.createBiquadFilter();
+  src.buffer = rig.noise; src.loop = true;
+  fl.type = o.hp ? 'highpass' : 'bandpass'; fl.frequency.value = o.hp || o.bp || 1000; fl.Q.value = o.q || 0.8;
+  gn.gain.setValueAtTime(v, t); gn.gain.exponentialRampToValueAtTime(0.0001, t + d);
+  src.connect(fl).connect(gn).connect(out); src.start(t); src.stop(t + d + 0.02); rig.busy.push(t + d + 0.02);
+}
+
+/** Oscillators (and noise sources) each instrument and drum uses, for the cap. */
+const INST_OSC: Record<Inst, number> = { sax: 3, bell: 2, ep: 2, organ: 4, harp: 2, marimba: 2, sq: 1, bass: 2, pad: 2, sitar: 2 };
+const DRUM_OSC: Record<DrumSound, number> = { k: 1, s: 2, c: 1, h: 1, r: 1, p: 1 };
+/** How loud each drum is for its `v`, so the cap drops the quietest sounds first. */
+const DRUM_LOUD: Record<DrumSound, number> = { k: 1, s: 0.7, c: 0.3, h: 0.35, r: 0.22, p: 0.6 };
+
+/** Whether `need` more oscillators fit under the cap at time `t` (counts the drop if not). */
+function room(rig: Rig, t: number, need: number) {
+  rig.busy = rig.busy.filter(end => end > t);
+  if (rig.busy.length + need > MUSIC_CAP) { rig.dropped++; return false; }
+  rig.most = Math.max(rig.most, rig.busy.length + need);
+  return true;
+}
+
+/** One note on a white-elephant instrument. `d` is the written length in seconds, `v` the loudness. */
+function instNote(rig: Rig, out: AudioNode, inst: Inst, f: number, t: number, d: number, v: number) {
+  if (!(v > 0) || !room(rig, t, INST_OSC[inst])) return;
+  const T = (type: OscillatorType, ff: number, dd: number, vv: number, o?: ToneOpts) => weTone(rig, out, type, ff, t, dd, vv, o);
+  switch (inst) {
+    case 'sax': T('sawtooth', f, d * 0.94, v, { lp: 1500, q: 3, a: 0.05, r: 0.13, vib: 5.4, vibd: 15 }); T('square', f, d * 0.94, v * 0.22, { lp: 900, a: 0.06, r: 0.1 }); break;
+    case 'bell': T('sine', f, d, v, { decay: 1.1 }); T('sine', f * 3, d, v * 0.16, { decay: 0.3 }); break;
+    case 'ep': T('triangle', f, d, v, { decay: 0.9 }); T('sine', f * 2, d, v * 0.2, { decay: 0.25 }); break;
+    case 'organ': T('sine', f, d, v, { a: 0.02, r: 0.08, vib: 6, vibd: 9 }); T('sine', f * 2, d, v * 0.35, { a: 0.02, r: 0.08 }); T('triangle', f * 3, d, v * 0.08, { a: 0.02, r: 0.06 }); break;
+    case 'harp': T('sawtooth', f, d, v * 0.55, { decay: 0.5, lp: 3400 }); T('square', f * 2, d, v * 0.1, { decay: 0.18 }); break;
+    case 'marimba': T('sine', f, d, v, { decay: 0.32 }); T('sine', f * 4, d, v * 0.14, { decay: 0.07 }); break;
+    case 'sq': T('square', f, d * 0.9, v, { lp: 2800, r: 0.03 }); break;
+    case 'bass': T('triangle', f, d * 0.9, v, { r: 0.05 }); T('sine', f, d * 0.9, v * 0.6, { r: 0.05 }); break;
+    case 'pad': T('sawtooth', f, d, v * 0.5, { lp: 700, a: 0.5, r: 0.6, det: 8 }); T('sawtooth', f, d, v * 0.5, { lp: 700, a: 0.5, r: 0.6, det: -8 }); break;
+    case 'sitar': T('sawtooth', f, d, v * 0.6, { decay: 1.4, lp: 2200, q: 9 }); T('sawtooth', f * 1.006, d, v * 0.4, { decay: 1.1, lp: 1500, q: 6 }); break;
+  }
+}
+
+/** One drum hit: kick, snare, click, hi-hat, ride, pop. */
+function drumHit(rig: Rig, out: AudioNode, k: DrumSound, t: number, v: number) {
+  if (!(v > 0) || !room(rig, t, DRUM_OSC[k])) return;
+  switch (k) {
+    case 'k': weTone(rig, out, 'sine', 130, t, 0.13, v, { to: 42, decay: 0.16 }); break;
+    case 's': weNoise(rig, out, t, 0.13, v * 0.7, { bp: 1900 }); weTone(rig, out, 'triangle', 190, t, 0.06, v * 0.4, { to: 120 }); break;
+    case 'h': weNoise(rig, out, t, 0.03, v * 0.35, { hp: 7000 }); break;
+    case 'r': weNoise(rig, out, t, 0.22, v * 0.22, { hp: 8500 }); break;
+    case 'c': weTone(rig, out, 'square', 820, t, 0.02, v * 0.3, { decay: 0.04, lp: 3000 }); break;
+    case 'p': weNoise(rig, out, t, 0.1, v * 0.6, { bp: 1300, q: 1.5 }); break;
+  }
+}
+
+/* ---------- Playing a tune ---------- */
+
+/** One part, ready to play: its notes by the step they start on, and, for white-elephant parts, the instrument and volume curve. */
+interface Track {
+  steps: number; at: Map<number, Note[]>; vol: number; voice?: Voice; inst?: Inst;
+  /** Volume-curve points by the step they fall in: [fraction of the step, level]. */
+  cc?: Map<number, [number, number][]>;
+  /** The curve's level at the start of each step. */
+  ccStep?: Float32Array;
+}
+interface Tune { song: Song; steps: number; tracks: Track[]; drums: [DrumSound, string][]; drumVol: number }
+
+function parse(song: Song): Tune {
+  const tracks = song.parts.map((p): Track => {
+    const { notes, steps } = readPart(p.ev), at = new Map<number, Note[]>();
+    for (const n of notes) { const l = at.get(n.at); if (l) l.push(n); else at.set(n.at, [n]); }
+    if (!isInstPart(p)) return { steps, at, vol: p.vol, voice: p.voice };
+    const tr: Track = { steps, at, vol: p.vol, inst: p.inst };
+    if (p.cc?.length) {
+      // As the white-elephant player reads `cc`: each point lands in its step, round the loop; between points the level holds.
+      const cc = [...p.cc].sort((x, y) => x[0] - y[0]); tr.cc = new Map(); tr.ccStep = new Float32Array(steps);
+      for (const [s0, v] of cc) { const k = Math.floor(s0) % steps, l = tr.cc.get(k); if (l) l.push([s0 - Math.floor(s0), v]); else tr.cc.set(k, [[s0 - Math.floor(s0), v]]); }
+      for (let i = 0; i < steps; i++) { let v = cc[0][1]; for (const [s0, val] of cc) { if (s0 <= i) v = val; else break; } tr.ccStep[i] = v; }
+    }
+    return tr;
+  });
+  const drums = song.drums ? DRUM_SOUNDS.filter(k => song.drums![k]).map(k => [k, song.drums![k]!] as [DrumSound, string]) : [];
+  return { song, steps: tracks[0].steps, tracks, drums, drumVol: song.drums?.vol ?? 0 };
+}
+
+/** Where each part's notes go. Game tunes play straight into `out`; white-elephant songs go through the song's own volume (and low-pass), and each part with a volume curve through its own fader. */
+interface Wires { parts: AudioNode[]; buses: (GainNode | null)[]; drums: AudioNode }
+function wire(ctx: BaseAudioContext, out: AudioNode, tune: Tune, step = 0): Wires {
+  const { song } = tune;
+  if (!tune.tracks.some(tr => tr.inst) && !tune.drums.length) return { parts: tune.tracks.map(() => out), buses: tune.tracks.map(() => null), drums: out };
+  let head: AudioNode = out;
+  if (song.lp) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = song.lp; f.connect(head); head = f; }
+  const g = ctx.createGain(); g.gain.value = song.vol ?? 1; g.connect(head); head = g;
+  const buses = tune.tracks.map(tr => {
+    if (!tr.ccStep) return null;
+    const b = ctx.createGain(); b.gain.value = tr.ccStep[step % tr.steps]; b.connect(head); return b;
+  });
+  return { parts: buses.map(b => b ?? head), buses, drums: head };
+}
+
+/**
+ * Every note of a tune that starts on sixteenth `step` (counted from the start, round and round;
+ * each part and drum row goes round on its own length, as in the white-elephant player). When the
+ * oscillator cap is reached, the quietest of the step's notes are the ones dropped.
+ */
+function playStep(rig: Rig, w: Wires, tune: Tune, step: number, t: number, sixteenth: number) {
+  const { song } = tune;
+  if (song.swing && step % 4 === 2) t += sixteenth * 2 * song.swing;
+  const due: [number, () => void][] = [];
+  tune.tracks.forEach((tr, i) => {
+    const at = step % tr.steps, bus = w.buses[i];
+    if (bus && tr.cc) for (const [fr, val] of tr.cc.get(at) ?? []) bus.gain.setTargetAtTime(val, t + fr * sixteenth, 0.008);
+    const notes = tr.at.get(at); if (!notes) return;
+    const out = w.parts[i], cc = tr.ccStep ? tr.ccStep[at] : 1;
+    for (const n of notes) for (const f of n.freqs) {
+      const v = tr.vol * n.vel, len = n.len * sixteenth;
+      due.push([v * cc, tr.inst ? () => instNote(rig, out, tr.inst!, f, t, len, v) : () => note(rig, out, tr.voice!, f, t, len, v)]);
+    }
+  });
+  for (const [k, pat] of tune.drums) {
+    const ch = pat[step % pat.length], lv = ch === 'x' ? 1 : ch >= '1' && ch <= '9' ? +ch / 10 : 0;
+    if (lv) { const v = tune.drumVol * lv; due.push([v * DRUM_LOUD[k], () => drumHit(rig, w.drums, k, t, v)]); }
+  }
+  if (due.length > 1) due.sort((x, y) => y[0] - x[0]);
+  for (const [, play] of due) play();
 }
 
 /**
@@ -91,8 +236,29 @@ export function renderSong(ctx: BaseAudioContext, out: AudioNode, song: Song, t0
   if (!noise) { noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
   const rig: Rig = { ctx, noise, vib: null, busy: [], dropped: 0, most: 0 }, tune = parse(song), sixteenth = 60 / song.bpm / 4, g = ctx.createGain();
   g.gain.value = level; g.connect(out);
-  for (let s = 0; s < tune[0].steps * loops; s++) playStep(rig, g, tune, s, t0 + s * sixteenth, sixteenth);
+  const w = wire(ctx, g, tune);
+  for (let s = 0; s < tune.steps * loops; s++) playStep(rig, w, tune, s, t0 + s * sixteenth, sixteenth);
   return { dropped: rig.dropped, most: rig.most };     // notes skipped for the oscillator cap, and the most oscillators at once
+}
+
+/**
+ * The same, for long songs: renders `loops` times round in an OfflineAudioContext, lining notes up a
+ * few seconds ahead as the render goes (as the game does), instead of all at once. Scheduling a whole
+ * long song up front leaves the render tens of thousands of waiting nodes to step through and makes it
+ * crawl. Returns the rendered audio with the cap's counts.
+ */
+export async function renderSongOffline(ctx: OfflineAudioContext, out: AudioNode, song: Song, loops = 1, level = (song.id === WALTZ.id ? WALTZ_LEVEL : AMBIENT_LEVEL) * song.level) {
+  const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = noise.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const rig: Rig = { ctx, noise, vib: null, busy: [], dropped: 0, most: 0 }, tune = parse(song), sixteenth = 60 / song.bpm / 4, g = ctx.createGain();
+  g.gain.value = level; g.connect(out);
+  const w = wire(ctx, g, tune), total = tune.steps * loops, CHUNK = 2;
+  let s = 0;
+  const ahead = (until: number) => { while (s < total && s * sixteenth < until) { playStep(rig, w, tune, s, s * sixteenth, sixteenth); s++; } };
+  ahead(2 * CHUNK);
+  for (let k = 1; k * CHUNK < ctx.length / ctx.sampleRate; k++) ctx.suspend(k * CHUNK).then(() => { ahead((k + 2) * CHUNK); ctx.resume(); });
+  const buffer = await ctx.startRendering();
+  return { buffer, dropped: rig.dropped, most: rig.most };
 }
 
 /**
@@ -103,12 +269,14 @@ export function renderSong(ctx: BaseAudioContext, out: AudioNode, song: Song, t0
 class Player {
   readonly tune: Tune;
   readonly gain: GainNode;
+  private wires: Wires;
   private step = 0; private time = 0; private on = false; private aim = -1;
   private wanted = 0;     // when it was last wanted, on the audio clock
   quiet = 0;              // seconds since then
   constructor(readonly song: Song, private rig: Rig, dest: AudioNode) {
     this.tune = parse(song);
     this.gain = rig.ctx.createGain(); this.gain.gain.value = 0; this.gain.connect(dest);
+    this.wires = wire(rig.ctx, this.gain, this.tune);
   }
   /** Call every frame. `level` 0 fades it out; `fade` is the time constant of the fade, in seconds. */
   update(level: number, fade: number, pace = 1) {
@@ -121,7 +289,7 @@ class Player {
     if (!this.on) return;
     const sixteenth = 60 / (this.song.bpm * pace) / 4;
     if (this.time < now - 0.3) this.time = now + 0.05;        // the page was asleep: pick up from now
-    while (this.time < now + 0.25) { playStep(this.rig, this.gain, this.tune, this.step, this.time, sixteenth); this.step++; this.time += sixteenth; }
+    while (this.time < now + 0.25) { playStep(this.rig, this.wires, this.tune, this.step, this.time, sixteenth); this.step++; this.time += sixteenth; }
   }
   stop() { this.gain.disconnect(); }
 }

@@ -7,7 +7,12 @@
  * Every tune here is original, written for this game. Each also states its key, its chords (in the
  * same "name/length" form, one or more per bar) and which notes outside the key it uses on purpose,
  * so test/music.test.ts can check it by rule: nobody can hear a tune before the owner does.
+ *
+ * Songs made from MIDI files (tools/midi2song.py) live in songs.imported.json, in the white-elephant
+ * game's own form (instruments, drums, volume curves); see the end of this file.
  */
+
+import IMPORTED_FILE from './songs.imported.json';
 
 /** How a note is sounded (see `note` in audio.ts). */
 export type Voice = 'pipe' | 'chord' | 'bass' | 'flute' | 'pad' | 'bell' | 'pluck' | 'tick';
@@ -27,20 +32,52 @@ export interface Part {
   quietBars?: number;
 }
 
+/**
+ * The white-elephant game's instruments, for songs made from MIDI files (tools/midi2song.py). Their
+ * sounds are ported from that game's player (see `instNote` in audio.ts), so a song sounds the same in both.
+ */
+export type Inst = 'sax' | 'bell' | 'ep' | 'organ' | 'harp' | 'marimba' | 'sq' | 'bass' | 'pad' | 'sitar';
+export const INSTS: Inst[] = ['sax', 'bell', 'ep', 'organ', 'harp', 'marimba', 'sq', 'bass', 'pad', 'sitar'];
+/** Where each instrument still sounds like itself, as MIDI notes. tools/midi2song.py folds notes outside it by octaves (keep the two in step). */
+export const INST_RANGES: Record<Inst, [number, number]> = {
+  sax: [36, 96], bell: [48, 108], ep: [28, 103], organ: [24, 103], harp: [28, 103], marimba: [36, 108], sq: [24, 103], bass: [21, 72], pad: [24, 96], sitar: [36, 96],
+};
+/** The drum kit: kick, snare, click, hi-hat, ride (a long hiss), and a pop. */
+export type DrumSound = 'k' | 's' | 'c' | 'h' | 'r' | 'p';
+export const DRUM_SOUNDS: DrumSound[] = ['k', 's', 'c', 'h', 'r', 'p'];
+
+/** A part in the white-elephant form: an instrument, a loudness, an optional volume curve, and notes. */
+export interface InstPart {
+  inst: Inst;
+  vol: number;
+  ev: string;
+  /** Volume over time: [[step, level], ...], steps in sixteenths (fractions allowed), level 0..1, held until the next point. */
+  cc?: [number, number][];
+}
+/** Drum patterns, one character a sixteenth: "x" a full hit, "1".."9" a softer one (tenths), anything else a rest. Each row loops on its own length. */
+export type Drums = Partial<Record<DrumSound, string>> & { vol: number };
+
 export interface Song {
   id: string; name: string; bpm: number;
   /** Sixteenths in a bar: 16 for four beats, 12 for three. */
   meter: number;
-  /** The key: its home note ("F", "Bb") and scale. */
-  key: string; scale: 'major' | 'minor';
+  /** The key: its home note ("F", "Bb") and scale. Only hand-written tunes state it (and their chords); songs made from MIDI files do not. */
+  key?: string; scale?: 'major' | 'minor';
   /** The chords, "name/length" in sixteenths, e.g. "F/16 Csus4/8 C/8". Names: C, Cm, C7, Cmaj7, Cm7, Csus4, Csus2, C6. */
-  chords: string;
+  chords?: string;
   /** Notes outside the key the tune uses on purpose, as note names without octave ("F#", "Bb"). */
   chromatic?: string[];
   /** Overall loudness trim, set from offline measurement so all the ambient tunes sit at the same level. */
   level: number;
-  parts: Part[];
+  parts: (Part | InstPart)[];
+  /** White-elephant songs: the song's own loudness (applied before `level`), drums, swing (0..1, delays every other eighth) and a low-pass filter (Hz). */
+  vol?: number; drums?: Drums; swing?: number; lp?: number;
 }
+
+/** A hand-written tune: states its key and chords, and uses this game's own voices, so the tests can check it by rule. */
+export interface Composed extends Song { key: string; scale: 'major' | 'minor'; chords: string; parts: Part[] }
+export const isComposed = (s: Song): s is Composed => s.key !== undefined && s.scale !== undefined && s.chords !== undefined && s.parts.every(p => 'voice' in p);
+export const isInstPart = (p: Part | InstPart): p is InstPart => 'inst' in p;
 
 /* ---------- Reading the note strings ---------- */
 
@@ -119,7 +156,7 @@ const bars = (...b: string[]) => b.join(' ');
 const oom = (...roots: string[]) => roots.map(r => `${r}/4 r/8`).join(' ');
 const pah = (...chords: string[]) => chords.map(c => `r/4 ${c}/3 r/1 ${c}/3 r/1`).join(' ');
 const wC = 'E4+G4', wG7 = 'D4+F4', wF = 'F4+A4', wD7 = 'F#4+A4', wG = 'D4+G4';
-export const WALTZ: Song = {
+export const WALTZ: Composed = {
   id: 'waltz', name: 'Carousel waltz', bpm: 168, meter: 12, key: 'C', scale: 'major', chromatic: ['F#'], level: 1,
   chords: ['C', 'C', 'G7', 'G7', 'G7', 'G7', 'C', 'C', 'F', 'F', 'C', 'C', 'D7', 'D7', 'G', 'G7', 'C', 'C', 'F', 'F', 'C', 'G7', 'C', 'C'].map(c => c + '/12').join(' '),
   parts: [
@@ -141,7 +178,7 @@ export const WALTZ: Song = {
  * settles back on C to lead round again); a soft pad holds the chords, the bass walks in halves,
  * and a bell answers at the end of each four-bar phrase.
  */
-export const MEADOW: Song = {
+export const MEADOW: Composed = {
   id: 'meadow', name: 'Meadow', bpm: 76, meter: 16, key: 'F', scale: 'major', level: 0.33,
   chords: 'F C Dm Bb F Bb Gm7 C Bb F Dm Am Bb F Gm7 Csus4/8 C/8',
   parts: [
@@ -180,7 +217,7 @@ const hop = (root: string, fifth: string) => `${root}/3 r/1 ${fifth}/2 r/2 ${roo
 const TICK = 'C5/1@0.6 r/3 C7/1 r/3 C5/1@0.6 r/1 C5/1@0.4 r/1 C7/1 r/3';
 const FILL = 'C7/1 r/1 C7/1@0.7 r/1 C7/1 r/1 C7/1@0.7 r/1 C6/1 r/1 C6/1 r/1 C5/2 C5/2';
 const bG = 'G3+B3+D4', bEm = 'G3+B3+E4', bC = 'G3+C4+E4', bD = 'F#3+A3+D4', bAm = 'A3+C4+E4', bD7 = 'F#3+A3+C4';
-export const BOUNCE: Song = {
+export const BOUNCE: Composed = {
   id: 'bounce', name: 'Bounce', bpm: 112, meter: 16, key: 'G', scale: 'major', level: 0.8,
   chords: 'G Em C D G Em Am D7 C G Am Em C D C/8 Am/8 D',
   parts: [
@@ -210,7 +247,7 @@ const rise = ([a, b, c, d]: string[]) => `${a}/2 ${b}/2 ${c}/2 ${d}/4 r/2 ${c}/2
 const fall = ([a, b, c, d]: string[]) => `${d}/2 ${c}/2 ${b}/2 ${a}/4 r/2 ${b}/2 ${c}/2`;
 const sD = ['D4', 'F#4', 'A4', 'C#5'], sG = ['D4', 'F#4', 'G4', 'B4'], sBm7 = ['D4', 'F#4', 'A4', 'B4'], sA = ['E4', 'A4', 'C#5', 'E5'];
 const sEm7 = ['D4', 'E4', 'G4', 'B4'], sBm = ['D4', 'F#4', 'B4', 'D5'], sGm = ['D4', 'G4', 'Bb4', 'D5'], sD2 = ['F#4', 'A4', 'D5', 'F#5'];
-export const STARLIGHT: Song = {
+export const STARLIGHT: Composed = {
   id: 'starlight', name: 'Starlight', bpm: 72, meter: 16, key: 'D', scale: 'major', chromatic: ['Bb'], level: 0.34,
   chords: 'Dmaj7 Gmaj7 Bm7 A Dmaj7 Gmaj7 Em7 A Bm Gmaj7 D A Em7 Gmaj7 Gm A',
   parts: [
@@ -242,7 +279,7 @@ const pahs = (c: string, d = c) => `r/4 ${c}/3 r/1 r/4 ${d}/3 r/1`;
 const SNARE = 'C7/1 r/3 C6/1@0.6 r/1 C6/1@0.6 r/1 C7/1 r/3 C6/1@0.6 r/1 C6/1@0.5 r/1';
 const ROLL = 'C6/1@0.5 r/1 C6/1@0.6 r/1 C6/1@0.7 r/1 C6/1@0.8 r/1 C6/1@0.9 r/1 C6/1 r/1 C7/1 r/1 C7/1 r/1';
 const pC = 'E3+G3+C4', pF = 'F3+A3+C4', pG = 'G3+B3+D4', pD7 = 'F#3+A3+C4', pAm = 'E3+A3+C4', pEm = 'E3+G3+B3', pG7 = 'F3+G3+B3';
-export const PARADE: Song = {
+export const PARADE: Composed = {
   id: 'parade', name: 'Parade', bpm: 104, meter: 16, key: 'C', scale: 'major', chromatic: ['F#'], level: 0.66,
   chords: 'C F G C C F D7 G Am Em F C F G C/8 Am/8 D7/8 G7/8',
   parts: [
@@ -266,6 +303,37 @@ export const PARADE: Song = {
   ],
 };
 
-/** The ambient tunes, in the order the settings list them. */
-export const SONGS: Song[] = [MEADOW, BOUNCE, STARLIGHT, PARADE];
+/* ---------- Songs made from MIDI files ---------- */
+
+/**
+ * The file tools/midi2song.py writes: songs by name, in the white-elephant form, each with the
+ * loudness trim (`level`) and the measurements `npm run levels` adds. The game's own tunes stay in
+ * this file; nothing here is written by hand.
+ */
+/** What `npm run levels` measured: the render's peak and A-weighted loudness (dB, at the default music volume), the most oscillators at once, notes dropped by the cap, and a hash of the song it measured. */
+export interface Measured { hash: string; peakDb: number; rmsADb: number; mostOsc: number; dropped: number }
+export interface ImportedEntry { bpm: number; vol?: number; parts: InstPart[]; drums?: Drums; swing?: number; lp?: number; level?: number; measured?: Measured }
+/** Used until `npm run levels` has measured a song: quiet, so a fresh import cannot blast. */
+export const UNMEASURED_LEVEL = 0.3;
+
+/** The song as `npm run levels` measured it: everything that changes its sound, keys sorted, so the hash says whether a measurement is stale. */
+export function songHash(e: ImportedEntry): string {
+  const canon = (x: unknown): string => Array.isArray(x) ? '[' + x.map(canon).join(',') + ']'
+    : x && typeof x === 'object' ? '{' + Object.keys(x).sort().map(k => JSON.stringify(k) + ':' + canon((x as Record<string, unknown>)[k])).join(',') + '}' : JSON.stringify(x);
+  const text = canon({ bpm: e.bpm, vol: e.vol, parts: e.parts, drums: e.drums, swing: e.swing, lp: e.lp });
+  let h = 0x811c9dc5;                                  // FNV-1a, 32 bits
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16).padStart(8, '0');
+}
+
+export const IMPORTED_ENTRIES = IMPORTED_FILE as unknown as Record<string, ImportedEntry>;
+/** Songs made from MIDI files, in the order the file lists them. Ids are 'midi:' and the name. */
+export const IMPORTED: Song[] = Object.entries(IMPORTED_ENTRIES).map(([name, e]) => ({
+  id: 'midi:' + name, name, bpm: e.bpm, meter: 16, level: e.level ?? UNMEASURED_LEVEL, vol: e.vol ?? 1,
+  parts: e.parts, drums: e.drums, swing: e.swing, lp: e.lp,
+}));
+
+/** The ambient tunes, in the order the settings list them: the game's own, then the ones made from MIDI files. */
+export const TUNES: Composed[] = [MEADOW, BOUNCE, STARLIGHT, PARADE];
+export const SONGS: Song[] = [...TUNES, ...IMPORTED];
 export const DEFAULT_SONG = 'meadow';

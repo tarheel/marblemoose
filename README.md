@@ -13,6 +13,7 @@ npm install
 npm run dev      # local server with reload
 npm test         # physics certification and rule tests (about eight minutes on two cores)
 npm run build    # typecheck and production build into dist/
+npm run levels   # after adding a song from a MIDI file: sets its loudness (see Settings and music)
 ```
 
 Pushing to `main` runs the tests, builds, and deploys to GitHub Pages. The repo's Pages source must be set to "GitHub Actions" (Settings, Pages) for that to work.
@@ -35,7 +36,7 @@ Two promises, kept by different parts of the code:
 
 The gear button (top left, beside Saves) opens Settings; Done or a tap outside closes it. It holds the Sound switch (it used to be a button on the main screen), a sound-effects volume, the music choice and a music volume. Settings are kept on the device under their own key (`marblemoose.settings`), apart from the saved runs.
 
-Music plays all the time, quietly under the sound effects, once a first tap has woken the sound. Four original tunes, plus Off; choosing one starts it at once so it can be tried. A new player gets Meadow.
+Music plays all the time, quietly under the sound effects, once a first tap has woken the sound. Four original tunes, then any songs made from MIDI files (below), then Off; choosing one starts it at once so it can be tried. A new player gets Meadow.
 
 | Tune | Feel | Key | Beats a minute | One time round |
 |---|---|---|---|---|
@@ -47,6 +48,20 @@ Music plays all the time, quietly under the sound effects, once a first tap has 
 While a marble rides a Ferris wheel, its waltz takes over (the chosen tune fades out); afterward the tune fades back in where it left off. The hamster wheel has no music.
 
 Tunes live in `src/music.ts` as note strings with their key, chords and any notes outside the key; `test/music.test.ts` checks every tune by rule (lengths, ranges, key, chords, silences, the loop's last chord, 30 to 60 seconds).
+
+### Adding a song from a MIDI file
+
+Songs can also be made from MIDI files. They are listed in Settings after the four tunes above, by name. The converter and the instruments come from the white-elephant game, so a song sounds the same in both.
+
+The game is public: add only songs you have the right to use (your own, public domain, or licensed for this). Do not commit conversions of commercial songs.
+
+1. From the repo's top folder: `python3 tools/midi2song.py path/to/tune.mid --name "Tune name" --out src/songs.imported.json`. Plain Python 3, nothing to install. A song with the same name is replaced; the others are kept. Options as in the white-elephant game: `--bars 16` keeps only the first 16 bars, `--skip-bars`, `--transpose`, `--bpm`, `--voices`, `--flat`, `--no-drums`, `--inst sax,bass,...` (choices: sax, bell, ep, organ, harp, marimba, sq, bass, pad, sitar). Without `--out` it just prints the song.
+2. `npm run levels`. It plays each new or changed song offline in a headless Chrome (or Chromium or Edge; set `CHROME=/path/to/browser` if it is not found) and stores its loudness trim (`level`) and what it measured, so every tune plays at about the same loudness (about -38 dB A-weighted at the default music volume). It takes seconds for a short song, ten or twenty for a four-minute one.
+3. `npx vitest run test/music.test.ts`. It checks each song parses, every note is in its instrument's range, every part is one loop long, and the measurement is current, does not clip and is not silent.
+
+What to expect: notes are snapped to sixteenths, each MIDI track becomes one to three parts on one of ten simple synth instruments, and drums map onto six sounds (kick, snare, click, hi-hat, ride, pop). Volume and expression changes become per-part volume curves. Notes outside an instrument's range are moved by octaves into it. The song loops, so trim it with `--bars`. Busy songs can go over the cap of 36 oscillators sounding at once (kept for the iPad); then the quietest new notes are skipped, and `npm run levels` reports how many.
+
+`tools/examples/make_demo.py` writes `tools/examples/demo.mid`, a short original tune (sax, electric piano, a pad that swells, bass, drums), and "Demo" in the tune list is that file converted; the tests check that converting it again gives the same song.
 
 ## Paint
 
@@ -132,8 +147,10 @@ Marbles ride a coaster train (design and progress notes in [docs/COASTER.md](doc
 | `src/coaster3d.ts` | Drawing the coaster: rails, ties, lattice supports, catwalks, stations and sign (one merged mesh), and the train (`coasterView`). |
 | `src/coasterCar.ts` | The coaster's car body, frame, wheel sets, riders and dressed harness, as merged geometries with a color per vertex. |
 | `src/coasterRide.ts` | What the coaster's looks and sounds read from the ride (no drawing, no physics): the rails' frame without allocating, where the thrills and brakes are, the sounds driver, and the ride view's eye. |
-| `src/audio.ts` | Sound, synthesized with Web Audio. No sound files. The music voices (organ pipe, chord, bass, flute, pad, bell, pluck, tick), the tune players and their cross-fades, and the coaster's voices (chain, roar, screams, brakes, harness, bell). |
-| `src/music.ts` | The tunes: the Ferris wheel's waltz and the four ambient tunes, written as note strings in the format the white-elephant game uses (`pitch/length`, lengths in sixteenths, `r` rests, `+` chords), with key and chords for the tests. |
+| `src/audio.ts` | Sound, synthesized with Web Audio. No sound files. The music voices (organ pipe, chord, bass, flute, pad, bell, pluck, tick), the white-elephant game's ten instruments and six drums (ported, for songs made from MIDI files), the tune players and their cross-fades, and the coaster's voices (chain, roar, screams, brakes, harness, bell). |
+| `src/music.ts` | The tunes: the Ferris wheel's waltz and the four ambient tunes, written as note strings in the format the white-elephant game uses (`pitch/length`, lengths in sixteenths, `r` rests, `+` chords), with key and chords for the tests. Also loads the songs made from MIDI files. |
+| `src/songs.imported.json` | Songs made from MIDI files, written by `tools/midi2song.py` and `npm run levels`; not edited by hand. |
+| `tools/midi2song.py`, `tools/levels.mjs`, `src/loudness.ts` | The MIDI converter, and the loudness measurement behind `npm run levels` (`tools/levels.html` is the empty page it measures in). |
 | `src/settings.ts`, `src/settingsPanel.ts` | Settings storage, and the settings sheet (built from sections, so new settings are one more section). |
 | `src/main.ts` | Controls, piece strip, frame loop. |
 | `src/save.ts` | Local saves. Versioned format (`v: 2`), a run is a list of piece ids. |

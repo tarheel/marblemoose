@@ -113,11 +113,12 @@ button.toy[aria-pressed="true"]{background:var(--sun)}
 .gear{width:56px;justify-content:center;padding:0!important}
 .gear svg{width:32px;height:32px;fill:var(--paper);stroke:var(--ink);stroke-width:1.8;stroke-linejoin:round}
 .gear svg circle{fill:var(--ink);stroke:none}
-.panel.settings{width:min(560px,100%)}
+.panel.settings{width:min(560px,100%);-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y}
 .set{border-top:3px dashed #d7d2c4;padding:12px 0 14px}
 .set h3{margin:0 0 10px;font-size:20px}
 .choices{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px}
-button.choice{justify-content:center;min-height:60px;font-size:19px}
+button.choice{justify-content:center;min-height:60px;font-size:19px;text-align:center;overflow-wrap:anywhere}
+/* A long tune list (songs made from MIDI files) wraps onto more rows; the sheet scrolls with a finger. */
 button.switch{min-width:120px;justify-content:center}
 button.switch[aria-pressed="false"]{background:#c9ccd6;color:var(--mute)}
 .slide{display:grid;grid-template-columns:150px 1fr;align-items:center;gap:12px;margin:10px 0;font-weight:700}

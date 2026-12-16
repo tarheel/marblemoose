@@ -1,9 +1,12 @@
 import { describe, expect, test } from 'vitest';
-import { SONGS, WALTZ, RANGES, SCALES, DEFAULT_SONG, readMidi, readChords, pitchClass, songSeconds, type Song } from '../src/music';
+import { execFileSync } from 'node:child_process';
+import { SONGS, TUNES, WALTZ, RANGES, SCALES, DEFAULT_SONG, readMidi, readChords, pitchClass, songSeconds, isComposed, isInstPart, type Composed,
+  IMPORTED, IMPORTED_ENTRIES, INSTS, INST_RANGES, DRUM_SOUNDS, songHash } from '../src/music';
 import { loadSettings, saveSettings, DEFAULT_SETTINGS, SETTINGS_KEY } from '../src/settings';
 
-// Nobody can listen to these tunes before the owner does, so they are checked by rule.
-const ALL: Song[] = [...SONGS, WALTZ];
+// Nobody can listen to these tunes before the owner does, so they are checked by rule. The rules
+// need a key and chords, so they cover only the tunes that state them (not songs made from MIDI files).
+const ALL: Composed[] = [...SONGS, WALTZ].filter(isComposed);
 const pc = (m: number) => ((m % 12) + 12) % 12;
 
 describe.each(ALL.map(s => [s.name, s] as const))('%s', (_, song) => {
@@ -83,23 +86,95 @@ describe.each(ALL.map(s => [s.name, s] as const))('%s', (_, song) => {
 
 describe('the ambient tunes', () => {
   test('each lasts 30 to 60 seconds a time round, and they have different names and ids', () => {
-    for (const s of SONGS) {
+    for (const s of TUNES) {
       expect(songSeconds(s), s.name).toBeGreaterThanOrEqual(30);
       expect(songSeconds(s), s.name).toBeLessThanOrEqual(60);
     }
-    expect(new Set(SONGS.map(s => s.id)).size).toBe(SONGS.length);
-    expect(SONGS.map(s => s.id)).toContain(DEFAULT_SONG);
-    expect(SONGS.map(s => s.id)).not.toContain('off');
+    expect(new Set(TUNES.map(s => s.id)).size).toBe(TUNES.length);
+    expect(TUNES.map(s => s.id)).toContain(DEFAULT_SONG);
+    expect(TUNES.map(s => s.id)).not.toContain('off');
   });
 
   test('each has a bass line and a melody, and the four are not one another in disguise', () => {
-    for (const s of SONGS) {
+    for (const s of TUNES) {
       expect(s.parts.some(p => p.role === 'melody'), s.name).toBe(true);
       expect(s.parts.some(p => p.role === 'bass'), s.name).toBe(true);
     }
-    const shapes = SONGS.map(s => readMidi(s.parts.find(p => p.role === 'melody')!.ev).notes.slice(0, 8).map((n, i, a) => (i ? n.midis[0] - a[i - 1].midis[0] : 0)).join(','));
-    expect(new Set(shapes).size).toBe(SONGS.length);
-    expect(new Set(SONGS.map(s => `${s.key}${s.bpm}`)).size).toBe(SONGS.length);
+    const shapes = TUNES.map(s => readMidi(s.parts.find(p => p.role === 'melody')!.ev).notes.slice(0, 8).map((n, i, a) => (i ? n.midis[0] - a[i - 1].midis[0] : 0)).join(','));
+    expect(new Set(shapes).size).toBe(TUNES.length);
+    expect(new Set(TUNES.map(s => `${s.key}${s.bpm}`)).size).toBe(TUNES.length);
+  });
+});
+
+// Songs made from MIDI files (tools/midi2song.py, then `npm run levels`) have no key or chords to check;
+// they get checks of their own: that they parse and fit their instruments, loop as one piece, and were
+// measured as they now are (the render neither clips nor is silent, and sits at the other tunes' loudness).
+describe.each(IMPORTED.map(s => [s.name, s] as const))('made from a MIDI file: %s', (name, song) => {
+  const entry = IMPORTED_ENTRIES[name];
+  const parts = song.parts.filter(isInstPart).map(p => ({ ...p, ...readMidi(p.ev) }));
+  const steps = parts[0]?.steps ?? 0;
+
+  test('every part parses, on one of the instruments, with a sensible loudness and volume curve', () => {
+    expect(parts.length).toBe(song.parts.length);
+    expect(parts.length).toBeGreaterThan(0);
+    for (const p of parts) {
+      expect(INSTS, p.inst).toContain(p.inst);
+      expect(p.vol).toBeGreaterThan(0); expect(p.vol).toBeLessThanOrEqual(1);
+      for (const n of p.notes) { expect(n.vel).toBeGreaterThan(0); expect(n.vel).toBeLessThanOrEqual(1); }
+      if (p.cc) {
+        expect(p.cc[0][0]).toBe(0);
+        for (const [at, v] of p.cc) { expect(at).toBeGreaterThanOrEqual(0); expect(at).toBeLessThan(steps); expect(v).toBeGreaterThanOrEqual(0); expect(v).toBeLessThanOrEqual(1); }
+      }
+    }
+    expect(song.bpm).toBeGreaterThan(20); expect(song.bpm).toBeLessThan(400);
+  });
+
+  test("every note is inside its instrument's range", () => {
+    for (const p of parts) for (const n of p.notes) for (const m of n.midis) {
+      expect(m, `${p.inst} at step ${n.at}`).toBeGreaterThanOrEqual(INST_RANGES[p.inst][0]);
+      expect(m, `${p.inst} at step ${n.at}`).toBeLessThanOrEqual(INST_RANGES[p.inst][1]);
+    }
+  });
+
+  test('every part is one loop long, a whole number of bars, and each drum row goes evenly into it', () => {
+    for (const p of parts) expect(p.steps, p.inst).toBe(steps);
+    expect(steps % 16).toBe(0);
+    if (song.drums) {
+      expect(song.drums.vol).toBeGreaterThan(0);
+      for (const k of Object.keys(song.drums)) if (k !== 'vol') expect(DRUM_SOUNDS, k).toContain(k);
+      for (const k of DRUM_SOUNDS) { const row = song.drums[k]; if (row) { expect(row).toMatch(/^[x1-9.]+$/); expect(steps % row.length, k).toBe(0); } }
+    }
+  });
+
+  test('its loudness was measured as it now is (npm run levels): no clipping, not silent, as loud as the other tunes', () => {
+    expect(entry.measured, 'run npm run levels').toBeDefined();
+    expect(entry.measured!.hash, 'changed since measured: run npm run levels').toBe(songHash(entry));
+    expect(typeof entry.level).toBe('number');
+    expect(song.level).toBe(entry.level);
+    expect(entry.measured!.peakDb).toBeLessThan(-3);
+    expect(entry.measured!.rmsADb).toBeGreaterThan(-60);
+    expect(Math.abs(entry.measured!.rmsADb + 38)).toBeLessThan(1.5);
+    expect(entry.measured!.mostOsc).toBeLessThanOrEqual(36);
+  });
+});
+
+describe('songs made from MIDI files', () => {
+  test('the tune list has the game\'s tunes first, then these by name, with ids of their own', () => {
+    expect(SONGS.slice(0, TUNES.length)).toEqual(TUNES);
+    expect(SONGS.slice(TUNES.length).map(s => s.name)).toEqual(Object.keys(IMPORTED_ENTRIES));
+    expect(new Set(SONGS.map(s => s.id)).size).toBe(SONGS.length);
+    for (const s of IMPORTED) expect(s.id).toBe('midi:' + s.name);
+  });
+
+  const python = (() => { try { execFileSync('python3', ['--version']); return true; } catch { return false; } })();
+  test.skipIf(!python)('Demo is what the converter makes of tools/examples/demo.mid', () => {
+    const out = execFileSync('python3', ['tools/midi2song.py', 'tools/examples/demo.mid', '--name', 'Demo'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const made = JSON.parse(out).Demo, kept = IMPORTED_ENTRIES.Demo;
+    expect(kept, 'Demo is in src/songs.imported.json').toBeDefined();
+    for (const k of ['bpm', 'vol', 'parts', 'drums'] as const) expect(kept[k], k).toEqual(made[k]);
+    expect(new Set(kept.parts.map(p => p.inst)).size).toBeGreaterThanOrEqual(3);
+    expect(kept.parts.some(p => p.cc && p.cc.length > 1)).toBe(true);
+    expect(kept.drums).toBeDefined();
   });
 });
 
@@ -129,5 +204,6 @@ describe('settings', () => {
     expect(loadSettings(memory({ [SETTINGS_KEY]: '{"music":"nope","musicVol":7,"sfxVol":"x"}' }))).toEqual(DEFAULT_SETTINGS);
     expect(loadSettings(memory({ [SETTINGS_KEY]: '{not json' }))).toEqual(DEFAULT_SETTINGS);
     expect(loadSettings(memory({ [SETTINGS_KEY]: '{"music":"off"}' })).music).toBe('off');
+    expect(loadSettings(memory({ [SETTINGS_KEY]: '{"music":"midi:Demo"}' })).music).toBe('midi:Demo');
   });
 });
