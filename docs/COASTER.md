@@ -111,8 +111,26 @@ Lessons, and things tried and dropped:
 - Corkscrew entry: open, or with the tube starting 0.3 in, about one race in 60 fast ones lost a marble. Marbles bunch where the first loop climbs; one riding on the others fell off the open trough, or struck the tube's rim and went over it. With the tube from the very first point, none in 69.
 - The big drop was open at first: after another big drop a marble floated off the top and out of the trough. It is now a tube.
 
-Found, not fixed (older pieces, with fast arrivals the big drop makes common):
-- Bullfrog: lost one marble in about one race in five after a big drop or three chutes, on every gravity, and once after two chutes on Earth. A marble bounces back off the queue at the barrier and off the open track. A clear tube over the queue made it worse (lost marbles at the tray even after slow lead-ins), so that was taken out.
-- Toilet: lost one marble in 13 of 126 races (mostly Moon; also after two chutes on the Moon and after a spiral on Earth). A marble comes back up out of the bowl near where the track comes in.
-- Wishing well: lost one marble in one of nine races after big drops (two drops, Jupiter's gravity).
+Found, not fixed:
+- Volcano: after a volcano, a racer sometimes comes to rest for good on the track where it leaves the moat (up to 3 of 357 races into a bullfrog during the 2026-12-15 checks, at Jupiter's gravity; not in the final check, and never with a straight after the volcano). Not looked into.
+- Races started 32 or more up never release at Jupiter's gravity (no marble moves). Also true before the 2026-12-15 changes.
+- After a big drop then a chute, at Earth's gravity from 25 up, a marble can fly off the foot of the chute (whatever comes next).
 - Tube rings are now spaced by distance (one every 0.8), not by sample count: the corkscrew, sampled finely, was a knot of rings with the marbles hidden inside.
+
+### 2026-12-15: bullfrog, toilet and wishing well fixed for fast arrivals
+
+Each was raced with ten marbles after 30 lead-ins (slow ones, chutes, big drops, a lift, other mechanisms) on all three gravities, from several start heights, with a log of how every lost marble left.
+
+- **Toilet.** Causes: a fast marble hitting the heap in the bowl was thrown up and over the low rim; and on the Moon (and once on Earth) a marble carried round by the swirling water climbed out through the gap where the track comes in and over the side of the open trough. Fix: a clear splash guard on the seat, 1.25 above the rim, leaning in at the top, with a hole only as big as the track; the last 0.6 of the track in is a clear tube through that hole, with clear cheeks closing the corners beside it. Wide check: 0 of 432 races lost a marble at the toilet (starts 16, 19, 22, 25, 30).
+- **Wishing well.** Causes: two, both at the ends. A fast marble colliding with another over the well was knocked back onto the open end of the track and off its side. And marbles leave the drain still circling; one rode up the edge of the tray's square mouth and over the side of the trough. Fix: the way in is a short clear tube, and the tray narrows into the track (`tray(..., taper)`). A clear tube at the start of the way out was tried first; marbles then rode along its outside and fell, so it was dropped. Wide check: 0 of 387 races (starts 16 to 30). The shuffle test still passes.
+- **Bullfrog.** Causes, in the order they showed up: fast marbles hit the queue at the barrier and rode up over it and off the open track; fast marbles landing on the mouthful were thrown over the jaw's sides; a marble could sit on the lip wedged under the end of the track while the frog squatted, and be crushed as it rose; a full mouthful lost marbles over the sides and off the lip while it hopped (mostly on the Moon); spat marbles flew off the end of the tray, or rode up the edge of its square mouth. Fixes:
+  - An air brake (`FLOW_BRAKE`, `BRAKE_Q`, `BRAKE_GRIP`): 0.7 of moving air in a short clear tube at the start of the frog's track. It slows only marbles faster than q = 1.6 (no slow lead-in gives more than about 1.5), and slows their spin with them so they roll, not skid. It never speeds a marble up. The speed forecast caps q there.
+  - Jaw sides and throat 1.3 tall (were 0.8 and 1.0).
+  - A hidden plate hanging from the end of the track, past the squatting lip.
+  - A clear pond under the frog instead of the narrow tray: 4.8 wide, reaching back under the end of the track, with clear walls 3.0 high (the back wall stays low, under the track in), narrowing into the track out. A clear plate across the top of the narrows and a short clear tube at the start of the track out keep bouncing marbles in.
+  - Wide check: 0 of 357 races (starts 19, 22, 25, 30), and 0 of 267 more (starts 16, 21, 27) apart from losses in the lead-ins.
+- Tried and dropped on the frog: a clear tube over the queue (alone it changed how the queue packed, more marbles crowded into the mouth, and one perched on the full mouthful against the end of the track fell when the frog turned); taller cheeks on the back half of the jaw only; a longer jaw (1.7) and a deeper jaw with a taller lip (worse); a wider gap between the track and the lip; a lid over the narrows instead of the plate (marbles landed on it and rolled off its sides). The earlier report that a tube over the queue caused losses at the tray is explained: the tray's square mouth was already losing marbles, and small changes upstream move which race it happens in.
+- Lesson: these mechanisms are chaotic. Any change upstream, even one that cannot touch a given marble, changes which races lose one, so a fix is only judged on hundreds of races, never on the one that failed.
+- `test/race.test.ts`: the frog, toilet and well are in the full-field block, and a new block races each after five fast lead-ins from 30 up, at Jupiter's and Earth's gravity.
+- The owner chose to keep the camelback as a slide and rename it "Wave slide" (id unchanged, so saves load), because hills tall enough to be hills strand marbles.
+

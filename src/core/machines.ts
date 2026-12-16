@@ -563,7 +563,7 @@ export class Frog implements Machine {
     // The throat is part of the frog, not the jaw: it stays upright when the jaw drops, or it would swing out flat
     // into a shelf that catches marbles and flicks them away when the jaw closes.
     this.throat = sim.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased());
-    sim.world.createCollider(R.ColliderDesc.cuboid(0.04, F.sides / 2 + 0.1, F.wide + 0.08).setTranslation(0.04, F.sides / 2 + 0.1, 0).setFriction(grip(0.6)).setRestitution(0.05), this.throat);
+    sim.world.createCollider(R.ColliderDesc.cuboid(0.04, F.sides / 2, F.wide + 0.08).setTranslation(0.04, F.sides / 2, 0).setFriction(grip(0.6)).setRestitution(0.05), this.throat);
     this.place(true);
   }
 

@@ -1,5 +1,5 @@
 import { Turtle, RawPt } from './turtle';
-import { STD_SLOPE, R, MR, WALL, LIFT_RISE, FLOW_RISE, FLOW_SETTLE, FLOW_NONE } from './constants';
+import { STD_SLOPE, R, MR, WALL, LIFT_RISE, FLOW_RISE, FLOW_SETTLE, FLOW_NONE, FLOW_BRAKE } from './constants';
 import { sweep } from './sweep';
 import { RAIL, HOPPER, STATION, halfWidth } from './rails';
 export { HOPPER };
@@ -175,11 +175,14 @@ function dish(cx: number, cy: number, cz: number, r: number, tilt: number): Mesh
  * line and slopes down to the open front end, with walls on the other three sides.
  */
 /** A V-bottomed catch tray from x0 to x1, falling from y0 to y1, with a mouth half a unit either side of zc at its far end. `back` false leaves its near end open. */
-function tray(x0: number, x1: number, zc: number, halfW: number, y0: number, y1: number, color: number, back = true): MeshData {
-  const N = 6, V = 0.32, WALL = 0.55, verts: number[] = [], idx: number[] = [];
+function tray(x0: number, x1: number, zc: number, halfW: number, y0: number, y1: number, color: number, back = true, taper = 0, wallH = 0.55): MeshData {
+  // With `taper`, the last stretch that long narrows to the trough's width, so a marble rolling along the side is led
+  // into the track instead of meeting the edge of its mouth.
+  const N = taper ? 12 : 6, V = 0.32, WALL = wallH, verts: number[] = [], idx: number[] = [];
   for (let i = 0; i <= N; i++) {
     const x = x0 + ((x1 - x0) * i) / N, y = y0 + ((y1 - y0) * i) / N;
-    verts.push(x, y + V + WALL, zc - halfW, x, y + V, zc - halfW, x, y, zc, x, y + V, zc + halfW, x, y + V + WALL, zc + halfW);
+    const hw = taper ? halfW + (R - halfW) * Math.min(1, Math.max(0, (x - (x1 - taper)) / taper)) : halfW, v = (V * hw) / halfW;
+    verts.push(x, y + v + WALL, zc - hw, x, y + v, zc - hw, x, y, zc, x, y + v, zc + hw, x, y + v + WALL, zc + hw);
   }
   for (let i = 0; i < N; i++) for (let k = 0; k < 4; k++) {
     const a = i * 5 + k, b = a + 1, c = a + 5, d = c + 1;
@@ -190,9 +193,15 @@ function tray(x0: number, x1: number, zc: number, halfW: number, y0: number, y1:
     verts.push(x, yFloor + V + WALL, za, x, yFloor + V + WALL, zb, x, yFloor - 0.05, za, x, yFloor - 0.05, zb);
     idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
   };
-  if (back) wall(x0, zc - halfW, zc + halfW, y0);              // back
-  wall(x1, zc - halfW, zc - 0.5, y1);                          // front, either side of the mouth
-  wall(x1, zc + 0.5, zc + halfW, y1);
+  if (back) {                                                   // back, never taller than a plain tray's (the track can run in over it)
+    const base = verts.length / 3, h = V + Math.min(WALL, 0.55);
+    verts.push(x0, y0 + h, zc - halfW, x0, y0 + h, zc + halfW, x0, y0 - 0.05, zc - halfW, x0, y0 - 0.05, zc + halfW);
+    idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+  }
+  if (!taper) {
+    wall(x1, zc - halfW, zc - 0.5, y1);                        // front, either side of the mouth
+    wall(x1, zc + 0.5, zc + halfW, y1);
+  }
   return { verts, idx, color };
 }
 
@@ -202,6 +211,22 @@ const TRAIN_TRAY = 1.0;
 /* The toilet's bowl, whose drain is closed by a plug, and the tank behind it (sizes from the bowl's rim). */
 export const TANK = { deep: 1.0, half: 1.0, top: 1.9 };
 const BOWL_R = 1.3, BOWL_DEEP = 0.9, THROAT = 0.5, TOILET_DROP = R + WALL + 0.05 + BOWL_DEEP + THROAT + 0.1;
+
+/** The toilet's clear splash guard: from the seat (`seat` above the rim) up to `top`, leaning in by `lip`; `hole` is half the width of the gap the track's tube comes through. */
+const GUARD = { seat: 0.3, top: 1.25, lip: 0.3, hole: 0.6 };
+function splashGuard(cx: number, rim: number): MeshData {
+  const N = 96, gap = Math.asin(GUARD.hole / BOWL_R), verts: number[] = [], idx: number[] = [];
+  for (let j = 0; j < N; j++) {
+    const a = (j / N) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
+    verts.push(cx + c * BOWL_R, rim + GUARD.seat, s * BOWL_R, cx + c * BOWL_R, rim + GUARD.top, s * BOWL_R, cx + c * (BOWL_R - GUARD.lip), rim + GUARD.top, s * (BOWL_R - GUARD.lip));
+  }
+  for (let j = 0; j < N; j++) {
+    const a = 3 * j, b = 3 * ((j + 1) % N), mid = ((j + 0.5) / N) * Math.PI * 2;
+    if (Math.abs(mid - Math.PI) > gap) idx.push(a, b, a + 1, a + 1, b, b + 1);     // the wall, except where the tube comes in
+    idx.push(a + 1, b + 1, a + 2, a + 2, b + 1, b + 2);                             // the lip, all the way round (it is above the tube)
+  }
+  return { verts, idx, color: 0xcfe8ff };
+}
 
 /*
  * Drum set. A feeder (see FEED) lets marbles go one at a time. Each drops from rest onto the
@@ -282,9 +307,10 @@ function well(geom: PieceGeom, samples: RawPt[]): number {
   geom.extras.push({ verts: wv, idx: wi, color: 0xb9a27a, solid: true });
   const yHole = yAt(W.hole);
   geom.extras.push({ ...cyl(W.hole, yHole - W.tube, yHole + 0.02), clear: true });
-  // The tray: from behind the drain to where the track starts again.
+  // The tray: from behind the drain to where the track starts again, narrowing into it. Marbles leave the drain still
+  // circling, and one rode up the side of a square mouth and over the edge of the trough.
   const y0 = X.y - R + W.tray;
-  geom.extras.push(tray(c.x - 0.75, X.x, c.z, 0.95, y0, X.y - R, 0xfdfdfd));
+  geom.extras.push(tray(c.x - 0.75, X.x, c.z, 0.95, y0, X.y - R, 0xfdfdfd, true, 0.8));
   // Room for the funnel, kept low enough that the track coming in over the rim clears it.
   for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2; geom.blobs.push({ x: c.x + Math.cos(a) * 1.6, y: yRim - 0.75, z: c.z + Math.sin(a) * 1.6, r: 1.1 }); }
   geom.blobs.push({ x: c.x, y: yHole - 0.4, z: c.z, r: 0.9 }, { x: c.x + 0.6, y: y0, z: c.z, r: 1.0 });
@@ -584,10 +610,13 @@ function dominoes(geom: PieceGeom, samples: RawPt[]): number {
 
 /**
  * The bullfrog's jaw, in its own frame (hinge at the throat, the mouth toward -x): `long` along, `wide` across (halves),
- * the lip's height, the frog's middle `behind` the hinge; `drop` from the track's bottom to the jaw's floor;
+ * the lip's height, the sides' height (as tall as the throat: a full mouthful thrown about by the hops went over lower
+ * sides), the frog's middle `behind` the hinge; `drop` from the track's bottom to the jaw's floor;
  * the tray under the spit, `under` the jaw's floor.
  */
-export const FROG = { long: 1.3, wide: 0.55, lip: 0.45, sides: 0.8, behind: 0.4, drop: 0.62, gap: 0.05, under: 1.75, tray: 2.0, fall: 0.3 };
+/** The pond under the bullfrog: how far back it reaches past the end of the track, half its width, how long it takes to narrow into the track, and how high its clear sides are. */
+export const FROG_POND = { behind: 0.5, half: 2.4, taper: 1.8, wall: 3.0 };
+export const FROG = { long: 1.3, wide: 0.55, lip: 0.45, sides: 1.3, behind: 0.4, drop: 0.62, gap: 0.05, under: 1.75, tray: 2.0, fall: 0.3 };
 
 /**
  * The race start: a pen behind the start of the track, its floor sloping down into the track. Racers
@@ -718,7 +747,7 @@ function liftPath(t: Turtle, h: number) {
 function boardEntry(t: Turtle): Turtle { t.run(0.2); t.tube = true; t.run(0.8, STD_SLOPE, 0.45); t.tube = false; return t; }
 
 /**
- * Camelback: its own first drop, then two hills, all in a clear tube so marbles may float over the crests.
+ * Wave slide (id camelback): its own first drop, then two hills, all in a clear tube so marbles may float over the crests.
  * The hills climb only a little. Any dip a marble must climb out of is a place where one can stop for good:
  * in a pack, a marble that runs into a slower one ahead keeps about a third of its speed. So each climb is
  * short and low, after a long drop, and the hills look tall from behind.
@@ -752,7 +781,7 @@ export const PIECES: PieceDef[] = [
   { id: 'loop', name: 'Loop', icon: 'side', ds: 0.08, draw: t => { t.run(0.6).loop(0.75, 1.3).run(1.2); } },
   // In a clear tube: a marble that comes in fast floats off the top, and a pack knocks marbles about at this speed.
   { id: 'drop', name: 'Big drop', icon: 'side', draw: t => { t.run(0.6); t.tube = true; t.run(2.4, STD_SLOPE, 1.5).run(1.6, 1.5, 1.5).run(3.0, 1.5, STD_SLOPE); t.tube = false; t.run(1.0); } },
-  { id: 'camelback', name: 'Camelback', icon: 'side',
+  { id: 'camelback', name: 'Wave slide', icon: 'side',
     glyph: '<path class="line" d="M4 8c8 0 10 30 17 30 4 0 4-8 9-8s5 16 11 16c3 0 3-5 6-5s3 7 7 7"/><circle class="dot" cx="6" cy="8" r="4"/>',
     draw: camelback },
   { id: 'corkscrew', name: 'Corkscrew', icon: 'side', ds: 0.08,
@@ -770,7 +799,9 @@ export const PIECES: PieceDef[] = [
     } },
   { id: 'toilet', name: 'Toilet', icon: 'side', machine: 'toilet',
     glyph: '<path class="line" d="M12 8h12v20M12 28h26c0 9-6 14-13 14h-3c-5 0-10-5-10-14zM22 42v7h12"/><circle class="dot" cx="31" cy="24" r="4"/>',
-    draw: t => { t.run(1.4).jump(BOWL_R, -TOILET_DROP, 0, 0.3); t.tube = true; t.pitchArc(1.0, -HALF, P_STD).run(0.5); t.tube = false; t.run(1.4); } },
+    // The last of the track in is a clear tube that runs through the bowl's splash guard, so nothing can come back out
+    // over the track's sides.
+    draw: t => { t.run(0.8); t.tube = true; t.run(0.6); t.tube = false; t.jump(BOWL_R, -TOILET_DROP, 0, 0.3); t.tube = true; t.pitchArc(1.0, -HALF, P_STD).run(0.5); t.tube = false; t.run(1.4); } },
   { id: 'drums', name: 'Drum set', icon: 'side', machine: 'drums',
     glyph: '<ellipse class="line" cx="28" cy="24" rx="17" ry="6"/><path class="line" d="M11 24v14c0 5 34 5 34 0V24M43 6l-10 14M13 6l10 14"/><circle class="dot" cx="28" cy="12" r="4"/>',
     draw: t => bouncerPath(t, 'drums') },
@@ -789,8 +820,11 @@ export const PIECES: PieceDef[] = [
     glyph: '<circle class="line" cx="28" cy="26" r="20"/><path class="line" d="M28 26c0-4 6-5 8-1s-2 11-9 11-13-6-12-14 10-15 19-13 16 12 13 21"/><path class="line" d="M2 6h26"/><circle class="dot" cx="28" cy="26" r="3"/>',
     draw: t => {
       // Over the rim, tangent to the marbles' first lap; the track starts again under the middle, carrying on the same way.
+      // The way in is a short clear tube: a fast marble that collides with another over the well can be knocked back onto
+      // the track, and an open end let it fall off the side.
       const W = WELL;
-      t.run(0.3).jump(0.15 + W.out, -R - W.gap - wellDepth() - W.tube - W.drop - W.tray, W.r, 0.3).run(1.4);
+      t.tube = true; t.run(0.3); t.tube = false;
+      t.jump(0.15 + W.out, -R - W.gap - wellDepth() - W.tube - W.drop - W.tray, W.r, 0.3).run(1.4);
     },
     build: (geom, samples) => well(geom, samples) },
   { id: 'lanes', name: 'Split lanes', icon: 'top',
@@ -807,7 +841,14 @@ export const PIECES: PieceDef[] = [
       // The lip is just past the track's end; the frog's middle is behind the hinge; turned round, the hinge is
       // that far past the middle, and the tray runs on from there.
       const F = FROG;
-      t.run(1.6).jump(F.gap + F.long + 2 * F.behind + F.tray, -F.drop - F.under - F.fall, 0, 0.3).run(1.4);
+      // The queue's track starts with an air brake. Marbles that come in fast (after a big drop or chutes) hit the queue
+      // at the barrier hard enough to ride up over it and off the open track, or are thrown over the jaw's sides off the
+      // mouthful. Slowed to the speed a slow lead-in gives, they do neither.
+      t.tube = true; t.run(0.1); t.flow = FLOW_BRAKE; t.run(0.7); t.flow = FLOW_NONE; t.run(0.1); t.tube = false;
+      // The track out starts with a short clear tube (with the plate above its mouth, see below): on the Moon a marble
+      // knocked up where the pond narrows hopped out of an open trough.
+      t.run(0.7).jump(F.gap + F.long + 2 * F.behind + F.tray, -F.drop - F.under - F.fall, 0, 0.3);
+      t.tube = true; t.run(0.8); t.tube = false; t.run(0.6);
     } },
   { id: 'volcano', name: 'Volcano', icon: 'top',
     glyph: '<path class="line" d="M6 50L22 20h12l16 30z"/><path class="line" d="M24 14c-2-4 1-7 4-6 1-4 7-4 8 0 4 0 5 5 1 7"/><path class="line" d="M26 20l2 6 3-6"/>',
@@ -967,6 +1008,11 @@ export function pieceGeom(id: string): PieceGeom {
       geom.extras.push(revolve([[BOWL_R, rim + 0.3], [BOWL_R, rim], [0.5, rim - BOWL_DEEP], [0.5, plugY - 0.12]], cx, 0, 0xfdfdfd,
         (a, row) => row === 0 && Math.abs(a - Math.PI) < 0.5));
       geom.extras.push(box(cx + BOWL_R, cx + BOWL_R + TANK.deep, rim - 0.3, rim + TANK.top, -TANK.half, TANK.half, 0xfdfdfd));   // the tank, which also stops fast marbles
+      // A clear splash guard on the seat, leaning in at the top, with a hole just big enough for the tube the track comes in by.
+      // A fast marble hitting the heap in the bowl can be thrown up a long way, and one carried round by the water can climb
+      // the wall; both went over the low rim. Cheeks either side of the tube close the corners between it and the guard.
+      geom.extras.push({ ...splashGuard(cx, rim), clear: true });
+      for (const side of [-1, 1]) geom.extras.push({ ...box(E.x - 0.3, cx - Math.sqrt(BOWL_R * BOWL_R - GUARD.hole * GUARD.hole) + 0.06, rim - 0.15, rim + GUARD.top, side * GUARD.hole - 0.02, side * GUARD.hole + 0.02, 0xfdfdfd), clear: true });
       geom.machine = { kind: 'toilet', c: { x: cx, y: rim, z: 0 }, rimR: BOWL_R, plugY, plugR: 0.52, out };
       geom.blobs.push({ x: cx, y: rim - 0.5, z: 0, r: 1.5 }, { x: cx + BOWL_R + 0.5, y: rim + 0.8, z: 0, r: 1.4 }, { x: cx, y: rim + 0.9, z: 0, r: 1.2 }, { x: cx + BOWL_R + 0.5, y: rim + 2.6, z: 0, r: 1.1 });
     } else if (def.machine === 'gate') {
@@ -1001,7 +1047,22 @@ export function pieceGeom(id: string): PieceGeom {
     } else if (def.machine === 'frog') {
       const F = FROG, floorY = E.y - R - F.drop, c = { x: E.x + F.gap + F.long + F.behind, y: floorY, z: 0 };
       const spat = c.x + F.behind, y0 = floorY - F.under;           // where the hinge is once the frog has turned round
-      geom.extras.push(tray(spat - 1.2, X.x, 0, 0.95, y0, X.y - R, 0xfdfdfd));      // reaching well back under the frog, so nothing can perch on its back wall
+      // The frog sits over a clear pond: a wide tray reaching back under the end of the track and out to either side, so a
+      // marble that leaves the frog any way but the spit (thrown off the mouthful, off the lip as it hops, or dropped
+      // from the end of the track as it turns away) lands in it and goes on. Its floor near the spit is where the old
+      // narrow tray's was (the open jaw must clear a marble lying there), and it narrows into the track: spat marbles
+      // reach the far end still rolling from side to side, and one at the edge of a square mouth rode over the side of
+      // the trough where it starts.
+      const back = E.x - FROG_POND.behind, yBack = y0 + ((y0 - (X.y - R)) * (spat - 1.2 - back)) / (X.x - (spat - 1.2));
+      geom.extras.push({ ...tray(back, X.x, 0, FROG_POND.half, yBack, X.y - R, 0x7fb7d9, true, FROG_POND.taper, FROG_POND.wall), clear: true });
+      for (let x = back + 0.8; x < X.x - 0.5; x += 1.2) for (const z of [-1.4, 0, 1.4]) geom.blobs.push({ x, y: yBack + 0.6, z, r: 1.1 });
+      // A clear plate across the top of the narrows, as high as the pond's walls, from just above the trough: spat marbles
+      // that bounced up, and marbles flicked by the closing jaw, flew out over the narrows and off the trough beyond. A
+      // marble riding up the trough's wall clears its bottom edge.
+      geom.extras.push({ ...box(X.x - 0.04, X.x, X.y + 0.6, X.y - R + FROG_POND.wall, -R - 0.1, R + 0.1, 0xcfe8ff), clear: true });
+      // A hidden plate hanging from the track's end, down past the top of the lip when the frog squats. Without it a slow
+      // marble could sit on the lip, wedged under the end of the track, and be crushed between them as the frog rose.
+      geom.extras.push({ ...box(E.x - 0.04, E.x, floorY + F.lip - 0.4, E.y - R, -F.wide - 0.08, F.wide + 0.08, 0xfdfdfd), hidden: true });
       geom.blobs.push({ x: c.x, y: floorY + 0.6, z: 0, r: F.long + F.behind + 0.5 }, { x: spat + 0.8, y: y0, z: 0, r: 1.1 });
       low = Math.min(low, y0 - 0.2);
       geom.machine = { kind: 'frog', c, gate: { x: E.x - 0.55, y: E.y - R, z: 0 }, out };

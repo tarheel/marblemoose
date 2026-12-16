@@ -3,7 +3,7 @@ import { Swept, colliderMesh } from './sweep';
 import { MeshData, FinishZone } from './pieces';
 import type { PlacedMachine } from './run';
 import { Machine, MachineEvent, buildMachine } from './machines';
-import { R, MR, G0, LIN_DAMP, ANG_DAMP, SPAWN_SPEED, FLOW_RISE, BLOWER_SPEED, BLOWER_GRIP, ROLL_LOSS } from './constants';
+import { R, MR, G0, LIN_DAMP, ANG_DAMP, SPAWN_SPEED, FLOW_RISE, FLOW_BRAKE, BLOWER_SPEED, BLOWER_GRIP, BRAKE_Q, BRAKE_GRIP, ROLL_LOSS } from './constants';
 
 type Rapier = typeof RAPIER_NS;
 
@@ -195,7 +195,16 @@ export class Sim {
       const p = m.body.translation(), v = m.body.linvel();
       m.age += STEP;
       this.locate(m, p);
-      if (sw && m.at >= 0 && sw.flow[m.at]) {
+      if (sw && m.at >= 0 && sw.flow[m.at] === FLOW_BRAKE) {
+        // An air brake: only a marble faster than BRAKE_Q is slowed, toward that speed. Its spin is slowed in step, so it
+        // keeps rolling rather than skidding.
+        const c = 3 * m.at, along = v.x * sw.T[c] + v.y * sw.T[c + 1] + v.z * sw.T[c + 2], limit = Math.sqrt(BRAKE_Q * this.g);
+        if (along > limit) {
+          const dv = (limit - along) * (1 - Math.exp(-BRAKE_GRIP * this.scale * STEP)), k = (along + dv) / along, w = m.body.angvel();
+          m.body.setLinvel({ x: v.x + sw.T[c] * dv, y: v.y + sw.T[c + 1] * dv, z: v.z + sw.T[c + 2] * dv }, true);
+          m.body.setAngvel({ x: w.x * k, y: w.y * k, z: w.z * k }, true);
+        }
+      } else if (sw && m.at >= 0 && sw.flow[m.at]) {
         // Air in a lift tube drags the marble toward the air's own speed along the tube.
         const c = 3 * m.at, along = v.x * sw.T[c] + v.y * sw.T[c + 1] + v.z * sw.T[c + 2];
         const rise = sw.flow[m.at] === FLOW_RISE;

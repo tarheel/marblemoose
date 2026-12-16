@@ -38,9 +38,16 @@ export const GROUND_CLEAR = 0.3;  // lowest a trough may hang above the ground
 export const MAX_HEIGHT = 40;
 export const LIFT_RISE = 8;
 
-export const FLOW_NONE = 0, FLOW_RISE = 1, FLOW_SETTLE = 2;
+export const FLOW_NONE = 0, FLOW_RISE = 1, FLOW_SETTLE = 2, FLOW_BRAKE = 3;
 export const BLOWER_SPEED = 9;    // air speed in a lift tube: fixed, so gravity changes how fast marbles rise
 export const BLOWER_GRIP = 8;     // 1/s, how hard the air drags a marble toward its speed
+/**
+ * An air brake: a short clear tube where the air in front of a marble resists it, steeply more the faster it goes. Below
+ * BRAKE_Q (as v*v/g; the speed marbles have after any slow lead-in) a marble hardly feels it, and it is not modeled; above,
+ * the marble is pulled down toward that speed at BRAKE_GRIP (1/s on Earth, scaled like drag). It never speeds a marble up.
+ */
+export const BRAKE_Q = 1.6;
+export const BRAKE_GRIP = 40;
 
 export const WORLDS = {
   earth: { g: 9.81, label: 'Earth', shown: 10 },

@@ -1,4 +1,4 @@
-import { R, WALL, G0, ROLL_LOSS, TURN_LOSS, CREST_LOSS, DIP_LOSS, Q_START, Q_SETTLE, OPEN_MAX, OPEN_SLOT, BANK_MAX, WALL_ARC, DEG, FLOW_RISE, FLOW_SETTLE } from './constants';
+import { R, WALL, G0, ROLL_LOSS, TURN_LOSS, CREST_LOSS, DIP_LOSS, Q_START, Q_SETTLE, OPEN_MAX, OPEN_SLOT, BANK_MAX, WALL_ARC, DEG, FLOW_RISE, FLOW_SETTLE, FLOW_BRAKE, BRAKE_Q } from './constants';
 
 /** The centerline of a whole run, in world coordinates. P holds the axis of the trough (rim level). */
 export interface PathData {
@@ -92,6 +92,7 @@ export function sweep(path: PathData, q0 = Q_START): Swept {
     let next = roll[i] ? qStep(q[i], T[3 * i + 1], d[i], 0, 0) : qStep(q[i], T[3 * i + 1], d[i], kh[i], kv[i]);
     if (flow[i + 1] === FLOW_RISE) next = 4;
     else if (flow[i + 1] === FLOW_SETTLE) next = Q_SETTLE;
+    else if (flow[i + 1] === FLOW_BRAKE) next = Math.min(next, BRAKE_Q);
     q[i + 1] = next;
   }
 

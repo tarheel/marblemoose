@@ -37,7 +37,7 @@ Pick a paint pot on the left, then add a piece or tap any piece already built. T
 
 ## Pieces
 
-**Track:** Start (always first; a race pen, see below), Straight, Long, Left, Right, U-turn left/right, Slide left/right, Spiral left/right, Helix left/right (one and a half tight turns down, out the way it came), Chute, Big drop (falls about 7, in a clear tube), Bumps, Camelback (a drop and two low hills in a clear tube), Loop, Corkscrew (two loops in a row, each sliding sideways), Air lift, Finish.
+**Track:** Start (always first; a race pen, see below), Straight, Long, Left, Right, U-turn left/right, Slide left/right, Spiral left/right, Helix left/right (one and a half tight turns down, out the way it came), Chute, Big drop (falls about 7, in a clear tube), Bumps, Wave slide (a drop and two low hills in a clear tube), Loop, Corkscrew (two loops in a row, each sliding sideways), Air lift, Finish.
 
 A track piece is a centerline drawn with a small turtle (`src/core/pieces.ts`). Adding one usually takes a few lines there plus nothing else: the icon, mesh, collider, banking, and tests all come from the centerline.
 
@@ -45,16 +45,16 @@ A track piece is a centerline drawn with a small turtle (`src/core/pieces.ts`). 
 
 | Piece | What it does | Height |
 |---|---|---|
-| Toilet | Marbles pour into the bowl and sit on a plug. One marble sitting still is enough: a hand comes out of the tank, pushes the handle, the plug opens, and everything in the bowl goes down the drain. | Uses 3.6 |
+| Toilet | Marbles pour in through a short clear tube into the bowl, which has a clear splash guard, and sit on a plug. One marble sitting still is enough: a hand comes out of the tank, pushes the handle, the plug opens, and everything in the bowl goes down the drain. | Uses 3.6 |
 | Drum set | A feeder drops marbles one at a time onto the first drum, and they bounce down six pads into a tray. The bounces are real. They land where they do because every marble starts the same way: from a standstill, in the same spot. | Uses 3.6 |
 | Plinko | A sloped board with rows of springy pegs under a clear cover. Marbles in a pack knock each other about and the order changes. If two lodge between pegs, the pegs slide from side to side until they are free. | Uses about 5 |
-| Wishing well | The track runs in over the rim of a wide funnel; marbles circle, bump and spiral down to a hole in the middle. The biggest shuffler. | Uses about 3 |
+| Wishing well | The track runs in through a short clear tube over the rim of a wide funnel; marbles circle, bump and spiral down to a hole in the middle. The biggest shuffler. | Uses about 3 |
 | Split lanes | A divider sends marbles into a steep fast lane or a shallow bumpy one that ends in a step; the lanes merge again. Leads change hands. | Uses about 4 |
 | Volcano | Marbles drop into the crater; it rumbles and smokes, then erupts, throwing them out onto the cone to roll round the moat. | Uses about 4.5 |
 | Pinball | A covered board of bumpers that light up and ding as they knock marbles about. | Uses about 3 |
 | Pile-up | A covered pen with a gate and a traffic light. It holds everyone until the whole field has caught up (or ten are in), then lets them go together, so leads are wiped out. | Uses about 2.5 |
 | Dominoes | The first marble in swings a flap that tips the first of a row of dominoes standing on a glass deck. Each knocks over the next, and the last one lands on a button that opens the pen's gate. Then they stand up again. | Uses about 2.5 |
-| Bullfrog | Marbles roll into its mouth; a barrier holds the rest back while it hops round, croaking, spits its mouthful out the far side, and hops back. | Uses about 3 |
+| Bullfrog | Marbles come in through an air brake (fast ones are slowed to the speed of a slow lead-in) and roll into its mouth; a barrier holds the rest back while it hops round, croaking, spits its mouthful out the far side, and hops back. It sits over a clear-walled pond that catches anything that falls or is thrown out and leads it on. | Uses about 3 |
 | Ferris wheel | A feeder holds a marble over the buckets' path and opens its trapdoor when a bucket is coming. Buckets hang level, tip over sideways at the top, and pour into a tray. Plays a fairground tune while it has riders. | Gains 4.5 |
 
 **The feeder** is how the drum set and the Ferris wheel take marbles one at a time. The track ends at an upright drum with two marble-sized slots. The marble at the front rolls into the slot facing it, the drum makes a half turn and carries it round to a trapdoor, and it settles there in the corner between the slot and the wall. Marbles queueing behind push and pile up as they like; the drum turns past them. When a crowd is pushing, the marbles in front sit side by side and hold each other out of a slot that points between them, so the feeder looks where the nearest marble is and stops with the slot pointing at it. Through a burst of marbles it passes one about every 1.5 seconds on Earth.
@@ -100,6 +100,7 @@ Not done yet: hills, train sounds.
 - Marbles are Rapier rigid bodies rolling on a triangle-mesh collider built from the same sweep as the visible track.
 - Marbles grip the track (friction 0.6) but slide on each other (0.09), as glass does. With grippy marbles, a queue wedges itself solid across the track and stays put even when the way ahead clears.
 - Marble drag scales with the square root of gravity, so a run plays out identically on every world, only faster or slower. The air lift is the exception: its blower has a fixed strength, so marbles rise fastest on the Moon and slowest on Jupiter.
+- Moving air is the one force that acts on marbles directly: the air lift and the tornado blow them along, and the bullfrog's air brake slows only marbles faster than a slow lead-in gives (`BRAKE_Q`, as v*v/g, so the same on every world).
 - A speed forecast along the run (`q = v*v/g`, the same number in every gravity) drives the banking and the "too slow" rule. Its loss terms are fitted to the engine, and `test/model.test.ts` fails if forecast and engine drift apart.
 - A tight loop built from flat facets and fixed time steps loses far more speed in the engine than a real one would. Marbles inside a loop are topped back up to plain rolling, with a floor that always clears the top. This is a correction for the engine, not extra physics.
 

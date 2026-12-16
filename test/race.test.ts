@@ -58,7 +58,7 @@ describe('races', () => {
 describe('a full field gets through, whatever came before', () => {
   const leads = [[], ['straight'], ['curve-l'], ['chute', 'chute'], ['drop'], ['spiral-l'], ['uturn-l'], ['plinko'], ['plinko', 'lift'], ['well'], ['frog'], ['toilet'], ['tornado'], ['pileup']];
   // The corkscrew is not here: the rules only allow it after fast lead-ins, so too few of these apply.
-  for (const id of ['plinko', 'pinball', 'pileup', 'dominoes', 'tornado', 'drop', 'camelback', 'helix-l', 'helix-r']) for (const w of [WORLDS.jupiter, WORLDS.earth]) {
+  for (const id of ['plinko', 'pinball', 'pileup', 'dominoes', 'tornado', 'drop', 'camelback', 'helix-l', 'helix-r', 'frog', 'toilet', 'well']) for (const w of [WORLDS.jupiter, WORLDS.earth]) {
     it(`${id} on ${w.label}`, async () => {
       let tried = 0;
       for (const lead of leads) {
@@ -69,6 +69,21 @@ describe('a full field gets through, whatever came before', () => {
         expect({ ids, home: out.home, strays: out.strays }).toEqual({ ids, home: 10, strays: 0 });
       }
       expect(tried).toBeGreaterThan(8);
+    }, 600000);
+  }
+});
+
+// Marbles arriving fast (after big drops and chutes, from higher up) were lost at the bullfrog, the toilet and the
+// wishing well: knocked over the frog's queue or jaw, thrown up out of the toilet's bowl, knocked off the well's way in.
+describe('fast arrivals', () => {
+  const leads = [['drop'], ['drop', 'drop'], ['chute', 'chute'], ['chute', 'chute', 'chute'], ['chute', 'drop']];
+  for (const id of ['frog', 'toilet', 'well']) for (const w of [WORLDS.jupiter, WORLDS.earth]) {
+    it(`${id} on ${w.label}`, async () => {
+      for (const lead of leads) {
+        const ids = ['start', ...lead, id, 'straight', 'finish'];
+        const out = await race(ids, w.g, 10, 30);
+        expect({ ids, home: out.home, strays: out.strays }).toEqual({ ids, home: 10, strays: 0 });
+      }
     }, 600000);
   }
 });
