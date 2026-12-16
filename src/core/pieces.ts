@@ -193,11 +193,11 @@ function dish(cx: number, cy: number, cz: number, r: number, tilt: number): Mesh
 function tray(x0: number, x1: number, zc: number, halfW: number, y0: number, y1: number, color: number, back = true, taper = 0, wallH = 0.55): MeshData {
   // With `taper`, the last stretch that long narrows to the trough's width, so a marble rolling along the side is led
   // into the track instead of meeting the edge of its mouth.
-  const N = taper ? 12 : 6, V = 0.32, WALL = wallH, verts: number[] = [], idx: number[] = [];
+  if (taper) return taperedTray(x0, x1, zc, halfW, y0, y1, color, back, taper, wallH);
+  const N = 6, V = 0.32, WALL = wallH, verts: number[] = [], idx: number[] = [];
   for (let i = 0; i <= N; i++) {
     const x = x0 + ((x1 - x0) * i) / N, y = y0 + ((y1 - y0) * i) / N;
-    const hw = taper ? halfW + (R - halfW) * Math.min(1, Math.max(0, (x - (x1 - taper)) / taper)) : halfW, v = (V * hw) / halfW;
-    verts.push(x, y + v + WALL, zc - hw, x, y + v, zc - hw, x, y, zc, x, y + v, zc + hw, x, y + v + WALL, zc + hw);
+    verts.push(x, y + V + WALL, zc - halfW, x, y + V, zc - halfW, x, y, zc, x, y + V, zc + halfW, x, y + V + WALL, zc + halfW);
   }
   for (let i = 0; i < N; i++) for (let k = 0; k < 4; k++) {
     const a = i * 5 + k, b = a + 1, c = a + 5, d = c + 1;
@@ -213,9 +213,39 @@ function tray(x0: number, x1: number, zc: number, halfW: number, y0: number, y1:
     verts.push(x0, y0 + h, zc - halfW, x0, y0 + h, zc + halfW, x0, y0 - 0.05, zc - halfW, x0, y0 - 0.05, zc + halfW);
     idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
   }
-  if (!taper) {
-    wall(x1, zc - halfW, zc - 0.5, y1);                        // front, either side of the mouth
-    wall(x1, zc + 0.5, zc + halfW, y1);
+  wall(x1, zc - halfW, zc - 0.5, y1);                          // front, either side of the mouth
+  wall(x1, zc + 0.5, zc + halfW, y1);
+  return { verts, idx, color };
+}
+
+/**
+ * A tray that narrows over its last `taper` into the track. Its V-shaped floor turns into the trough's round one as it
+ * narrows, so the two match where they meet, and it runs on 0.3 past the end, falling away just outside the track: a
+ * marble rolling in the corner between the V and the wall reached the end of the tray beside the round trough and went
+ * out through the seam between the tray's open end and the track (the bullfrog's pond, after a coaster).
+ */
+function taperedTray(x0: number, x1: number, zc: number, halfW: number, y0: number, y1: number, color: number, back: boolean, taper: number, wallH: number): MeshData {
+  const N = 12, M = 4, V = 0.32, past = 0.3, verts: number[] = [], idx: number[] = [], row = 2 * M + 3;
+  const section = (x: number, y: number, k: number) => {
+    const hw = halfW + (R - halfW) * k, e = k * k * (3 - 2 * k);
+    const floor = (u: number) => { const z = Math.abs(u) * hw; return (1 - e) * V * Math.abs(u) + e * (R - Math.sqrt(Math.max(0, R * R - z * z))); };
+    verts.push(x, y + floor(1) + wallH, zc - hw);
+    for (let j = -M; j <= M; j++) verts.push(x, y + floor(j / M), zc + (j / M) * hw);
+    verts.push(x, y + floor(1) + wallH, zc + hw);
+  };
+  for (let i = 0; i <= N; i++) {
+    const x = x0 + ((x1 - x0) * i) / N;
+    section(x, y0 + ((y1 - y0) * i) / N, Math.min(1, Math.max(0, (x - (x1 - taper)) / taper)));
+  }
+  section(x1 + past, y1 - past * 0.6, 1);       // falls away faster than any track out, so it stays outside it
+  for (let i = 0; i <= N; i++) for (let k = 0; k < row - 1; k++) {
+    const a = i * row + k, b = a + 1, c = a + row, d = c + 1;
+    idx.push(a, c, b, b, c, d);
+  }
+  if (back) {                                                   // back, never taller than a plain tray's (the track can run in over it)
+    const base = verts.length / 3, h = V + Math.min(wallH, 0.55);
+    verts.push(x0, y0 + h, zc - halfW, x0, y0 + h, zc + halfW, x0, y0 - 0.05, zc - halfW, x0, y0 - 0.05, zc + halfW);
+    idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
   }
   return { verts, idx, color };
 }
@@ -772,18 +802,19 @@ function liftPath(t: Turtle, h: number) {
 function boardEntry(t: Turtle): Turtle { t.run(0.2); t.tube = true; t.run(0.8, STD_SLOPE, 0.45); t.tube = false; return t; }
 
 /**
- * Wave slide (id camelback): its own first drop, then two hills, all in a clear tube so marbles may float over the crests.
- * The hills climb only a little. Any dip a marble must climb out of is a place where one can stop for good:
- * in a pack, a marble that runs into a slower one ahead keeps about a third of its speed. So each climb is
- * short and low, after a long drop, and the hills look tall from behind.
+ * Wave slide (id camelback): three drops, each shorter and gentler than the one before, with gentle stretches between, all in a
+ * clear tube so fast marbles float over the bends at the top of each drop. It never climbs. It had two low hills, and
+ * any dip a marble must climb out of is a place where one can stop for good: in a pack, a marble that runs into a
+ * slower one keeps about a third of its speed, and the last one has nobody behind to push it. Even hills climbing only
+ * 0.3 and 0.2 left a racer sitting in a dip now and then. The gentle stretches slope as much as plain track does.
  */
 function camelback(t: Turtle) {
-  // From one level point to the next (a crest or the bottom of a dip), rising `dy` (negative is down) over `len`.
-  const hill = (len: number, dy: number, s0 = 0, s1 = 0) => { const m = (-2 * dy) / len; t.run(len / 2, s0, m).run(len / 2, m, s1); };
+  // From one gentle stretch to the next, through a drop as steep as `peak` in the middle.
+  const drop = (len: number, peak: number, s1 = STD_SLOPE) => { t.run(len / 2, STD_SLOPE, peak).run(len / 2, peak, s1); };
   t.run(0.6); t.tube = true;
-  hill(4, -2.5, STD_SLOPE, 0);           // the first drop
-  hill(2, 0.3); hill(3, -2.0);           // up over the first hill, and down the far side
-  hill(1.6, 0.2); hill(3, -1.5, 0, STD_SLOPE);
+  drop(4, 1.0); t.run(2.0);              // the first drop, and a gentle stretch
+  drop(3, 0.9); t.run(1.6);
+  drop(3, 0.7);
   t.run(0.6); t.tube = false; t.run(0.6);
 }
 
@@ -913,7 +944,7 @@ export const PIECES: PieceDef[] = [
   // In a clear tube: a marble that comes in fast floats off the top, and a pack knocks marbles about at this speed.
   { id: 'drop', name: 'Big drop', icon: 'side', draw: t => { t.run(0.6); t.tube = true; t.run(2.4, STD_SLOPE, 1.5).run(1.6, 1.5, 1.5).run(3.0, 1.5, STD_SLOPE); t.tube = false; t.run(1.0); } },
   { id: 'camelback', name: 'Wave slide', icon: 'side',
-    glyph: '<path class="line" d="M4 8c8 0 10 30 17 30 4 0 4-8 9-8s5 16 11 16c3 0 3-5 6-5s3 7 7 7"/><circle class="dot" cx="6" cy="8" r="4"/>',
+    glyph: '<path class="line" d="M4 8c8 0 8 16 14 18l8 2c6 2 6 10 11 11l6 1c4 1 4 6 8 7l7 1"/><circle class="dot" cx="6" cy="8" r="4"/>',
     draw: camelback },
   { id: 'corkscrew', name: 'Corkscrew', icon: 'side', ds: 0.08,
     glyph: '<path class="line" d="M4 44h8c10 0 14-30 6-30s-4 30 8 30c10 0 14-30 6-30s-4 30 8 30h12"/><circle class="dot" cx="6" cy="44" r="4"/>',

@@ -139,3 +139,24 @@ describe('the start pen never jams', () => {
     }
   }, 240000);
 });
+
+// Rare faults found by racing hundreds of fields, each pinned here by a layout that showed it (all but the second failed
+// on the older code; the second failed once banking was fixed, before the volcano was). Volcano: a marble knocked out over the crater's back rim was still pushed by the steam and thrown over the clear
+// screen; and a fast one thrown off the cone slipped out through the corner where the moat's wall meets the way out.
+// Bullfrog: a marble sitting where the barrier comes down, behind a full mouth, held the frog (and everyone) for good; and
+// a marble left the pond where its V-shaped floor met the round trough. Wave slide: a slow last racer stopped in a dip.
+describe('rare faults', () => {
+  const cases: [string[], number, keyof typeof WORLDS][] = [
+    [['start', 'drop', 'volcano', 'straight', 'finish'], 23, 'jupiter'],
+    [['start', 'chute', 'chute', 'volcano', 'straight', 'finish'], 34, 'earth'],
+    [['start', 'dominoes', 'pileup', 'frog', 'frog', 'finish'], 32, 'jupiter'],
+    [['start', 'straight', 'toilet', 'frog', 'toilet', 'finish'], 26, 'jupiter'],
+    [['start', 'drop', 'drop', 'camelback', 'straight', 'finish'], 26, 'earth'],
+  ];
+  for (const [ids, start, world] of cases) {
+    it(`${ids.join(' → ')} from ${start} on ${WORLDS[world].label}`, async () => {
+      const out = await race(ids, WORLDS[world].g, 10, start);
+      expect({ home: out.home, strays: out.strays }).toEqual({ home: 10, strays: 0 });
+    }, 240000);
+  }
+});

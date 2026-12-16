@@ -415,6 +415,7 @@ export class Volcano implements Machine {
   static readonly REST = 1.0;        // seconds before it can gather again
   static readonly TOP = 5.2;         // the fastest it throws a marble up, on Earth
   static readonly SIDE = 1.6;        // and outward
+  static readonly PLUME = 0.3;       // how far past the crater's edge the steam still pushes
   phase: 'idle' | 'gather' | 'rumble' | 'blow' | 'rest' = 'idle';
   /** How hard it is rumbling or blowing (0..1); seconds since the last eruption began. */
   shake = 0; since = 99;
@@ -435,6 +436,16 @@ export class Volcano implements Machine {
         .setRotation({ w: Math.cos(-a / 2), x: 0, y: Math.sin(-a / 2), z: 0 }).setFriction(0).setRestitution(0.1));
     }
     sim.addFixed(sim.RAPIER.ColliderDesc.convexHull(Float32Array.from(v))!.setTranslation(c.x, c.y, c.z).setFriction(0).setFrictionCombineRule(sim.RAPIER.CoefficientCombineRule.Min).setRestitution(0.2));
+    // Solid posts either side of the moat's way out, from just inside the moat to the track, as tall as the moat's wall.
+    // The thin outer wall ends where the thin side wall of the way out begins, and a fast marble thrown off the cone
+    // toward the exit slipped through that corner and fell beside the track out.
+    const fx = Math.cos(spec.yaw), fz = Math.sin(spec.yaw), floorOut = c.y + V.deep - V.high - V.below - V.drop - V.tilt * (V.out - V.foot);
+    const x0 = V.out - 0.04, x1 = V.out + V.exit + 0.05, wide = TROUGH_R + 0.05, y0 = floorOut - V.fall - 0.3, y1 = floorOut + V.wall + 0.1;
+    for (const side of [-1, 1]) {
+      const lx = (x0 + x1) / 2, lz = side * (wide + 0.15);
+      sim.addFixed(R.ColliderDesc.cuboid((x1 - x0) / 2, (y1 - y0) / 2, 0.15).setTranslation(c.x + lx * fx - lz * fz, (y0 + y1) / 2, c.z + lx * fz + lz * fx)
+        .setRotation({ w: Math.cos(-spec.yaw / 2), x: 0, y: Math.sin(-spec.yaw / 2), z: 0 }).setFriction(grip(0.7)).setRestitution(0.2));
+    }
   }
   adopt(old: Machine) { if (old instanceof Volcano) Object.assign(this, { phase: old.phase, shake: old.shake, since: old.since, clock: old.clock, blown: old.blown }); }
   dispose() {}                         // the floor goes with the track's body when the track is rebuilt
@@ -467,6 +478,9 @@ export class Volcano implements Machine {
         for (const m of this.blown) {
           const t = m.body.translation(), v = m.body.linvel(); if (t.y > c.y + VOLCANO.deep + 1.6) continue;
           const dx = t.x - c.x, dz = t.z - c.z, r = Math.hypot(dx, dz);
+          // The steam rises from the crater's mouth. A marble knocked out over the rim onto the cone is out of it: pushed
+          // there, one was thrown up from the cone's side and over the clear screen.
+          if (r > VOLCANO.crater + Volcano.PLUME) continue;
           let ox = (r > 0.05 ? dx / r : 0) + 0.5 * fx, oz = (r > 0.05 ? dz / r : 0) + 0.5 * fz; const k = Math.hypot(ox, oz) || 1; ox /= k; oz /= k;
           // Pushed up to a set speed and no faster, so a marble shoved by others under it can't be thrown wild.
           const top = Volcano.TOP * rate, side = Volcano.SIDE * rate, vo = v.x * ox + v.z * oz;
@@ -534,6 +548,7 @@ export class Frog implements Machine {
   static readonly OPEN = 0.9;        // seconds the jaw takes to drop, and to close
   static readonly HOLD = 1.0;        // seconds it hangs open
   static readonly SQUAT = 0.3;       // how far it sinks to gulp
+  static readonly BLOCKED = 2.0;     // seconds, loaded, with a marble where the barrier comes down, before it goes anyway
   /** 'wait' (mouth open to the track), 'gulp' (barrier down, settling), 'go' / 'back' (hopping), 'spit'. */
   phase: 'wait' | 'gulp' | 'go' | 'spit' | 'back' = 'wait';
   /** How far round it has turned (0 facing the track, pi facing away), how high it is, and how far its jaw is dropped. */
@@ -544,6 +559,7 @@ export class Frog implements Machine {
   private first = -1;
   private hop = 0;
   private rising = -1;
+  private blocked = 0;
   private barrier: RAPIER_NS.Collider;
   private body: RAPIER_NS.RigidBody;
   private throat: RAPIER_NS.RigidBody;
@@ -630,8 +646,13 @@ export class Frog implements Machine {
     switch (this.phase) {
       case 'wait':
         if (mouth.length && this.first < 0) this.first = this.clock;
-        if (this.first >= 0 && (mouth.length >= Frog.LOAD || this.clock - this.first > Frog.LINGER) && !this.atBarrier(sim)) {
-          this.barrier.setEnabled(true); this.phase = 'gulp'; this.clock = 0;
+        if (this.first >= 0 && (mouth.length >= Frog.LOAD || this.clock - this.first > Frog.LINGER)) {
+          // The barrier never comes down on a marble. But with a full mouth the queue cannot move, and a marble sitting
+          // where the barrier comes down stayed there for good, and the frog with it. After a while it goes without the
+          // barrier: whoever follows it off the end of the track falls into the pond, which leads on.
+          const blocked = this.atBarrier(sim);
+          this.blocked = blocked ? this.blocked + dt * rate : 0;
+          if (!blocked || this.blocked > Frog.BLOCKED) { this.barrier.setEnabled(!blocked); this.phase = 'gulp'; this.clock = 0; this.blocked = 0; }
         }
         break;
       case 'gulp': {

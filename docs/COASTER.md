@@ -111,13 +111,13 @@ Lessons, and things tried and dropped:
 - Corkscrew entry: open, or with the tube starting 0.3 in, about one race in 60 fast ones lost a marble. Marbles bunch where the first loop climbs; one riding on the others fell off the open trough, or struck the tube's rim and went over it. With the tube from the very first point, none in 69.
 - The big drop was open at first: after another big drop a marble floated off the top and out of the trough. It is now a tube.
 
-Found, not fixed (updated at the end of the day, see "three faults" below):
+Found, not fixed (updated 2026-12-16, see "rare faults" at the end):
 - ~~Volcano: a racer comes to rest for good where the track leaves the moat.~~ Fixed.
 - ~~Races started 32 or more up never release at Jupiter's gravity.~~ Fixed (it was a jam in the start pen).
 - ~~After a big drop then a chute, a marble can fly off the foot of the chute.~~ Fixed.
-- Wave slide after two big drops: a racer can come to rest for good in one of its dips (1 of 411 races at Earth's gravity from 26 up; also seen on the older code after a big drop and a chute at Jupiter's).
-- Volcano after a fast lead-in (big drop or two chutes): a marble landing in the moat can be pushed through the moat's floor and fall (1 of 226 such races; 6 of 230 on the older code). The moat floor is a thin mesh, as the crater floor was before it was made solid.
-- On a straight crest where a marble is weightless (the top of a chute after a big drop), the trough is banked up to 60 degrees to one side or the other, by rounding. Harmless now that covers hold, but it looks odd.
+- ~~Wave slide after two big drops: a racer can come to rest for good in one of its dips.~~ Fixed 2026-12-16 (it no longer climbs).
+- ~~Volcano after a fast lead-in: a marble lost from the moat.~~ Fixed 2026-12-16. The cause was not the moat's floor (see that day's notes).
+- ~~On a straight crest where a marble is weightless, the trough is banked up to 60 degrees.~~ Fixed 2026-12-16.
 - Tube rings are now spaced by distance (one every 0.8), not by sample count: the corkscrew, sampled finely, was a knot of rings with the marbles hidden inside.
 
 ### 2026-12-15: bullfrog, toilet and wishing well fixed for fast arrivals
@@ -236,3 +236,22 @@ Not done or not verified:
 - The car's ends are up to about 0.45 off the drawn rails in loops and where the banking changes fastest (the car rolls about its heartline). Step 4 could draw bogies that follow `railAt` at each end.
 - Moon gravity in long random layouts with a coaster: 100 races only.
 - Not on an iPad.
+
+### 2026-12-16: rare faults (volcano, bullfrog, Wave slide, crest banking, left and right)
+
+Each was reproduced with a throwaway race test that logged, for every lost or stuck racer, its last four seconds: position relative to the track or to the mechanism, and speed. A marble is now counted lost as soon as it falls below the track (the suite's helpers count it only after about 15 seconds off the track, because the "lost" clock runs only on full searches). Counts below are races of ten, start heights 14 to 38. "Before" is the code from this morning, on the same layouts where it says "paired".
+
+- **Volcano.** The moat's floor was not the problem: no marble went through it in about 2,600 races. Two other causes.
+  - A marble knocked out over the crater's back rim (which has no lip) just before the eruption was still in the list of marbles the steam pushes, and the push did not care where it was. Pushed up from the cone's side, it flew over the clear screen. Now the steam pushes a marble only within 0.3 of the crater's edge (`Volcano.PLUME`).
+  - A fast marble that skipped the crater, or was thrown hard, bounced off the cone toward the way out and slipped through the corner where the moat's thin outer wall ends and the way out's thin side wall begins (a seam of two open mesh edges, the lesson from the coaster). Now a solid post stands outside each side wall of the way out, from the moat's wall to the track (`Volcano` constructor). Tried first: posts that reached 0.1 into the moat. Marbles arched across the way out between them and stayed (3 of about 500 races); the posts now start just outside the moat's wall.
+  - Before (with the banking fix in): 6 of 400 at Jupiter's gravity, 3 of 400 at Earth's; this morning's code: 1 of 300 at each. Fast lead-ins: big drops, two or three chutes, a drop and a chute. After: 0 of 400 at each.
+- **Bullfrog.** Three causes, two of them new.
+  - The loss on the way out: the pond's V-shaped floor met the round trough of the track out at a seam. A marble rolling across the narrows in the corner between the floor and the wall reached the pond's end beside the round trough and went out between the two. Now a tray that narrows into the track (`taperedTray` in pieces.ts) turns its V floor into the trough's round one as it narrows, so the two match where they meet, and runs on 0.3 past the end, falling away just outside the track, so there is no open seam. The wishing well's tray and the coaster's end tray use it too.
+  - New: a deadlock. With a full mouth the queue cannot move, and a marble sitting where the barrier comes down held the frog, and everyone behind it, for good (after a pile-up gate, which releases the whole field at once). Now, loaded and blocked for 2 seconds (`Frog.BLOCKED`), the frog goes without the barrier; followers roll off the end of the track into the pond, which leads on.
+  - New: three marbles arched across the pond's narrows. Not changed on its own; the rounder narrows from the tray fix has not arched since (speculation: the round floor stops the side marbles from wedging against the wall).
+  - Before: 2 of 400 paired races at Jupiter's gravity (one loss at the seam, one arch), 2 of about 215 more (a deadlock and an arch), 0 of 306 at Earth's. After: 0 of 400 at each (lead-ins that deliver clumps: coaster end stations, dominoes, pile-up gates, toilets, another frog).
+- **Wave slide.** The racer that stopped was alone, resting on the floor of a dip: the last one of a pack, slowed by running into the others, with nobody behind to push it, could not climb even 0.2 or 0.3. Any climb can do this. The piece no longer climbs: three drops (4, 3 and 3 long, peaking at slopes 1.0, 0.9 and 0.7) with gentle stretches of 2.0 and 1.6 between them that slope as much as plain track (0.15). It still falls about 5.7 over the same length, in a clear tube. Before: 1 of 400 paired races at Earth's gravity (and the case from the earlier report). After: 0 of 400 at Jupiter's and 0 of 400 at Earth's.
+- **Banking on a straight crest.** Not rounding near zero: at the top of a chute after a big drop the marble is thrown up off the floor, so the push it needs from the track points up into the cover, and with no sideways push the bank's side came from the sign of a zero (plus or minus 180 degrees, clamped to 60). Now the bank follows only the sideways push where the push onto the floor is below 0.05 of the marble's weight (`LEVEL_PUSH` in sweep.ts). `test/model.test.ts` checks that no straight stretch banks more than 3 degrees after seven fast lead-ins (it was 6 to 60 before).
+- **Left and right.** No asymmetry found. Curves, S-bends, U-turns, spirals and helixes after fast lead-ins (one or two big drops, a drop and a chute, two or three chutes), the same layouts and start heights for each side: left 0 lost of 600 (300 at Jupiter's gravity, 300 at Earth's), right 0 lost of 600. The 11 losses on left-turning pieces were most likely chance **(speculation)**.
+- `test/race.test.ts`: a "rare faults" block races one layout for each of these (all but one fail on this morning's code).
+- Coaster check after these changes (the end station's tray changed; random lines between lead-ins and pieces after, as in the step 3 wide check): 0 lost, stranded or left aboard in 100 races at Jupiter's gravity and 200 at Earth's.

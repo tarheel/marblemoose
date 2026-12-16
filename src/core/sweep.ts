@@ -30,6 +30,9 @@ export function qStep(q: number, ty: number, ds: number, kh: number, kv: number)
   return Math.max(0.02, q + ds * ((10 / 7) * -ty - 2 * ROLL_LOSS * Math.sqrt(q / G0) - (TURN_LOSS * Math.abs(kh) + (kv < 0 ? -CREST_LOSS : DIP_LOSS) * kv) * q));
 }
 
+/** Below this push onto the floor (in units of weight) the bank follows only the sideways push. */
+const LEVEL_PUSH = 0.05;
+
 const smoothstep = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 export function sweep(path: PathData, q0 = Q_START): Swept {
@@ -106,7 +109,10 @@ export function sweep(path: PathData, q0 = Q_START): Swept {
     const fz = q[i] * kx[c + 2] - T[c + 1] * T[c + 2];
     fN[i] = fx * N0[c] + fy * N0[c + 1] + fz * N0[c + 2]; fS[i] = fx * S0[c] + fy * S0[c + 1] + fz * S0[c + 2];
     weight[i] = Math.hypot(fN[i], fS[i]);
-    want[i] = tube[i] || roll[i] ? 0 : Math.atan2(fS[i], fN[i]);      // tubes and loops are never banked
+    // Tubes and loops are never banked. Where the marble is close to weightless or thrown up off the floor (fN near or
+    // below 0, the top of a crest after a fast lead-in), only a real sideways push says which way to lean: with none, the
+    // angle came from rounding, and a straight crest banked up to BANK_MAX to either side.
+    want[i] = tube[i] || roll[i] ? 0 : Math.atan2(fS[i], Math.max(fN[i], LEVEL_PUSH));
     bank[i] = Math.max(-BANK_MAX, Math.min(BANK_MAX, want[i]));
   }
   const tmp = new Float32Array(n);

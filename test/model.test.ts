@@ -60,3 +60,27 @@ test('the loop needs speed: one chute is not enough, two are', async () => {
     expect(sim.home, `one chute, forced loop, g=${g}`).toBe(1);
   }
 });
+
+/**
+ * On a straight crest after a fast lead-in (the top of a chute after a big drop) a marble is thrown up off the floor. With
+ * no sideways push there, banking took its side from the sign of a rounding error and tilted the trough up to 60 degrees.
+ * A stretch that is straight in plan (and well clear of any turn, since banking is smoothed along the track) stays level.
+ */
+test('straight stretches are not banked, however fast marbles arrive', () => {
+  const leads = [['drop'], ['drop', 'drop'], ['chute', 'chute'], ['chute', 'chute', 'chute'], ['drop', 'chute'], ['curve-l', 'drop'], ['uturn-r', 'chute', 'chute']];
+  const straight = ['straight', 'long', 'chute', 'wave', 'drop', 'camelback'];
+  let checked = 0;
+  for (const lead of leads) for (const id of straight) {
+    const ids = ['start', ...lead, id, 'straight'], run = new Run(ids, 34);
+    if (run.ids.length !== ids.length) continue;
+    const sw = run.swept;
+    for (let i = 10; i < sw.n - 10; i++) {
+      let plain = true;
+      for (let k = i - 10; k <= i + 10 && plain; k++) if (Math.abs(sw.kh[k]) > 1e-3 || sw.brk[k]) plain = false;
+      if (!plain) continue;
+      checked++;
+      expect(Math.abs(sw.bank[i]) * 180 / Math.PI, `${ids.join(' ')}: sample ${i} (${ids[sw.piece[i]]}, q ${sw.q[i].toFixed(2)})`).toBeLessThan(3);
+    }
+  }
+  expect(checked).toBeGreaterThan(500);
+});

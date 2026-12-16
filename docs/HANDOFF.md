@@ -231,6 +231,9 @@ His answers:
 - **Black/white hole:** may teleport. He is fine breaking the no-teleport rule here because the piece is deliberately fanciful.
 - **Disasters:** player-triggered, and they may wreck the run, provided the player can reset afterward (undo the disaster). Write up the list before building.
 - **Terrain:** shaped ground the run has to deal with; themed scenery also interests him. Write up before building.
+- **Disasters (agreed 2026-12-16):** earthquake, tornado, meteor, lightning, hailstorm (pieces survive), flood. A Disasters button; hit pieces break into chunks and stop being solid; Rebuild restores the run and returns marbles to the start; the saved build is never touched. Targets are random to start, but the randomness must make sure something gets hit.
+- **Terrain (agreed 2026-12-16):** preset maps generated from a seed (Flat, Rolling hills, Canyon, Island, Mountain); hills block track in the first version; valleys let a run go lower; track crosses water on supports but the finish is on land; scenery skins as a second layer. Tunnels come later, and he does want them.
+- **Ambient music and a settings menu (asked 2026-12-16):** several original tunes to choose from, so he can give feedback, with the choice in settings; a settings menu so the screen is not crowded further. Queue it right after the rare failures. Music uses the white-elephant-style note format already in `src/audio.ts` (a reimplementation, not shared code).
 - **Server:** a social side: share creations with the world, others try them and +1 them, and it is a more reliable save. Needs a backend; he must create the project (Firebase proposed). Proposed, not yet answered: auto-generated build names and no comments, so there is nothing to moderate.
 
 ## 8. Suggested first steps for the next session
