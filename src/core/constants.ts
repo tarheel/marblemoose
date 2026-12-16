@@ -29,6 +29,14 @@ export const TURN_LOSS = 0.16;
 export const CREST_LOSS = 0.4;
 export const DIP_LOSS = 0.3;
 
+/**
+ * Covers for speed. In a pack, a fast marble that runs into a slower one can be thrown up out of an open trough, and the
+ * faster they go the higher. After a big drop (q about 5 to 6) racers were knocked out of curves, U-turns and the foot of
+ * a chute. So the trough starts to close over above FAST_Q and is fully covered from FAST_Q_FULL (two chutes give 4.75).
+ */
+export const FAST_Q = 3.6;
+export const FAST_Q_FULL = 4.4;
+
 export const SPAWN_SPEED = 1.2;                       // at Earth gravity
 export const Q_START = (SPAWN_SPEED * SPAWN_SPEED) / G0;
 export const Q_SETTLE = Q_START;                      // v*v/g handed on by a lift

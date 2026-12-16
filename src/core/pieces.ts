@@ -483,8 +483,9 @@ function plinko(geom: PieceGeom, samples: RawPt[]): number {
  * `gap`: the crater's rim below the track's bottom; `deep`: the crater; `high`: the cone from rim to foot;
  * the moat from `foot` out to `out`, its floor `below` the foot at the back and `drop` lower again at the exit.
  */
-export const VOLCANO = { crater: 0.55, gap: 0.5, deep: 0.35, dome: 0.12, lip: 0.75, high: 1.5, foot: 2.2, out: 3.1, below: 0.15, drop: 1.0, tilt: 0.1, wall: 1.2, overhang: 0.3, exit: 0.2 };
-const volcanoDrop = () => { const V = VOLCANO; return V.gap + V.high + V.below + V.drop + V.tilt * (V.out - V.foot); };
+export const VOLCANO = { crater: 0.55, gap: 0.5, deep: 0.35, dome: 0.12, lip: 0.75, high: 1.5, foot: 2.2, out: 3.1, below: 0.15, drop: 1.0, tilt: 0.1, wall: 1.2, overhang: 0.3, exit: 0.2, fall: 0.12 };
+/** `fall`: how far the lead-in from the moat's opening to the track falls. */
+const volcanoDrop = () => { const V = VOLCANO; return V.gap + V.high + V.below + V.drop + V.tilt * (V.out - V.foot) + V.fall; };
 
 function volcano(geom: PieceGeom, samples: RawPt[]): number {
   const V = VOLCANO, out = samples.findIndex(s => s.brk), E = samples[out - 1], X = samples[out];
@@ -547,10 +548,16 @@ function volcano(geom: PieceGeom, samples: RawPt[]): number {
     gv.push(...P(r, a0, y0), ...P(r, a1, y1), ...P(r, a1, screen), ...P(r, a0, screen)); gi.push(n, n + 1, n + 2, n, n + 2, n + 3);
   }
   geom.extras.push({ verts: gv, idx: gi, color: 0xcfeaff, clear: true });
-  // A short apron from the opening to the track.
-  const y = moat(V.out, 0), x0 = c.x + V.out - 0.15, x1 = X.x + 0.05, w = R + 0.05, n = mv.length / 3;
-  mv.push(x0, y, -w, x0, y, w, x1, y, w, x1, y, -w); mi.push(n, n + 1, n + 2, n, n + 2, n + 3);
-  for (const side of [-1, 1]) { const m = mv.length / 3; mv.push(x0, y, side * w, x1, y, side * w, x1, y + V.wall, side * w, x0, y + V.wall, side * w); mi.push(m, m + 1, m + 2, m, m + 2, m + 3); }
+  // A short lead-in from the opening to the track. It falls, and its floor curves from flat at the moat into the
+  // trough's own shape at the track. It was level and flat: a slow marble beside the middle line stopped on it against
+  // the trough's rising edge, with nothing to push it on, and stayed there for good.
+  const y = moat(V.out, 0), x0 = c.x + V.out - 0.15, x1 = X.x + 0.05, w = R + 0.05, A = 8, B = 12, a0 = mv.length / 3;
+  for (let i = 0; i <= A; i++) for (let j = 0; j <= B; j++) {
+    const x = x0 + ((x1 - x0) * i) / A, k = Math.min(1, (x - x0) / (X.x - x0)), z = -w + (2 * w * j) / B, sz = Math.min(R, Math.abs(z));
+    mv.push(x, y - V.fall * k + k * (R - Math.sqrt(R * R - sz * sz)), z);
+  }
+  for (let i = 0; i < A; i++) for (let j = 0; j < B; j++) { const a = a0 + i * (B + 1) + j, b = a + B + 1; mi.push(a, b, a + 1, a + 1, b, b + 1); }
+  for (const side of [-1, 1]) { const m = mv.length / 3; mv.push(x0, y - 0.05, side * w, x1, y - 0.05 - V.fall, side * w, x1, y + V.wall, side * w, x0, y + V.wall, side * w); mi.push(m, m + 1, m + 2, m, m + 2, m + 3); }
   geom.extras.push({ verts: mv, idx: mi, color: 0xfdfdfd });
   // Room: the cone and moat, kept low enough for the track coming in over the back.
   for (let k = 0; k < 12; k++) { const a = (k / 12) * 2 * Math.PI; geom.blobs.push({ x: c.x + Math.cos(a) * 2.2, y: foot - 0.4, z: c.z + Math.sin(a) * 2.2, r: 0.9 }); }
@@ -597,8 +604,11 @@ function hold(geom: PieceGeom, samples: RawPt[]): Hold & { E: RawPt; out: number
  * The dominoes: their size (height, thickness, width), spacing, and the deck they stand on, `deck` above the track's
  * line where the pen begins. They run forward along the left edge (`lane` from the
  * middle), round one wide half circle, and back along the right. (Tighter turns wedged: the inner edges of neighbors met.) The flap hangs from `hinge` (that far back from the track's end, and that far above the deck).
+ * The deck starts over the last of the track in, so its underside must clear the top of the trough there: at 0.4 a fast
+ * marble riding up the trough's wall ran into its back edge and stopped dead under the flap, and the queue behind it
+ * stood still for good.
  */
-export const DOMINO = { high: 0.55, thick: 0.08, wide: 0.42, gap: 0.25, lane: 0.85, deck: 0.4, hinge: { back: 0.9, up: 1.0 }, first: 0.13, turn: 2.2, last: -0.2 };
+export const DOMINO = { high: 0.55, thick: 0.08, wide: 0.42, gap: 0.25, lane: 0.85, deck: 0.95, hinge: { back: 0.9, up: 1.0 }, first: 0.13, turn: 2.2, last: -0.2 };
 
 /** Where the dominoes stand: evenly spaced along a U. `x0` is the flap's hinge, `x` the track's end. */
 function dominoRow(x0: number, x: number, y: number): (Vec & { a: number })[] {
@@ -984,7 +994,9 @@ export const PIECES: PieceDef[] = [
     build: (geom, samples) => { const { E: _, out, low, ...pen } = hold(geom, samples); geom.machine = { kind: 'pileup', ...pen, out }; return low; } },
   { id: 'dominoes', name: 'Dominoes', icon: 'side',
     glyph: '<path class="line" d="M6 46h44M10 46V18h5v28M20 46V18h5v28M30 45l6-27 5 1-6 27M38 45l11-21 4 2-10 20"/>',
-    draw: t => { t.run(0.6).run(0.8, STD_SLOPE, 0.45).jump(holdLength(), -HOLD.below - (holdLength() - HOLD.start) * HOLD.slope - 0.03, 0, 0.3).run(1.4); },
+    // The steepening way in is a clear tube, as on the other covered boards, so the pen's hood is built clear of its top. With
+    // an open end the hood sat just over the trough, and a fast marble floating along the trough's cover came to rest on it.
+    draw: t => { t.run(0.6); t.tube = true; t.run(0.8, STD_SLOPE, 0.45); t.tube = false; t.jump(holdLength(), -HOLD.below - (holdLength() - HOLD.start) * HOLD.slope - 0.03, 0, 0.3).run(1.4); },
     build: (geom, samples) => dominoes(geom, samples) },
   { id: 'susan', name: 'Lazy Susan', icon: 'top', machine: 'susan',
     glyph: '<circle class="line" cx="28" cy="28" r="20"/><circle class="line" cx="28" cy="28" r="7"/><path class="line" d="M28 8v13M28 35v13M8 28h13M35 28h13"/><circle class="dot" cx="16" cy="16" r="3"/>',
@@ -1154,19 +1166,22 @@ export function pieceGeom(id: string): PieceGeom {
       geom.blobs.push({ x: cx, y: rim - 0.5, z: 0, r: 1.5 }, { x: cx + BOWL_R + 0.5, y: rim + 0.8, z: 0, r: 1.4 }, { x: cx, y: rim + 0.9, z: 0, r: 1.2 }, { x: cx + BOWL_R + 0.5, y: rim + 2.6, z: 0, r: 1.1 });
     } else if (def.machine === 'gate') {
       // The pen, built behind the start of the track (which is at x = 0, the trough's bottom R below its axis).
-      const P = PEN, floor = (x: number) => -R + Math.max(0, -x - 0.05) * P.slope, verts: number[] = [], idx: number[] = [];
-      const quad = (a: number[], b: number[], c: number[], d: number[]) => { const n = verts.length / 3; verts.push(...a, ...b, ...c, ...d); idx.push(n, n + 1, n + 2, n, n + 2, n + 3); };
+      const P = PEN, floor = (x: number) => -R + Math.max(0, -x - 0.05) * P.slope, verts: number[] = [], idx: number[] = [], wv: number[] = [], wi: number[] = [];
+      const quad = (a: number[], b: number[], c: number[], d: number[], v = verts, ix = idx) => { const n = v.length / 3; v.push(...a, ...b, ...c, ...d); ix.push(n, n + 1, n + 2, n, n + 2, n + 3); };
       // Where the pen meets the track it is the trough's width; it widens to the full pen by the gate.
       const half = (x: number) => (x >= 0 ? R : x <= -P.narrow ? P.halfWide : R + (P.halfWide - R) * (-x / P.narrow));
       const xs = [0.1, 0, -P.narrow * 0.25, -P.narrow * 0.5, -P.narrow * 0.75, -P.narrow, -P.back];
       for (let i = 0; i + 1 < xs.length; i++) {
         const a = xs[i], b = xs[i + 1], ya = floor(a), yb = floor(b);
         quad([a, ya, -half(a)], [a, ya, half(a)], [b, yb, half(b)], [b, yb, -half(b)]);
-        for (const side of [-1, 1]) quad([a, ya, side * half(a)], [b, yb, side * half(b)], [b, yb + P.wall, side * half(b)], [a, ya + P.wall, side * half(a)]);
+        for (const side of [-1, 1]) quad([a, ya, side * half(a)], [b, yb, side * half(b)], [b, yb + P.wall, side * half(b)], [a, ya + P.wall, side * half(a)], wv, wi);
       }
       const bk = -P.back, yb = floor(bk);
-      quad([bk, yb, -P.halfWide], [bk, yb, P.halfWide], [bk, yb + P.wall, P.halfWide], [bk, yb + P.wall, -P.halfWide]);
+      quad([bk, yb, -P.halfWide], [bk, yb, P.halfWide], [bk, yb + P.wall, P.halfWide], [bk, yb + P.wall, -P.halfWide], wv, wi);
       geom.extras.push({ verts, idx, color: 0xfdfdfd });
+      // The walls are slick. Marbles squeezed into the narrowing can arch across it, three abreast, and with grippy walls
+      // the arch held for good (about one race in a hundred, on every world). With no grip at the walls, the arch's ends slip.
+      geom.extras.push({ verts: wv, idx: wi, color: 0xfdfdfd, slick: true });
       const spots: Vec[] = [];
       for (const back of P.rows) for (let k = -2; k <= 2; k++) spots.push({ x: -back, y: floor(-back) + MR + 0.03, z: k * P.across });
       geom.blobs.push({ x: -P.back / 2, y: floor(-P.back / 2), z: 0, r: P.halfWide + 0.3 });

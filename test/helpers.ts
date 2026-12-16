@@ -81,6 +81,9 @@ export async function race(ids: string[], g: number, n: number, start = START_HE
   const seen = new Set<object>();
   while (t < limit && sim.home < n) {
     sim.step(); t += STEP; sim.events.length = 0;
+    // The gate opens 1.5 s in and the pen empties in a few more. If nobody has reached the track well after that, say so
+    // rather than run out the clock as if the race had merely been slow.
+    if (t > 20 * scale && t - STEP <= 20 * scale && !sim.marbles.some(m => m.reach > 5)) throw new Error(`No racer left the start pen in 20 s (${ids.join(' ')}, start ${start}, g ${g})`);
     for (const m of sim.marbles) {
       const p = m.body.translation(), v = m.body.linvel(), sp = Math.hypot(v.x, v.y, v.z);
       if (!(p.x === p.x) || !(sp === sp)) bad = true;

@@ -119,6 +119,8 @@ The ridden coaster is being built in steps (design and progress in [docs/COASTER
 - Marble drag scales with the square root of gravity, so a run plays out identically on every world, only faster or slower. The air lift is the exception: its blower has a fixed strength, so marbles rise fastest on the Moon and slowest on Jupiter.
 - Moving air is the one force that acts on marbles directly: the air lift and the tornado blow them along, and the bullfrog's air brake slows only marbles faster than a slow lead-in gives (`BRAKE_Q`, as v*v/g, so the same on every world).
 - A speed forecast along the run (`q = v*v/g`, the same number in every gravity) drives the banking and the "too slow" rule. Its loss terms are fitted to the engine, and `test/model.test.ts` fails if forecast and engine drift apart.
+- Covers come from the forecast too: where a marble would be nearly weightless, where banking falls short, and where marbles are fast enough (q above about 4) that one knocked by another in a pack would fly out of an open trough.
+- A cover leaves a slot along its top that is too narrow for a marble. In the collider that slot is shut: the engine ignores contacts on a mesh's open edges, and a marble aimed at the middle of the slot went through it.
 - A tight loop built from flat facets and fixed time steps loses far more speed in the engine than a real one would. Marbles inside a loop are topped back up to plain rolling, with a floor that always clears the top. This is a correction for the engine, not extra physics.
 
 ## Known limits

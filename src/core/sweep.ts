@@ -1,4 +1,4 @@
-import { R, WALL, G0, ROLL_LOSS, TURN_LOSS, CREST_LOSS, DIP_LOSS, Q_START, Q_SETTLE, OPEN_MAX, OPEN_SLOT, BANK_MAX, WALL_ARC, DEG, FLOW_RISE, FLOW_SETTLE, FLOW_BRAKE, BRAKE_Q } from './constants';
+import { R, MR, WALL, G0, ROLL_LOSS, TURN_LOSS, CREST_LOSS, DIP_LOSS, Q_START, Q_SETTLE, OPEN_MAX, OPEN_SLOT, BANK_MAX, WALL_ARC, DEG, FLOW_RISE, FLOW_SETTLE, FLOW_BRAKE, BRAKE_Q, FAST_Q, FAST_Q_FULL } from './constants';
 
 /** The centerline of a whole run, in world coordinates. P holds the axis of the trough (rim level). */
 export interface PathData {
@@ -116,11 +116,12 @@ export function sweep(path: PathData, q0 = Q_START): Swept {
   }
 
   // Cover the trough wherever banking alone cannot hold a marble: the bank falls short of what is
-  // wanted, or the marble is close to weightless (the crest of a bump).
+  // wanted, the marble is close to weightless (the crest of a bump), or marbles are going fast enough that one knocked
+  // by another would fly out (FAST_Q). Loops keep their own rule (below).
   const cover = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     const miss = Math.abs(want[i] - bank[i]);
-    cover[i] = tube[i] ? 1 : Math.max(smoothstep(12 * DEG, 35 * DEG, miss), 1 - smoothstep(0.35, 0.7, weight[i]));
+    cover[i] = tube[i] ? 1 : Math.max(smoothstep(12 * DEG, 35 * DEG, miss), 1 - smoothstep(0.35, 0.7, weight[i]), roll[i] ? 0 : smoothstep(FAST_Q, FAST_Q_FULL, q[i]));
     if (roll[i] && N0[3 * i + 1] < 0.3) cover[i] = 1;          // the upper half of a loop is always covered
   }
   for (let i = 0; i < n; i++) { let m = 0; for (let k = Math.max(0, i - 4); k <= Math.min(n - 1, i + 4); k++) m = Math.max(m, cover[k]); tmp[i] = m; }
@@ -146,12 +147,19 @@ function ring(sw: Swept, i: number, phi: number, rad: number, out: Float32Array,
   out[o + 2] = sw.P[c + 2] + cs * sw.S[c + 2] + cn * sw.N[c + 2];
 }
 
+/**
+ * Where a cover leaves a gap narrower than a marble, the collider has no gap at all. The engine's fix for internal
+ * edges ignores contacts on a mesh's open edges unless they push along the face's own normal, so a marble aimed at the
+ * middle of a narrow slot touched neither edge and went straight through it (out of a chute's covered crest).
+ */
+export const SHUT = Math.asin(MR / R);
+
 /** The inside surface marbles roll on, including covers. */
 export function colliderMesh(sw: Swept, K = 14): TriMesh {
   const n = sw.n, vertices = new Float32Array(n * (K + 1) * 3), indices = new Uint32Array(Math.max(0, n - 1) * K * 6);
   let o = 0, t = 0;
   for (let i = 0; i < n; i++) {
-    const half = Math.PI - sw.open[i];
+    const half = sw.open[i] < SHUT ? Math.PI : Math.PI - sw.open[i];
     for (let k = 0; k <= K; k++, o += 3) ring(sw, i, -half + (2 * half * k) / K, R, vertices, o);
   }
   for (let i = 0; i < n - 1; i++) {
