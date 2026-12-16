@@ -18,7 +18,7 @@
     <button class="toy" id="undo" title="Take away the last piece">Delete</button>
     <button class="toy" id="clear">Clear</button>
     <button class="toy" id="saves-open">Saves</button>
-    <button class="toy" id="sound" aria-pressed="true">Sound</button>
+    <button class="toy gear" id="settings-open" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 2h3.4l.5 2.6 1.9.8 2.2-1.5 2.4 2.4-1.5 2.2.8 1.9 2.6.5v3.4l-2.6.5-.8 1.9 1.5 2.2-2.4 2.4-2.2-1.5-1.9.8-.5 2.6h-3.4l-.5-2.6-1.9-.8-2.2 1.5-2.4-2.4 1.5-2.2-.8-1.9L2 13.7v-3.4l2.6-.5.8-1.9-1.5-2.2 2.4-2.4 2.2 1.5 1.9-.8z"/><circle cx="12" cy="12" r="3.4"/></svg></button>
   </div>
   <div class="scores">
     <div class="toy score" id="score" aria-live="polite"><b id="home">0</b><span>of</span><b id="total">0</b><span>home</span></div>
@@ -62,6 +62,14 @@
       <button class="toy" id="save-now">Save this run</button>
       <button class="toy" id="saves-close">Close</button>
     </div>
+  </div>
+</div>
+
+<div class="sheet" id="settings" hidden>
+  <div class="toy panel settings" role="dialog" aria-label="Settings">
+    <h2>Settings</h2>
+    <div id="settings-body"></div>
+    <div class="row end"><button class="toy done" id="settings-done">Done</button></div>
   </div>
 </div>
 

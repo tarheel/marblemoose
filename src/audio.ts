@@ -3,103 +3,197 @@
  * Browsers only let a page make sound after a touch, so nothing plays until unlock() has run.
  */
 
-/**
- * A tune, written the way the white-elephant game writes its songs: each part is a string of
- * notes, "pitch/length", where length counts sixteenth notes; "r" is a rest; "+" joins notes
- * played together; an optional "@" gives loudness 0..1. So "E4/4 G4+C5/8 r/4".
- */
-interface Song { bpm: number; parts: { voice: 'pipe' | 'chord' | 'bass'; vol: number; ev: string }[] }
+import { WALTZ, SONGS, readPart, type Song, type Voice } from './music';
+export { WALTZ, readPart } from './music';
 
-/*
- * The Ferris wheel's tune: an original carousel waltz in C, three beats to the bar (twelve
- * sixteenths), twenty-four bars, written for this game. Oom in the bass, pah-pah in the chords.
- */
-const bars = (...b: string[]) => b.join(' ');
-const oom = (...roots: string[]) => roots.map(r => `${r}/4 r/8`).join(' ');
-const pah = (...chords: string[]) => chords.map(c => `r/4 ${c}/3 r/1 ${c}/3 r/1`).join(' ');
-const C = 'E4+G4', G7 = 'D4+F4', F = 'F4+A4', D7 = 'F#4+A4', G = 'D4+G4';
-export const WALTZ: Song = {
-  bpm: 168,
-  parts: [
-    { voice: 'pipe', vol: 0.5, ev: bars(
-      'E5/4 G5/4 C6/4', 'C6/2 B5/2 A5/2 G5/2 E5/4', 'D5/4 F5/4 B5/4', 'B5/2 A5/2 G5/2 F5/2 D5/4',
-      'F5/4 A5/4 G5/4', 'F5/2 E5/2 D5/2 B4/2 D5/4', 'E5/8 G5/4', 'C6/8 r/4',
-      'A5/4 C6/4 F6/4', 'F6/2 E6/2 D6/2 C6/2 A5/4', 'G5/4 C6/4 E6/4', 'E6/2 D6/2 C6/2 G5/2 E5/4',
-      'F#5/4 A5/4 D6/4', 'D6/2 C6/2 A5/2 F#5/2 A5/4', 'G5/8 B5/4', 'D6/4 B5/4 G5/4',
-      'E5/4 G5/4 C6/4', 'C6/2 B5/2 A5/2 G5/2 E5/4', 'F5/4 A5/4 C6/4', 'D6/2 C6/2 A5/2 F5/2 A5/4',
-      'G5/4 E6/4 C6/4', 'B5/2 D6/2 F6/2 D6/2 B5/4', 'C6/4 G5/4 E5/4', 'C6/8 r/4') },
-    { voice: 'chord', vol: 0.22, ev: pah(C, C, G7, G7, G7, G7, C, C, F, F, C, C, D7, D7, G, G7, C, C, F, F, C, G7, C, C) },
-    { voice: 'bass', vol: 0.5, ev: oom('C3', 'G2', 'G2', 'D3', 'G2', 'D3', 'C3', 'G2', 'F2', 'C3', 'C3', 'G2', 'D3', 'A2', 'G2', 'D3', 'C3', 'G2', 'F2', 'C3', 'C3', 'G2', 'C3', 'C3') },
-  ],
-};
+/** How loud a tune plays, before the player's music volume: the ambient tunes sit under the sound effects; the Ferris wheel's waltz is a feature. */
+const AMBIENT_LEVEL = 0.6, WALTZ_LEVEL = 0.35;
+/** At most this many oscillators sounding music at once (a note that would go over is skipped; parts listed first win). */
+const MUSIC_CAP = 36;
 
-interface Note { at: number; len: number; freqs: number[]; vel: number }
+/** What the music voices need from the page's (or an offline) audio graph. */
+interface Rig { ctx: BaseAudioContext; noise: AudioBuffer; vib: GainNode | null; busy: number[]; dropped: number; most: number }
 
-/** Turns a part's note string into notes with start times, counted in sixteenths. */
-export function readPart(ev: string): { notes: Note[]; steps: number } {
-  const SEMIS: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }, notes: Note[] = [];
-  let at = 0;
-  for (const word of ev.trim().split(/\s+/)) {
-    const [what, rest = '4'] = word.split('/'), [len, vel = '1'] = rest.split('@');
-    if (what !== 'r') {
-      const freqs = what.split('+').map(name => {
-        const m = /^([A-G])(#|b)?(-?\d)$/.exec(name);
-        if (!m) throw new Error('Bad note: ' + name);
-        const midi = 12 * (+m[3] + 1) + SEMIS[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0);
-        return 440 * 2 ** ((midi - 69) / 12);
-      });
-      notes.push({ at, len: +len, freqs, vel: +vel });
+/** One note of music, in any voice, sent to `out`. `len` is the written length in seconds. */
+function note(rig: Rig, out: AudioNode, voice: Voice, freq: number, t: number, len: number, vol: number) {
+  const ctx = rig.ctx;
+  rig.busy = rig.busy.filter(end => end > t);
+  const need = voice === 'pipe' ? 6 : voice === 'tick' ? 1 : 2;
+  if (rig.busy.length + need > MUSIC_CAP) { rig.dropped++; return; }
+  rig.most = Math.max(rig.most, rig.busy.length + need);
+  const osc = (type: OscillatorType, f: number, stop: number) => {
+    const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; o.start(t); o.stop(stop); rig.busy.push(stop); return o;
+  };
+  const g = ctx.createGain(); g.connect(out);
+  if (voice === 'pipe' || voice === 'chord' || voice === 'bass') {
+    // The fairground organ. A pipe is mostly its own note with a little of the octave above; the tune's pipes are brighter and wobble slightly.
+    const hold = Math.max(0.05, len - 0.03), stop = t + hold + 0.06;
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.012);
+    g.gain.setValueAtTime(vol, t + hold); g.gain.linearRampToValueAtTime(0.0001, t + hold + 0.04);
+    const mix: [OscillatorType, number, number][] = voice === 'pipe' ? [['square', 1, 0.22], ['triangle', 2, 0.3], ['sine', 1, 0.5]] : voice === 'chord' ? [['triangle', 1, 0.8], ['sine', 2, 0.2]] : [['triangle', 1, 0.7], ['sine', 0.5, 0.5]];
+    for (const [type, times, level] of mix) {
+      const o = osc(type, freq * times, stop), og = ctx.createGain(); og.gain.value = level;
+      if (voice === 'pipe') { const wob = osc('sine', 5.5, stop), depth = ctx.createGain(); depth.gain.value = freq * times * 0.004; wob.connect(depth).connect(o.frequency); }
+      o.connect(og).connect(g);
     }
-    at += +len;
+  } else if (voice === 'flute') {
+    // A soft flute: a sine with a little triangle for breath, a gentle swell in and out, and the shared vibrato.
+    const hold = Math.max(0.08, len - 0.05), stop = t + hold + 0.3;
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.07);
+    g.gain.setValueAtTime(vol, t + hold); g.gain.linearRampToValueAtTime(0.0001, t + hold + 0.25);
+    const a = osc('sine', freq, stop), b = osc('triangle', freq, stop), bg = ctx.createGain(); bg.gain.value = 0.25;
+    if (!rig.vib) { const lfo = ctx.createOscillator(); lfo.frequency.value = 4.8; rig.vib = ctx.createGain(); rig.vib.gain.value = 7; lfo.connect(rig.vib); lfo.start(); }
+    rig.vib.connect(a.detune); rig.vib.connect(b.detune);
+    a.connect(g); b.connect(bg).connect(g);
+  } else if (voice === 'pad') {
+    // A pad: two triangles a hair apart, so they shimmer slowly against each other; slow to come and slow to go.
+    const rise = Math.min(0.5, len / 3), hold = Math.max(rise, len - 0.1), stop = t + hold + 0.9;
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + rise);
+    g.gain.setValueAtTime(vol, t + hold); g.gain.linearRampToValueAtTime(0.0001, t + hold + 0.8);
+    osc('triangle', freq * 1.004, stop).connect(g); osc('triangle', freq / 1.004, stop).connect(g);
+  } else if (voice === 'bell') {
+    // A bell or glockenspiel bar: a pure tone that rings away, with a bright clangy overtone that dies fast.
+    const ring = Math.min(1.3, Math.max(0.5, len * 1.5)), stop = t + ring + 0.02, clang = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0005, t + ring);
+    clang.gain.setValueAtTime(0.0001, t); clang.gain.exponentialRampToValueAtTime(vol * 0.25, t + 0.003); clang.gain.exponentialRampToValueAtTime(0.0003, t + 0.25);
+    clang.connect(out);
+    osc('sine', freq, stop).connect(g); osc('sine', freq * 2.76, t + 0.27).connect(clang);
+  } else if (voice === 'pluck') {
+    // A plucked string: a triangle that dies away quickly, with an octave that dies quicker.
+    const ring = Math.min(0.45, len + 0.15), stop = t + ring + 0.02, top = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0005, t + ring);
+    top.gain.setValueAtTime(0.0001, t); top.gain.exponentialRampToValueAtTime(vol * 0.3, t + 0.003); top.gain.exponentialRampToValueAtTime(0.0003, t + 0.12);
+    top.connect(out);
+    osc('triangle', freq, stop).connect(g); osc('sine', freq * 2, t + 0.14).connect(top);
+  } else {
+    // A tick: a click of noise through a band filter; the note's pitch sets how bright it is.
+    const dur = freq > 1500 ? 0.03 : 0.05, src = ctx.createBufferSource(), f = ctx.createBiquadFilter();
+    src.buffer = rig.noise; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 2.5;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0005, t + dur);
+    src.connect(f).connect(g); src.start(t, Math.random()); src.stop(t + dur + 0.01); rig.busy.push(t + dur + 0.01);
   }
-  return { notes, steps: at };
+}
+
+type Tune = (Song['parts'][number] & ReturnType<typeof readPart>)[];
+const parse = (song: Song): Tune => song.parts.map(p => ({ ...p, ...readPart(p.ev) }));
+
+/** Every note of a tune that starts on sixteenth `step` (counted from the start, round and round). */
+function playStep(rig: Rig, out: AudioNode, tune: Tune, step: number, t: number, sixteenth: number) {
+  const at = step % tune[0].steps;
+  for (const part of tune) for (const n of part.notes) if (n.at === at) for (const f of n.freqs) note(rig, out, part.voice, f, t, n.len * sixteenth, part.vol * n.vel);
+}
+
+/**
+ * Plays a whole tune `loops` times into `out`, starting at `t0`: for listening to it outside the game
+ * (an OfflineAudioContext in a test page). Uses the same voices as the game.
+ */
+export function renderSong(ctx: BaseAudioContext, out: AudioNode, song: Song, t0 = 0, loops = 1, level = (song.id === WALTZ.id ? WALTZ_LEVEL : AMBIENT_LEVEL) * song.level, noise?: AudioBuffer) {
+  if (!noise) { noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  const rig: Rig = { ctx, noise, vib: null, busy: [], dropped: 0, most: 0 }, tune = parse(song), sixteenth = 60 / song.bpm / 4, g = ctx.createGain();
+  g.gain.value = level; g.connect(out);
+  for (let s = 0; s < tune[0].steps * loops; s++) playStep(rig, g, tune, s, t0 + s * sixteenth, sixteenth);
+  return { dropped: rig.dropped, most: rig.most };     // notes skipped for the oscillator cap, and the most oscillators at once
+}
+
+/**
+ * One tune being played: its own fader, and where it has got to. It lines notes up a little ahead
+ * of time, so the beat does not depend on the frame rate. When it is not wanted it fades out and,
+ * a little later, stops; wanted again, it picks up where it stopped.
+ */
+class Player {
+  readonly tune: Tune;
+  readonly gain: GainNode;
+  private step = 0; private time = 0; private on = false; private aim = -1;
+  private wanted = 0;     // when it was last wanted, on the audio clock
+  quiet = 0;              // seconds since then
+  constructor(readonly song: Song, private rig: Rig, dest: AudioNode) {
+    this.tune = parse(song);
+    this.gain = rig.ctx.createGain(); this.gain.gain.value = 0; this.gain.connect(dest);
+  }
+  /** Call every frame. `level` 0 fades it out; `fade` is the time constant of the fade, in seconds. */
+  update(level: number, fade: number, pace = 1) {
+    const ctx = this.rig.ctx, now = ctx.currentTime;
+    if (level > 0) this.wanted = now;
+    this.quiet = now - this.wanted;
+    if (level !== this.aim) { this.aim = level; this.gain.gain.setTargetAtTime(level, now, fade); }
+    if (level > 0 && !this.on) { this.on = true; this.time = now + 0.08; }
+    if (level === 0 && this.on && this.quiet > fade * 5) this.on = false;
+    if (!this.on) return;
+    const sixteenth = 60 / (this.song.bpm * pace) / 4;
+    if (this.time < now - 0.3) this.time = now + 0.05;        // the page was asleep: pick up from now
+    while (this.time < now + 0.25) { playStep(this.rig, this.gain, this.tune, this.step, this.time, sixteenth); this.step++; this.time += sixteenth; }
+  }
+  stop() { this.gain.disconnect(); }
 }
 
 export class Sound {
-  private ctx: AudioContext | null = null;
+  private ctx: BaseAudioContext | null = null;
+  private out: GainNode | null = null;       // everything; silent when muted
+  /** The sound effects' fader (every effect plays into this). */
   private master: GainNode | null = null;
+  private musicBus: GainNode | null = null;  // the music's fader
   private noise: AudioBuffer | null = null;
   private rollGain: GainNode | null = null;
   private rollTone: BiquadFilterNode | null = null;
   muted = false;
-  private musicGain: GainNode | null = null;
-  private tune = WALTZ.parts.map(p => ({ ...p, ...readPart(p.ev) }));
-  private musicOn = false;
-  private quietFor = 0;        // seconds since the music was last wanted
-  private nextStep = 0;        // which sixteenth to schedule next
-  private nextTime = 0;        // when it is due, on the audio clock
-  private pace = 1;
+  /** Loudness of music and of sound effects, 0..1 (from the settings). */
+  musicVol = 0.5; sfxVol = 1;
+  /** The ambient tune chosen in the settings, by id, or 'off'. */
+  songId = 'meadow';
+  private rig: Rig | null = null;
+  private ambient: Player | null = null;     // the chosen tune
+  private leaving: Player[] = [];            // tunes fading out after a change of tune
+  private waltz: Player | null = null;       // the Ferris wheel's tune
 
   /**
    * Call from every kind of touch, click and key press. Safari only lets sound start from some of
    * them (touchend and click, not pointerdown), and can pause it again ("interrupted"), so each one tries.
    */
   unlock() {
-    if (this.ctx) { if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {}); return; }
+    if (this.ctx) { const c = this.ctx as AudioContext; if (c.state !== 'running' && c.resume) c.resume().catch(() => {}); return; }
     try {
       const Ctx: typeof AudioContext = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       const ctx = new Ctx();
-      this.ctx = ctx;
-      this.master = ctx.createGain(); this.master.gain.value = this.muted ? 0 : 0.6; this.master.connect(ctx.destination);
-      this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
-      const d = this.noise.getChannelData(0);
-      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-      // A rumble that runs all the time and is turned up and down with how fast marbles are rolling.
-      const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
-      this.rollTone = ctx.createBiquadFilter(); this.rollTone.type = 'lowpass'; this.rollTone.frequency.value = 300;
-      this.rollGain = ctx.createGain(); this.rollGain.gain.value = 0;
-      src.connect(this.rollTone).connect(this.rollGain).connect(this.master);
-      src.start();
+      this.attach(ctx);
       // Older iPads only wake the sound once something has actually played inside the touch.
       const blip = ctx.createBufferSource(); blip.buffer = ctx.createBuffer(1, 1, ctx.sampleRate); blip.connect(ctx.destination); blip.start(0);
       if (ctx.state !== 'running') ctx.resume().catch(() => {});
     } catch { this.ctx = null; }
   }
 
+  /** Builds the sound graph on `ctx`. The game calls it from unlock(); an offline context can be passed to listen to sounds outside the game. */
+  attach(ctx: BaseAudioContext) {
+    this.ctx = ctx;
+    this.out = ctx.createGain(); this.out.gain.value = this.muted ? 0 : 0.6; this.out.connect(ctx.destination);
+    this.master = ctx.createGain(); this.master.gain.value = this.sfxVol; this.master.connect(this.out);
+    this.musicBus = ctx.createGain(); this.musicBus.gain.value = this.musicVol; this.musicBus.connect(this.out);
+    this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const d = this.noise.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    this.rig = { ctx, noise: this.noise, vib: null, busy: [], dropped: 0, most: 0 };
+    // A rumble that runs all the time and is turned up and down with how fast marbles are rolling.
+    const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
+    this.rollTone = ctx.createBiquadFilter(); this.rollTone.type = 'lowpass'; this.rollTone.frequency.value = 300;
+    this.rollGain = ctx.createGain(); this.rollGain.gain.value = 0;
+    src.connect(this.rollTone).connect(this.rollGain).connect(this.master);
+    src.start();
+  }
+
   setMuted(m: boolean) {
     this.muted = m;
-    if (this.master && this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 0.6, this.ctx.currentTime, 0.02);
+    if (this.out && this.ctx) this.out.gain.setTargetAtTime(m ? 0 : 0.6, this.ctx.currentTime, 0.02);
   }
+
+  /** Music and sound-effect loudness, 0..1 each. */
+  setVolumes(music: number, sfx: number) {
+    this.musicVol = Math.max(0, Math.min(1, music)); this.sfxVol = Math.max(0, Math.min(1, sfx));
+    if (!this.ctx) return;
+    this.musicBus!.gain.setTargetAtTime(this.musicVol, this.ctx.currentTime, 0.05);
+    this.master!.gain.setTargetAtTime(this.sfxVol, this.ctx.currentTime, 0.05);
+  }
+
+  /** Chooses the ambient tune by id ('off' for none). The old one fades out as the new one fades in, from its start. */
+  setSong(id: string) { this.songId = SONGS.some(s => s.id === id) ? id : 'off'; }
 
   /** level 0..1: how much rolling is going on. */
   private windGain: GainNode | null = null;
@@ -338,44 +432,23 @@ export class Sound {
   tick() { this.burst('bandpass', 1800, 0.18, 0.03, 4); this.tone('square', 300, 180, 0.05, 0.04); }
 
   /**
-   * Call every frame. While `on`, the fairground tune plays; when it stops being wanted the tune
-   * fades out and, a little later, stops. The next ride picks the tune up where it stopped.
-   * `pace` speeds it up or slows it down (the wheel turns faster on heavier worlds).
+   * Call every frame. The chosen ambient tune plays all the time. While `wheel` is true (a marble is
+   * riding a Ferris wheel) the fairground waltz takes over: the ambient tune fades out and the waltz
+   * fades in. When the waltz stops being wanted it fades out and, a little later, stops; the next
+   * ride picks it up where it stopped, and the ambient tune fades back in where it left off.
+   * `pace` speeds the waltz up or slows it down (the wheel turns faster on heavier worlds).
    */
-  music(on: boolean, dt: number, pace = 1) {
-    const ctx = this.ctx; if (!ctx || !this.master) return;
-    if (!this.musicGain) { this.musicGain = ctx.createGain(); this.musicGain.gain.value = 0; this.musicGain.connect(this.master); }
-    this.quietFor = on ? 0 : this.quietFor + dt;
-    this.pace = Math.max(0.75, Math.min(1.3, pace));
-    if (on && !this.musicOn) { this.musicOn = true; this.nextTime = ctx.currentTime + 0.08; }
-    if (!on && this.musicOn && this.quietFor > 2.5) this.musicOn = false;
-    this.musicGain.gain.setTargetAtTime(on ? 0.5 : 0, ctx.currentTime, on ? 0.15 : 0.5);
-    if (!this.musicOn) return;
-    // Line up the notes a little ahead of time, so the beat does not depend on the frame rate.
-    const step = 60 / (WALTZ.bpm * this.pace) / 4, total = this.tune[0].steps;
-    if (this.nextTime < ctx.currentTime - 0.3) this.nextTime = ctx.currentTime + 0.05;       // the page was asleep: pick up from now
-    while (this.nextTime < ctx.currentTime + 0.25) {
-      const at = this.nextStep % total;
-      for (const part of this.tune) for (const n of part.notes) if (n.at === at) for (const f of n.freqs) this.pipe(part.voice, f, this.nextTime, n.len * step, part.vol * n.vel);
-      this.nextStep++; this.nextTime += step;
+  music(wheel: boolean, _dt: number, pace = 1) {
+    const ctx = this.ctx, rig = this.rig; if (!ctx || !rig || !this.musicBus) return;
+    if (this.ambient?.song.id !== this.songId) {
+      if (this.ambient) this.leaving.push(this.ambient);
+      const song = SONGS.find(s => s.id === this.songId);
+      this.ambient = song ? new Player(song, rig, this.musicBus) : null;
     }
-  }
-
-  /** One note of the fairground organ. */
-  private pipe(voice: 'pipe' | 'chord' | 'bass', freq: number, t: number, len: number, vol: number) {
-    const ctx = this.ctx; if (!ctx || !this.musicGain) return;
-    const g = ctx.createGain(), hold = Math.max(0.05, len - 0.03);
-    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.012);
-    g.gain.setValueAtTime(vol, t + hold); g.gain.linearRampToValueAtTime(0.0001, t + hold + 0.04);
-    g.connect(this.musicGain);
-    // A pipe is mostly its own note with a little of the octave above; the tune's pipes are brighter and wobble slightly.
-    const mix: [OscillatorType, number, number][] = voice === 'pipe' ? [['square', 1, 0.22], ['triangle', 2, 0.3], ['sine', 1, 0.5]] : voice === 'chord' ? [['triangle', 1, 0.8], ['sine', 2, 0.2]] : [['triangle', 1, 0.7], ['sine', 0.5, 0.5]];
-    for (const [type, times, level] of mix) {
-      const o = ctx.createOscillator(), og = ctx.createGain();
-      o.type = type; o.frequency.value = freq * times; og.gain.value = level;
-      if (voice === 'pipe') { const wob = ctx.createOscillator(), depth = ctx.createGain(); wob.frequency.value = 5.5; depth.gain.value = freq * times * 0.004; wob.connect(depth).connect(o.frequency); wob.start(t); wob.stop(t + hold + 0.06); }
-      o.connect(og).connect(g);
-      o.start(t); o.stop(t + hold + 0.06);
-    }
+    this.waltz ??= new Player(WALTZ, rig, this.musicBus);
+    this.waltz.update(wheel ? WALTZ_LEVEL : 0, wheel ? 0.15 : 0.5, Math.max(0.75, Math.min(1.3, pace)));
+    if (this.ambient) this.ambient.update(wheel ? 0 : AMBIENT_LEVEL * this.ambient.song.level, wheel ? 0.4 : 0.8);
+    for (const p of this.leaving) p.update(0, 0.5);
+    this.leaving = this.leaving.filter(p => { if (p.quiet < 3) return true; p.stop(); return false; });
   }
 }

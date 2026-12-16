@@ -109,6 +109,26 @@ button.toy[aria-pressed="true"]{background:var(--sun)}
 .panel .empty{margin:0 0 12px;color:var(--mute)}
 .panel .empty[hidden]{display:none}
 
+/* The gear button and the settings sheet. Sections stack; each has a heading. */
+.gear{width:56px;justify-content:center;padding:0!important}
+.gear svg{width:32px;height:32px;fill:var(--paper);stroke:var(--ink);stroke-width:1.8;stroke-linejoin:round}
+.gear svg circle{fill:var(--ink);stroke:none}
+.panel.settings{width:min(560px,100%)}
+.set{border-top:3px dashed #d7d2c4;padding:12px 0 14px}
+.set h3{margin:0 0 10px;font-size:20px}
+.choices{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px}
+button.choice{justify-content:center;min-height:60px;font-size:19px}
+button.switch{min-width:120px;justify-content:center}
+button.switch[aria-pressed="false"]{background:#c9ccd6;color:var(--mute)}
+.slide{display:grid;grid-template-columns:150px 1fr;align-items:center;gap:12px;margin:10px 0;font-weight:700}
+.slide input{width:100%;height:44px;margin:0;accent-color:var(--go);-webkit-appearance:none;appearance:none;background:transparent;touch-action:none}
+.slide input::-webkit-slider-runnable-track{height:14px;border-radius:7px;background:#e4dfd0;border:3px solid var(--ink)}
+.slide input::-webkit-slider-thumb{-webkit-appearance:none;width:40px;height:40px;margin-top:-16px;border-radius:50%;background:var(--sun);border:3px solid var(--ink)}
+.slide input::-moz-range-track{height:14px;border-radius:7px;background:#e4dfd0;border:3px solid var(--ink)}
+.slide input::-moz-range-thumb{width:40px;height:40px;border-radius:50%;background:var(--sun);border:3px solid var(--ink)}
+.panel .row.end{justify-content:flex-end;margin-top:6px}
+button.done{min-width:120px;justify-content:center;background:var(--sun)}
+
 @media (max-width:640px){
   :root{--strip:98px}
   body{font-size:15px}
@@ -120,4 +140,5 @@ button.toy[aria-pressed="true"]{background:var(--sun)}
   .piece{width:74px;height:80px;font-size:12px}.piece svg{width:46px;height:46px}
   .hint{top:124px;font-size:18px}
   .paints-wrap{top:118px}.pot{width:34px;height:34px}
+  .gear{width:46px}.slide{grid-template-columns:110px 1fr}
 }

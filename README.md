@@ -31,6 +31,23 @@ Two promises, kept by different parts of the code:
 | A finish tub ends the run, and it needs about 2.2 of height under it | done / too low | Delete, or lift first |
 | Speed: a loop or a corkscrew only works if marbles arrive fast enough. One chute is not enough; two are, or a big drop | too slow | Add a chute or a big drop first |
 
+## Settings and music
+
+The gear button (top left, beside Saves) opens Settings; Done or a tap outside closes it. It holds the Sound switch (it used to be a button on the main screen), a sound-effects volume, the music choice and a music volume. Settings are kept on the device under their own key (`marblemoose.settings`), apart from the saved runs.
+
+Music plays all the time, quietly under the sound effects, once a first tap has woken the sound. Four original tunes, plus Off; choosing one starts it at once so it can be tried. A new player gets Meadow.
+
+| Tune | Feel | Key | Beats a minute | One time round |
+|---|---|---|---|---|
+| Meadow | calm and warm: flute, soft pad, bass, a bell at phrase ends | F major | 76 | about 51 s |
+| Bounce | cheerful: plucked tune, off-beat chords, hopping bass, light tick | G major | 112 | about 34 s |
+| Starlight | spacey: bell arpeggios, pad, a few long flute notes | D major | 72 | about 53 s |
+| Parade | a toy march: pipe tune, oom-pah, glockenspiel, snare-like tick | C major | 104 | about 37 s |
+
+While a marble rides a Ferris wheel, its waltz takes over (the chosen tune fades out); afterward the tune fades back in where it left off. The hamster wheel has no music.
+
+Tunes live in `src/music.ts` as note strings with their key, chords and any notes outside the key; `test/music.test.ts` checks every tune by rule (lengths, ranges, key, chords, silences, the loop's last chord, 30 to 60 seconds).
+
 ## Paint
 
 Pick a paint pot on the left, then add a piece or tap any piece already built. The rainbow pot puts a piece back on the automatic color cycle. Colors are saved with the run.
@@ -110,7 +127,9 @@ Marbles ride a coaster train (design and progress notes in [docs/COASTER.md](doc
 | `src/rails3d.ts` | Drawing railways (ballast, ties, rails, piers, stations) and trains. |
 | `src/core/coaster.ts` | The ridden coaster: sizes and speeds, the station layouts, and the worked-out track (heartline, frames, speed forecast, the car's "up", timetable). The machine that runs the train, the gate, the harnesses and the loading is `Coaster` in `src/core/machines.ts`. |
 | `src/coaster3d.ts` | Drawing the coaster (rails, ties, posts), its cars and their harnesses. |
-| `src/audio.ts` | Sound, synthesized with Web Audio. No sound files. The Ferris wheel's tune is an original waltz, written as note strings in the format the white-elephant game uses (`pitch/length`, lengths in sixteenths, `r` rests, `+` chords). |
+| `src/audio.ts` | Sound, synthesized with Web Audio. No sound files. The music voices (organ pipe, chord, bass, flute, pad, bell, pluck, tick), the tune players and their cross-fades. |
+| `src/music.ts` | The tunes: the Ferris wheel's waltz and the four ambient tunes, written as note strings in the format the white-elephant game uses (`pitch/length`, lengths in sixteenths, `r` rests, `+` chords), with key and chords for the tests. |
+| `src/settings.ts`, `src/settingsPanel.ts` | Settings storage, and the settings sheet (built from sections, so new settings are one more section). |
 | `src/main.ts` | Controls, piece strip, frame loop. |
 | `src/save.ts` | Local saves. Versioned format (`v: 2`), a run is a list of piece ids. |
 | `public/prototype/` | The first single-file prototype with freehand track drawing, served at `/prototype/`. |
@@ -129,7 +148,7 @@ Marbles ride a coaster train (design and progress notes in [docs/COASTER.md](doc
 ## Known limits
 
 - Only the last piece can be removed (Delete). No swapping or inserting in the middle yet.
-- Sound and music were written without being heard; the mix and the tune need a listen on a real device.
+- Sound and music were written without being heard; the mix and the tunes need a listen on a real device.
 - Feeders take one marble at a time (about one every 1.5 seconds on Earth; the Ferris wheel one per bucket, about every 2), so a burst of marbles queues behind them. A long queue backs up along the track, and marbles arriving fast into the back of it can be knocked off open track. A queue that backs up into a loop falls out of the loop.
 - The Ferris wheel and the feeders are motor-driven, and their motors run faster on heavier worlds, so each run plays out the same way on every world, only faster or slower.
 - Saves live in `localStorage` on the device only.

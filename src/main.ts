@@ -10,6 +10,9 @@ import { View } from './view';
 import { blocked, pickVantage, eyeAt } from './core/vantage';
 import { loadCurrent, saveCurrent, listSlots, addSlot, removeSlot } from './save';
 import { Sound } from './audio';
+import { SONGS } from './music';
+import { loadSettings, saveSettings } from './settings';
+import { SettingsPanel } from './settingsPanel';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const MAX_MARBLES = 60;
@@ -35,8 +38,9 @@ async function boot() {
   await RAPIER.init();
   const canvas = $<HTMLCanvasElement>('scene');
   const view = new View(canvas), sim = new Sim(RAPIER), sound = new Sound();
-  if (import.meta.env.DEV) (window as unknown as { marblemoose: unknown }).marblemoose = { view, sim };      // for poking at it while developing; not in the built site
-  try { sound.muted = localStorage.getItem('marblemoose.sound') === 'off'; } catch { /* storage is optional */ }
+  if (import.meta.env.DEV) (window as unknown as { marblemoose: unknown }).marblemoose = { view, sim, sound };      // for poking at it while developing; not in the built site
+  const settings = loadSettings();
+  sound.muted = !settings.sound; sound.setVolumes(settings.musicVol, settings.sfxVol); sound.setSong(settings.music);
   // Browsers only allow sound after a touch, so touches switch it on (see Sound.unlock for why so many kinds).
   for (const kind of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) window.addEventListener(kind, () => sound.unlock(), { capture: true, passive: true });
   const saved = loadCurrent();
@@ -145,13 +149,16 @@ async function boot() {
   document.querySelectorAll<HTMLElement>('.world').forEach(b => b.addEventListener('click', () => { setWorld(b.dataset.world as WorldName); persist(); }));
   function setFollow(on: boolean) { follow = on; $('follow').setAttribute('aria-pressed', String(on)); }
   $('follow').addEventListener('click', () => setFollow(!follow));
-  const soundBtn = $('sound');
-  soundBtn.setAttribute('aria-pressed', String(!sound.muted));
-  soundBtn.addEventListener('click', () => {
-    sound.setMuted(!sound.muted);
-    soundBtn.setAttribute('aria-pressed', String(!sound.muted));
-    try { localStorage.setItem('marblemoose.sound', sound.muted ? 'off' : 'on'); } catch { /* storage is optional */ }
-  });
+
+  /* Settings: things not needed mid-build or mid-race. Add a section for each new kind of setting. */
+  const panel = new SettingsPanel(), keep = () => saveSettings(settings);
+  const sounds = panel.section('sound', 'Sound');
+  panel.toggle(sounds, 'sound', 'Sound', settings.sound, on => { settings.sound = on; sound.setMuted(!on); keep(); });
+  panel.slider(sounds, 'sfx-vol', 'Sound effects', settings.sfxVol, v => { settings.sfxVol = v; sound.setVolumes(settings.musicVol, v); keep(); });
+  const tunes = panel.section('music', 'Music');
+  // Choosing a tune starts it at once (the tap has already woken the sound), so it can be tried out.
+  panel.choices(tunes, 'Music', [...SONGS.map(t => ({ id: t.id, label: t.name })), { id: 'off', label: 'Off' }], settings.music, id => { settings.music = id; sound.setSong(id); keep(); });
+  panel.slider(tunes, 'music-vol', 'Music volume', settings.musicVol, v => { settings.musicVol = v; sound.setVolumes(v, settings.sfxVol); keep(); });
   // Pause stops time: the physics, the marbles waiting to drop, and the sounds of rolling. Reset takes every marble off, ready for GO.
   let paused = false;
   function setPaused(on: boolean) { paused = on; $('pause').setAttribute('aria-pressed', String(on)); $('pause').textContent = on ? 'Resume' : 'Pause'; }
