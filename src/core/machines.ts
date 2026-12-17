@@ -7,12 +7,12 @@ import { BUCKET, FEED } from './pieces';
 import { MR, G0, R as TROUGH_R, WALL } from './constants';
 import { Loop, HOPPER, RAIL } from './rails';
 import { COASTER, CHUTE, CoasterTrack, PITCH, coasterTrack } from './coaster';
-import { SUSAN, FROG, VOLCANO, DOMINO, Hold } from './pieces';
+import { SUSAN, FROG, VOLCANO, DOMINO, TREB, Hold } from './pieces';
 import { Hole } from './hole';
 
 /** Something a mechanism did that the game may want to make a noise or a picture for. */
 /** `chuff` and `whistle` come from train `which`; a chuff's `strength` is how fast it is going (0..1). */
-export interface MachineEvent { type: 'plop' | 'flush' | 'drum' | 'boing' | 'feed' | 'load' | 'chuff' | 'whistle' | 'coin' | 'crank' | 'beep' | 'start' | 'croak' | 'spit' | 'bumper' | 'rumble' | 'erupt' | 'domino' | 'release' | 'warp'; piece: number; which?: number; strength?: number }
+export interface MachineEvent { type: 'plop' | 'flush' | 'drum' | 'boing' | 'feed' | 'load' | 'chuff' | 'whistle' | 'coin' | 'crank' | 'beep' | 'start' | 'croak' | 'spit' | 'bumper' | 'rumble' | 'erupt' | 'domino' | 'release' | 'warp' | 'fling' | 'wind'; piece: number; which?: number; strength?: number }
 
 /**
  * A mechanism only ever moves its own parts: a plug, a trapdoor, a drum, a bucket. Marbles are never
@@ -29,7 +29,7 @@ export interface Machine {
 }
 
 type BowlSpec = Extract<PlacedMachine, { kind: 'toilet' }>;
-type FeedSpec = Extract<PlacedMachine, { kind: 'drums' | 'wheel' | 'gumball' | 'susan' }>;
+type FeedSpec = Extract<PlacedMachine, { kind: 'drums' | 'wheel' | 'gumball' | 'susan' | 'trebuchet' }>;
 
 /**
  * The solid parts of the feeder's drum, as seen from its own middle: a full cylinder for the
@@ -496,6 +496,127 @@ export class Volcano implements Machine {
         if (this.clock > Volcano.REST) { this.shake = 0; this.phase = 'idle'; this.clock = 0; }
         break;
     }
+  }
+}
+
+/**
+ * The trebuchet. A feeder hands it one marble at a time, dropping it into the cup at the end of the arm. Once the marble
+ * has settled, the arm (a kinematic body on an axle along the track) swings out and up on a fixed profile, constant
+ * angular acceleration from rest, and stops dead at TREB.stop: the cup's floor is then parallel to the way the marble is
+ * going and the back wall falls away behind it, so it flies on, thrown at the same speed and angle every time, into the
+ * funnel. The arm winds back down for the next one. Times are Earth seconds, scaled with the square root of gravity, so
+ * the throw's speed scales with it too and the flight is the same on every world.
+ */
+export class Trebuchet implements Machine {
+  readonly kind = 'trebuchet';
+  readonly piece: number;
+  static readonly HOLD = 0.2;        // seconds it stays up after the throw
+  static readonly WIND = 1.1;        // seconds to wind back down
+  static readonly SETTLE = 0.15;     // seconds a marble must lie still in the cup before the throw
+  static readonly LOST = 2.5;        // seconds after a drop with no marble in the cup before it gives up on it
+  /** The swing's time, from the throw's speed: v = arm * omega at the end, with constant angular acceleration. */
+  static swing(): number { return (2 * (TREB.rest - TREB.stop) * TREB.arm) / Math.sqrt(TREB.q * G0); }
+  feed: Feeder;
+  /** 'ready' (cocked, waiting for a marble), 'load' (one dropped, settling), 'throw', 'hold' (up, after the throw), 'wind' (going back down). */
+  phase: 'ready' | 'load' | 'throw' | 'hold' | 'wind' = 'ready';
+  /** The arm's angle (see TREB), and seconds since the phase began, in Earth time. */
+  angle = TREB.rest; clock = 0;
+  /** Throws made, and marbles that were in the cup when it stopped (for tests). */
+  throws = 0;
+  private still = 0;
+  private settled = 0;
+  private arm: RAPIER_NS.RigidBody;
+
+  constructor(readonly spec: Extract<PlacedMachine, { kind: 'trebuchet' }>, sim: Sim) {
+    this.piece = spec.piece; this.feed = new Feeder(spec, sim);
+    const R = sim.RAPIER, T = TREB, b = T.arm + MR;          // the cup's floor, as far out from the axle as a marble's outside
+    // The cup, in the arm's own frame: x along the axle, y out along the arm, z the way the cup goes when it swings.
+    // A floor across the end of the arm, a back wall on the trailing side, and low cheeks either side.
+    this.arm = sim.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased());
+    const part = (hx: number, hy: number, hz: number, x: number, y: number, z: number) =>
+      sim.world.createCollider(R.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setFriction(grip(0.6)).setRestitution(0.05), this.arm);
+    part(0.36, 0.08, 0.34, 0, b + 0.08, 0.24);              // floor, from behind the back wall to 0.58 ahead of it
+    part(0.36, 0.33, 0.06, 0, b - 0.25, -0.06);              // back wall
+    for (const side of [-1, 1]) part(0.04, 0.27, 0.2, side * 0.32, b - 0.27, 0.08);
+    // The funnel's cone, as solid blocks under its surface: marbles land on it hard.
+    const F = T.funnel, c = spec.funnel, n = 24, deep = 0.35;
+    for (let k = 0; k < n; k++) {
+      const pts: number[] = [];
+      for (const a of [(k / n) * Math.PI * 2, ((k + 1) / n) * Math.PI * 2]) for (const [r, y] of [[F.throat, c.y - F.deep], [F.r + 0.05, c.y]])
+        pts.push(c.x + Math.cos(a) * r, y, c.z + Math.sin(a) * r, c.x + Math.cos(a) * r, y - deep, c.z + Math.sin(a) * r);
+      const hull = R.ColliderDesc.convexHull(Float32Array.from(pts));
+      if (hull) sim.addFixed(hull.setFriction(grip(0.6)).setRestitution(0.15));
+    }
+    this.place(true);
+  }
+
+  adopt(old: Machine) {
+    if (!(old instanceof Trebuchet)) return;
+    this.feed.adopt(old.feed);
+    Object.assign(this, { phase: old.phase === 'load' ? 'ready' : old.phase, angle: old.angle, clock: old.clock, throws: old.throws });
+    this.place(true);
+  }
+  dispose(sim: Sim) { this.feed.dispose(sim); sim.world.removeRigidBody(this.arm); }
+
+  /** The arm's turn in the world: about the axle (the piece's heading), local y pointing out along the arm. */
+  rotation(angle = this.angle): Q {
+    const b = (Math.PI / 2 - angle) / 2, y = -this.spec.yaw / 2;
+    return qmul({ w: Math.cos(y), x: 0, y: Math.sin(y), z: 0 }, { w: Math.cos(b), x: Math.sin(b), y: 0, z: 0 });
+  }
+  private place(jump: boolean) {
+    const q = this.rotation();
+    if (jump) { this.arm.setTranslation(this.spec.pivot, true); this.arm.setRotation(q, true); }
+    else { this.arm.setNextKinematicTranslation(this.spec.pivot); this.arm.setNextKinematicRotation(q); }
+  }
+
+  /** Marbles in the cup. */
+  inCup(sim: Sim): Marble[] {
+    const q = this.rotation(), back: Q = { w: q.w, x: -q.x, y: -q.y, z: -q.z }, p = this.spec.pivot, b = TREB.arm + MR;
+    return sim.marbles.filter(m => {
+      const t = m.body.translation(), l = qrot(back, { x: t.x - p.x, y: t.y - p.y, z: t.z - p.z });
+      return Math.abs(l.x) < 0.4 && l.y > b - 0.6 && l.y < b + 0.05 && l.z > -0.05 && l.z < 0.62;
+    });
+  }
+
+  step(sim: Sim, dt: number) {
+    const s = this.spec, T = TREB, rate = Math.sqrt(sim.g / G0), slow = 1 / rate;
+    for (const m of sim.marbles) if (m.at >= 0 && m.at < s.out && sim.pieceOf(m.at) === s.piece) m.held = true;    // queueing is not being stuck
+    const ready = this.feed.update(sim, dt), cup = this.inCup(sim);
+    for (const m of cup) m.held = true;
+    this.clock += dt * rate;
+    switch (this.phase) {
+      case 'ready':
+        this.settled = ready ? this.settled + dt : 0;
+        if (cup.length) { this.phase = 'load'; this.clock = 0; this.still = 0; }
+        else if (ready && this.settled > 0.08 * slow) { this.feed.drop(ready); this.settled = 0; this.phase = 'load'; this.clock = 0; this.still = 0; }
+        break;
+      case 'load': {
+        const calm = cup.length > 0 && cup.every(m => { const v = m.body.linvel(); return v.x * v.x + v.y * v.y + v.z * v.z < 0.09 * rate * rate; });
+        this.still = calm ? this.still + dt * rate : 0;
+        if (this.still > Trebuchet.SETTLE) { this.phase = 'throw'; this.clock = 0; this.throws++; sim.emit({ type: 'fling', piece: this.piece }); }
+        else if (!cup.length && this.clock > Trebuchet.LOST) this.phase = 'ready';
+        break;
+      }
+      case 'throw': {
+        const u = Math.min(1, this.clock / Trebuchet.swing());
+        this.angle = T.rest - (T.rest - T.stop) * u * u;
+        // A marble pressed against a fast kinematic wall with continuous collision detection on is held back by up to a
+        // step's travel, into the wall (the coaster's lesson); riding, it is off.
+        for (const m of cup) m.riding = true;
+        if (u >= 1) { this.angle = T.stop; this.phase = 'hold'; this.clock = 0; }
+        break;
+      }
+      case 'hold':
+        if (this.clock > Trebuchet.HOLD) { this.phase = 'wind'; this.clock = 0; sim.emit({ type: 'wind', piece: this.piece }); }
+        break;
+      case 'wind': {
+        const u = Math.min(1, this.clock / Trebuchet.WIND), e = u * u * (3 - 2 * u);
+        this.angle = T.stop + (T.rest - T.stop) * e;
+        if (u >= 1) { this.angle = T.rest; this.phase = 'ready'; this.clock = 0; }
+        break;
+      }
+    }
+    this.place(false);
   }
 }
 
@@ -1935,6 +2056,7 @@ export function buildMachine(spec: PlacedMachine, sim: Sim): Machine {
     case 'bumpers': return new Bumpers(spec);
     case 'volcano': return new Volcano(spec, sim);
     case 'hole': return new Hole(spec, sim);
+    case 'trebuchet': return new Trebuchet(spec, sim);
     case 'susan': return new Susan(spec, sim);
     case 'gate': return new Gate(spec, sim);
     case 'wheel': return new Wheel(spec, sim);

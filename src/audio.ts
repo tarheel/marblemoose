@@ -493,6 +493,24 @@ export class Sound {
     this.tone('sine', 420, 160, 0.35, 0.12);
   }
 
+  /** A trebuchet letting go: the arm's wooden creak, a swoosh that rises as it swings, and the thump as it hits its stop `swing` seconds later. */
+  fling(swing = 1) {
+    const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
+    this.tone('sawtooth', 120, 70, 0.1, 0.3);
+    const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = this.noise; src.loop = true; f.type = 'bandpass'; f.Q.value = 1.2;
+    f.frequency.setValueAtTime(250, t); f.frequency.exponentialRampToValueAtTime(1800, t + swing);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.3, t + swing); g.gain.exponentialRampToValueAtTime(0.001, t + swing + 0.25);
+    src.connect(f).connect(g).connect(this.master); src.start(t); src.stop(t + swing + 0.3);
+    this.tone('sine', 150, 55, 0.7, 0.2, swing); this.tone('triangle', 420, 300, 0.15, 0.08, swing);
+  }
+
+  /** The trebuchet winding back down: a run of ratchet clicks for `secs`. */
+  winch(secs = 1.1) {
+    const n = Math.max(4, Math.round(secs * 9));
+    for (let k = 0; k < n; k++) { this.tone('square', 1300, 950, 0.05, 0.02, (k * secs) / n); this.tone('triangle', 520, 420, 0.06, 0.03, (k * secs) / n); }
+  }
+
   /** A coin going into a slot: a bright clink, then a rattle down inside. */
   coin() {
     this.tone('sine', 3800, 3600, 0.18, 0.25); this.tone('sine', 5200, 5000, 0.1, 0.18);
