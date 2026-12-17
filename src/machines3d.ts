@@ -697,30 +697,67 @@ function dominoesView(d: Dominoes): MachineView {
 }
 
 /** The bullfrog: a fat green body on a lily pad, bulging eyes on top, the jaw the marbles ride in, and legs that kick on each hop. */
+/** A smooth lumpy blob for living things: a unit sphere with a little noise pushed along its normals and vertex colors that fade from `top` to `under`, blotched with `spot`. Scale it to size. */
+function organic(top: number, under: number, spot: number, seed = 0, lump = 0.045): THREE.Mesh {
+  const g = new THREE.SphereGeometry(1, 40, 28), pos = g.attributes.position, colors: number[] = [], v = new THREE.Vector3(), c0 = new THREE.Color(top), c1 = new THREE.Color(under), c2 = new THREE.Color(spot), c = new THREE.Color();
+  const n = (x: number, y: number, z: number) => Math.sin(x * 7.1 + y * 3.3 + seed) * Math.cos(z * 6.3 - y * 2.1 + seed * 1.7) + 0.5 * Math.sin(x * 13 + z * 11 + seed) * Math.cos(y * 12 - seed);
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const bump = n(v.x, v.y, v.z) * lump; pos.setXYZ(i, v.x * (1 + bump), v.y * (1 + bump), v.z * (1 + bump));
+    const blotch = Math.max(0, Math.sin(v.x * 5.3 + seed) * Math.sin(v.z * 6.1 - seed) * Math.cos(v.y * 4.2) - 0.1) * 3, side = THREE.MathUtils.smoothstep(v.y, -0.55, 0.0);
+    c.copy(c1).lerp(c0, side).lerp(c2, Math.min(1, blotch) * side * 0.85); colors.push(c.r, c.g, c.b);
+  }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3)); g.computeVertexNormals();
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38 })); m.castShadow = true; return m;
+}
+
+/** The bullfrog: a glossy mottled green body, a wide flat head with golden bulging eyes, a pale throat that pulses, folded hind legs with webbed feet, the jaw the marbles ride in, and legs that kick on each hop. */
 function frogView(f: Frog): MachineView {
   const s = f.spec, F = FROG, group = new THREE.Group(), frog = new THREE.Group();
-  const skin = mat(0x4f9d2d, { roughness: 0.6 }), belly = mat(0xd9e58a, { roughness: 0.7 }), mouth = mat(0xd9576b, { roughness: 0.6 }), dark = mat(0x2f6b1b, { roughness: 0.6 });
-  const ball = (r: number, m: THREE.Material, sx: number, sy: number, sz: number, x: number, y: number, z: number, parent: THREE.Object3D = frog) => {
-    const b = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), m); b.scale.set(sx, sy, sz); b.position.set(x, y, z); b.castShadow = true; parent.add(b); return b;
-  };
+  const skin = mat(0x4f9d2d, { roughness: 0.4 }), mouth = mat(0xd9576b, { roughness: 0.6 });
+  const gold = mat(0xe8b923, { roughness: 0.2 }), black = mat(0x0b0b0b, { roughness: 0.2 }), tan = mat(0xa9a35a, { roughness: 0.5 }), web = new THREE.MeshStandardMaterial({ color: 0x6fae45, roughness: 0.5, side: THREE.DoubleSide });
+  const TOP = 0x5f9a2b, UNDER = 0xe3e9a8, SPOT = 0x41762a;
   group.add(frog);
   // The lily pad it sits on, which stays put.
   const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.05, 28, 1, false, 0.4, Math.PI * 2 - 0.8), mat(0x3e8e3e, { roughness: 0.8 }));
   pad.position.set(s.c.x, s.c.y - 0.12, s.c.z); group.add(pad);
-  // Body and head (the mouth faces -x in the frog's own frame, its hinge F.behind toward -x).
-  ball(0.75, skin, 1.0, 0.7, 0.9, 0.35, 0.55, 0);
-  ball(0.72, belly, 0.85, 0.55, 0.8, 0.25, 0.38, 0);
-  ball(0.7, skin, 1.05, 0.38, 0.9, -0.85, 1.12, 0);                   // the head, high over the mouth
+  const place = (o: THREE.Object3D, sx: number, sy: number, sz: number, x: number, y: number, z: number, parent: THREE.Object3D = frog) => { o.scale.set(sx, sy, sz); o.position.set(x, y, z); parent.add(o); return o; };
+  // A limb part between two points.
+  const seg = (a: THREE.Vector3, b: THREE.Vector3, r: number, m: THREE.Material, parent: THREE.Object3D) => {
+    const len = a.distanceTo(b), o = new THREE.Mesh(new THREE.CapsuleGeometry(r, Math.max(0.001, len - 2 * r), 6, 12), m);
+    o.position.copy(a).add(b).multiplyScalar(0.5); o.quaternion.setFromUnitVectors(UP, b.clone().sub(a).normalize()); o.castShadow = true; parent.add(o); return o;
+  };
+  const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  // Body and head (the mouth faces -x in the frog's own frame, its hinge F.behind toward -x). Body plump, head wide and flat.
+  place(organic(TOP, UNDER, SPOT, 1), 0.85, 0.62, 0.8, 0.4, 0.62, 0);
+  place(organic(TOP, UNDER, SPOT, 2, 0.03), 0.88, 0.3, 0.78, -0.88, 1.1, 0);
+  const sac = place(organic(0xc9d484, 0xe9eeb0, 0xc9d484, 3, 0.02), 0.6, 0.3, 0.55, -0.78, 0.9, 0);               // the throat, which pulses
+  // Eyes: a bulging socket, a golden eye with a black bar of a pupil, and a lid over the top; the eardrum behind.
   for (const side of [-1, 1]) {
-    ball(0.22, mat(0xffffff, { roughness: 0.3 }), 1, 1, 1, -0.5, 1.45, side * 0.4);
-    ball(0.11, mat(0x111111, { roughness: 0.2 }), 0.6, 1, 1, -0.68, 1.47, side * 0.4);
-    ball(0.1, dark, 2.2, 0.6, 0.9, -1.1, 1.0, side * 0.62);             // the upper lip's corners
+    place(new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), skin), 0.22, 0.16, 0.22, -0.55, 1.3, side * 0.5);          // the socket
+    place(new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), gold), 0.2, 0.19, 0.2, -0.62, 1.48, side * 0.55);           // the eye, bulging out of it
+    const pupil = place(new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), black), 0.12, 0.035, 0.04, -0.62, 1.66, side * 0.59); pupil.rotation.y = side * 0.5;   // a horizontal bar, on the eye's top
+    const brow = new THREE.Mesh(new THREE.TorusGeometry(1, 0.12, 8, 24, Math.PI), skin); place(brow, 0.2, 0.2, 0.2, -0.62, 1.5, side * 0.55); brow.rotation.set(Math.PI / 2, 0, 0); brow.position.y = 1.5;   // a ridge behind the eye
+    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.03, 20), tan); place(drum, 1, 1, 1, -0.08, 1.05, side * 0.74); drum.rotation.x = Math.PI / 2 - side * 0.0;
+    place(new THREE.Mesh(new THREE.SphereGeometry(1, 8, 6), black), 0.025, 0.025, 0.025, -1.58, 1.2, side * 0.14);   // nostrils
   }
-  const legs: THREE.Mesh[] = [];
+  // Hind legs: a thigh up and out, a shin folded back along the body, and a long webbed foot with four toes. A pivot at the hip, so a kick stretches them.
+  const legs: THREE.Group[] = [];
   for (const side of [-1, 1]) {
-    legs.push(ball(0.3, skin, 1.5, 0.75, 0.7, 0.75, 0.22, side * 0.75));          // back legs, folded
-    ball(0.15, skin, 2.0, 0.5, 0.9, 1.05, 0.02, side * 0.85);                       // big back feet
-    ball(0.12, skin, 0.7, 1.9, 0.7, -0.25, 0.12, side * 0.6);                       // front legs
+    const leg = new THREE.Group(); leg.position.set(0.8, 0.65, side * 0.62); frog.add(leg);
+    const hip = V(0, 0, 0), knee = V(-0.55, -0.1, side * 0.4), ankle = V(0.25, -0.5, side * 0.3), toe = V(-0.25, -0.55, side * 0.5);
+    seg(hip, knee, 0.22, skin, leg); seg(knee, ankle, 0.14, skin, leg); seg(ankle, toe, 0.1, skin, leg);
+    place(new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), skin), 0.26, 0.2, 0.2, -0.25, -0.05, side * 0.2, leg);       // the muscle of the thigh
+    for (let k = 0; k < 4; k++) { const tip = V(-0.62, -0.58, side * (0.28 + k * 0.18)); seg(toe, tip, 0.04, skin, leg); }
+    const webM = new THREE.Mesh(new THREE.CircleGeometry(0.4, 8, 0, Math.PI), web); webM.position.copy(toe).add(V(-0.12, 0.0, side * 0.12)); webM.rotation.x = -Math.PI / 2; webM.scale.set(0.75, 1, 1); leg.add(webM);
+    legs.push(leg);
+  }
+  // Front legs, planted, with a hand of four fingers.
+  for (const side of [-1, 1]) {
+    const arm = new THREE.Group(); arm.position.set(-0.05, 0.7, side * 0.55); frog.add(arm);
+    const elbow = V(0.35, -0.3, side * 0.25), wrist = V(-0.2, -0.55, side * 0.15);
+    seg(V(0, 0, 0), elbow, 0.12, skin, arm); seg(elbow, wrist, 0.09, skin, arm);
+    for (let k = 0; k < 4; k++) seg(wrist, V(-0.5, -0.6, side * (0.0 + (k - 1.5) * 0.12 + side * 0.1)), 0.035, skin, arm);
   }
   // The jaw, hinged at the throat; it is what the marbles sit in.
   const jaw = new THREE.Group(); jaw.position.set(-F.behind, 0, 0); frog.add(jaw);
@@ -742,11 +779,13 @@ function frogView(f: Frog): MachineView {
   rail(2 * F.wide + 0.1, -F.long - 0.04, F.lip - 0.04, 0, false);
   return {
     group,
-    update() {
+    update(clock) {
       frog.position.set(s.c.x, s.c.y + f.lift, s.c.z); frog.rotation.y = -s.yaw + f.turn;
       jaw.rotation.z = f.jaw;
       const kick = f.hopping >= 0 ? Math.sin(Math.PI * Math.min(1, f.hopping * 1.6)) : 0;
-      for (const l of legs) { l.scale.set(1.5 + 0.9 * kick, 0.75 - 0.25 * kick, 0.7); l.position.y = 0.22 - 0.25 * kick; }
+      for (const l of legs) { l.scale.set(1 + 0.35 * kick, 1 + 0.2 * kick, 1); l.rotation.z = -0.35 * kick; }
+      const breath = 1 + 0.12 * Math.sin(clock * 3.2) + 0.25 * kick;                    // the throat pulses, harder when it hops
+      sac.scale.set(0.6 * breath, 0.3 * breath, 0.55 * breath);
     },
   };
 }
