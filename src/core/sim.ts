@@ -142,6 +142,7 @@ export class Sim {
     const mesh = colliderMesh(swept);
     if (mesh.indices.length) this.world.createCollider(RAPIER.ColliderDesc.trimesh(mesh.vertices, mesh.indices, flags).setFriction(grip(0.6)).setRestitution(0.15), this.track);
     for (const e of extras) {
+      if (e.decor) continue;                         // looks only
       const d = RAPIER.ColliderDesc.trimesh(Float32Array.from(e.verts), Uint32Array.from(e.idx), flags);
       // A drum head: springy, and slippery so a bounce does not turn sideways speed into spin.
       if (e.bounce) d.setRestitution(BOUNCE).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max).setFriction(0).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);

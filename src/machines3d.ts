@@ -563,9 +563,20 @@ function frogView(f: Frog): MachineView {
   const jaw = new THREE.Group(); jaw.position.set(-F.behind, 0, 0); frog.add(jaw);
   const box = (hx: number, hy: number, hz: number, x: number, y: number, z: number, m: THREE.Material) => { const b = new THREE.Mesh(new THREE.BoxGeometry(2 * hx, 2 * hy, 2 * hz), m); b.position.set(x, y, z); b.castShadow = true; jaw.add(b); };
   box(F.long / 2, 0.04, F.wide + 0.04, -F.long / 2, -0.04, 0, mouth);
-  box(F.long / 2 + 0.04, 0.06, F.wide + 0.1, -F.long / 2, -0.14, 0, skin);
-  for (const side of [-1, 1]) box(F.long / 2, F.sides / 2, 0.05, -F.long / 2, F.sides / 2, side * (F.wide + 0.05), skin);
-  box(0.06, F.lip / 2, F.wide + 0.1, -F.long - 0.04, F.lip / 2, 0, skin);
+  // Rounded outside (looks only; the jaw's solid is a plain box): a half-egg under the floor, rolled rails along the sides' tops and the lip's.
+  const shell = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), skin);
+  shell.scale.set(F.long / 2 + 0.1, 0.32, F.wide + 0.12); shell.position.set(-F.long / 2, -0.08, 0); shell.castShadow = true; jaw.add(shell);
+  const rail = (len: number, x: number, y: number, z: number, alongX: boolean) => {
+    const r = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, len, 6, 12), skin); r.position.set(x, y, z); if (alongX) r.rotation.z = Math.PI / 2; else r.rotation.x = Math.PI / 2; r.castShadow = true; jaw.add(r);
+  };
+  for (const side of [-1, 1]) {
+    box(F.long / 2, F.sides / 2 - 0.04, 0.05, -F.long / 2, F.sides / 2 - 0.04, side * (F.wide + 0.05), skin);
+    rail(F.long, -F.long / 2, F.sides - 0.04, side * (F.wide + 0.05), true);
+    const cheek = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12), skin);      // domed outside, so the wall is not a flat slab
+    cheek.scale.set(F.long / 2 + 0.05, F.sides / 2, 0.16); cheek.position.set(-F.long / 2, F.sides / 2 - 0.05, side * (F.wide + 0.1)); cheek.castShadow = true; jaw.add(cheek);
+  }
+  box(0.06, F.lip / 2 - 0.04, F.wide + 0.1, -F.long - 0.04, F.lip / 2 - 0.04, 0, skin);
+  rail(2 * F.wide + 0.1, -F.long - 0.04, F.lip - 0.04, 0, false);
   return {
     group,
     update() {

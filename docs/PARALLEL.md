@@ -19,7 +19,7 @@ Updated 2026-12-16, late afternoon. The main session's machine has two cores and
 | Claw crane and rocket | `stream/pieces-crane-rocket` | project thread "Add claw crane and rocket pieces", done (merged 2026-12-17) | docs/HANDOFF.md pieces section (add a dated note per piece) | docs/HANDOFF.md pieces section (add a dated note per piece) |
 | Train hills | `stream/train-hills` | project thread "Build train hills", in progress | docs/HANDOFF.md section 6 |
 | Terrain | `stream/terrain` | project thread "Design terrain for approval": design approved 2026-12-16; steps 1 (ground read through terrain.ts) and 2 (Rolling hills, no water) on main 2026-12-17; next: step 3, water | a new docs/handoffs/TERRAIN.md |
-| Small leftovers: Ferris wheel throughput, wishing well roof and bucket, a rounder bullfrog | `stream/leftovers` | project thread "Finish the small leftovers" | docs/HANDOFF.md |
+| Small leftovers: Ferris wheel throughput, wishing well roof and bucket, a rounder bullfrog | `stream/leftovers` | project thread "Finish the small leftovers" | docs/handoffs/LEFTOVERS.md |
 
 To take an open stream, change its "Who" cell in a commit to `main` before starting, so two sessions do not pick the same one. The agreed mechanisms for the new pieces, and the owner's decisions on terrain, are in docs/HANDOFF.md under "Decisions and queue, 2026-12-16". The brief the main session gives its piece-building agents (requirements, wide checks, what "done" means) is at the end of this file: use it.
 
@@ -51,6 +51,7 @@ One line per stream, newest first. Update it in the same commit as each merge to
 - 2026-12-17 terrain: step 1 merged. `src/core/terrain.ts` (`makeTerrain`, `FLAT`, `terrain.height(x, z)`, `terrain.water`, `terrain.outer`); `Run` (fourth constructor argument), `Sim` (`new Sim(R, terrain)` or `setTerrain`), supports and camera read the ground through it. Flat only, nothing visible changed. Next: Rolling hills.
 - 2026-12-17 black/white hole: merged. Piece "Black hole" (id `hole`): a dark funnel; marbles come out one at a time from a white hole further on. Wide check clean (700 races, 100 streams). Notes in docs/HANDOFF.md, pieces section.
 - 2026-12-16 main: coaster finished (ride, looks, sounds, polish); settings and music; MIDI song import; branch testing on. Next: racing pieces, train hills, delete/swap, new pieces.
+- 2026-12-17 leftovers: wishing well roof, crank and bucket and a rounder bullfrog (looks only) on branch; Ferris wheel throughput not started. Notes: docs/handoffs/LEFTOVERS.md.
 - 2026-12-16 disasters: not started. Handoff written.
 - 2026-12-16 server: not started. Handoff written. Waiting on the owner for a Google Cloud project and a repo.
 
