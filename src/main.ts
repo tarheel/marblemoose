@@ -432,7 +432,7 @@ async function boot() {
       sim.home = 0; sim.finished = []; total = 0; results.length = 0; showResults();
       setFollow(true); view.zoomTo(Math.min(view.cam.radius, 13));
     }
-    for (const m of gate.race(sim, n)) looks.set(m, { mesh: view.addMarble(m.racer), shrink: 1, vx: 0, vy: 0, vz: 0 });
+    for (const m of gate.race(sim, n, Gate.randomSpots(gate.spec.spots.length))) looks.set(m, { mesh: view.addMarble(m.racer), shrink: 1, vx: 0, vy: 0, vz: 0 });
     total += n;
   });
 

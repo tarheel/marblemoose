@@ -1422,9 +1422,22 @@ export class Gate implements Machine {
   /** Can a new race be lined up now? */
   ready(sim: Sim): boolean { return this.count < 0 && !this.open && this.inPen(sim).length === 0; }
 
-  /** Lines up n racers (at most one per spot) and starts the countdown. Returns them. */
-  race(sim: Sim, n: number): Marble[] {
-    const out = this.spec.spots.slice(0, n).map((at, k) => sim.spawnAt(at, k));
+  /**
+   * A random order for the spots (a shuffle of 0..n-1, n being how many spots the pen has). Without it racer k always stands
+   * at spot k, and on plain track the one in the middle of the front row won every time: the pen's exit order decided the race.
+   */
+  static randomSpots(spots: number, rand: () => number = Math.random): number[] {
+    const order = Array.from({ length: spots }, (_, k) => k);
+    for (let k = spots - 1; k > 0; k--) { const j = Math.floor(rand() * (k + 1)); [order[k], order[j]] = [order[j], order[k]]; }
+    return order;
+  }
+
+  /**
+   * Lines up n racers (at most one per spot) and starts the countdown. Returns them. `spotOrder`, if given, says which spot
+   * each racer stands at (racer k at spot `spotOrder[k]`; see `randomSpots`); the default is racer k at spot k, which tests rely on.
+   */
+  race(sim: Sim, n: number, spotOrder?: number[]): Marble[] {
+    const spots = this.spec.spots, out = spots.slice(0, n).map((_, k) => sim.spawnAt(spots[spotOrder?.[k] ?? k] ?? spots[k], k));
     this.count = 0;
     sim.emit({ type: 'beep', piece: this.piece, which: 0 });
     return out;
