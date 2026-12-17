@@ -4,7 +4,8 @@ import type { MeshData } from './core/pieces';
 import { plastic, chrome, clear, roundedBox, ball, post, merged, part, type Piece } from './looks';
 
 /**
- * The fixed solid parts of a few pieces (the race start's pen, the finish's tub, the toilet's bowl and tank), drawn as
+ * The fixed solid parts of a few pieces (the race start's pen, the finish's tub, the toilet's bowl and tank, boards,
+ * trays, the lazy Susan's fence, feeder floors and the trebuchet's funnel of pieces no other stream owns), drawn as
  * polished toys with the looks kit instead of the plain tinted sheets every other piece's fixed parts get (view.ts,
  * setRun). Drawing only: each mesh keeps the solid's own shape, or a shape inside it, in world coordinates (the
  * disasters copy a piece's meshes by their geometry). Anything added outside the solid goes where no marble passes.

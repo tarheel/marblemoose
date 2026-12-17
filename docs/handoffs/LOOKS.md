@@ -192,10 +192,39 @@ Tried and dropped: a saddle as an open arc of a torus (its cut ends read as horn
 
 Not checked or not done:
 
-- Changing the graphics level redraws the mechanisms but not the track, so the supports' and fixed parts' kit materials stay as they were made: the finish pole's chrome keeps reflecting the room after a change from Simple to Nice until the run is rebuilt. Small; not fixed.
+- Changing the graphics level redraws the mechanisms but not the track, so the supports' and fixed parts' kit materials stay as they were made: the finish pole's chrome keeps reflecting the room after a change from Simple to Nice until the run is rebuilt. Fixed in H.
 - The disasters' fallen posts are still the old thin white sticks (`disasters3d.ts` has its own post shape; not changed here).
-- The pile-up's pen gate (`penGateView`, which the dominoes share) is not redrawn: it is shared with the pile-up.
+- The pile-up's pen gate (`penGateView`, which the dominoes share) is not redrawn: it is shared with the pile-up. Done in H.
 - Nothing ran on an iPad. The cost rules were followed (no new see-through surfaces, less see-through area, no clearcoat outside `paint()`), but the cost on an iPad is not measured.
+
+### H. Toy redraws, second batch (2026-12-17)
+
+The same job and rules as G, for the next unclaimed pieces, in the order asked. Drawing only: nothing in `src/core` changed, every animation keeps its pivot and timing, see-through parts keep their render order, no see-through surface was added or grown, and three got smaller (the floors below). Numbers are per piece in a `start long <id> long` run, counted the same way as G (meshes drawn in the main pass, an instanced mesh once, its triangles times its instances), the mechanism's view and the piece's fixed parts together. Pictures in `/mnt/project-files/looks/`, `toy-<piece>-{before,after}-{wide,close,anim}-{simple,nice}.png` (anim at Nice only), and the sheet `toy-batch2-before-after.jpg`. Befores were taken from a checkout of main at the same time.
+
+| Piece | Draws before / after | Triangles before / after | What changed |
+|---|---|---|---|
+| Lazy Susan (`susanView`, fence, tray, feeder floor) | 52 / 40 | 19,628 / 25,036 | Turned wood table whose top is a shallow cone 0.01 under the pockets' leaning floors (the old flat top stood 0.03 above them at the edge, and its rim stood up where marbles roll off), a painted band round the edge below the floor, the eight dividers one shape in glossy paint with rounded edges (0.05 thick and no taller than their physics boxes), a turned hub, a porcelain bowl with a rolled rim, grapes and bananas one shape each (the fruit itself, by the leftovers thread, is otherwise unchanged), a turned pedestal on a painted foot. Fence still clear (marbles ride behind it), lighter, with a rail on top outside it where the fence is. |
+| Plinko (`pegsView`, board, wedges) | 12 / 6 | 602 / 2,012 | Pegs turned with a rounded top, no wider than the physics pegs, a color per row, one instanced shape (were nine). Board: see "boards and trays" below. Wedges glossy yellow plastic, flat faces. |
+| Pile-up and the pen gate (`penGateView`, `pileupView`, board) | 16 / 14 | 934 / 3,996 | The gate a white board with rounded edges banded in red (two shapes, were eight boxes), inside the old board's size; painted posts with chrome caps (two shapes); the pile-up's post, a rounded lamp housing with hoods. The dominoes share the gate and the board: dominoes now 27 draws and 16,568 triangles (were 29 and 14,232 after G). |
+| Twister (`tornadoView`) | 25 / 17 at rest, 40 / 21 blowing | 3,012 / 3,844 at rest, 3,192 / 5,628 blowing | Cloud one puffy shape (was eight); leaves glossy plastic and splinters wood, one instanced shape each, moved with exactly the old numbers; a rounded toy cow (patches, ears, horns, pink muzzle, tail) in four shapes (was twelve boxes). The funnel bands are unchanged. |
+| Rings round tube track (lifts' hoops; view.ts) | 1 / 1 for all rings | 448 / 392 a ring | A glossy plastic collar with rounded edges in the piece's color, from just outside the marbles' room (R + 0.06) to outside the tube wall. |
+| Gumball (tray, feeder floor) | 22 / 24 | 8,190 / 9,206 | Feeder floor opaque cream plastic; tray as below, rails on its long sides only. |
+| Trebuchet (funnel, feeder floor) | 38 / 40 | 15,681 / 18,497 | Funnel cone opaque glossy (a target bowl under the striped rim), its throat still clear; feeder floor opaque. |
+| Rocky road (board) | 4 / 6 | 10,364 / 11,196 | The narrowing's floor opaque, in a sand color that goes with the cobbles; clear walls with rails. |
+
+**Boards and trays** (`sheetLook` in fixed3d.ts): the triangles facing up or down more than sideways are the floor: opaque glossy plastic with a thickness, in the paint, or a soft tint of the track's color when the player chose none. The rest are the walls: clear and lighter (as the start pen's), smooth, carrying the floor and a round rail in the track's color along each top edge, outside the wall. A board's back wall gets no rail (the track comes in over it), nor do a tray's front walls (either side of the track going on). The walls stay the returned mesh, so the see-through ordering and taps work as before; a disaster's toppling copy shows only the walls (as with the tub). Pieces' extras are matched by id, index and vertex count, so a change to their shapes in core falls back to the old sheet rather than drawing wrong.
+
+**Graphics level and the track** (G's gap, fixed): `relook(material)` in looks.ts gives the kit's material of the same kind and color for the current level; `View.setQuality` passes every track mesh through it. Checked in the page: with an environment set (`setEnv`), going from Simple to Nice swaps the finish pole's chrome for one reflecting that environment; on main it kept reflecting the room.
+
+Test scenes (headless, SwiftShader, Nice, ratio 1; draws and triangles a frame, shadow pass included): Small 84 and 153k before, 83 and 154k after; Medium 963 and 419k before, 930 and 435k after; Large 323 and 977k before, 324 and 965k after. The run, save, camera and skin come back afterward as before.
+
+Judgment calls:
+
+- **Floors made opaque**: plinko's, the pile-up's, the dominoes' and the rocky road's boards, the Susan's and gumball's trays, the feeder floors of those three pieces, and the trebuchet's funnel cone. Marbles lie on these or roll inside them, seen from above; before they were 55% opaque tinted sheets. A marble on track passing under one of them is now hidden from above (before it was dimmed). The funnel's outside now hides marbles inside it from a low side view, as the toilet bowl does. Walls stayed clear everywhere.
+- **The twister's cloud stays a little see-through**: the spiral's top, where marbles leave it, runs into it.
+- **Fruit**: the leftovers thread drew it recently; only grapes and bananas were merged (same shapes), and the bowl redrawn.
+
+Not done or not checked: the dropped pen gate now hides below the opaque board floor (before it showed through it): intended. The lanes piece's board (`lanes`) and railway or coaster trays are not redrawn. Nothing ran on an iPad.
 
 ## Measured numbers: desktop software rendering, not an iPad
 
@@ -221,7 +250,7 @@ Load time (page open to first picture) 1.6 to 2.3 s. What stands out: the Medium
 - Run the test scenes on the owner's iPads (he will send screenshots). Auto's 45 frames a second floor is a guess until then.
 - The skins' skies as the environment (`setEnv`), by the scenery thread.
 - Shadow camera following the zoom (above).
-- Redraw more pieces with the kit, one thread per piece (claw, hamster, bullfrog, wishing well, volcano, trampoline, drums, gondola, jack and pinball belong to other threads). Done so far: gumball, feeder, supports, toilet, start, finish, trebuchet, dominoes (G above).
+- Redraw more pieces with the kit, one thread per piece (claw, hamster, bullfrog, wishing well, volcano, trampoline, drums, gondola, jack and pinball belong to other threads). Done so far: gumball, feeder, supports, toilet, start, finish, trebuchet, dominoes (G above); lazy Susan, plinko, pile-up and pen gate, twister, tube rings, and the trays, boards and feeder floors of unclaimed pieces (H). Next: railway and coaster frames.
 - Draw calls in mechanisms: merging repeated parts would help the Medium scene most.
 
 ## Tools
