@@ -40,6 +40,8 @@ export interface Track {
   glide?: number; vib?: number; bright?: number;
   /** Inserts, in this order: drive (amp and cabinet), lp (a low-pass, Hz), wah (auto-wah rate in 16ths), chorus (0..1), trem (tremolo rate Hz). */
   drive?: number; lp?: number; wah?: number; chorus?: number; trem?: number;
+  /** Recorded instruments: seconds a note takes to die away after its written end (default: the instrument's own). */
+  rel?: number;
   notes: Ev[];
 }
 
@@ -273,7 +275,7 @@ function play(rig: Rig, ti: number, tr: Track, e: Ev, t: number, sp: number) {
   if (isRec(tr.inst)) {
     const name = recName(tr.inst), set = READY.get(name);
     if (!set) return;
-    const z = nearest(set, e.m), rate = hz(e.m) / hz(z.midi), rel = REC[name].rel;
+    const z = nearest(set, e.m), rate = hz(e.m) / hz(z.midi), rel = tr.rel ?? REC[name].rel;
     const end = z.loop ? t + len + rel : Math.min(t + z.buffer.duration / rate, t + len + rel);
     if (!room(rig, t, 1, end)) return;
     const src = ctx.createBufferSource(), g = ctx.createGain();
