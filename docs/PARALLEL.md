@@ -16,7 +16,7 @@ Updated 2026-12-16, late afternoon. The main session's machine has two cores and
 | Server and gallery | `server/` in this repo (owner's choice); `stream/gallery` | project thread "Build the gallery and server", in progress | docs/handoffs/SERVER.md |
 | Rubber duck and gondola | `stream/pieces-duck-gondola` | project thread "Add rubber duck and gondola pieces", in progress | docs/handoffs/DUCK_GONDOLA.md |
 | Black/white hole | `stream/pieces-hole` | project thread "Add black and white hole piece", done (merged 2026-12-17) | docs/HANDOFF.md pieces section (add a dated note per piece) |
-| Claw crane and rocket | `stream/pieces-crane-rocket` | project thread "Add claw crane and rocket pieces", in progress | docs/HANDOFF.md pieces section (add a dated note per piece) | docs/HANDOFF.md pieces section (add a dated note per piece) |
+| Claw crane and rocket | `stream/pieces-crane-rocket` | project thread "Add claw crane and rocket pieces", done (merged 2026-12-17) | docs/HANDOFF.md pieces section (add a dated note per piece) | docs/HANDOFF.md pieces section (add a dated note per piece) |
 | Train hills | `stream/train-hills` | project thread "Build train hills", in progress | docs/HANDOFF.md section 6 |
 | Terrain | `stream/terrain` | project thread "Design terrain for approval": design approved 2026-12-16; steps 1 (ground read through terrain.ts) and 2 (Rolling hills, no water) on main 2026-12-17; next: step 3, water | a new docs/handoffs/TERRAIN.md |
 | Small leftovers: Ferris wheel throughput, wishing well roof and bucket, a rounder bullfrog | `stream/leftovers` | project thread "Finish the small leftovers" | docs/HANDOFF.md |
@@ -44,6 +44,7 @@ If a stream needs a change in a file another stream owns, keep it small and addi
 
 One line per stream, newest first. Update it in the same commit as each merge to `main`.
 
+- 2026-12-17 claw crane and rocket: merged. Pieces "Rocket" (id `rocket`, gains about 3.7: a feeder loads one marble into the cargo bay, countdown, flies up, rolls it out, comes back down) and "Claw crane" (id `claw`, uses about 3.1: a three-finger claw grabs each marble from a pit and drops it in the prize chute, and lets go over the pit one try in five). Wide check clean (1,832 races, 96 streams). Notes in docs/HANDOFF.md, pieces section.
 - 2026-12-17 terrain: step 2 merged. Rolling hills (Settings, Land; dice for another seed; map saved with the run), the "hill" tag, heightfield ground, supports to the local ground. No water yet (`terrain.water` is -Infinity on both maps). Next: step 3, ponds and floating marbles.
 - 2026-12-17 server and gallery: merged. Server in `server/` (Django, Postgres, Strawberry; own workflow, runs only on server changes; the game's workflow skips server-only pushes). Game side in `src/cloud/`, off until `src/cloud/config.ts` has the server's address, so the live game is unchanged. Hooks: a few lines in main.ts (Saves sheet, one `startCloud` call), optional cloud fields on slots in save.ts, `__GAME_VERSION__` in vite.config.ts. Next: deploy, once the owner's Google Cloud setup is done.
 - 2026-12-17 train hills: Hill up and Hill down merged. Wide checks show railways lose marbles at the stations (predates hills); fixing that next on `stream/train-hills`.
