@@ -56,6 +56,7 @@ If a stream needs a change in a file another stream owns, keep it small and addi
 
 One line per stream, newest first. Update it in the same commit as each merge to `main`.
 
+- 2026-12-17 lifts reach the ground: lifts only need to clear the ground (others keep 0.3), so an air lift or Twister fits wherever a run can end (start, chute, chute, straight was a dead end). Shared-file change: one line in Run.check (run.ts). Test in test/rules.test.ts.
 - 2026-12-17 music by land: "Matches the land" music choice (default) plays a playlist per scenery skin; ten new songs (space, desert x2, island x2, candy x2, snow x2) and the 90s rock redone. Shared-file changes: one line in main.ts frame loop (sound.setLand), the land choice in the music list, settings default 'land', audio.ts playlist logic. Notes: docs/handoffs/MUSIC.md.
 - 2026-12-17 music batch 3: leads pulled back so songs read as mood instrumentals; heavier drop-D guitar rock; sparse G-funk; psychedelic made a full 3.5-minute looping song. Only src/studio, test/studio.test.ts and docs changed.
 - 2026-12-17 music batch 2: 34 recorded instruments (guitars, brass, saxes, orchestra, pianos, organ, choir, basses) in `public/samples/` (about 13 MB of small MP3s, CC BY-SA soundfont, fetched only when a song uses them; `tools/samples/build.py`); the six songs reworked from the owner's feedback, and yacht rock, psychedelic and 90s guitar rock added. Only src/studio, public/samples, tests and docs changed. Notes: docs/handoffs/MUSIC.md.
