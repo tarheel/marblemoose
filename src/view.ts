@@ -6,6 +6,7 @@ import { R, WALL, MR, WorldName, RACERS } from './core/constants';
 import type { Angles } from './core/vantage';
 import { Coaster, type Machine } from './core/machines';
 import { buildMachineView, MachineView } from './machines3d';
+import { fixedLook } from './fixed3d';
 import { WaterEffects } from './water3d';
 import { buildRails } from './rails3d';
 import { buildCoaster, COASTER_PAINT } from './coaster3d';
@@ -332,7 +333,9 @@ export class View {
       this.track.add(this.cover);
     }
 
+    const nth = new Map<number, number>();
     for (const e of run.extras) {
+      const k = nth.get(e.piece) ?? 0; nth.set(e.piece, k + 1);       // which of its piece's extras this is
       if (e.hidden) continue;                        // a solid the mechanism's own view draws
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(e.verts, 3));
@@ -342,13 +345,15 @@ export class View {
         this.track.add(this.water.surface(g, { x: c[0], y: c[1], z: c[2], r }));
         continue;
       }
-      const m = new THREE.Mesh(g, e.decor ? new THREE.MeshStandardMaterial({ color: e.color, roughness: 0.7, side: THREE.DoubleSide, transparent: !!e.clear, opacity: e.clear ? 0.32 : 1, depthWrite: !e.clear }) : e.solid ? new THREE.MeshStandardMaterial({ color: e.color, roughness: 0.35, metalness: 0.3, side: THREE.DoubleSide })
+      // The start's pen, the finish's tub and the toilet are drawn as toys (fixed3d.ts); the rest as tinted sheets.
+      const m = fixedLook(run.ids[e.piece], k, e, g, run.colors[e.piece] ?? undefined, run.colorOf(e.piece)) ?? new THREE.Mesh(g, e.decor ? new THREE.MeshStandardMaterial({ color: e.color, roughness: 0.7, side: THREE.DoubleSide, transparent: !!e.clear, opacity: e.clear ? 0.32 : 1, depthWrite: !e.clear }) : e.solid ? new THREE.MeshStandardMaterial({ color: e.color, roughness: 0.35, metalness: 0.3, side: THREE.DoubleSide })
         : e.clear ? new THREE.MeshStandardMaterial({ color: e.color, roughness: 0.08, side: THREE.DoubleSide, transparent: true, opacity: 0.18, depthWrite: false })
         : new THREE.MeshStandardMaterial({ color: run.colors[e.piece] ?? e.color, roughness: 0.5, side: THREE.DoubleSide, transparent: true, opacity: 0.55, depthWrite: false }));
       m.castShadow = true;
       this.track.add(m);
-      g.computeBoundingSphere();
-      this.glass.push({ mesh: m, at: g.boundingSphere!.center.clone(), piece: e.piece });
+      if (m.geometry !== g) g.dispose();
+      m.geometry.computeBoundingSphere();
+      this.glass.push({ mesh: m, at: m.geometry.boundingSphere!.center.clone(), piece: e.piece });
     }
 
     // Support posts under the open track, skipping any that would spear something lower down. Each is a toy's post: a

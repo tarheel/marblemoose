@@ -112,14 +112,17 @@ function glove(): { group: THREE.Group; curl(k: number): void } {
   return { group: g, curl(k) { for (const f of fingers) f.rotation.x = -1.9 * k; } };
 }
 
+/**
+ * The toilet's moving and decorative parts, drawn as a toy (looks.ts; the porcelain bowl and tank are in fixed3d.ts): a
+ * seat in the piece's paint, a porcelain lid with rounded edges, and a chrome flush lever on a round chrome plate.
+ */
 function toiletView(t: Toilet, color: number): MachineView {
-  const s = t.spec, group = new THREE.Group(), white = mat(0xfdfdfd, { roughness: 0.25 }), chrome = mat(0xdfe3ea, { metalness: 0.3, roughness: 0.3 });     // no reflections to pick up, so not too metallic or it goes dark
+  const s = t.spec, group = new THREE.Group(), white = plastic(0xfbfbfb), shine = chrome();
   group.position.set(s.c.x, s.c.y, s.c.z); group.rotation.y = -s.yaw;      // local +X is the way the track runs; the tank is at +X
-  // A white seat on the rim, flat and a little wider than the bowl, and a lid on the tank.
-  const seat = new THREE.Mesh(new THREE.TorusGeometry(s.rimR - 0.02, 0.15, 12, 48), white);
-  seat.rotation.x = Math.PI / 2; seat.scale.z = 0.35; seat.position.y = 0.34; seat.castShadow = true;
-  const lid = new THREE.Mesh(new THREE.BoxGeometry(TANK.deep + 0.14, 0.12, 2 * TANK.half + 0.14), white);
-  lid.position.set(s.rimR + TANK.deep / 2, TANK.top + 0.06, 0); lid.castShadow = true;
+  // A seat on the rim, flat and a little wider than the bowl, in the paint, and a lid on the tank.
+  const seat = part(new THREE.TorusGeometry(s.rimR - 0.02, 0.15, 16, 64), plastic(color));
+  seat.rotation.x = Math.PI / 2; seat.scale.z = 0.35; seat.position.y = 0.34;
+  const lid = part(roundedBox(TANK.deep + 0.14, 0.12, 2 * TANK.half + 0.14, 0.05), white, s.rimR + TANK.deep / 2, TANK.top + 0.06, 0);
   const water = new THREE.Mesh(new THREE.CircleGeometry(s.rimR - 0.12, 32), mat(0x4db8ff, { transparent: true, opacity: 0.5, roughness: 0.1, depthWrite: false }));
   water.rotation.x = -Math.PI / 2;
   const swirl = new THREE.Mesh(new THREE.RingGeometry(0.25, s.rimR - 0.3, 24, 1, 0, 4.2), mat(0xffffff, { transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }));
@@ -128,14 +131,15 @@ function toiletView(t: Toilet, color: number): MachineView {
   // It stands out from the tank on a short stem, so the hand can get its fingers round it.
   const LX = s.rimR - 0.3, LY = TANK.top - 0.4, LZ = -TANK.half + 0.2, LEN = 0.75;
   const pivot = new THREE.Group(); pivot.position.set(LX, LY, LZ);
-  const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.05, 20), chrome); plate.rotation.z = Math.PI / 2; plate.position.set(s.rimR - 0.02, LY, LZ);
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.3, 10), chrome); stem.rotation.z = Math.PI / 2; stem.position.set(s.rimR - 0.16, LY, LZ);
-  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, LEN), chrome); arm.position.set(0, 0, LEN / 2); arm.castShadow = true;
-  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.1, 14, 10), chrome); knob.position.set(0, 0, LEN);
+  const plate = part(lathe([[0, -0.025], [0.16, -0.025], [0.16, 0.0], [0.13, 0.025], [0, 0.03]], 24), shine, s.rimR - 0.02, LY, LZ); plate.rotation.z = Math.PI / 2;
+  const stem = part(post(0.05, 0.3, 12), shine, s.rimR - 0.16, LY, LZ); stem.rotation.z = Math.PI / 2;
+  const arm = part(roundedBox(0.1, 0.1, LEN, 0.04), shine, 0, 0, LEN / 2);
+  const knob = part(ball(0.1, 16), shine, 0, 0, LEN);
   pivot.add(arm, knob);
   // The hand lives in the tank. It comes up through a hatch in the lid, reaches over the front, takes hold of the lever, pulls it down, lets go, and goes back.
   const TOP = TANK.top + 0.12, HOLE = new THREE.Vector3(s.rimR + TANK.deep / 2, TOP, LZ + 0.3), HAND = 1.4;
   const hatch = new THREE.Mesh(new THREE.CircleGeometry(0.36, 24), mat(INK)); hatch.rotation.x = -Math.PI / 2; hatch.position.copy(HOLE).y += 0.012;
+  const hatchRim = part(new THREE.TorusGeometry(0.37, 0.03, 8, 36), shine); hatchRim.rotation.x = Math.PI / 2; hatchRim.position.copy(HOLE).y += 0.012;
   const hand = glove(); hand.group.scale.setScalar(HAND);
   const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 1, 14), mat(color)); sleeve.castShadow = true;
   hand.group.visible = sleeve.visible = false;
@@ -143,7 +147,7 @@ function toiletView(t: Toilet, color: number): MachineView {
   const tip = new THREE.Vector3(), wrist = new THREE.Vector3(), root = HOLE.clone().setY(TOP - 0.8), above = new THREE.Vector3(HOLE.x - 0.3, TOP + 1.3, HOLE.z);
   // The hand hangs just in front of the lever near its end, fingers down past it; closing them hooks them under it, toward the tank.
   const onKnob = (out: THREE.Vector3, angle: number) => { tip.set(0, -(LEN - 0.12) * Math.sin(angle), (LEN - 0.12) * Math.cos(angle)).add(pivot.position); return out.copy(tip).add(new THREE.Vector3(-0.13 * HAND, 0.4 * HAND, 0)); };
-  group.add(seat, lid, water, swirl, plate, stem, pivot, hatch, sleeve, hand.group);
+  group.add(seat, lid, water, swirl, plate, stem, pivot, hatch, hatchRim, sleeve, hand.group);
   let lever = 0;
   return {
     group,

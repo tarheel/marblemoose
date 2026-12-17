@@ -73,10 +73,11 @@ export const rubber = (color = 0x2a2d36) => shared('rubber:' + color, () => new 
 
 /**
  * Clear glass or plastic, see-through. It writes no depth, so whatever uses it keeps (or sets) a render order that draws
- * it after the solid things behind it, as the trough and the globes already do.
+ * it after the solid things behind it, as the trough and the globes already do. `both`: drawn from both sides, for a
+ * single sheet with no thickness (a wall).
  */
-export const clear = (color = 0xdff3ff, opacity = 0.22) => shared(`clear:${color}:${opacity}`, () =>
-  new THREE.MeshStandardMaterial({ color, transparent: true, opacity, roughness: 0.04, metalness: 0, depthWrite: false }));
+export const clear = (color = 0xdff3ff, opacity = 0.22, both = false) => shared(`clear:${color}:${opacity}:${both}`, () =>
+  new THREE.MeshStandardMaterial({ color, transparent: true, opacity, roughness: 0.04, metalness: 0, depthWrite: false, side: both ? THREE.DoubleSide : THREE.FrontSide }));
 
 let grain: THREE.Texture | null = null;
 /** A small wood grain drawn once on a canvas (no image file): light streaks and a few darker lines, along the texture's v. */
