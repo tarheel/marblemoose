@@ -15,7 +15,7 @@ import { Pinball } from './core/pinball';
 import { pinballView } from './pinball3d';
 import { BUCKET, FEED, TANK, GUMBALL, SUSAN, FROG, VOLCANO, DOMINO, HOLD, TREB, Hold, GONDOLA, DUCK, gondolaPath, JACK, jackHat } from './core/pieces';
 import { PAINTS, MR } from './core/constants';
-import { chrome, paint, plastic, rubber, steel, clear, lathe, roundedBox, dome, ball, post, part } from './looks';
+import { chrome, paint, plastic, rubber, steel, clear, lathe, roundedBox, dome, ball, post, part, kept, merged, type Piece } from './looks';
 
 /** The moving and decorative parts of a mechanism. The fixed solid parts marbles touch are drawn with the track. */
 export interface MachineView { group: THREE.Group; update(clock: number): void }
@@ -37,29 +37,50 @@ export function strut(a: THREE.Vector3, b: THREE.Vector3, radius: number, materi
   return m;
 }
 
-/** The feeder at the end of a queue: a slotted drum in a glass case, and the trapdoor on its far side. */
+/**
+ * The feeder at the end of a queue: a slotted drum in a glass case, and the trapdoor on its far side. Drawn as a toy
+ * (looks.ts): the drum in glossy paint with its edges rounded inward (never past the solid drum), a cream stripe and a
+ * turned chrome boss on top so its turning shows, the case framed top and bottom by chrome rims that run inside the
+ * fixed wall round it, and a steel drawer for the trapdoor.
+ */
 export function feederView(f: Feeder, floorY: number, color: number): MachineView {
   const F = FEED, group = new THREE.Group();
   group.position.set(f.cx, floorY, f.cz); group.rotation.y = -Math.atan2(f.uz, f.ux);   // local +X is the way the track runs
-  const drum = new THREE.Group(), paint = mat(color), y0 = 0.08, low = F.slotHigh - y0;
-  // Lower half: two side pieces and a web between the slots. Upper half: solid, with a stripe so its turning shows.
-  const mouth = Math.asin(F.slotHalf / F.drumR), lobe = new THREE.Shape();
-  lobe.absarc(0, 0, F.drumR, mouth, Math.PI - mouth, false); lobe.closePath();
-  const lobeGeo = new THREE.ExtrudeGeometry(lobe, { depth: low, bevelEnabled: false, curveSegments: 20 });
-  lobeGeo.rotateX(-Math.PI / 2);                                                       // stand it up: the outline's Y runs toward -Z
-  for (const side of [1, -1]) { const m = new THREE.Mesh(lobeGeo, paint); m.position.y = y0; m.scale.z = side; m.castShadow = true; drum.add(m); }
-  const web = new THREE.Mesh(new THREE.BoxGeometry(2 * (F.slotAt - 0.22), low, 2 * F.slotHalf), paint); web.position.y = y0 + low / 2; drum.add(web);
-  const cap = new THREE.Mesh(new THREE.CylinderGeometry(F.drumR, F.drumR, F.high - F.slotHigh, 32), paint); cap.position.y = (F.high + F.slotHigh) / 2; cap.castShadow = true; drum.add(cap);
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(2 * F.drumR - 0.06, 0.03, 0.14), mat(0xfffdf6)); stripe.position.y = F.high + 0.01; drum.add(stripe);
-  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.1, 14, 10), mat(INK)); knob.position.y = F.high + 0.06; drum.add(knob);
-  // The glass case: straight sides by the queue, a half round on the far side.
+  const drum = new THREE.Group(), body = paint(color), y0 = 0.08, low = F.slotHigh - y0, b = 0.03;
+  // Lower half: two side pieces and a web between the slots. Their edges are bevelled inward: the outline shrinks by the
+  // bevel and the bevel grows it back, so nothing reaches past the solid pieces in core/machines.ts.
+  const lobeGeo = kept('feeder-lobe', () => {
+    const mouth = Math.asin(F.slotHalf / F.drumR), lobe = new THREE.Shape();
+    lobe.absarc(0, 0, F.drumR, mouth, Math.PI - mouth, false); lobe.closePath();
+    const g = new THREE.ExtrudeGeometry(lobe, { depth: low - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 2, curveSegments: 24 });
+    g.rotateX(-Math.PI / 2); g.translate(0, b, 0);                                       // stand it up: the outline's Y runs toward -Z
+    return g;
+  });
+  for (const side of [1, -1]) { const m = part(lobeGeo, body, 0, y0); m.scale.z = side; drum.add(m); }
+  drum.add(part(roundedBox(2 * (F.slotAt - 0.22), low, 2 * F.slotHalf, 0.03), body, 0, y0 + low / 2));
+  // Upper half: a turned cap, its top edge rounded in. A cream stripe across it and a chrome boss in the middle.
+  const R0 = F.drumR, top = F.high;
+  drum.add(part(lathe([[0, F.slotHigh], [R0 - 0.03, F.slotHigh], [R0, F.slotHigh + 0.03], [R0, top - 0.07], [R0 - 0.012, top - 0.025], [R0 - 0.05, top - 0.002], [R0 - 0.08, top], [0, top]], 48), body));
+  drum.add(part(roundedBox(2 * R0 - 0.16, 0.05, 0.15, 0.022), plastic(0xfff6df), 0, top + 0.01));
+  drum.add(part(lathe([[0, 0], [0.15, 0], [0.155, 0.02], [0.13, 0.05], [0.07, 0.075], [0.05, 0.1], [0.07, 0.14], [0.06, 0.17], [0, 0.18]], 32), chrome(), 0, top));
+  // The glass case: straight sides by the queue, a half round on the far side (unchanged), with chrome rims top and bottom.
   const outer = F.wallR + 0.03, back = F.ahead - F.dropAt + 0.45, pane = glass();
   const round = new THREE.Mesh(new THREE.CylinderGeometry(outer, outer, F.high, 24, 1, true, 0, Math.PI), pane); round.position.y = F.high / 2;
   group.add(drum, round);
   for (const z of [F.drumR + 0.03, -F.drumR - 0.03]) { const side = new THREE.Mesh(new THREE.PlaneGeometry(back - 0.17, F.high), pane); side.position.set(-(back + 0.17) / 2, F.high / 2, z); group.add(side); }
+  // Each rim: a half ring over the round wall and a bar along each side wall, all inside the fixed walls' thickness.
+  const rims = merged('feeder-rims', () => {
+    const t = 0.026, ring = new THREE.TorusGeometry(outer - 0.005, t, 8, 32, Math.PI), bar = new THREE.CylinderGeometry(t, t, back, 10), out: Piece[] = [];
+    for (const y of [0.02, F.high]) {
+      out.push({ geo: ring, at: [0, y, 0], turn: [Math.PI / 2, 0, -Math.PI / 2] });                // the arc on the +X side, laid flat
+      for (const z of [outer - 0.005, 0.005 - outer]) out.push({ geo: bar, at: [-back / 2, y, z], turn: [0, 0, Math.PI / 2] });   // from the ring's ends back
+    }
+    return out;
+  });
+  group.add(part(rims, chrome()));
   // The trapdoor: the far half of the floor. It slides away forward, like a drawer.
-  const door = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.05, 2 * F.wallR), mat(INK));
-  door.rotation.z = -F.tip; door.castShadow = true; group.add(door);
+  const door = part(roundedBox(0.6, 0.05, 2 * F.wallR, 0.02), steel(0x7d8696));
+  door.rotation.z = -F.tip; group.add(door);
   let slid = 0;
   return {
     group,

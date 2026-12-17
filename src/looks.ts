@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Quality } from './perf';
 
 /**
@@ -150,6 +151,36 @@ export function rod(a: THREE.Vector3, b: THREE.Vector3, radius: number, material
   if (len > 0) m.quaternion.setFromUnitVectors(UP, b.clone().sub(a).normalize());
   m.castShadow = true;
   return m;
+}
+
+/**
+ * Any other shape made once and kept (marked `keep`, like the kit's own): `key` names it, `make` builds it the first time.
+ * For a piece's own fixed-size shapes (an extruded outline, say), so redrawing the piece does not build them again.
+ */
+export function kept<T extends THREE.BufferGeometry>(key: string, make: () => T): T { return shape('kept:' + key, make); }
+
+/** One part of a merged shape: a shape, moved to `at`, turned by `turn` (Euler angles, XYZ) and scaled by `size`. */
+export interface Piece { geo: THREE.BufferGeometry; at?: [number, number, number]; turn?: [number, number, number]; size?: [number, number, number] }
+const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), e4 = new THREE.Euler(), v4 = new THREE.Vector3(), s4 = new THREE.Vector3();
+/**
+ * Several small parts that share a material, merged into one shape (one draw call), made once under `key` and kept. Use
+ * it for repeated small static parts: screws, feet, slats, rims. Only position, normal and uv are kept. No mirroring
+ * (a negative size turns the faces inside out).
+ */
+export function merged(key: string, parts: () => Piece[]): THREE.BufferGeometry {
+  return shape('merged:' + key, () => {
+    const list = parts().map(p => {
+      const g = new THREE.BufferGeometry();
+      for (const n of ['position', 'normal', 'uv']) { const a = p.geo.getAttribute(n); if (a) g.setAttribute(n, a.clone()); }
+      if (p.geo.index) g.setIndex(p.geo.index.clone());
+      m4.compose(v4.set(...(p.at ?? [0, 0, 0])), q4.setFromEuler(e4.set(...(p.turn ?? [0, 0, 0]))), s4.set(...(p.size ?? [1, 1, 1])));
+      return g.applyMatrix4(m4);
+    });
+    const mixed = list.some(g => !g.index) && list.some(g => g.index);
+    const out = mergeGeometries(mixed ? list.map(g => (g.index ? g.toNonIndexed() : g)) : list)!;
+    for (const g of list) g.dispose();
+    return out;
+  });
 }
 
 /** A mesh that casts a shadow, placed at (x, y, z). */
