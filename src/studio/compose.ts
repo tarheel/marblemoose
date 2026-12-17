@@ -181,3 +181,20 @@ export const up = (ev: Ev[], semis: number) => ev.map(e => ({ ...e, m: e.m + sem
 export const vol = (ev: Ev[], k: number) => ev.map(e => ({ ...e, v: e.v * k }));
 /** Keeps only notes starting in [from, to). */
 export const cut = (ev: Ev[], from: number, to: number) => ev.filter(e => e.t >= from && e.t < to);
+
+/**
+ * A song's form: its sections in order, each a name and its chords. `at` gives where each section starts,
+ * `total` the length, and `part` lays out one track from a function per section (sections left out are silent).
+ * A function gets the section's chords (their times from 0) and its name.
+ */
+export function form<S extends string>(order: [S, Span[]][]) {
+  const at = {} as Record<S, number>;
+  let total = 0;
+  for (const [k, p] of order) { at[k] ??= total; total += progLen(p); }
+  const part = (fs: Partial<Record<S, (p: Span[], name: S) => Ev[]>>) => {
+    const out: Ev[] = []; let t = 0;
+    for (const [k, p] of order) { const f = fs[k]; if (f) out.push(...shift(f(p, k), t)); t += progLen(p); }
+    return out;
+  };
+  return { at, total, part };
+}

@@ -103,3 +103,13 @@ describe('recorded instruments', () => {
     for (const s of STUDIO_SONGS) for (const tr of s.tracks) if (isRec(tr.inst)) expect(manifest[recName(tr.inst)], `${s.id} ${tr.name}`).toBeTruthy();
   });
 });
+
+describe('land playlists', () => {
+  it('every playlist names real songs, and every land has one', async () => {
+    const { PLAYLISTS, landPlaylist, STUDIO_SONGS: all } = await import('../src/studio/songs');
+    for (const ids of Object.values(PLAYLISTS)) for (const id of ids) expect(all.some(s => s.id === id), id).toBe(true);
+    for (const skin of ['meadow', 'desert', 'snow', 'moon', 'candy']) expect(landPlaylist(skin, 'flat').length).toBeGreaterThan(1);
+    expect(landPlaylist('meadow', 'island')).toContain('reggae');
+    expect(landPlaylist('moon', 'island')).toContain('psych');
+  });
+});

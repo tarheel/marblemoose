@@ -45,6 +45,16 @@ Owner's feedback on batch 2: psychedelic great (make it a full song that loops s
 - G-funk rewritten sparse, A minor, 94: hard boom kit, a deep moog bass mostly on the root, one staccato piano riff in octaves repeating throughout, strings only in the breakdown and last section.
 - Psychedelic is now a 3.5-minute song: intro, verse, bridge (new choir line), solo, a spacey break with a heartbeat kick, verse, a higher second solo, and an outro on the intro's chords that leads back into the start. Studio test now allows songs up to 240 s.
 
+## Batch 4: music by land (2026-12-17)
+
+Owner's direction (12:33 AM PT): a loop of several songs per land type, matched by theme. Space psychedelic; desert like Calexico and the Allman Brothers; island reggae, Beach Boys, yacht rock; candy poppy and upbeat (Tragic Kingdom No Doubt, Madonna); snow wintry but not Christmasy; other lands eclectic. Bass-heavy suits most styles. The 90s rock's distortion was right but he disliked the song: wanted it more like Siamese Dream.
+
+- Music choice "Matches the land" (`LAND_SONG = 'land'`, now the default for new players) plays `landPlaylist(skin, map)` from `src/studio/songs/index.ts`: each song once (`StudioPlayer.once`, `ended`), then the next, starting at a random one. The skin decides; the plain Meadow look on the Island map gets the island list. main.ts calls `sound.setLand(skin, terrain.id)` each frame (cheap: compares a key).
+- Playlists: moon psych, starfield; desert desert (Calexico-style waltz in 3/4), southern (Allman-style twin guitars); island reggae, surf (Beach Boys-style), yacht, bossa; candy ska (Tragic Kingdom-style), dance (early Madonna-style), synthpop; snow snow (winter waltz, celesta, sleigh bells), snowday (jazz trio); meadow lofi, funk, gfunk, grunge, bossa, mountainking, yacht.
+- 90s rock rewritten in E at 116: every chord keeps open B and E ringing on top, layered fuzz walls, rolling drums, a half-time bridge.
+- New recorded instruments: celesta, accordion, harmonica (unused so far), steel drums (unused so far). New drum: `jingle` (sleigh bells). `form()` in compose.ts lays out tracks section by section.
+- Bass and kick sit higher in the new mixes.
+
 ## Not known
 
 Nobody has heard these on an iPad. CPU: offline renders here take 5 to 25 percent of one desktop core; older iPads are slower.

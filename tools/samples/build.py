@@ -56,6 +56,10 @@ INSTS = {
     'slapbass':  ('slap_bass_1', 28, 64, False, 1.5),
     'vibes':     ('vibraphone', 53, 89, False, 2.5),
     'glock':     ('glockenspiel', 67, 108, False, 1.8),
+    'celesta':   ('celesta', 60, 108, False, 2.0),
+    'accordion': ('accordion', 53, 89, True, 2.8),
+    'harmonica': ('harmonica', 60, 84, True, 2.8),
+    'steeldrums':('steel_drums', 52, 88, False, 2.0),
 }
 
 def note_name(m):

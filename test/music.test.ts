@@ -184,9 +184,9 @@ describe('settings', () => {
     return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), m };
   };
 
-  test('a new player gets Meadow at a modest volume, with sound on', () => {
+  test('a new player gets the land playlist at a modest volume, with sound on', () => {
     expect(loadSettings(memory())).toEqual(DEFAULT_SETTINGS);
-    expect(DEFAULT_SETTINGS.music).toBe('meadow');
+    expect(DEFAULT_SETTINGS.music).toBe('land');
     expect(DEFAULT_SETTINGS.musicVol).toBeLessThan(DEFAULT_SETTINGS.sfxVol);
     expect(loadSettings(null)).toEqual(DEFAULT_SETTINGS);
   });

@@ -19,7 +19,8 @@ export const REC = {
   bassoon: { range: [34, 72], rel: 0.12 }, piano: { range: [21, 108], rel: 0.25 }, epiano: { range: [28, 100], rel: 0.2 },
   organ: { range: [36, 96], rel: 0.06 }, choir: { range: [43, 84], rel: 0.45 }, upright: { range: [28, 60], rel: 0.08 },
   ebass: { range: [28, 64], rel: 0.06 }, slapbass: { range: [28, 64], rel: 0.05 }, vibes: { range: [53, 89], rel: 0.6 },
-  glock: { range: [67, 108], rel: 0.4 },
+  glock: { range: [67, 108], rel: 0.4 }, celesta: { range: [60, 108], rel: 0.4 }, accordion: { range: [53, 89], rel: 0.1 },
+  harmonica: { range: [60, 84], rel: 0.08 }, steeldrums: { range: [52, 88], rel: 0.3 },
 } as const satisfies Record<string, { range: readonly [number, number]; rel: number }>;
 export type RecName = keyof typeof REC;
 /** How a song names a recorded instrument: "rec:trumpet". */
