@@ -280,7 +280,8 @@ export class Run {
   centerOf(ix: number): number[][] {
     const p = this.placements[ix], out: number[][] = [];
     if (!p) return out;
-    if (p.to >= p.from) out.push(this.pts.slice(3 * (ix > 0 ? p.from - 1 : 0), 3 * (p.to + 1)));
+    // The sample before is shared with the piece before, if that piece has marble track (rail pieces have none).
+    if (p.to >= p.from) out.push(this.pts.slice(3 * (ix > 0 && this.pieceIx[p.from - 1] === ix - 1 ? p.from - 1 : p.from), 3 * (p.to + 1)));
     const rail: number[] = [];
     if (p.railFrom > 0 && this.railPiece[p.railFrom - 1] === ix - 1) rail.push(...this.railPts.slice(3 * (p.railFrom - 1), 3 * p.railFrom));
     for (let k = p.railFrom; k < this.railPiece.length && this.railPiece[k] === ix; k++) rail.push(this.railPts[3 * k], this.railPts[3 * k + 1], this.railPts[3 * k + 2]);
