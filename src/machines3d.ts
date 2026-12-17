@@ -661,10 +661,23 @@ function jackView(j: Jack, color: number, ground: Ground): MachineView {
   };
 }
 
-/** Plinko's pegs, which slide from side to side to free a jam. */
+/**
+ * Plinko's pegs, which slide from side to side to free a jam. Drawn as a toy (looks.ts): turned plastic pegs with a
+ * rounded top, no wider than the physics peg, a bright color for each row, all of them one instanced shape.
+ */
 function pegsView(p: Pegs): MachineView {
-  const s = p.spec, group = new THREE.Group(), geo = new THREE.CylinderGeometry(s.r, s.r, s.high, 14), m = mat(0xe8c14a, { roughness: 0.35 });
-  for (const at of s.pegs) { const peg = new THREE.Mesh(geo, m); peg.position.set(at.x, at.y + s.high / 2, at.z); peg.castShadow = true; group.add(peg); }
+  const s = p.spec, group = new THREE.Group(), r = s.r, h = s.high;
+  const geo = lathe([[0, 0], [r, 0], [r, h - 0.05], [r - 0.012, h - 0.018], [r - 0.035, h], [0, h]], 12);
+  const pegs = new THREE.InstancedMesh(geo, plastic(0xffffff), s.pegs.length), ROW = [0xff3b30, 0xff9f1a, 0xffd23f, 0x3ddc84, 0x2ec4ff, 0xa66bff];
+  const m4 = new THREE.Matrix4(), c = new THREE.Color();
+  // Rows alternate: one peg, then two (core/pieces.ts plinko()).
+  let row = 0, inRow = 0;
+  s.pegs.forEach((at, k) => {
+    if (inRow === (row % 2 ? 2 : 1)) { row++; inRow = 0; }
+    inRow++;
+    pegs.setMatrixAt(k, m4.makeTranslation(at.x, at.y, at.z)); pegs.setColorAt(k, c.setHex(ROW[row % ROW.length]));
+  });
+  pegs.castShadow = true; group.add(pegs);
   return { group, update() { group.position.set(-Math.sin(s.yaw) * p.shift, 0, Math.cos(s.yaw) * p.shift); } };
 }
 

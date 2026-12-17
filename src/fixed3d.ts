@@ -21,8 +21,11 @@ export function fixedLook(id: string, k: number, e: MeshData, g: THREE.BufferGeo
   if (id === 'start' && k === 0) return penFloor(g, paint);
   if (id === 'start' && k === 1) return penWalls(e, g, trim);
   if (id === 'finish' && k === 0 && e.verts.length === 3 * (1 + 36 * 6)) return tub(e, paint ?? e.color);
+  // Boards (core/pieces.ts board(): five stretches of floor and two walls each, then the back wall), and plinko's wedges.
+  if (id === 'plinko' && k === 0 && e.verts.length === 3 * 64) return sheetLook(g, paint, trim, 60);
+  if (id === 'plinko' && k === 2) return wedges(g);
   // The feeder's fixed floor (feederShell's first part), for the pieces no other stream owns.
-  if (id === 'susan' && k === 0 && e.verts.length === 8) return feederFloor(g);
+  if (id === 'susan' && k === 0 && e.verts.length === 3 * 8) return feederFloor(g);
   if (id === 'susan' && k === 6) return fence(e, g, trim);
   if (id === 'susan' && k === 7) return sheetLook(g, paint, trim);
   return null;
@@ -30,7 +33,7 @@ export function fixedLook(id: string, k: number, e: MeshData, g: THREE.BufferGeo
 
 /**
  * A tray, chute, board or funnel drawn as a toy: its floor (the triangles facing up or down more than sideways; marbles
- * lie on it) in glossy plastic, opaque, with a thickness under it; its walls still clear and lighter, smooth, with a round
+ * lie on it) in glossy plastic (the paint, or a soft tint of the track's color), opaque, with a thickness under it; its walls still clear and lighter, smooth, with a round
  * rail in the track's color along their tops, outside them. Rails go on top edges only (a wall's edge with the rest of
  * its triangle below it), and not on the triangles from vertex `noRail` on (a board's back wall, which the track comes in
  * over). The walls are the returned mesh (for the see-through ordering); floor and rails ride on it.
@@ -45,7 +48,7 @@ function sheetLook(g: THREE.BufferGeometry, paint: number | undefined, trim: num
     if (Math.abs(n.y) > 0.5) floor.push(i, j, k); else { wall.push(i, j, k); railed.push(i < noRail && j < noRail && k < noRail); }
   }
   const sheet = (list: number[]) => { const s = new THREE.BufferGeometry(); s.setAttribute('position', pos.clone()); s.setIndex(list); return s; };
-  const bed = floor.length ? new THREE.Mesh(thicken(sheet(floor), 0.06), plastic(paint ?? CREAM)) : null;
+  const bed = floor.length ? new THREE.Mesh(thicken(sheet(floor), 0.06), plastic(paint ?? pastel(trim))) : null;
   if (bed) bed.castShadow = bed.receiveShadow = true;
   if (!wall.length) return bed!;
   const walls = new THREE.Mesh(smooth(sheet(wall)), clear(0xe8f6ff, 0.22, true));
@@ -65,7 +68,10 @@ function sheetLook(g: THREE.BufferGeometry, paint: number | undefined, trim: num
     const t = tri(f);
     for (let m = 0; m < 3; m++) {
       const p = t[m], q = t[(m + 1) % 3], o = t[(m + 2) % 3], len = p.distanceTo(q);
-      if (count.get(edgeKey(p, q)) !== 1 || len < 1e-3 || o.y > Math.min(p.y, q.y) - 0.05 || Math.abs(p.y - q.y) > 0.6 * len) continue;
+      if (count.get(edgeKey(p, q)) !== 1 || len < 1e-3 || Math.abs(p.y - q.y) > 0.9 * len) continue;
+      // A top edge: the triangle's third corner is below the edge, measured straight down from it.
+      const hx = q.x - p.x, hz = q.z - p.z, u = ((o.x - p.x) * hx + (o.z - p.z) * hz) / (hx * hx + hz * hz);
+      if (o.y > p.y + u * (q.y - p.y) - 0.05) continue;
       const dir = q.clone().sub(p).normalize(), side = new THREE.Vector3(-dir.z, 0, dir.x);
       if (side.lengthSq() < 1e-6) continue;
       side.normalize();
@@ -84,6 +90,14 @@ function sheetLook(g: THREE.BufferGeometry, paint: number | undefined, trim: num
   return walls;
 }
 const CREAM = 0xf6f1e6;
+/** A soft tint of a color (two thirds of the way to white), for a floor when the player chose no paint. */
+const pastel = (c: number) => new THREE.Color(c).lerp(new THREE.Color(0xffffff), 0.62).getHex();
+
+/** Plinko's wedges off the walls: the same prisms, in glossy yellow plastic with their own flat faces. */
+function wedges(g: THREE.BufferGeometry): THREE.Mesh {
+  const flat = g.toNonIndexed(); flat.computeVertexNormals();
+  return shadowed(new THREE.Mesh(flat, plastic(0xffc928)));
+}
 
 /** The feeder's fixed floor: the same sloping slab, opaque cream plastic with flat faces, beside the steel trapdoor. */
 function feederFloor(g: THREE.BufferGeometry): THREE.Mesh {
