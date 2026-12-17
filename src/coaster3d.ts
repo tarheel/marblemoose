@@ -43,17 +43,17 @@ function tube(pts: THREE.Vector3[], ups: THREE.Vector3[], tangents: THREE.Vector
 }
 
 /** Everything drawn for the coaster lines in a run: rails, spine, ties and posts. */
-export function buildCoaster(run: Run, postBlocked: (x: number, z: number, below: number) => boolean): THREE.Group {
+export function buildCoaster(run: Run, postBlocked: (x: number, z: number, below: number) => boolean, ground: (x: number, z: number) => number = () => 0): THREE.Group {
   const group = new THREE.Group();
   for (const line of run.lines) {
     if (line.kind !== 'coaster') continue;
     const tr = coasterTrack(line.center, line.flags, line.to >= 0);
-    drawTrack(group, tr, i => run.colors[line.piece[tr.src[i]]] ?? COASTER_PAINT.rails, postBlocked);
+    drawTrack(group, tr, i => run.colors[line.piece[tr.src[i]]] ?? COASTER_PAINT.rails, postBlocked, ground);
   }
   return group;
 }
 
-function drawTrack(group: THREE.Group, tr: CoasterTrack, paint: (i: number) => number, postBlocked: (x: number, z: number, below: number) => boolean) {
+function drawTrack(group: THREE.Group, tr: CoasterTrack, paint: (i: number) => number, postBlocked: (x: number, z: number, below: number) => boolean, ground: (x: number, z: number) => number) {
   // The track's points are its heartline (where the marbles ride); the rails run `heart` below it along the car's up.
   const n = tr.n, H = tr.T, U = tr.U, half = COASTER.gauge / 2, P = new Float64Array(3 * n), T = H;
   for (let i = 0; i < n; i++) { const r = tr.railAt(i * tr.ds); P[3 * i] = r.x; P[3 * i + 1] = r.y; P[3 * i + 2] = r.z; }
@@ -85,9 +85,9 @@ function drawTrack(group: THREE.Group, tr: CoasterTrack, paint: (i: number) => n
   tieMesh.castShadow = true; group.add(tieMesh);
   // Supports, the catwalks and the stations: one merged mesh, colored per vertex.
   const b = new Beams();
-  supports(b, tr, P, U, T, postBlocked);
+  supports(b, tr, P, U, T, postBlocked, ground);
   catwalks(b, tr, P, U, T);
-  stations(b, group, tr, postBlocked);
+  stations(b, group, tr, postBlocked, ground);
   if (b.count) { const m = new THREE.Mesh(b.geometry(), vertexMat({ roughness: 0.6, metalness: 0.1 })); m.castShadow = true; m.receiveShadow = true; group.add(m); }
 }
 
@@ -160,7 +160,7 @@ const LATTICE = 0xf4f2ec, GRATE = 0x6d7380, RAIL_GRAY = 0xd8dbe0;
  * (other coaster track included) is in the way, a pair of legs across the track from the ground to a cap beam under the
  * spine, with rungs and crossed braces between them. Where one leg would be in the way, a single leg.
  */
-function supports(b: Beams, tr: CoasterTrack, P: Float64Array, U: Float64Array, T: Float64Array, postBlocked: (x: number, z: number, below: number) => boolean) {
+function supports(b: Beams, tr: CoasterTrack, P: Float64Array, U: Float64Array, T: Float64Array, postBlocked: (x: number, z: number, below: number) => boolean, ground: (x: number, z: number) => number) {
   const n = tr.n, spread = 0.36, W = 0.075, rung = 0.9;
   const clearOf = (x: number, z: number, top: number, i: number, r: number) => {
     if (postBlocked(x, z, top)) return false;
@@ -176,26 +176,28 @@ function supports(b: Beams, tr: CoasterTrack, P: Float64Array, U: Float64Array, 
     since += tr.ds;
     if (since < 2.0 || U[3 * i + 1] < 0.6) continue;
     const down = SPINE_DOWN + SPINE_R, x = P[3 * i] - U[3 * i] * down, z = P[3 * i + 2] - U[3 * i + 2] * down, top = P[3 * i + 1] - U[3 * i + 1] * down;
-    if (top < 0.3) continue;
+    if (top - ground(x, z) < 0.3) continue;
     // Across the track, level.
     let rx = -T[3 * i + 2], rz = T[3 * i]; const rl = Math.hypot(rx, rz);
     if (rl < 0.3) continue;
     rx /= rl; rz /= rl;
     const lx = x - rx * spread, lz = z - rz * spread, qx = x + rx * spread, qz = z + rz * spread, legTop = top - 0.12;
-    if (legTop > 0.5 && clearOf(lx, lz, top, i, 0.75) && clearOf(qx, qz, top, i, 0.75)) {
+    // Each leg stands on the ground under it; the rungs and braces start where the higher of the two stands.
+    const gl = ground(lx, lz), gq = ground(qx, qz), base = Math.max(gl, gq);
+    if (legTop - base > 0.5 && clearOf(lx, lz, top, i, 0.75) && clearOf(qx, qz, top, i, 0.75)) {
       since = 0;
-      b.beam(lx, 0, lz, lx, legTop, lz, W, LATTICE, rx, 0, rz); b.beam(qx, 0, qz, qx, legTop, qz, W, LATTICE, rx, 0, rz);
+      b.beam(lx, gl, lz, lx, legTop, lz, W, LATTICE, rx, 0, rz); b.beam(qx, gq, qz, qx, legTop, qz, W, LATTICE, rx, 0, rz);
       b.beam(lx - rx * 0.05, legTop, lz - rz * 0.05, qx + rx * 0.05, legTop, qz + rz * 0.05, W * 1.2, LATTICE);    // the cap beam
       b.beam(x, legTop, z, x, top + 0.05, z, W, LATTICE, rx, 0, rz);                                                   // up to the spine
-      const steps = Math.max(1, Math.round(legTop / rung)), hgt = legTop / steps;
+      const steps = Math.max(1, Math.round((legTop - base) / rung)), hgt = (legTop - base) / steps;
       for (let k = 0; k < steps; k++) {
-        const y0 = k * hgt, y1 = (k + 1) * hgt;
+        const y0 = base + k * hgt, y1 = base + (k + 1) * hgt;
         if (k > 0) b.beam(lx, y0, lz, qx, y0, qz, W * 0.6, LATTICE);
         if (k % 2) b.beam(lx, y0, lz, qx, y1, qz, W * 0.5, LATTICE); else b.beam(qx, y0, qz, lx, y1, lz, W * 0.5, LATTICE);
       }
     } else if (clearOf(x, z, top, i, 0.7)) {
       since = 0;
-      b.beam(x, 0, z, x, top + 0.05, z, W * 1.4, LATTICE, rx, 0, rz);
+      b.beam(x, ground(x, z), z, x, top + 0.05, z, W * 1.4, LATTICE, rx, 0, rz);
     }
   }
 }
@@ -231,7 +233,7 @@ function catwalks(b: Beams, tr: CoasterTrack, P: Float64Array, U: Float64Array, 
  * in are over the middle at the Coaster station), with a roof on posts and legs down to the ground. The Coaster station
  * has a sign on its roof. All clear of the train, its open harnesses, the chute and the tray.
  */
-function stations(b: Beams, group: THREE.Group, tr: CoasterTrack, postBlocked: (x: number, z: number, below: number) => boolean) {
+function stations(b: Beams, group: THREE.Group, tr: CoasterTrack, postBlocked: (x: number, z: number, below: number) => boolean, ground: (x: number, z: number) => number) {
   const first = PLATFORM.span(true), last = PLATFORM.span(false);
   const where: [number, number, boolean][] = [[tr.s0 + first[0], tr.s0 + first[1], true]];
   if (tr.finished) where.push([tr.s1 + last[0], tr.s1 + last[1], false]);
@@ -247,7 +249,8 @@ function stations(b: Beams, group: THREE.Group, tr: CoasterTrack, postBlocked: (
     b.slab(cx + rx * (wide - 0.06), y + PLATFORM.top + 0.003, cz + rz * (wide - 0.06), fx, fz, half, 0.05, 0.004, 0xf4c430);
     for (const u of [-1, 0, 1]) for (const v of [-1, 1]) {
       const px = cx + fx * u * (half - 0.15) + rx * v * (wide - 0.15), pz = cz + fz * u * (half - 0.15) + rz * v * (wide - 0.15);
-      if (y > 0.4 && !postBlocked(px, pz, y)) b.beam(px, 0, pz, px, y + PLATFORM.top - 0.12, pz, 0.12, LATTICE);
+      const foot = ground(px, pz);
+      if (y - foot > 0.4 && !postBlocked(px, pz, y)) b.beam(px, foot, pz, px, y + PLATFORM.top - 0.12, pz, 0.12, LATTICE);
     }
     // The roof: on posts along the back of the platform, sloping down toward the track, with a colored fascia.
     const back = -PLATFORM.back, eave = -PLATFORM.eave, hy = y + PLATFORM.roof, roofColor = first ? 0xe8343a : 0x2b6fff;

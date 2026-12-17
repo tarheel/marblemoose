@@ -66,7 +66,7 @@ function station(first: boolean): THREE.Group {
  * Everything drawn for the railways in a run: ballast, ties and rails along each track, concrete
  * piers down to the ground, and the stations.
  */
-export function buildRails(run: Run, postBlocked: (x: number, z: number, below: number) => boolean): { group: THREE.Group } {
+export function buildRails(run: Run, postBlocked: (x: number, z: number, below: number) => boolean, ground: (x: number, z: number) => number = () => 0): { group: THREE.Group } {
   const group = new THREE.Group();
   const dummy = new THREE.Object3D(), ties: THREE.Matrix4[] = [], bars: THREE.Matrix4[] = [], piers: THREE.Matrix4[] = [];
   for (const line of run.lines) {
@@ -99,10 +99,10 @@ export function buildRails(run: Run, postBlocked: (x: number, z: number, below: 
           since = 0;
           dummy.position.set(a.x, a.y - 0.16, a.z); dummy.rotation.set(0, -yaw, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); ties.push(dummy.matrix.clone());
         }
-        const h = a.y - RAIL.base - 0.12;
-        if (sincePier >= 2.2 && h > 0.25 && !postBlocked(a.x, a.z, h)) {
+        const h = a.y - RAIL.base - 0.12, foot = ground(a.x, a.z);
+        if (sincePier >= 2.2 && h - foot > 0.25 && !postBlocked(a.x, a.z, h)) {
           sincePier = 0;
-          dummy.position.set(a.x, h / 2, a.z); dummy.rotation.set(0, -yaw, 0); dummy.scale.set(1, h, 1); dummy.updateMatrix(); piers.push(dummy.matrix.clone());
+          dummy.position.set(a.x, (h + foot) / 2, a.z); dummy.rotation.set(0, -yaw, 0); dummy.scale.set(1, h - foot, 1); dummy.updateMatrix(); piers.push(dummy.matrix.clone());
         }
       }
     }
@@ -114,9 +114,10 @@ export function buildRails(run: Run, postBlocked: (x: number, z: number, below: 
       g.rotation.y = -Math.atan2(c[3 * j + 2] - c[3 * i + 2], c[3 * j] - c[3 * i]) + (first ? 0 : Math.PI);
       group.add(g);
       const h = c[3 * i + 1] - RAIL.base - 0.22, flip = first ? 1 : -1;
-      if (h > 0.3) for (const [du, dv] of [[-1.4, -3.9], [1.8, -3.9], [-1.4, 1.6], [1.8, 1.6], [0.2, -1.2]]) {
-        const p = new THREE.Vector3(du * flip, 0, dv).applyAxisAngle(new THREE.Vector3(0, 1, 0), g.rotation.y).add(g.position);
-        const pier = block(group, CONCRETE, p.x, h / 2, p.z, 0.32, h, 0.32); pier.rotation.y = g.rotation.y;
+      for (const [du, dv] of [[-1.4, -3.9], [1.8, -3.9], [-1.4, 1.6], [1.8, 1.6], [0.2, -1.2]]) {
+        const p = new THREE.Vector3(du * flip, 0, dv).applyAxisAngle(new THREE.Vector3(0, 1, 0), g.rotation.y).add(g.position), foot = ground(p.x, p.z);
+        if (h - foot <= 0.3) continue;
+        const pier = block(group, CONCRETE, p.x, (h + foot) / 2, p.z, 0.32, h - foot, 0.32); pier.rotation.y = g.rotation.y;
       }
     };
     if (k > 1) stand(true, 0, 1);

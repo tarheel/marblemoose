@@ -3,11 +3,12 @@ import { PathData, Swept, sweep } from './sweep';
 import { R, WALL, START_HEIGHT, GROUND_CLEAR, MAX_HEIGHT, PAINTS } from './constants';
 import { Line, layTracks } from './rails';
 import { CoasterTrack, FLAG_CHAIN, FLAG_LOOP, coasterTrack } from './coaster';
+import { Terrain, FLAT } from './terrain';
 
 export interface Pose { x: number; y: number; z: number; yaw: number }
 /** `from`..`to` are the piece's marble track samples; `railFrom` is where its railway samples start (see Run.lines). */
 export interface Placement { geom: PieceGeom; at: Pose; from: number; to: number; railFrom: number }
-export type Verdict = { ok: true } | { ok: false; why: 'ended' | 'low' | 'high' | 'blocked' | 'slow' | 'rails' | 'coaster' | 'short' | 'unknown' };
+export type Verdict = { ok: true } | { ok: false; why: 'ended' | 'low' | 'high' | 'blocked' | 'slow' | 'rails' | 'coaster' | 'short' | 'unknown' | 'hill' };
 
 export const WHY: Record<string, string> = {
   ended: 'The run is finished.',
@@ -19,6 +20,7 @@ export const WHY: Record<string, string> = {
   coaster: 'Finish the coaster with an end station.',
   short: 'Lay some rail first.',
   unknown: 'That piece is missing.',
+  hill: 'A hill is in the way. Turn, or lift over it.',
 };
 /** An edit in the middle of a run: the new run, or the first piece that no longer fits (its index in the edited run) and why. */
 export type EditResult = { ok: true; run: Run } | { ok: false; why: Exclude<Verdict, { ok: true }>['why']; at: number; id: string };
@@ -39,6 +41,8 @@ export const DEMO_RUN = ['start', 'curve-l', 'chute', 'uturn-r', 'lift', 'spiral
 
 /** Space a track sample takes up for the no-overlap rule. Two tracks need 1.5 between their centers. */
 const TRACK_BLOB = 0.75;
+/** Ground this much higher under a piece than where it starts counts as a hill in the way (see check). */
+const HILL_RISE = 0.5;
 
 function place(p: { x: number; y: number; z: number }, at: Pose) {
   const c = Math.cos(at.yaw), s = Math.sin(at.yaw);
@@ -66,9 +70,12 @@ export class Run {
   private railFlags: number[] = [];
   private sweptCache: Swept | null = null;
   startHeight: number;
+  /** The ground the run is built on (see terrain.ts). The height rule measures from it. */
+  readonly terrain: Terrain;
 
-  constructor(ids: string[] = ['start'], startHeight = START_HEIGHT, colors: (number | null)[] = []) {
+  constructor(ids: string[] = ['start'], startHeight = START_HEIGHT, colors: (number | null)[] = [], terrain: Terrain = FLAT) {
     this.startHeight = startHeight;
+    this.terrain = terrain;
     for (let i = 0; i < ids.length; i++) if (!this.append(ids[i], colors[i] ?? null).ok) break;
     if (!this.ids.length) this.append('start');
   }
@@ -112,7 +119,10 @@ export class Run {
     if (!line && def.role === 'rail') return { ok: false, why: 'unknown' };
     if (def.ends && pieceDef(this.ids[this.ids.length - 1])?.role === 'station') return { ok: false, why: 'short' };
     const geom = pieceGeom(id), at = this.end;
-    if (at.y + geom.lowest < GROUND_CLEAR) return { ok: false, why: 'low' };
+    // Height: the piece's lowest point must clear the highest ground anywhere under it. On shaped ground, if that ground
+    // is higher than the ground where the piece starts, it is a hill in the way rather than a run that has come down low.
+    const floor = this.groundUnder(geom, at);
+    if (at.y + geom.lowest < GROUND_CLEAR + floor) return { ok: false, why: floor > this.terrain.height(at.x, at.z) + HILL_RISE ? 'hill' : 'low' };
     let top = -Infinity;
     for (const s of geom.samples) top = Math.max(top, at.y + s.y);
     if (top > MAX_HEIGHT) return { ok: false, why: 'high' };
@@ -138,6 +148,16 @@ export class Run {
       }
     }
     return { ok: true };
+  }
+
+  /** The highest ground under a piece placed at `at`: under its track, rails and the room it takes up. 0 on Flat. */
+  groundUnder(geom: PieceGeom, at: Pose): number {
+    const t = this.terrain;
+    if (!t.grid) return t.height(at.x, at.z);
+    let top = -Infinity;
+    for (const s of geom.samples) { const w = place(s, at); top = Math.max(top, t.highest(w.x, w.z, R + WALL)); }
+    for (const b of geom.blobs) { const w = place(b, at); top = Math.max(top, t.highest(w.x, w.z, b.r)); }
+    return top;
   }
 
   /** The color piece `ix` is drawn in. */

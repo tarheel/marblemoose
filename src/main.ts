@@ -553,13 +553,14 @@ async function boot() {
       if (steps > 0 && jolt > 1.6 && clacks < 4) { sound.clack((jolt - 1.2) / 7); clacks++; }
       l.vx = v.x; l.vy = v.y; l.vz = v.z;
       if (!busy && m.at >= 0) rolling += Math.min(1, (Math.hypot(v.x, v.y, v.z) * slow) / 7);
-      if (!busy && ((m.home && m.homeFor > 2.5 * slow) || (stray && m.rest > 3) || m.rest > 12 || m.age > 400 * slow || p.y < -10 || !(p.x === p.x))) l.shrink -= dt * 3.5;
+      const floor = run.terrain.height(p.x, p.z);
+      if (!busy && ((m.home && m.homeFor > 2.5 * slow) || (stray && m.rest > 3) || m.rest > 12 || m.age > 400 * slow || p.y < floor - 10 || !(p.x === p.x))) l.shrink -= dt * 3.5;
       if (l.shrink <= 0) { view.removeMarble(l.mesh); looks.delete(m); sim.remove(m); continue; }
       l.mesh.position.set(p.x, p.y, p.z); l.mesh.quaternion.set(r.x, r.y, r.z, r.w);
       if (l.shrink < 1) l.mesh.scale.setScalar(l.shrink);
-      const far = along(m);                                         // riders count as ahead of those still waiting (see along)
+      const far = along(m, run.terrain);                                         // riders count as ahead of those still waiting (see along)
       if (far > leadFar) { leadFar = far; lead = m; }
-      if (!m.home && m.at < 0 && p.y > 0.6) inside ??= m;           // in a mechanism (or in the air), not on the track
+      if (!m.home && m.at < 0 && p.y > floor + 0.6) inside ??= m;           // in a mechanism (or in the air), not on the track
     }
     lead ??= inside;                                                // with nothing left on the track, watch the mechanisms finish
     if (follow && lead) { const p = lead.body.translation(); view.focus.set(p.x, p.y, p.z); }
@@ -573,10 +574,10 @@ async function boot() {
     sinceLook += dt;
     if (follow && lead && !view.ride && lead.at >= 0 && sinceLook > 0.2) {
       const p = lead.body.translation(), sw = run.swept, angles = view.goal ?? view.cam;
-      hidden = blocked(sw, run.occluders, eyeAt(p, angles, view.cam.radius), p, lead.at) ? hidden + sinceLook : 0;
+      hidden = blocked(sw, run.occluders, eyeAt(p, angles, view.cam.radius, run.terrain), p, lead.at, run.terrain) ? hidden + sinceLook : 0;
       sinceLook = 0;
       if (hidden > 0.35 && handsOff > 1.5) {
-        const better = pickVantage(sw, run.occluders, p, lead.at, angles, view.cam.radius);
+        const better = pickVantage(sw, run.occluders, p, lead.at, angles, view.cam.radius, run.terrain);
         if (better) { view.goal = better; hidden = 0; }
       }
     } else if (!follow || !lead) hidden = 0;
