@@ -4,7 +4,7 @@ import { MeshData, FinishZone } from './pieces';
 import type { PlacedMachine } from './run';
 import { Machine, MachineEvent, buildMachine } from './machines';
 import { Terrain, FLAT } from './terrain';
-import { R, MR, G0, LIN_DAMP, ANG_DAMP, SPAWN_SPEED, FLOW_RISE, FLOW_BRAKE, BLOWER_SPEED, BLOWER_GRIP, BRAKE_Q, BRAKE_GRIP, ROLL_LOSS } from './constants';
+import { R, MR, G0, LIN_DAMP, ANG_DAMP, SPAWN_SPEED, FLOW_RISE, FLOW_BRAKE, BLOWER_SPEED, BLOWER_GRIP, BRAKE_Q, BRAKE_GRIP, ROLL_LOSS, RACERS, MARBLE_KINDS } from './constants';
 
 type Rapier = typeof RAPIER_NS;
 
@@ -36,6 +36,13 @@ export interface Marble {
    */
   riding: boolean;
   racer: number;     // which racer it is (an index into RACERS), or -1 if it is not in a race
+  /**
+   * Its mass compared with a plain glass marble (MARBLE_KINDS). Moving air and water push every marble alike, so what
+   * they do to a marble (an air lift, the tornado, an air brake, the toilet's water, the volcano's steam) changes its
+   * speed in inverse proportion to this. Drag (LIN_DAMP) does not: it stands mostly for rolling losses, which grow with
+   * a marble's weight, so every marble slows alike.
+   */
+  heft: number;
   tag: number;       // free for the renderer
 }
 
@@ -236,7 +243,7 @@ export class Sim {
   }
 
   /** Drops a marble into the top of the track with a small push. Not while another is still sitting where it would go (a queue can reach back that far); try again later. */
-  spawn(): Marble | null {
+  spawn(heft = 1): Marble | null {
     const sw = this.swept;
     if (!sw || sw.n < 4) return null;
     const c = 6, d = R - MR - 0.01, v = SPAWN_SPEED * this.scale;
@@ -246,24 +253,25 @@ export class Sim {
     }
     return this.make({ x: sw.P[c] - sw.N[c] * d, y: sw.P[c + 1] - sw.N[c + 1] * d, z: sw.P[c + 2] - sw.N[c + 2] * d },
       { x: sw.T[c] * v, y: sw.T[c + 1] * v, z: sw.T[c + 2] * v },
-      { x: -sw.S[c] * v / MR, y: -sw.S[c + 1] * v / MR, z: -sw.S[c + 2] * v / MR }, 2);   // already rolling, not skidding
+      { x: -sw.S[c] * v / MR, y: -sw.S[c + 1] * v / MR, z: -sw.S[c + 2] * v / MR }, 2, heft);   // already rolling, not skidding
   }
 
-  /** Puts a marble down at rest at a spot (the race start's pen), as racer `racer`. */
+  /** Puts a marble down at rest at a spot (the race start's pen), as racer `racer` (of that racer's kind). */
   spawnAt(at: { x: number; y: number; z: number }, racer: number): Marble {
-    const m = this.make(at, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, -1);
+    const kind = RACERS[racer % RACERS.length]?.kind ?? 'glass';
+    const m = this.make(at, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, -1, MARBLE_KINDS[kind].heft);
     m.racer = racer; m.reach = 0;
     return m;
   }
 
-  private make(at: { x: number; y: number; z: number }, v: { x: number; y: number; z: number }, w: { x: number; y: number; z: number }, on: number): Marble {
+  private make(at: { x: number; y: number; z: number }, v: { x: number; y: number; z: number }, w: { x: number; y: number; z: number }, on: number, heft = 1): Marble {
     const RAPIER = this.RAPIER;
     const desc = RAPIER.RigidBodyDesc.dynamic().setTranslation(at.x, at.y, at.z).setLinvel(v.x, v.y, v.z).setAngvel(w)
       .setLinearDamping(LIN_DAMP * this.scale).setAngularDamping(ANG_DAMP * this.scale)
       .setCcdEnabled(true).setCanSleep(false);
     const body = this.world.createRigidBody(desc);
-    this.world.createCollider(RAPIER.ColliderDesc.ball(MR).setDensity(2.5).setFriction(MARBLE_FRICTION).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply).setRestitution(0.3).setCollisionGroups(MARBLES), body);
-    const m: Marble = { body, at: on, reach: on, lost: 0, rest: 0, age: 0, home: false, homeFor: 0, energy: NaN, held: false, riding: false, tag: 0, racer: -1 };
+    this.world.createCollider(RAPIER.ColliderDesc.ball(MR).setDensity(2.5 * heft).setFriction(MARBLE_FRICTION).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply).setRestitution(0.3).setCollisionGroups(MARBLES), body);
+    const m: Marble = { body, at: on, reach: on, lost: 0, rest: 0, age: 0, home: false, homeFor: 0, energy: NaN, held: false, riding: false, tag: 0, racer: -1, heft };
     this.marbles.push(m);
     return m;
   }
@@ -310,7 +318,7 @@ export class Sim {
         // keeps rolling rather than skidding.
         const c = 3 * m.at, along = v.x * sw.T[c] + v.y * sw.T[c + 1] + v.z * sw.T[c + 2], limit = Math.sqrt(BRAKE_Q * this.g);
         if (along > limit) {
-          const dv = (limit - along) * (1 - Math.exp(-BRAKE_GRIP * this.scale * STEP)), k = (along + dv) / along, w = m.body.angvel();
+          const dv = (limit - along) * (1 - Math.exp((-BRAKE_GRIP * this.scale * STEP) / m.heft)), k = (along + dv) / along, w = m.body.angvel();
           m.body.setLinvel({ x: v.x + sw.T[c] * dv, y: v.y + sw.T[c + 1] * dv, z: v.z + sw.T[c + 2] * dv }, true);
           m.body.setAngvel({ x: w.x * k, y: w.y * k, z: w.z * k }, true);
         }
@@ -320,7 +328,7 @@ export class Sim {
         const rise = sw.flow[m.at] === FLOW_RISE;
         const target = rise ? BLOWER_SPEED : SPAWN_SPEED * this.scale;
         const grip = rise ? BLOWER_GRIP : 14 * this.scale;
-        const dv = (target - along) * (1 - Math.exp(-grip * STEP));
+        const dv = (target - along) * (1 - Math.exp((-grip * STEP) / m.heft));
         m.body.setLinvel({ x: v.x + sw.T[c] * dv, y: v.y + sw.T[c + 1] * dv, z: v.z + sw.T[c + 2] * dv }, true);
       }
       if (sw && m.at >= 0 && sw.roll[m.at]) {

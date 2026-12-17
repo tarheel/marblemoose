@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Run } from './core/run';
 import { troughMesh, coverMesh, Swept } from './core/sweep';
 import { R, WALL, MR, WorldName, RACERS } from './core/constants';
@@ -9,13 +10,13 @@ import { buildRails } from './rails3d';
 import { buildCoaster, COASTER_PAINT } from './coaster3d';
 import { Terrain, FLAT } from './core/terrain';
 import { EYE_CLEAR } from './core/vantage';
+import { buildGround } from './terrain3d';
 
 const LOOK: Record<WorldName, { sky: number; ground: number; hemi: number; bounce: number }> = {
   earth: { sky: 0x8fd0ff, ground: 0x58b973, hemi: 0xffffff, bounce: 0x9fd8ae },
   moon: { sky: 0x0a0d1c, ground: 0x9097a6, hemi: 0xd5dcff, bounce: 0x555b6a },
   jupiter: { sky: 0xe6c49c, ground: 0xb9674b, hemi: 0xffe9cf, bounce: 0xb9774a },
 };
-const MARBLE_COLORS = RACERS.map(r => r.color);
 const INK = 0x1b2238;
 const TROUGH_OPACITY = 0.4;
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
@@ -60,6 +61,10 @@ export class View {
   private run: Run | null = null;
   /** The ground the shown run is built on. Supports go down to it, and the camera stays above it. */
   private terrain: Terrain = FLAT;
+  /** The flat ground's plane, its grid square, and the drawn shaped ground (if the run is on a map with shapes). */
+  private plane: THREE.Mesh;
+  private tile: THREE.Texture;
+  private shaped: THREE.Group | null = null;
   /** Angles the camera is easing toward, when it is moving itself to a clearer view. */
   goal: Angles | null = null;
   /** A distance the camera is easing to, or null. */
@@ -105,6 +110,7 @@ export class View {
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), this.groundMat);
     ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
     this.scene.add(ground);
+    this.plane = ground; this.tile = grid;
 
     const sp = new Float32Array(900 * 3);
     for (let i = 0; i < 900; i++) {
@@ -121,7 +127,15 @@ export class View {
     x.fillStyle = 'rgba(0,0,0,0.4)';
     x.beginPath(); x.moveTo(0, 18); x.bezierCurveTo(40, -4, 88, 66, 128, 38); x.lineTo(128, 54); x.bezierCurveTo(88, 82, 40, 12, 0, 34); x.fill();
     const swirl = new THREE.CanvasTexture(mt); swirl.colorSpace = THREE.SRGBColorSpace;
-    this.marbleMats = MARBLE_COLORS.map(color => new THREE.MeshStandardMaterial({ color, map: swirl, roughness: 0.2, metalness: 0.05 }));
+    // Each racer looks like what it is made of: steel shines like a ball bearing (it reflects a soft room, its color a
+    // tint over the metal), glass has the swirl, and bubble glass is clear, its color only a tint.
+    const pmrem = new THREE.PMREMGenerator(this.renderer), room = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+    this.marbleMats = RACERS.map(({ color, kind }) => kind === 'steel'
+      ? new THREE.MeshStandardMaterial({ color: new THREE.Color(color).lerp(new THREE.Color(0xc9d0d8), 0.55), roughness: 0.16, metalness: 1, envMap: room, envMapIntensity: 1.3 })
+      : kind === 'bubble'
+        ? new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.18, roughness: 0.03, metalness: 0, transparent: true, opacity: 0.62, envMap: room, envMapIntensity: 1.2 })
+        : new THREE.MeshStandardMaterial({ color, map: swirl, roughness: 0.2, metalness: 0.05 }));
 
     this.marker = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.9, 20), new THREE.MeshStandardMaterial({ color: INK, roughness: 0.5 }));
     this.scene.add(this.track, this.machineGroup, this.marker, this.marks.sel, this.marks.warn);
@@ -148,7 +162,7 @@ export class View {
     }
     const sw = run.swept;
     this.sw = sw; this.run = run; this.props = []; this.lineGroups = [];
-    this.terrain = run.terrain;
+    if (run.terrain !== this.terrain) this.showGround(run.terrain);
     const ground = (x: number, z: number) => run.terrain.height(x, z);
 
     // The trough is see-through so marbles show inside it. Blending only looks right when the far
@@ -271,6 +285,18 @@ export class View {
       this.cover.geometry.setIndex(new THREE.BufferAttribute(cv.indices, 1));
     }
     this.drawLines(run, run.lines.filter(l => !broken.has(l.from)));
+  }
+
+  /** Draws the ground a run is on: the flat plane, or the map's shapes. */
+  private showGround(t: Terrain) {
+    this.terrain = t;
+    if (this.shaped) {
+      this.scene.remove(this.shaped);
+      this.shaped.traverse(o => { const m = o as THREE.Mesh; m.geometry?.dispose(); const mat = m.material as THREE.MeshStandardMaterial | undefined; mat?.map?.dispose(); mat?.dispose(); });
+      this.shaped = null;
+    }
+    this.plane.visible = !t.grid;
+    if (t.grid) { this.shaped = buildGround(t, this.tile); this.scene.add(this.shaped); }
   }
 
   /** Rebuilds the moving parts of the mechanisms. Call after setRun, with the physics world's machines. */

@@ -27,7 +27,8 @@ Two promises, kept by different parts of the code:
 
 | Rule | Tag on the piece | What the player does about it |
 |---|---|---|
-| Height: a run starts 10 up, every piece uses some, and nothing may dip to the ground | too low | Add an air lift (+8) |
+| Height: a run starts 10 up, every piece uses some, and nothing may dip to the ground (on shaped land: clear the highest ground under the piece by 0.3) | too low | Add an air lift (+8) |
+| On shaped land, the ground under a piece rises more than 0.5 above the ground where it starts, and the piece would not clear it | hill | Turn, or lift over it |
 | Room: a piece may not pass through anything already built; crossing over needs 1.5 of clearance | no room | Turn, or build elsewhere |
 | A finish tub ends the run, and it needs about 2.2 of height under it | done / too low | Delete, or lift first |
 | Speed: a loop or a corkscrew only works if marbles arrive fast enough. One chute is not enough; two are, or a big drop | too slow | Add a chute or a big drop first |
@@ -60,6 +61,16 @@ Marbles: a change in the middle during a race sends every marble back to the sta
 The logic is in `Run` (`src/core/run.ts`): `edit`, `removeAt`, `replaceAt`, `insertAfter`, which return a new run or the first piece that no longer fits and why; `deleteSpan`, `swapChoices`, `insertChoices` for the rules above. The run they are called on never changes. `test/edit.test.ts` covers them, and races edited runs.
 
 Checking every candidate for the swap strip means laying the rest of the run again for each one. In headless Chrome on the build machine that took up to about 0.4 s for 35 candidates in front of a full coaster line, and 1 to 25 ms for ordinary runs. The strip works it out in slices of at most 12 ms, so the page never stalls; a tag shows "…" until its answer is in, and tapping such a piece just tries it.
+
+## Land
+
+The run is built on a map, chosen in Settings under Land: **Flat** (the ground at height 0 everywhere; every older save is a Flat run) or **Rolling hills** (soft hills up to 5 above the start and hollows down to 6 below it). A run always starts in the same place, 10 above a level pad round the start (level within 10, the shapes in full from about 26). Each map opens on one checked land; the dice button ("Another") makes another of the same kind. Choosing a map or rolling the dice with more than the start piece built asks first ("Sure? New run"), then starts a new run on that land. The map and its seed are saved with the run (`map: { id, seed }`; missing means Flat).
+
+- Heights are generated once from the seed onto a grid (2 units a cell, reaching 180 from the start; beyond it the ground is level forever) by `src/core/terrain.ts`, with its own small seeded noise. The rules (`terrain.height`), the physics (a Rapier heightfield) and the drawing (`src/terrain3d.ts`) cut each grid cell into the same two triangles, so they agree exactly (tested by casting rays at the collider).
+- Generation is frozen: `test/terrain.test.ts` pins a checksum of each map's default land. Changing a map's shape means a new map id.
+- Height rule: a piece's lowest point must clear the highest ground under any of its track and the room it takes up by 0.3 (cautious on slopes). The tag says "hill" when that ground is a rise in front of the piece, "too low" otherwise.
+- Supports, piers, lattices and legs reach down to the ground under them. The camera stays 0.6 above the ground and swings round when a hill hides the marble it follows. A marble that falls off lands on the real ground, rolls downhill and is out of the race.
+- Not done yet: water (ponds in the hollows, floating marbles, the finish-on-land rule), the Canyon, Island and Mountain maps, scenery skins, tunnels. Design and progress notes: [docs/handoffs/TERRAIN.md](docs/handoffs/TERRAIN.md).
 
 ## Settings and music
 
@@ -120,6 +131,7 @@ A track piece is a centerline drawn with a small turtle (`src/core/pieces.ts`). 
 | Volcano | Marbles drop into the crater; it rumbles and smokes, then erupts, throwing them out onto the cone to roll round the moat. | Uses about 4.5 |
 | Black hole | Marbles circle down a dark, swirling funnel and drop into the black hole. A moment later each pops out of a glowing white hole further on, one at a time, and rolls off down a tray into the track. The one piece where marbles jump from place to place: it is make-believe. | Uses about 1.3 |
 | Pinball | A covered board of bumpers that light up and ding as they knock marbles about. | Uses about 3 |
+| Rocky road | A wide covered creek bed with seven boulders standing on low mounds and pebbles between. Marbles wobble over the bumps, glance off the boulders or bounce back up the slope, and knock each other about. | Uses about 3 |
 | Pile-up | A covered pen with a gate and a traffic light. It holds everyone until the whole field has caught up (or ten are in), then lets them go together, so leads are wiped out. | Uses about 2.5 |
 | Dominoes | The first marble in swings a flap that tips the first of a row of dominoes standing on a glass deck. Each knocks over the next, and the last one lands on a button that opens the pen's gate. Then they stand up again. | Uses about 2.5 |
 | Bullfrog | Marbles come in through an air brake (fast ones are slowed to the speed of a slow lead-in) and roll into its mouth; a barrier holds the rest back (if a marble sits where it comes down, the frog goes without it after two seconds, and followers drop into the pond) while it hops round, croaking, spits its mouthful out the far side, and hops back. It sits over a clear-walled pond that catches anything that falls or is thrown out and leads it on. | Uses about 3 |
@@ -129,7 +141,7 @@ A track piece is a centerline drawn with a small turtle (`src/core/pieces.ts`). 
 
 The drum pads sit where the engine actually lands a marble. `test/drums.test.ts` checks that and fails if the engine or the tuning moves; `VITE_CALIBRATE=1 npx vitest run test/drums.test.ts` prints fresh numbers for `DRUM_PADS`.
 
-**Races.** Every run is a race: GO puts up to ten numbered marbles in the start pen, a light counts down, the barrier lifts, and the podium shows the finishing order.
+**Races.** Every run is a race: GO puts up to ten numbered marbles in the start pen, a light counts down, the barrier lifts, and the podium shows the finishing order. The racers are of three kinds, all the same size: three steel ball bearings (shiny metal, 1.2 times a glass marble's mass: Blue, Silver, Black), four swirled glass marbles (Red, Green, Purple, Orange) and three clear bubble-glass ones (0.65: Yellow, Pink, Teal). In a knock the heavier keeps more of its speed and pushes the lighter aside, and each kind has its own knock sound (a lower ringing clank for steel, a light high tick for bubble glass). Air and water push every marble alike, so a light marble rises faster in an air lift or a tornado, is braked harder by an air brake, swirled faster by the toilet's water and thrown higher by the volcano's steam.
 
 ## Disasters
 
@@ -205,12 +217,14 @@ Marbles ride a coaster train (design and progress notes in [docs/COASTER.md](doc
 | `tools/midi2song.py`, `tools/levels.mjs`, `src/loudness.ts` | The MIDI converter, and the loudness measurement behind `npm run levels` (`tools/levels.html` is the empty page it measures in). |
 | `src/settings.ts`, `src/settingsPanel.ts` | Settings storage, and the settings sheet (built from sections, so new settings are one more section). |
 | `src/main.ts` | Controls, piece strip, frame loop. |
-| `src/save.ts` | Local saves. Versioned format (`v: 2`), a run is a list of piece ids. |
+| `src/save.ts` | Local saves. Versioned format (`v: 2`), a run is a list of piece ids, and the land it is built on. |
+| `src/core/terrain.ts`, `src/terrain3d.ts`, `src/landPanel.ts` | The ground: maps generated from a seed onto a height grid, `height(x, z)` (no rendering); drawing shaped ground; the Land section of Settings. |
 | `public/prototype/` | The first single-file prototype with freehand track drawing, served at `/prototype/`. |
 
 ## Notes on the physics
 
 - Marbles are Rapier rigid bodies rolling on a triangle-mesh collider built from the same sweep as the visible track.
+- Racers differ in mass only (`MARBLE_KINDS` in constants.ts). Mass is just mass: contacts between marbles use it, and the moving air and water (lift, tornado, air brakes, toilet, volcano) change a marble's speed in inverse proportion to it. Drag does not depend on mass: it stands mostly for rolling losses, which grow with weight. The range (0.65 to 1.2) is what the volcano tolerates.
 - Marbles grip the track (friction 0.6) but slide on each other (0.09), as glass does. With grippy marbles, a queue wedges itself solid across the track and stays put even when the way ahead clears.
 - Marble drag scales with the square root of gravity, so a run plays out identically on every world, only faster or slower. The air lift is the exception: its blower has a fixed strength, so marbles rise fastest on the Moon and slowest on Jupiter.
 - Moving air is the one force that acts on marbles directly: the air lift and the twister blow them along, and the air brakes (at the bullfrog and the coaster station) slow only marbles faster than a slow lead-in gives (`BRAKE_Q`, as v*v/g, so the same on every world).

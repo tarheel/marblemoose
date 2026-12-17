@@ -67,9 +67,27 @@ export type WorldName = keyof typeof WORLDS;
 /** Colors a piece can be painted. With no paint chosen, pieces cycle through these in order. */
 export const PAINTS = [0xffd23f, 0xff4f9a, 0x2ec4ff, 0xfdfdfd, 0x9a6bff, 0xff8a1f, 0x3ddc84, 0xff4a3d];
 
-/** The racers: a color and a name for each marble in a race, in the order they line up. */
-export const RACERS: { name: string; color: number }[] = [
-  { name: 'Red', color: 0xff3b30 }, { name: 'Blue', color: 0x1e90ff }, { name: 'Yellow', color: 0xffe14d }, { name: 'Green', color: 0x2fd36b },
-  { name: 'Pink', color: 0xff7ad9 }, { name: 'White', color: 0xffffff }, { name: 'Purple', color: 0x7a4dff }, { name: 'Orange', color: 0xff9f1a },
-  { name: 'Black', color: 0x30343f }, { name: 'Teal', color: 0x14c4c4 },
+/**
+ * What a racer is made of. All are the same size (0.44 across: mechanisms count marbles by where they are, and many
+ * clearances are set for that size); they differ in mass. `heft` is a marble's mass compared with a plain glass one.
+ * Moving air and water push every marble alike whatever it weighs, so a heavy one rises more slowly in an air lift or a
+ * tornado, is braked less by an air brake and thrown less high by the volcano's steam; a light one the other way round.
+ * In a knock the heavy one keeps more of its speed and pushes the light one aside.
+ * - steel: a ball bearing, heavy and shiny. glass: the usual swirled marble. bubble: clear glass, hollow, light.
+ * - The range is set by the volcano: its steam threw marbles of 1.25 and more too low to leave the crater now and then
+ *   (and 1.3 often), and at 0.5 a light marble knocked by heavier ones was thrown clear of the moat. With drag scaled by
+ *   mass as well, the trampoline lost marbles of 0.75 and less (they fell short of its tray).
+ */
+export const MARBLE_KINDS = {
+  steel: { heft: 1.2, name: 'steel' },
+  glass: { heft: 1, name: 'glass' },
+  bubble: { heft: 0.65, name: 'bubble' },
+} as const;
+export type MarbleKind = keyof typeof MARBLE_KINDS;
+
+/** The racers: a color, a name and a kind for each marble in a race, in the order they line up (front row first). Kinds are mixed along both rows. */
+export const RACERS: { name: string; color: number; kind: MarbleKind }[] = [
+  { name: 'Red', color: 0xff3b30, kind: 'glass' }, { name: 'Blue', color: 0x1e90ff, kind: 'steel' }, { name: 'Yellow', color: 0xffe14d, kind: 'bubble' }, { name: 'Green', color: 0x2fd36b, kind: 'glass' },
+  { name: 'Pink', color: 0xff7ad9, kind: 'bubble' }, { name: 'Silver', color: 0xffffff, kind: 'steel' }, { name: 'Purple', color: 0x7a4dff, kind: 'glass' }, { name: 'Orange', color: 0xff9f1a, kind: 'glass' },
+  { name: 'Black', color: 0x30343f, kind: 'steel' }, { name: 'Teal', color: 0x14c4c4, kind: 'bubble' },
 ];

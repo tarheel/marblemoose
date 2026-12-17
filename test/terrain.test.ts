@@ -3,8 +3,11 @@ import { rapier } from './helpers';
 import { Run, DEMO_RUN } from '../src/core/run';
 import { Sim } from '../src/core/sim';
 import { PIECES } from '../src/core/pieces';
-import { FLAT, REACH, CELL, makeTerrain, gridTerrain, gridHeight } from '../src/core/terrain';
+import { FLAT, REACH, CELL, MAPS, HILLS, makeTerrain, gridTerrain, gridHeight, checksum, mapOf, terrainOf, defaultSeed } from '../src/core/terrain';
 import { eyeAt, blocked } from '../src/core/vantage';
+import { along, STEP } from '../src/core/sim';
+import { Gate } from '../src/core/machines';
+import { WORLDS, G0 } from '../src/core/constants';
 
 const N = 2 * REACH / CELL + 1;
 /** A ground made by hand: level at 0 except what `shape` says. */
@@ -91,5 +94,98 @@ describe('shaped ground', () => {
     const run = new Run(['start']);
     expect(blocked(run.swept, [], eye, at, -100, hill)).toBe(true);
     expect(blocked(run.swept, [], eye, at, -100, FLAT)).toBe(false);
+  });
+});
+
+/**
+ * Generation is frozen: a saved run is only valid on the ground it was built on. If one of these fails, the map's
+ * shape changed. Do not update the number: give the changed map a new id instead (see terrain.ts).
+ */
+const PINNED: Record<string, string> = { flat: 'flat', hills: 'f6528d62' };
+
+describe('Rolling hills', () => {
+  const hills = makeTerrain('hills', defaultSeed('hills'));
+
+  test('every map\'s default ground is pinned', () => {
+    for (const m of MAPS) expect(checksum(makeTerrain(m.id, m.seed)), m.id).toBe(PINNED[m.id]);
+  });
+
+  test('the same seed gives the same ground, another seed other ground', () => {
+    expect(makeTerrain('hills', defaultSeed('hills'))).toBe(hills);
+    expect(checksum(makeTerrain('hills', 12345))).not.toBe(checksum(hills));
+  });
+
+  test('a level start pad, hills and hollows within range, fading to the plain at the edge', () => {
+    for (const seed of [defaultSeed('hills'), 1, 2, 77, 4242, 999999]) {
+      const t = makeTerrain('hills', seed), g = t.grid!;
+      let lo = Infinity, hi = -Infinity;
+      for (let k = 0; k < g.h.length; k++) { lo = Math.min(lo, g.h[k]); hi = Math.max(hi, g.h[k]); }
+      expect(hi, `seed ${seed}`).toBeLessThanOrEqual(HILLS.top + 1e-4);
+      expect(lo, `seed ${seed}`).toBeGreaterThanOrEqual(HILLS.bottom - 1e-4);
+      expect(hi - lo, `seed ${seed}`).toBeGreaterThan(8);
+      for (let a = 0; a < 32; a++) for (const r of [0, 4, 8, HILLS.pad]) expect(t.height(r * Math.cos(a / 5.1), r * Math.sin(a / 5.1))).toBe(0);
+      for (const v of [-REACH, -REACH + 1, REACH - 1, REACH]) { expect(t.height(v, 37)).toBeCloseTo(t.outer, 5); expect(t.height(-12, v)).toBeCloseTo(t.outer, 5); }
+      expect(t.height(REACH + 30, 3)).toBe(t.outer);
+      expect(t.water).toBe(-Infinity);
+    }
+  });
+
+  test('the demo run fits, and hills turn up among the reasons a piece does not', () => {
+    expect(new Run(DEMO_RUN, undefined, [], hills).ids).toEqual(DEMO_RUN);
+    // Long straights from the start toward the hills ahead, at a few headings.
+    const why = new Set<string>();
+    for (const turn of [[], ['curve-l'], ['curve-r'], ['curve-l', 'curve-l'], ['curve-r', 'curve-r']]) {
+      const run = new Run(['start', ...turn], undefined, [], hills);
+      for (let k = 0; k < 40; k++) { const v = run.check('long'); if (!v.ok) { why.add(v.why); break; } run.append('long'); }
+    }
+    expect([...why]).toContain('hill');
+  });
+
+  test('a save keeps its map; older saves and unknown maps are Flat', () => {
+    expect(mapOf(FLAT)).toBeUndefined();
+    expect(terrainOf(undefined)).toBe(FLAT);
+    expect(terrainOf(mapOf(hills))).toBe(hills);
+    expect(terrainOf(JSON.parse(JSON.stringify({ id: 'hills', seed: 31 })))).toBe(makeTerrain('hills', 31));
+    expect(terrainOf({ id: 'moonscape', seed: 1 })).toBe(FLAT);
+  });
+
+  test('the physics ground is the drawn and ruled ground', async () => {
+    const R = await rapier(), sim = new Sim(R, hills);
+    sim.world.step();
+    let worst = 0, s = 5;
+    const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+    for (let k = 0; k < 300; k++) {
+      const x = (rnd() - 0.5) * 2 * (REACH + 20), z = (rnd() - 0.5) * 2 * (REACH + 20);
+      const hit = sim.world.castRay(new R.Ray({ x, y: 50, z }, { x: 0, y: -1, z: 0 }), 100, true);
+      worst = Math.max(worst, Math.abs(50 - hit!.timeOfImpact - hills.height(x, z)));
+    }
+    expect(worst).toBeLessThan(1e-3);
+  });
+
+  test('a marble dropped on a slope rolls downhill and is out of the race', async () => {
+    // The steepest spot within 60 of the start.
+    let best = { x: 0, z: 0, s: 0 };
+    for (let x = -60; x <= 60; x += 2) for (let z = -60; z <= 60; z += 2) {
+      const sl = Math.hypot(hills.height(x + 1, z) - hills.height(x - 1, z), hills.height(x, z + 1) - hills.height(x, z - 1)) / 2;
+      if (sl > best.s) best = { x, z, s: sl };
+    }
+    const R = await rapier(), sim = new Sim(R, hills);
+    sim.setGravity(WORLDS.jupiter.g);
+    const y0 = hills.height(best.x, best.z), m = sim.spawnAt({ x: best.x, y: y0 + 0.6, z: best.z }, 0);
+    for (let t = 0; t < 4 * Math.sqrt(G0 / sim.g); t += STEP) sim.step();
+    const p = m.body.translation();
+    expect(p.y - hills.height(p.x, p.z)).toBeLessThan(0.4);           // on the ground, not in it or under it
+    expect(hills.height(p.x, p.z)).toBeLessThan(y0 - 0.5);            // and further down
+    expect(m.at).toBe(-1);
+    expect(along(m, hills)).toBe(-Infinity);
+  });
+
+  test('a race on Rolling hills gets everyone home', async () => {
+    const R = await rapier(), run = new Run(DEMO_RUN, undefined, [], hills), sim = new Sim(R, hills);
+    sim.setGravity(WORLDS.jupiter.g);
+    sim.setTrack(run.swept, run.extras, run.finish, run.machines);
+    (sim.machines.find(m => m instanceof Gate) as Gate).race(sim, 10);
+    for (let t = 0; t < 90 * Math.sqrt(G0 / sim.g) && sim.home < 10; t += STEP) sim.step();
+    expect(sim.home).toBe(10);
   });
 });
