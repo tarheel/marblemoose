@@ -10,10 +10,11 @@ import { COASTER, CHUTE, CoasterTrack, PITCH, coasterTrack } from './coaster';
 import { SUSAN, FROG, VOLCANO, DOMINO, TREB, Hold } from './pieces';
 import { Hole } from './hole';
 import { ROCKET, CLAW } from './pieces';
+import { GONDOLA, gondolaPath, gondolaLength, DUCK } from './pieces';
 
 /** Something a mechanism did that the game may want to make a noise or a picture for. */
 /** `chuff` and `whistle` come from train `which`; a chuff's `strength` is how fast it is going (0..1). */
-export interface MachineEvent { type: 'plop' | 'flush' | 'drum' | 'boing' | 'feed' | 'load' | 'chuff' | 'whistle' | 'coin' | 'crank' | 'beep' | 'start' | 'croak' | 'spit' | 'bumper' | 'rumble' | 'erupt' | 'domino' | 'release' | 'warp' | 'fling' | 'wind' | 'countdown' | 'launch' | 'hatch' | 'land' | 'whirr' | 'grab' | 'prize' | 'slip'; piece: number; which?: number; strength?: number }
+export interface MachineEvent { type: 'plop' | 'flush' | 'drum' | 'boing' | 'feed' | 'load' | 'chuff' | 'whistle' | 'coin' | 'crank' | 'beep' | 'start' | 'croak' | 'spit' | 'bumper' | 'rumble' | 'erupt' | 'domino' | 'release' | 'warp' | 'fling' | 'wind' | 'countdown' | 'launch' | 'hatch' | 'land' | 'whirr' | 'grab' | 'prize' | 'slip' | 'quack' | 'wobble'; piece: number; which?: number; strength?: number }
 
 /**
  * A mechanism only ever moves its own parts: a plug, a trapdoor, a drum, a bucket. Marbles are never
@@ -30,7 +31,7 @@ export interface Machine {
 }
 
 type BowlSpec = Extract<PlacedMachine, { kind: 'toilet' }>;
-type FeedSpec = Extract<PlacedMachine, { kind: 'drums' | 'wheel' | 'gumball' | 'susan' | 'trebuchet' | 'rocket' | 'claw' }>;
+type FeedSpec = Extract<PlacedMachine, { kind: 'drums' | 'wheel' | 'gumball' | 'susan' | 'trebuchet' | 'rocket' | 'claw' | 'gondola' | 'duck' }>;
 
 /**
  * The solid parts of the feeder's drum, as seen from its own middle: a full cylinder for the
@@ -83,7 +84,17 @@ export class Feeder {
   private waited = 0;        // how long marbles have been waiting at this aim without one going in
   private idle = 0;          // how long nothing has been waiting
 
-  constructor(private s: FeedSpec, sim: Sim) {
+  /**
+   * `mend` turns on two fixes for rare jams found by racing hundreds of fields through the gondola and the duck. Only
+   * they use it for now; the older feeders could too (see docs/handoffs/DUCK_GONDOLA.md).
+   * - Sweep to and fro when marbles are waiting but all of them ride high (so none counts as next). Otherwise the drum
+   *   stood still for good under a wedge of three: two riding high on one beneath, against the drum.
+   * - If marbles have waited 6 s without one going in, give a half turn with both slots empty. On the Moon two sat side
+   *   by side against the drum, above its slots, propped up by one beneath and behind them; no aim let any of them in.
+   * - If a marble reaches the far slot while the drum is still easing toward a new aim, take the drum's angle as the aim.
+   *   Otherwise the drum froze short of its aim (it does not move while the far slot is busy) and never let the marble go.
+   */
+  constructor(private s: FeedSpec, sim: Sim, private mend = false) {
     const R = sim.RAPIER, F = FEED, dx = s.wall.x - s.wait.x, dz = s.wall.z - s.wait.z, len = Math.hypot(dx, dz);
     this.ux = dx / len; this.uz = dz / len;
     this.cx = s.wait.x - this.ux * F.dropAt; this.cz = s.wait.z - this.uz * F.dropAt;
@@ -115,7 +126,7 @@ export class Feeder {
    */
   update(sim: Sim, dt: number): Marble | null {
     const s = this.s, F = FEED, slow = Math.sqrt(G0 / sim.g), lean = this.phase - this.rest, cl = Math.cos(lean), sl = Math.sin(lean);
-    let seated = false, caught = false, below = false, far: Marble | null = null, ready: Marble | null = null, next = NaN, nearest = 1.3;
+    let seated = false, caught = false, below = false, far: Marble | null = null, ready: Marble | null = null, next = NaN, nearest = 1.3, crowd = false;
     for (const m of sim.marbles) {
       const p = m.body.translation(), ex = p.x - this.cx, ez = p.z - this.cz, dy = p.y - s.wait.y;
       const a = ex * this.ux + ez * this.uz, c = -ex * this.uz + ez * this.ux;
@@ -130,6 +141,7 @@ export class Feeder {
       } else if (low && Math.abs(c * cl - a * sl) < 0.07 && -(a * cl + c * sl) < F.drumR + 0.05 && -(a * cl + c * sl) > 0) {
         caught = true;                                                           // in the mouth of the slot, but not all the way in
       } else if (a < -0.3) {
+        crowd = true;
         // Waiting on the queue side. The one nearest the drum is next; note which way it lies. (Counted out to 1.3: two
         // side by side at the end of the tube sit high on its walls, and at 1.05 neither counted, so the drum stood still
         // with its slot between them for good; found with the trebuchet right after the start, at Jupiter's gravity.)
@@ -153,12 +165,20 @@ export class Feeder {
       sim.emit({ type: 'feed', piece: s.piece });
       return null;
     }
+    if (this.mend && next !== next && crowd && !caught) next = 0;
+    if (this.mend && far && !this.open) this.aim = this.base = this.phase - this.rest;
     if (!busy && !seated) {
       if (caught || next === next) {
         // Follow the next marble as the ones in front shuffle about, but hold still once one is part way in.
         // If it still does not go in, sweep slowly to and fro across it.
         this.idle = 0; this.waited += dt;
         if (!caught && Math.abs(next - this.base) > 0.04) this.base = next;
+        // With `mend`, if that has not worked after 6 s, it turns half way round anyway with both slots empty. The top of
+        // the drum rubs the marbles above its mouth round with it, which breaks up a wedge of two side by side.
+        if (this.mend && !caught && this.waited / slow > 6) {
+          this.aim = this.base = 0; this.from = this.phase; this.turning = 1e-6; this.waited = 0;
+          return null;
+        }
         const u = (this.waited / slow - 0.8) / 1.4, sweep = u > 0 ? 0.14 * (4 * Math.abs(u - Math.floor(u + 0.75) + 0.25) - 1) : 0;
         this.aim = this.base + sweep;
       } else {
@@ -1317,6 +1337,214 @@ export class Wheel implements Machine {
   }
 }
 
+/** A rotation about the vertical by -yaw (the way pieces are turned), then a tip about the local x axis (positive tips the floor toward local +z). */
+function yawTip(yaw: number, tip: number): Q {
+  const a = -yaw / 2, b = tip / 2, cy = Math.cos(a), sy = Math.sin(a), cx = Math.cos(b), sx = Math.sin(b);
+  return { w: cy * cx, x: cy * sx, y: sy * cx, z: -sy * sx };
+}
+
+/** The Ferris wheel's bucket as solid boxes on a body: floor, two ends, and two sides (the -z side `lowSide` high, for the duck's lip). */
+/** `wallGrip` is the walls' friction: a marble pressed into the corner of a grippy end wall and the floor cannot roll along it, and stayed put in the duck however far it leaned. */
+function bucketParts(sim: Sim, body: RAPIER_NS.RigidBody, B: { halfLen: number; halfWide: number; wall: number; floor: number }, lowSide = B.wall, wallGrip = 0.7) {
+  const R = sim.RAPIER, part = (hx: number, hy: number, hz: number, x: number, y: number, z: number, f = wallGrip) =>
+    sim.world.createCollider(R.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setFriction(grip(f)).setRestitution(0.05), body);
+  const wy = B.wall / 2 - B.floor;
+  part(B.halfLen + 0.05, 0.03, B.halfWide + 0.05, 0, -B.floor - 0.03, 0, 0.7);
+  part(0.03, B.wall / 2, B.halfWide + 0.05, B.halfLen + 0.03, wy, 0);
+  part(0.03, B.wall / 2, B.halfWide + 0.05, -B.halfLen - 0.03, wy, 0);
+  part(B.halfLen + 0.05, B.wall / 2, 0.03, 0, wy, B.halfWide + 0.03);
+  part(B.halfLen + 0.05, lowSide / 2, 0.03, 0, lowSide / 2 - B.floor, -B.halfWide - 0.03);
+}
+
+/**
+ * A gondola: cabins (the Ferris wheel's buckets) going round a cable loop at a steady speed. The feeder at the bottom
+ * drops a marble when a cabin will be under it by the time the marble has fallen; at the top each cabin tips over
+ * toward the outside of the loop into a tray, and rights itself before going round.
+ */
+export class Gondola implements Machine {
+  readonly kind = 'gondola';
+  readonly piece: number;
+  /** How far round the loop cabin 0 is (from the loading spot). */
+  s = 0;
+  readonly cabins: number;
+  readonly length: number;
+  feed: Feeder;
+  /** True while a marble rides, and for a little while after. */
+  busy = false;
+  private bodies: RAPIER_NS.RigidBody[] = [];
+  private quiet = Infinity;
+
+  constructor(readonly spec: Extract<PlacedMachine, { kind: 'gondola' }>, sim: Sim) {
+    this.piece = spec.piece;
+    this.length = gondolaLength();
+    this.cabins = Math.round(this.length / GONDOLA.gap);
+    this.feed = new Feeder(spec, sim, true);
+    for (let k = 0; k < this.cabins; k++) {
+      const body = sim.world.createRigidBody(sim.RAPIER.RigidBodyDesc.kinematicPositionBased());
+      bucketParts(sim, body, BUCKET);
+      this.bodies.push(body);
+    }
+    this.place(true);
+  }
+
+  adopt(old: Machine) { if (old instanceof Gondola) { this.s = old.s; this.quiet = old.quiet; this.busy = old.busy; this.place(true); this.feed.adopt(old.feed); } }
+  dispose(sim: Sim) { for (const b of this.bodies) sim.world.removeRigidBody(b); this.bodies = []; this.feed.dispose(sim); }
+
+  /** Cabin `k`'s pivot in the world, the way it heads, and how far it is tipped. */
+  cabin(k: number): Vec & { yaw: number; tip: number } {
+    const p = gondolaPath(this.s + (k * this.length) / this.cabins), o = this.spec.o, c = Math.cos(this.spec.yaw), sn = Math.sin(this.spec.yaw);
+    return { x: o.x + p.x * c - p.z * sn, y: o.y + p.y, z: o.z + p.x * sn + p.z * c, yaw: p.yaw + this.spec.yaw, tip: p.tip };
+  }
+
+  private place(jump: boolean) {
+    this.bodies.forEach((b, k) => {
+      const at = this.cabin(k), q = yawTip(at.yaw, at.tip), v = { x: at.x, y: at.y, z: at.z };
+      if (jump) { b.setTranslation(v, true); b.setRotation(q, true); }
+      else { b.setNextKinematicTranslation(v); b.setNextKinematicRotation(q); }
+    });
+  }
+
+  step(sim: Sim, dt: number) {
+    const s = this.spec, slow = Math.sqrt(G0 / sim.g), speed = GONDOLA.speed / slow;
+    this.s = (this.s + speed * dt) % this.length;
+    this.place(false);
+    let riders = 0;
+    const at = Array.from({ length: this.cabins }, (_, k) => this.cabin(k));
+    for (const m of sim.marbles) {
+      const p = m.body.translation();
+      if (m.at >= 0 && m.at < s.out && sim.pieceOf(m.at) === s.piece) m.held = true;
+      if (at.some(q => Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) < 0.75)) { m.held = true; riders++; }
+    }
+    // The floor gives way when a cabin will be under it by the time the marble has fallen in.
+    const fall = Math.sqrt((2 * (0.4 + BUCKET.floor + 0.02)) / sim.g), lead = speed * fall, gap = this.length / this.cabins;
+    const m = this.feed.update(sim, dt);
+    let coming = false;
+    for (let k = 0; k < this.cabins; k++) {
+      const u = (((this.s + k * gap + lead) % this.length) + this.length) % this.length, d = Math.min(u, this.length - u);
+      if (d < speed * dt * 0.75 + 1e-4) coming = true;
+    }
+    if (m && coming) { this.feed.drop(m); sim.emit({ type: 'load', piece: this.piece }); }
+    this.quiet = riders > 0 ? 0 : this.quiet + dt;
+    this.busy = this.quiet < 2 * slow;
+  }
+}
+
+/**
+ * A rubber duck in a bath. It waits under the feeder; marbles dropped from the feeder land in the hollow in its back.
+ * With a marble or two aboard it paddles forward, wobbles over to its left (the hollow's left side is only a low lip)
+ * so they roll off into the bath, rights itself, and paddles back. Its own parts are all that move.
+ */
+export class Duck implements Machine {
+  readonly kind = 'duck';
+  readonly piece: number;
+  /** 'dock' (waiting under the feeder), 'out' (paddling forward), 'wobble', 'back'. */
+  phase: 'dock' | 'out' | 'wobble' | 'back' = 'dock';
+  /** How far forward it is (0 at the dock), how far it leans over to its left, and its bob, for drawing. */
+  along = 0; roll = 0; bob = 0;
+  /** Seconds (Earth) of paddling, for drawing its feet. */
+  paddle = 0;
+  feed: Feeder;
+  static readonly SAIL = 2.4;            // seconds each way, on Earth
+  static readonly ROLL = 1.35;           // how far it leans to tip marbles out: well past the angle a marble rolls over the lip (about 1.07)
+  static readonly LEAN = 0.5;            // seconds to lean over, and as long again to come back
+  static readonly HOLD = 0.6;            // seconds leaning over
+  static readonly WAIT = 1.8;            // seconds it waits at the dock for another marble
+  static readonly LOAD = 3;              // the most it takes on one trip
+  private body: RAPIER_NS.RigidBody;
+  private clock = 0;                     // seconds (Earth) in this phase
+  private loaded = -1;                   // seconds (Earth) since the first marble landed aboard, or -1
+  private tries = 0;
+
+  constructor(readonly spec: Extract<PlacedMachine, { kind: 'duck' }>, sim: Sim) {
+    this.piece = spec.piece;
+    this.feed = new Feeder(spec, sim, true);
+    this.body = sim.world.createRigidBody(sim.RAPIER.RigidBodyDesc.kinematicPositionBased());
+    bucketParts(sim, this.body, DUCK, DUCK.lip, 0.02);
+    this.place(true);
+  }
+
+  adopt(old: Machine) {
+    if (!(old instanceof Duck)) return;
+    Object.assign(this, { phase: old.phase, along: old.along, roll: old.roll, bob: old.bob, clock: old.clock, loaded: old.loaded, tries: old.tries, paddle: old.paddle });
+    this.place(true); this.feed.adopt(old.feed);
+  }
+  dispose(sim: Sim) { sim.world.removeRigidBody(this.body); this.feed.dispose(sim); }
+
+  /** The hollow's pivot in the world. */
+  pivot(): Vec {
+    const s = this.spec;
+    return { x: s.dock.x + Math.cos(s.yaw) * this.along, y: s.dock.y + this.bob, z: s.dock.z + Math.sin(s.yaw) * this.along };
+  }
+
+  private place(jump: boolean) {
+    const v = this.pivot(), q = yawTip(this.spec.yaw, -this.roll);
+    if (jump) { this.body.setTranslation(v, true); this.body.setRotation(q, true); }
+    else { this.body.setNextKinematicTranslation(v); this.body.setNextKinematicRotation(q); }
+  }
+
+  /** Marbles in the hollow, and whether one is on its way down into it from the feeder. */
+  private aboard(sim: Sim): { n: number; falling: boolean; settling: boolean } {
+    const s = this.spec, D = DUCK, p0 = this.pivot(), c = Math.cos(s.yaw), sn = Math.sin(s.yaw);
+    let n = 0, falling = false, settling = false;
+    for (const m of sim.marbles) {
+      const p = m.body.translation(), dx = p.x - p0.x, dz = p.z - p0.z, a = dx * c + dz * sn, b = -dx * sn + dz * c, dy = p.y - p0.y;
+      if (Math.abs(a) > D.halfLen + 0.15 || Math.abs(b) > D.halfWide + 0.15) continue;
+      if (dy > -D.floor - 0.05 && dy < D.wall) { n++; m.held = true; }                                     // in the hollow (perhaps on top of another)
+      else if (dy >= D.wall && dy < D.drop - 0.05) { falling = true; m.held = true; }                       // on its way down from the feeder
+      // Still settling: one that set off while a marble was bouncing on the others was left behind and thrown out (Moon).
+      if (this.phase === 'dock' && dy > -D.floor - 0.05 && dy < D.drop - 0.05) {
+        const v = m.body.linvel();
+        if (dy > MR - D.floor + 0.08 || Math.hypot(v.x, v.y, v.z) > 0.25 * sim.scale) settling = true;
+      }
+    }
+    return { n, falling, settling };
+  }
+
+  step(sim: Sim, dt: number) {
+    const s = this.spec, slow = Math.sqrt(G0 / sim.g), e = dt / slow;
+    for (const m of sim.marbles) if (m.at >= 0 && m.at < s.out && sim.pieceOf(m.at) === s.piece) m.held = true;
+    const ease = (u: number) => { const t = Math.min(1, Math.max(0, u)); return t * t * (3 - 2 * t); };
+    const { n, falling, settling } = this.aboard(sim);
+    const ready = this.feed.update(sim, dt);
+    this.clock += e;
+    if (this.phase === 'dock') {
+      // At most a few a trip. The trapdoor opens only once the last one has dropped below the rim.
+      if (ready && !this.feed.open && !falling && n < Duck.LOAD) { this.feed.drop(ready); }
+      if (n > 0 && this.loaded < 0) this.loaded = 0;
+      if (this.loaded >= 0) this.loaded += e;
+      // Never while one is on its way down; and not while one is still rolling about or perched on the others, unless it
+      // never settles (then it goes a little later).
+      if (n > 0 && !falling && (!settling || this.loaded > Duck.WAIT + 1.5) && !this.feed.open && (n >= Duck.LOAD || this.loaded > Duck.WAIT)) {
+        this.phase = 'out'; this.clock = 0; this.loaded = -1;
+        sim.emit({ type: 'quack', piece: this.piece });
+      }
+    } else if (this.phase === 'out' || this.phase === 'back') {
+      const u = ease(this.clock / Duck.SAIL);
+      this.along = s.reach * (this.phase === 'out' ? u : 1 - u);
+      this.paddle += e;
+      // A bob that fades in and out with the trip. It must start and end at nothing: a bob that started part way up moved
+      // the duck 0.02 in one step and threw the marbles aboard out of the bath (Moon).
+      this.bob = 0.02 * Math.sin(this.clock * 2 * Math.PI * 1.3) * Math.sin(Math.PI * Math.min(1, this.clock / Duck.SAIL));
+      if (this.clock >= Duck.SAIL) {
+        this.bob = 0;
+        if (this.phase === 'out') { this.phase = 'wobble'; this.tries = 0; sim.emit({ type: 'wobble', piece: this.piece }); }
+        else this.phase = 'dock';
+        this.clock = 0;
+      }
+    } else {
+      const L = Duck.LEAN, t = this.clock;
+      this.roll = Duck.ROLL * (t < L ? ease(t / L) : t < L + Duck.HOLD ? 1 : 1 - ease((t - L - Duck.HOLD) / L));
+      if (t >= 2 * L + Duck.HOLD) {
+        this.roll = 0; this.clock = 0;
+        // Anyone still aboard (stuck against the lip) gets another wobble; after a few, it goes back anyway.
+        if (n > 0 && ++this.tries < 3) sim.emit({ type: 'wobble', piece: this.piece });
+        else { this.phase = 'back'; sim.emit({ type: 'quack', piece: this.piece }); }
+      }
+    }
+    this.place(false);
+  }
+}
+
 /** Sizes and timing of a train: a steam engine pulling one open car. Speeds are on Earth; every world scales them like the wheel. */
 export const TRAIN = {
   speed: 2,          // units a second between stations
@@ -2442,6 +2670,8 @@ export function buildMachine(spec: PlacedMachine, sim: Sim): Machine {
     case 'claw': return new Claw(spec, sim);
     case 'gate': return new Gate(spec, sim);
     case 'wheel': return new Wheel(spec, sim);
+    case 'gondola': return new Gondola(spec, sim);
+    case 'duck': return new Duck(spec, sim);
     case 'train': return new Trains(spec, sim);
     case 'coaster': return new Coaster(spec, sim);
   }

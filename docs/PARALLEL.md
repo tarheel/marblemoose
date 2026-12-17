@@ -14,7 +14,7 @@ Updated 2026-12-16, late afternoon. The main session's machine has two cores and
 | Rocky road; marbles of three weights | `stream/racing` | merged 2026-12-16 | docs/HANDOFF.md |
 | Disasters | `stream/disasters` | project thread "Build disasters": all six merged | docs/handoffs/DISASTERS.md |
 | Server and gallery | `server/` in this repo (owner's choice); `stream/gallery` | project thread "Build the gallery and server", in progress | docs/handoffs/SERVER.md |
-| Rubber duck and gondola | `stream/pieces-duck-gondola` | project thread "Add rubber duck and gondola pieces", in progress | docs/handoffs/DUCK_GONDOLA.md |
+| Rubber duck and gondola | `stream/pieces-duck-gondola` | project thread "Add rubber duck and gondola pieces", merged 2026-12-17 | docs/handoffs/DUCK_GONDOLA.md |
 | Black/white hole | `stream/pieces-hole` | project thread "Add black and white hole piece", done (merged 2026-12-17) | docs/HANDOFF.md pieces section (add a dated note per piece) |
 | Claw crane and rocket | `stream/pieces-crane-rocket` | project thread "Add claw crane and rocket pieces", done (merged 2026-12-17) | docs/HANDOFF.md pieces section (add a dated note per piece) | docs/HANDOFF.md pieces section (add a dated note per piece) |
 | Train hills | `stream/train-hills` | project thread "Build train hills", in progress | docs/HANDOFF.md section 6 |
@@ -45,6 +45,7 @@ If a stream needs a change in a file another stream owns, keep it small and addi
 One line per stream, newest first. Update it in the same commit as each merge to `main`.
 
 - 2026-12-17 disasters: all six merged (meteor, lightning, earthquake, tornado, flood, hailstorm), with Rebuild. `Sim.breakPieces`, `Sim.rebuild`, and `addFixed` records the piece being built (shared-file changes, additive). The Tornado piece is now named Twister. Two pre-existing fragilities found (railway loading queue, open straight after a corkscrew): docs/handoffs/DISASTERS.md.
+- 2026-12-17 pieces-duck-gondola: merged. "Gondola" (id `gondola`): a cable car whose cabins lift marbles and tip them out at a top station; gains 5, the most of any piece. "Rubber duck" (id `duck`): a duck ferries marbles across a bath and wobbles them off; uses about 3.7. Feeder gains an opt-in `mend` flag (three rare jam fixes, on for these two only). Wide check clean: 2,264 races and 32 streams, then 522 more with the three-weight racers. Notes in docs/handoffs/DUCK_GONDOLA.md.
 - 2026-12-17 train hills: stations lose far fewer marbles (longer car, chute centered over it, air brake, tapered tray); Moon and big streams still lose some. Hill up and Hill down merged earlier. Still on `stream/train-hills`.
 - 2026-12-17 claw crane and rocket: merged. Pieces "Rocket" (id `rocket`, gains about 3.7: a feeder loads one marble into the cargo bay, countdown, flies up, rolls it out, comes back down) and "Claw crane" (id `claw`, uses about 3.1: a three-finger claw grabs each marble from a pit and drops it in the prize chute, and lets go over the pit one try in five). Wide check clean (1,832 races, 96 streams). Notes in docs/HANDOFF.md, pieces section.
 - 2026-12-17 terrain: step 2 merged. Rolling hills (Settings, Land; dice for another seed; map saved with the run), the "hill" tag, heightfield ground, supports to the local ground. No water yet (`terrain.water` is -Infinity on both maps). Next: step 3, ponds and floating marbles.

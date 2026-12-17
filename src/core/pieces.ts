@@ -73,6 +73,10 @@ export type MachineSpec =
   | ({ kind: 'gumball'; globe: Vec & { r: number }; out: number } & Feed)
   | ({ kind: 'drums'; look: 'drums' | 'trampoline'; pads: (Vec & { r: number; tilt: number })[]; out: number } & Feed)
   | ({ kind: 'wheel'; look: 'ferris' | 'hamster'; c: Vec; radius: number; seats: number; out: number } & Feed)
+  /** A gondola (cable car): cabins on a cable loop (see gondolaPath; `o` is its origin, the bottom bullwheel's middle at the cabins' pivot height). A feeder drops a marble into each cabin at the bottom; at the top it tips into a tray. */
+  | ({ kind: 'gondola'; o: Vec; out: number } & Feed)
+  /** A rubber duck in a bath: a feeder drops marbles into the hollow in its back while it is docked (`dock`, the hollow's pivot), it paddles `reach` forward, wobbles them off into the bath, and paddles back. */
+  | ({ kind: 'duck'; dock: Vec; reach: number; out: number } & Feed)
   /**
    * Trains going round a finished railway line. `loop` is its track (world coordinates), `stops` where on it
    * the two apexes are, `hopper` the first station's hopper. Made by the run, not by one piece.
@@ -1037,6 +1041,131 @@ export const WHEEL_SEATS = 8;
 /** Half-sizes of a bucket's inside (along the wheel, across it), its wall height, and how far its floor hangs below the pivot. */
 export const BUCKET = { halfLen: 0.5, halfWide: 0.4, wall: 0.48, floor: 0.28 };
 
+/*
+ * Gondola (a cable car). The track ends at a feeder over the bottom bullwheel. Cabins (the Ferris wheel's buckets, on a
+ * cable) come round under it one after another, and the feeder drops a marble into one as it passes. The cabins climb a
+ * steep cable to the top station, tip sideways into a tray on the outside of the loop as they cross it, and come back
+ * down the other side. All in the piece's frame, from `o`: the bottom bullwheel's middle, at the height of the cabins'
+ * pivots. `r` is the loop's half width; the cabins run level for `foot`, climb `rise` over `climb`, and run level for `top`
+ * at the top station, where they tip between `tip` and `untip` along it. `aside` is how far outside the up cable the
+ * tray's middle is, `below` how far its floor starts under the cabins' pivots and `fall` how much it falls.
+ */
+export const GONDOLA = { r: 1.4, foot: 0.8, rise: 8.0, climb: 6.5, top: 3.4, gap: 2.4, tip: [0.9, 1.8], untip: [2.4, 3.3], aside: 1.2, below: 1.5, fall: 0.45, tray: 0.6, cable: 1.6, speed: 1.6 };
+
+type PathBit = { len: number; at(u: number): { x: number; y: number; z: number; yaw: number } };
+let gondolaBits: PathBit[] | null = null;
+function gondolaPieces(): PathBit[] {
+  if (gondolaBits) return gondolaBits;
+  const G = GONDOLA, r = G.r, tx = G.foot + G.climb + G.top;
+  const line = (a: Vec, b: Vec): PathBit => {
+    const len = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z), yaw = Math.atan2(b.z - a.z, b.x - a.x);
+    return { len, at: u => ({ x: a.x + ((b.x - a.x) * u) / len, y: a.y + ((b.y - a.y) * u) / len, z: a.z + ((b.z - a.z) * u) / len, yaw }) };
+  };
+  // Round a bullwheel (level), from angle a0 down to a1: the loop goes round anticlockwise seen from below, so it heads +x on the +z side.
+  const arc = (cx: number, cy: number, a0: number, a1: number): PathBit => ({
+    len: r * (a0 - a1),
+    at: u => { const a = a0 - u / r; return { x: cx + r * Math.cos(a), y: cy, z: r * Math.sin(a), yaw: Math.atan2(-Math.cos(a), Math.sin(a)) }; },
+  });
+  const P = (x: number, y: number, z: number) => ({ x, y, z });
+  gondolaBits = [
+    arc(0, 0, Math.PI, HALF),                                                   // from under the feeder, round to the up cable
+    line(P(0, 0, r), P(G.foot, 0, r)),
+    line(P(G.foot, 0, r), P(G.foot + G.climb, G.rise, r)),
+    line(P(G.foot + G.climb, G.rise, r), P(tx, G.rise, r)),                    // the top station, where cabins tip
+    arc(tx, G.rise, HALF, -HALF),
+    line(P(tx, G.rise, -r), P(G.foot + G.climb, G.rise, -r)),
+    line(P(G.foot + G.climb, G.rise, -r), P(G.foot, 0, -r)),
+    line(P(G.foot, 0, -r), P(0, 0, -r)),
+    arc(0, 0, -HALF, -Math.PI),
+  ];
+  return gondolaBits;
+}
+/** Once round the gondola's loop. */
+export function gondolaLength(): number { return gondolaPieces().reduce((t, b) => t + b.len, 0); }
+/** Where a cabin's pivot is at distance `s` round the loop from the loading spot under the feeder, which way it is heading, and how far it is tipped (toward the outside of the loop). */
+export function gondolaPath(s: number): { x: number; y: number; z: number; yaw: number; tip: number } {
+  const bits = gondolaPieces(), L = gondolaLength(), G = GONDOLA;
+  let u = ((s % L) + L) % L, i = 0;
+  while (i < bits.length - 1 && u > bits[i].len) u -= bits[i++].len;
+  const at = bits[i].at(Math.min(u, bits[i].len));
+  const ease = (v: number) => { const t = Math.min(1, Math.max(0, v)); return t * t * (3 - 2 * t); };
+  const tip = i === 3 ? 2.1 * ease((u - G.tip[0]) / (G.tip[1] - G.tip[0])) * (1 - ease((u - G.untip[0]) / (G.untip[1] - G.untip[0]))) : 0;
+  return { ...at, tip };
+}
+
+/**
+ * The way into the gondola's and the duck's feeders: a clear tube that steepens into the feeder, a little steeper than the
+ * drum set's. On the drum set's standard slope a slow pack (a chute after a low start, on Earth) wedged for good in front
+ * of the drum, two riding high on one beneath; the drum set and the lazy Susan still do in that layout. With 0.25, about
+ * 330 races after 29 lead-ins at three heights each had no jam.
+ */
+function feedEntry(t: Turtle) { t.run(0.4); t.tube = true; t.run(0.5, 0.25).run(0.5, 0.25, 0.45); t.tube = false; }
+
+function gondolaDraw(t: Turtle) {
+  feedEntry(t);
+  const G = GONDOLA, ox = FEED.ahead + G.r, tx = ox + G.foot + G.climb + G.top;
+  const trayEnd = tx + G.tray, up = -FEED.floor - 0.4 + G.rise - G.below - G.fall + R;
+  t.jump(trayEnd, up, G.r + G.aside, 0.3);
+  // Marbles tipped out of a cabin can leave the tray still drifting sideways: a short clear tube straightens them out.
+  t.tube = true; t.run(1.2); t.tube = false; t.run(0.6);
+}
+
+function gondola(geom: PieceGeom, samples: RawPt[]): number {
+  const G = GONDOLA, out = samples.findIndex(s => s.brk), E = samples[out - 1], X = samples[out];
+  const floorY = E.y - FEED.floor, wait = { x: E.x + FEED.ahead, y: floorY + FEED.rest, z: 0 }, wall = { ...wait, x: wait.x + 0.25 };
+  const o = { x: wait.x + G.r, y: floorY - 0.4, z: 0 }, topY = o.y + G.rise, x0 = o.x + G.foot + G.climb;
+  geom.extras.push(...feederShell(E, 1, 0, floorY));
+  geom.blobs.push({ x: wait.x - FEED.dropAt, y: floorY + 0.5, z: 0, r: 0.8 });
+  // The tray at the top station, beside and partly under the cabins on the up side, narrowing into the track again: a
+  // marble rolling along the tray's outer edge slipped past a square mouth and off (after a Ferris wheel, at Jupiter's gravity).
+  geom.extras.push(tray(x0 + G.tray, X.x, G.r + G.aside, 0.95, topY - G.below, X.y - R, 0xfdfdfd, true, 1.2));
+  geom.blobs.push({ x: x0 + G.top / 2, y: topY - G.below + 0.2, z: G.r + G.aside, r: 1.1 });
+  // Room for the cabins all the way round, and the cable above them.
+  const L = gondolaLength();
+  for (let s = 0; s < L; s += 0.6) {
+    const p = gondolaPath(s);
+    geom.blobs.push({ x: o.x + p.x, y: o.y + p.y, z: o.z + p.z, r: 0.75 }, { x: o.x + p.x, y: o.y + p.y + G.cable * 0.8, z: o.z + p.z * 0.6, r: 0.6 });
+  }
+  geom.machine = { kind: 'gondola', o, wait, wall, floorY, out };
+  return o.y - 0.6;
+}
+
+/*
+ * Rubber duck. The track ends at a feeder over the end of a bath. A rubber duck waits under it with a hollow in its back
+ * (the Ferris wheel's bucket, with a low lip on its left side). Once a marble or two are in, it paddles forward `reach`,
+ * wobbles over to its left so they roll off over the lip into the bath, and paddles back. The bath's floor slopes down
+ * and narrows into the track. `drop`: the hollow's pivot below the feeder's floor; `sink`: the bath's floor below that;
+ * `half` the bath's half width, `taper` how long it takes to narrow, `wall` its clear sides; `water` the water's
+ * surface below the pivot (drawing only).
+ */
+export const DUCK = { halfLen: 0.5, halfWide: 0.47, wall: 0.48, lip: 0.1, floor: 0.28, drop: 0.95, reach: 3.4, sink: 1.25, back: 1.2, ahead: 1.1, half: 1.6, taper: 1.8, side: 1.3, slope: 0.12, water: 0.3 };
+
+const duckTub = () => DUCK.back + DUCK.reach + DUCK.ahead + DUCK.taper;
+
+function duckDraw(t: Turtle) {
+  feedEntry(t);
+  const D = DUCK, x0 = FEED.ahead - D.back, x1 = x0 + duckTub(), y0 = -FEED.floor - D.drop - D.sink;
+  t.jump(x1, y0 - D.slope * duckTub() + R, 0, 0.3);
+  // A short clear tube: a marble can reach the end of the bath still rolling from side to side (as out of the frog's pond).
+  t.tube = true; t.run(0.8); t.tube = false; t.run(0.6);
+}
+
+function duck(geom: PieceGeom, samples: RawPt[]): number {
+  const D = DUCK, out = samples.findIndex(s => s.brk), E = samples[out - 1], X = samples[out];
+  const floorY = E.y - FEED.floor, wait = { x: E.x + FEED.ahead, y: floorY + FEED.rest, z: 0 }, wall = { ...wait, x: wait.x + 0.25 };
+  const dock = { x: wait.x, y: floorY - D.drop, z: 0 }, x0 = wait.x - D.back, y0 = dock.y - D.sink;
+  geom.extras.push(...feederShell(E, 1, 0, floorY));
+  geom.blobs.push({ x: wait.x - FEED.dropAt, y: floorY + 0.5, z: 0, r: 0.8 });
+  // The bath: clear, wide, and narrowing into the track at its far end. Anything that leaves the duck lands in it.
+  geom.extras.push({ ...tray(x0, X.x, 0, D.half, y0, X.y - R, 0x7fb7d9, true, D.taper, D.side), clear: true });
+  // The tray's back wall is kept low (a track can run in over a tray); the bath's goes up as high as its sides. A marble
+  // left behind on top of the others as the duck set off slid off its tail and out over the low one (Moon).
+  geom.extras.push({ ...box(x0 - 0.06, x0, y0, y0 + 0.32 + D.side, -D.half, D.half, 0x7fb7d9), clear: true });
+  for (let x = x0 + 0.8; x < X.x - 0.5; x += 1.2) for (const z of [-0.9, 0.9]) geom.blobs.push({ x, y: y0 + 0.8, z, r: 1.0 });
+  geom.machine = { kind: 'duck', dock, reach: D.reach, wait, wall, floorY, out };
+  return y0 - 0.2;
+}
+
 /** Into a feeder, and out again after the catch tray beyond the last pad. */
 function bouncerPath(t: Turtle, id: string) {
   const { pads, tray } = BOUNCERS[id], last = pads[pads.length - 1], mouth = -FEED.floor + last.y - tray.below - tray.fall + R;
@@ -1553,6 +1682,12 @@ export const PIECES: PieceDef[] = [
       t.jump(L.prize.x, L.start, 0, 0.3); t.tube = true; t.pitchArc(1.0, -HALF, P_STD).run(0.5); t.tube = false; t.run(1.4);
     },
     build: (geom, samples) => claw(geom, samples) },
+  { id: 'gondola', name: 'Gondola', icon: 'side',
+    glyph: '<path class="line" d="M4 48L52 10"/><path class="line" d="M30 29v6"/><rect class="line" x="21" y="35" width="18" height="14" rx="3"/><path class="line" d="M21 41h18"/><circle class="dot" cx="30" cy="45" r="3"/>',
+    draw: gondolaDraw, build: (geom, samples) => gondola(geom, samples) },
+  { id: 'duck', name: 'Rubber duck', icon: 'side',
+    glyph: '<path class="line" d="M10 34h26c6 0 10-4 10-10M10 34c0 8 6 12 16 12h8c8 0 12-6 12-12"/><circle class="line" cx="40" cy="18" r="8"/><path class="line" d="M48 18l7 2-7 3"/><circle class="dot" cx="41" cy="16" r="2"/><path class="line" d="M4 52q6-4 12 0t12 0 12 0 12 0"/>',
+    draw: duckDraw, build: (geom, samples) => duck(geom, samples) },
   { id: 'finish', name: 'Finish', role: 'finish', icon: 'top', draw: t => { t.run(1.6); } },
   // Railway. The first station takes marbles off the track; the far station puts them back on.
   { id: 'station', name: 'Station', role: 'station', line: 'rail', icon: 'top',

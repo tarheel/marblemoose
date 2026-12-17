@@ -198,7 +198,9 @@ test('station platforms and roofs take room: a piece that would pass through one
     for (const first of ['straight', 'curve-l', 'curve-r', 'uturn-l', 'uturn-r']) {
       const two = new Run([...run.ids, first], HEIGHT), bare2 = withoutPlatforms(two);
       expect(two.ids.length, `${label} ${first}`).toBe(run.ids.length + 1);
-      for (const id of ordinary) expect(two.check(id), `${label}: ${first}, ${id} after the End station`).toEqual(bare2.check(id));
+      // The gondola is long and climbs 8: after a U-turn left its cabins climb back past the End station, through the room
+      // its platform and roof take (within about 0.75 of them). Refusing it there is right.
+      for (const id of ordinary) if (!(id === 'gondola' && first === 'uturn-l')) expect(two.check(id), `${label}: ${first}, ${id} after the End station`).toEqual(bare2.check(id));
     }
   }
   // The room covers the platform as drawn, and keeps clear of the train's own space at both stations (open harness flaps included).
