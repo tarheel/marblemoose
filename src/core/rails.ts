@@ -22,6 +22,11 @@ export const RAIL = {
   hopper: 1.9,     // from the start of the first station to the spot under its chute (its loop's apex): HOPPER.run + HOPPER.ahead
   dropB: 1.3,      // the marble track leaves the far station this far below its rails
   exitAhead: 2.4,  // and starts again this far beyond the far station's apex: a long, gentle tray, so marbles poured in arrive calmly
+  /**
+   * A Hill up or Hill down piece: `rise` up or down at no more than `grade` (1 in 4), easing in and out of it over
+   * `ease`, with a little level track at each end. Rise = grade * (ease + straight).
+   */
+  hill: { grade: 0.25, ease: 2, straight: 4, flat: 0.3, rise: 1.5 },
   /** Room a line takes up for the no-overlap rule: both tracks and a train on either, and its height. */
   room: 1.5, lift: 0.5,
 };

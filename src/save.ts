@@ -3,7 +3,11 @@ import type { WorldName } from './core/constants';
 /** What gets stored. `v` lets a later version (or a server) read old saves and convert them. */
 /** `colors` runs alongside `ids`: a paint color per piece, or null for the automatic rainbow. Older saves have none. */
 export interface SavedRun { ids: string[]; colors?: (number | null)[]; world: WorldName; count: number }
-export interface Slot extends SavedRun { name: string; savedAt: number }
+/**
+ * `cid`, `pid` and `bid` are for cloud saves (src/cloud): an id made on this device, the player it was
+ * saved for, and the server's id for it once uploaded. Slots saved with no player signed in have none.
+ */
+export interface Slot extends SavedRun { name: string; savedAt: number; cid?: string; pid?: string; bid?: string; shared?: string }
 interface Store { v: 2; current: SavedRun | null; slots: Slot[]; next: number }
 
 const KEY = 'marblemoose.v2';
@@ -29,3 +33,8 @@ export function addSlot(run: SavedRun): Slot | null {
   return slot;
 }
 export function removeSlot(savedAt: number) { const s = read(); s.slots = s.slots.filter(x => x.savedAt !== savedAt); write(s); }
+/** Change a saved slot's cloud fields (never its run). */
+export function patchSlot(savedAt: number, patch: Pick<Partial<Slot>, 'cid' | 'pid' | 'bid' | 'shared'>) {
+  const s = read(); const slot = s.slots.find(x => x.savedAt === savedAt);
+  if (slot) { Object.assign(slot, patch); write(s); }
+}

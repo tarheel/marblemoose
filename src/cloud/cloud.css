@@ -1,0 +1,35 @@
+/* The online side: players, sharing, the gallery and visiting someone's run. Uses the game's own variables. */
+.panel.cloud.wide,.panel.cloud.gallery{width:min(720px,100%)}
+.panel.cloud.gallery{max-height:92%}
+.cloud-body{display:grid;gap:10px;margin-bottom:12px}
+.cloud-body h3{margin:10px 0 0;font-family:var(--display);font-weight:400;font-size:22px}
+.cloud .note{margin:0;color:var(--mute)}
+.cloud .grow{flex:1}
+.cloud .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.cloud .big{font-family:var(--display);font-weight:400;font-size:26px}
+.cloud .player{border:2px dashed #c9ccd6;border-radius:14px;padding:10px;display:grid;gap:8px}
+.cloud .player .shared{font-size:16px}
+.cloud .gbutton{min-height:44px}
+.cloud button.ask{background:var(--go);color:#fff}
+.gate input{font-size:28px;width:5em;padding:6px 10px;border:3px solid var(--ink);border-radius:12px;font-family:var(--body)}
+.gate .question{font-size:24px;margin:0}
+.word-columns{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.word-column{position:relative;max-height:min(40vh,320px);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;display:grid;gap:6px;padding:4px;border:3px solid var(--ink);border-radius:14px;background:#fff}
+button.word{min-height:48px;font:inherit;font-weight:700;border:2px solid #c9ccd6;border-radius:10px;background:var(--paper);color:var(--ink)}
+button.word[aria-pressed="true"]{background:var(--sun);border-color:var(--ink)}
+.name-preview{text-align:center;margin:0}
+.tabs button[aria-pressed="true"]{background:var(--sun)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
+button.card{display:grid;justify-items:center;gap:2px;padding:10px;font:inherit;color:var(--ink);text-align:center}
+button.card:active{transform:translateY(4px);box-shadow:0 1px 0 var(--ink)}
+.card .drawing{width:140px;height:140px;background:#e9f5ff;border-radius:12px}
+.drawing path{fill:none;stroke-width:6;stroke-linecap:round;stroke-linejoin:round}
+.drawing .under path{stroke:var(--ink);stroke-width:10}
+.drawing .start{fill:#fff;stroke:var(--ink);stroke-width:3}
+.card .name{font-family:var(--display);font-weight:400;font-size:18px;line-height:1.1}
+.card .by,.card .counts{font-size:14px;color:var(--mute)}
+.visitor{position:fixed;left:50%;transform:translateX(-50%);top:calc(84px + env(safe-area-inset-top));display:flex;gap:8px;align-items:center;padding:8px 10px;max-width:calc(100% - 24px);flex-wrap:wrap;z-index:5}
+.visitor[hidden]{display:none}
+.visitor .grow{font-weight:700;padding:0 6px}
+.cloud-slot.head .name{color:var(--mute);font-weight:400}
+.choices.players{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}

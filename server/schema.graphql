@@ -1,0 +1,143 @@
+type BuildPage {
+  items: [BuildType!]!
+  next: String
+}
+
+type BuildResult {
+  error: ErrorCode
+  build: BuildType
+}
+
+type BuildType {
+  id: ID!
+  clientId: ID!
+  data: JSON!
+  format: Int!
+  gameVersion: String!
+  pieceCount: Int!
+  name: String
+  published: Boolean!
+  publishedAt: DateTime
+  plusCount: Int!
+  playCount: Int!
+  fits: Int
+  checkedVersion: String
+  createdAt: DateTime!
+  author: String!
+  profileId: ID
+  plusedByMe: Boolean
+}
+
+"""Date with time (isoformat)"""
+scalar DateTime
+
+type DeviceType {
+  id: ID!
+  kind: String!
+  createdAt: DateTime!
+  lastUsedAt: DateTime!
+  thisDevice: Boolean!
+}
+
+enum ErrorCode {
+  NOT_SIGNED_IN
+  SIGN_IN_FAILED
+  NOT_INVITED
+  NAME_TAKEN
+  SHARING_OFF
+  LIMIT
+  RATE_LIMITED
+  NOT_FOUND
+  INVALID
+}
+
+input FitInput {
+  buildId: ID!
+  fits: Int!
+  checkedVersion: String!
+}
+
+enum GallerySort {
+  NEWEST
+  TOP
+  RANDOM
+}
+
+"""
+The `JSON` scalar type represents JSON values as specified by [ECMA-404](https://ecma-international.org/wp-content/uploads/ECMA-404_2nd_edition_december_2017.pdf).
+"""
+scalar JSON @specifiedBy(url: "https://ecma-international.org/wp-content/uploads/ECMA-404_2nd_edition_december_2017.pdf")
+
+type Me {
+  email: String!
+  profiles: [ProfileType!]!
+  devices: [DeviceType!]!
+}
+
+type Mutation {
+  signInWithGoogle(idToken: String!, touch: Boolean! = false): SignInResult!
+  signOutDevice: Result!
+  revokeDevice(deviceId: ID!): Result!
+  createProfile(username: String!, canPublish: Boolean! = true): ProfileResult!
+  updateProfile(profileId: ID!, canPublish: Boolean!): ProfileResult!
+  deleteProfile(profileId: ID!): Result!
+  deleteAccount(idToken: String!): Result!
+  saveBuild(profileId: ID!, clientId: ID!, data: JSON!, format: Int!, gameVersion: String!): BuildResult!
+  deleteBuild(buildId: ID!): Result!
+  publishBuild(buildId: ID!, name: [String!]!): BuildResult!
+  unpublishBuild(buildId: ID!): BuildResult!
+  plusOne(buildId: ID!, profileId: ID!): BuildResult!
+  removePlusOne(buildId: ID!, profileId: ID!): BuildResult!
+  recordPlay(buildId: ID!): Result!
+  reportBuild(buildId: ID!, reason: ReportReason!, profileId: ID = null): Result!
+  recordFit(key: String!, fits: [FitInput!]!): Result!
+}
+
+type ProfileResult {
+  error: ErrorCode
+  profile: ProfileType
+}
+
+type ProfileType {
+  id: ID!
+  username: String!
+  canPublish: Boolean!
+  createdAt: DateTime!
+  publishedBuilds: [BuildType!]!
+}
+
+type Query {
+  wordLists: WordLists!
+  me: Me
+  usernameSuggestions(count: Int! = 6): [String!]!
+  buildNameSuggestions(count: Int! = 3): [[String!]!]!
+  myBuilds(profileId: ID!, first: Int! = 50, after: String = null): BuildPage!
+  build(id: ID!, viewerProfileId: ID = null): BuildType
+  buildByName(words: [String!]!): BuildType
+  gallery(sort: GallerySort! = NEWEST, first: Int! = 12, after: String = null, viewerProfileId: ID = null): BuildPage!
+}
+
+enum ReportReason {
+  RUDE
+  BROKEN
+  OTHER
+}
+
+type Result {
+  error: ErrorCode
+}
+
+type SignInResult {
+  error: ErrorCode
+  token: String
+  me: Me
+}
+
+type WordLists {
+  version: Int!
+  usernameAdjectives: [String!]!
+  usernameAnimals: [String!]!
+  buildName1: [String!]!
+  buildName2: [String!]!
+  buildName3: [String!]!
+}

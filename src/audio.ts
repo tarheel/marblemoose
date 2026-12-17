@@ -575,11 +575,11 @@ export class Sound {
   private chuffs = 0;
   /**
    * One beat of a steam engine: a soft whoosh of exhaust steam with a low thump under it. `speed`
-   * 0..1 makes it louder; every other beat is a little stronger, as on a real engine.
+   * 0..1 makes it louder (up to 1.6 for an engine climbing a hill); every other beat is a little stronger, as on a real engine.
    */
   chuff(speed: number) {
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
-    const accent = this.chuffs++ % 2 === 0 ? 1.15 : 0.9, s = (0.3 + 0.4 * Math.max(0, Math.min(1, speed))) * accent;
+    const accent = this.chuffs++ % 2 === 0 ? 1.15 : 0.9, s = (0.3 + 0.4 * Math.max(0, Math.min(1.6, speed))) * accent;
     const t = ctx.currentTime, src = ctx.createBufferSource(); src.buffer = this.noise;
     const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 0.6;
     f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(380, t + 0.32);
