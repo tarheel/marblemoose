@@ -15,7 +15,7 @@ import { Pinball } from './core/pinball';
 import { pinballView } from './pinball3d';
 import { BUCKET, FEED, TANK, GUMBALL, SUSAN, FROG, VOLCANO, DOMINO, HOLD, TREB, Hold, GONDOLA, DUCK, gondolaPath, JACK, jackHat } from './core/pieces';
 import { PAINTS, MR } from './core/constants';
-import { chrome, paint, plastic, rubber, steel, clear, lathe, roundedBox, dome, ball, post, part, kept, merged, type Piece } from './looks';
+import { chrome, paint, plastic, rubber, steel, wood, clear, lathe, roundedBox, dome, ball, post, part, kept, merged, rod as kitRod, type Piece } from './looks';
 
 /** The moving and decorative parts of a mechanism. The fixed solid parts marbles touch are drawn with the track. */
 export interface MachineView { group: THREE.Group; update(clock: number): void }
@@ -481,50 +481,66 @@ function volcanoView(v: Volcano): MachineView {
  * The trebuchet: a wooden frame of two A-shaped trestles holding the axle, the arm (on the far side of the feeder, the cup
  * reaching back to it on a short crossbar), a painted counterweight box that hangs from the short end and stays upright,
  * and a spoked winding wheel on the axle. The cup is drawn over the arm's physics shapes. A pennant flies from the frame.
+ * Drawn as a toy (looks.ts): varnished wood with rounded ends, steel axle, hub and bands, the cup and counterweight in
+ * glossy paint with rounded edges (inside the physics shapes), and the target's striped rim as two shapes.
  */
 function trebuchetView(t: Trebuchet, color: number, ground: Ground): MachineView {
   const s = t.spec, T = TREB, group = new THREE.Group(), frame = new THREE.Group();
   frame.position.set(s.pivot.x, s.pivot.y, s.pivot.z); frame.rotation.y = -s.yaw;   // local X along the axle (the track's way), Z to the right
-  const wood = mat(0xb07a45, { roughness: 0.8 }), dark = mat(0x7a4f2a, { roughness: 0.8 }), paint = mat(color, { roughness: 0.4 }), iron = mat(0x4a4f5c, { metalness: 0.4, roughness: 0.4 });
-  const beamX = 0.5, cy = Math.cos(s.yaw), sy = Math.sin(s.yaw);
+  const oak = wood(), dark = wood(0x8a5a32), body = paint(color), iron = steel(0x9aa1ad);
+  const beamX = 0.5, cy = Math.cos(s.yaw), sy = Math.sin(s.yaw), V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
   // Trestles: legs splayed across, from the axle down to the ground, with a crossbar. One beyond the arm, one behind the feeder.
   for (const x of [beamX + 0.38, -1.55]) {
     const foot = (dz: number) => ground(s.pivot.x + x * cy - dz * sy, s.pivot.z + x * sy + dz * cy) - s.pivot.y;
-    for (const dz of [-1.3, 1.3]) frame.add(strut(new THREE.Vector3(x, 0, 0), new THREE.Vector3(x, foot(dz), dz), 0.09, wood));
+    for (const dz of [-1.3, 1.3]) frame.add(kitRod(V(x, 0, 0), V(x, foot(dz), dz), 0.09, oak));
     const low = Math.max(foot(-1.3), foot(1.3)), k = Math.min(0.9, 2.2 / Math.max(2.2, -low));
-    frame.add(strut(new THREE.Vector3(x, low * k, -1.3 * k), new THREE.Vector3(x, low * k, 1.3 * k), 0.06, dark));
+    frame.add(kitRod(V(x, low * k, -1.3 * k), V(x, low * k, 1.3 * k), 0.06, dark));
   }
-  const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 2.7, 12), iron); axle.rotation.z = Math.PI / 2; axle.position.x = (beamX + 0.5 - 1.7) / 2; frame.add(axle);
+  const axle = part(post(0.09, 2.7, 16), iron, (beamX + 0.5 - 1.7) / 2); axle.rotation.z = Math.PI / 2; frame.add(axle);
+  // Round steel caps on the axle's ends.
+  for (const x of [(beamX + 0.5 - 1.7) / 2 - 1.36, (beamX + 0.5 - 1.7) / 2 + 1.36]) { const cap = part(dome(0.13, 16), iron, x); cap.rotation.z = x < 0 ? Math.PI / 2 : -Math.PI / 2; frame.add(cap); }
   // A pennant on a pole above the far trestle.
-  const pole = strut(new THREE.Vector3(beamX + 0.38, 0, 0), new THREE.Vector3(beamX + 0.38, 1.6, 0), 0.03, dark); frame.add(pole);
+  frame.add(kitRod(V(beamX + 0.38, 0, 0), V(beamX + 0.38, 1.6, 0), 0.03, dark), part(ball(0.06, 12), chrome(), beamX + 0.38, 1.66, 0));
   const flagShape = new THREE.Shape(); flagShape.moveTo(0, 0); flagShape.lineTo(0, -0.34); flagShape.lineTo(0.6, -0.17); flagShape.closePath();
   const flag = new THREE.Mesh(new THREE.ShapeGeometry(flagShape), mat(0xff4f9a, { side: THREE.DoubleSide })); flag.position.set(beamX + 0.38, 1.6, 0); flag.rotation.y = -Math.PI / 2; frame.add(flag);
   // The arm: local Y out along the long end, Z the way it swings.
   const arm = new THREE.Group(); frame.add(arm);
-  const beam = new THREE.Mesh(new THREE.BoxGeometry(0.18, T.arm + T.cw + 0.3, 0.26), wood); beam.position.set(beamX, (T.arm - T.cw) / 2, 0); beam.castShadow = true; arm.add(beam);
+  arm.add(part(roundedBox(0.18, T.arm + T.cw + 0.3, 0.26, 0.06), oak, beamX, (T.arm - T.cw) / 2, 0));
   const b = T.arm + MR;
-  const part = (hx: number, hy: number, hz: number, x: number, y: number, z: number, m: THREE.Material) => { const o = new THREE.Mesh(new THREE.BoxGeometry(2 * hx, 2 * hy, 2 * hz), m); o.position.set(x, y, z); o.castShadow = true; arm.add(o); return o; };
-  part(0.36, 0.08, 0.34, 0, b + 0.08, 0.24, paint);                 // the cup: floor,
-  part(0.36, 0.33, 0.06, 0, b - 0.25, -0.06, paint);                // back wall,
-  for (const side of [-1, 1]) part(0.04, 0.27, 0.2, side * 0.32, b - 0.27, 0.08, paint);
-  part((beamX - 0.36) / 2 + 0.04, 0.07, 0.09, (beamX + 0.36) / 2, b - 0.05, 0, dark);   // and the crossbar to the beam
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.3, 16), iron); hub.rotation.z = Math.PI / 2; hub.position.x = beamX; arm.add(hub);
-  // The winding wheel, on the axle behind the arm; it turns with it.
+  // The cup, each wall a rounded box no bigger than the physics shape it stands for.
+  const box = (hx: number, hy: number, hz: number, x: number, y: number, z: number, m: THREE.Material) => arm.add(part(roundedBox(2 * hx, 2 * hy, 2 * hz, 0.03), m, x, y, z));
+  box(0.36, 0.08, 0.34, 0, b + 0.08, 0.24, body);                 // the cup: floor,
+  box(0.36, 0.33, 0.06, 0, b - 0.25, -0.06, body);                // back wall,
+  for (const side of [-1, 1]) box(0.04, 0.27, 0.2, side * 0.32, b - 0.27, 0.08, body);
+  box((beamX - 0.36) / 2 + 0.04, 0.07, 0.09, (beamX + 0.36) / 2, b - 0.05, 0, dark);   // and the crossbar to the beam
+  const hub = part(lathe([[0, -0.15], [0.15, -0.15], [0.17, -0.12], [0.17, 0.12], [0.15, 0.15], [0, 0.15]], 24), iron, beamX); hub.rotation.z = Math.PI / 2; arm.add(hub);
+  // The winding wheel, on the axle behind the arm; it turns with it. Rim, spokes and handles are one shape.
   const wheel = new THREE.Group(); wheel.position.x = -1.2; frame.add(wheel);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.05, 8, 32), dark); rim.rotation.y = Math.PI / 2; wheel.add(rim);
-  for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; wheel.add(strut(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, Math.cos(a) * 0.55, Math.sin(a) * 0.55), 0.03, wood)); }
-  for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2 + 0.26; const h = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.3, 8), dark); h.position.set(0, Math.cos(a) * 0.72, Math.sin(a) * 0.72); h.rotation.x = a; wheel.add(h); }
-  // The counterweight: a painted box with iron bands, hanging from the short end, upright whatever the arm does.
+  wheel.add(part(merged('treb-wheel', () => {
+    const out: Piece[] = [{ geo: new THREE.TorusGeometry(0.55, 0.05, 8, 32), turn: [0, Math.PI / 2, 0] }];
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2, h = a + 0.26;
+      out.push({ geo: new THREE.CapsuleGeometry(0.03, 0.55, 3, 8), at: [0, Math.cos(a) * 0.275, Math.sin(a) * 0.275], turn: [a, 0, 0] });
+      out.push({ geo: new THREE.CapsuleGeometry(0.035, 0.24, 3, 8), at: [0, Math.cos(h) * 0.72, Math.sin(h) * 0.72], turn: [h, 0, 0] });
+    }
+    return out;
+  }), dark));
+  // The counterweight: a painted box with steel bands and hangers, hanging from the short end, upright whatever the arm does.
   const cw = new THREE.Group(); frame.add(cw);
-  const box = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.7, 0.7), paint); box.position.y = -0.55; box.castShadow = true; cw.add(box);
-  for (const y of [-0.35, -0.75]) { const band = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.06, 0.74), iron); band.position.y = y; cw.add(band); }
-  for (const dz of [-0.25, 0.25]) cw.add(strut(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, -0.22, dz), 0.025, iron));
-  // A red and white striped rim round the funnel, like a target.
+  cw.add(part(roundedBox(0.62, 0.7, 0.7, 0.08), body, 0, -0.55, 0));
+  cw.add(part(merged('treb-bands', () => {
+    const out: Piece[] = [];
+    for (const y of [-0.35, -0.75]) out.push({ geo: roundedBox(0.66, 0.06, 0.74, 0.025, 2), at: [0, y, 0] });
+    for (const dz of [-0.25, 0.25]) out.push({ geo: new THREE.CapsuleGeometry(0.025, Math.hypot(0.22, dz), 3, 8), at: [0, -0.11, dz / 2], turn: [Math.atan2(-dz, 0.22), 0, 0] });   // from the hook (0, 0, 0) to (0, -0.22, dz)
+    return out;
+  }), iron));
+  // A red and white striped rim round the funnel, like a target: the red segments as one shape, the white as another.
   const F = T.funnel, rimRing = new THREE.Group(); rimRing.position.set(s.funnel.x, s.funnel.y + 0.04, s.funnel.z);
-  for (let k = 0; k < 16; k++) {
-    const seg = new THREE.Mesh(new THREE.TorusGeometry(F.r + 0.06, 0.08, 8, 6, (Math.PI * 2) / 16), mat(k % 2 ? 0xffffff : 0xff3b30, { roughness: 0.4 }));
-    seg.rotation.x = Math.PI / 2; seg.rotation.z = (k / 16) * Math.PI * 2; rimRing.add(seg);
-  }
+  for (const red of [true, false]) rimRing.add(part(merged(`treb-rim:${Math.round(F.r * 1000)}:${red}`, () => {
+    const out: Piece[] = [];
+    for (let k = red ? 0 : 1; k < 16; k += 2) out.push({ geo: new THREE.TorusGeometry(F.r + 0.06, 0.08, 10, 8, (Math.PI * 2) / 16), turn: [Math.PI / 2, 0, (k / 16) * Math.PI * 2] });
+    return out;
+  }), plastic(red ? 0xff3b30 : 0xffffff)));
   const feed = feederView(t.feed, s.floorY, color);
   group.add(frame, feed.group, rimRing);
   return {
