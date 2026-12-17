@@ -49,6 +49,8 @@ export type MachineSpec =
    * and put down at `exit`, in the white hole, rolling gently toward `ahead`. The one piece allowed to move a marble (agreed).
    */
   | { kind: 'hole'; c: Vec; deep: number; exit: Vec; ahead: Vec; out: number }
+  /** A trebuchet: a feeder drops each marble into the cup of an arm on an axle at `pivot` (along the track); it throws it into the funnel whose rim's middle is `funnel`. */
+  | ({ kind: 'trebuchet'; pivot: Vec; funnel: Vec; gate: Vec; out: number } & Feed)
   /** The pile-up gate: holds everyone in a covered pen until the whole field has caught up. */
   | ({ kind: 'pileup'; out: number } & Hold)
   /**
@@ -669,6 +671,72 @@ function blackHole(geom: PieceGeom, samples: RawPt[]): number {
 }
 
 /**
+ * The trebuchet. A feeder at the end of the track drops one marble at a time into the cup at the end of the arm. The arm
+ * turns on an axle that runs along the track, so it swings in the upright plane across it: cocked, the cup hangs low
+ * under the feeder (`rest`, an angle from the piece's right, counterclockwise seen from behind); it swings out to the
+ * left, up and over, and stops dead at `stop`, and the marble flies on out of the cup, to the right, into a funnel.
+ * `arm`: from the axle to the middle of a marble in the cup. `q`: the throw, as v*v/g. `drop`: from the feeder's waiting
+ * spot down to a marble in the cup; `side`: how far right of the feeder that marble sits (it lands just left of it and
+ * rolls into the cup's corner). The funnel is where the marble has fallen `fall` from the top of its flight, so it comes
+ * down steeply: rim radius `r`, `deep` from rim to throat, throat radius `throat`; `aim` is how far past its middle the
+ * marble is meant to come down; its clear screen is `low` high on the near side and `screen` on the far side. `fit` corrects for where the
+ * engine actually lands a marble (measured: see test/throwers.test.ts). `cw`: the counterweight's arm (drawing only).
+ * `meter`: how far before the feeder a barrier holds the queue back, so only a few press on the feeder's drum.
+ */
+export const TREB = {
+  arm: 3.0, rest: (250 * Math.PI) / 180, stop: (150 * Math.PI) / 180, q: 8.5, drop: 1.1, side: 0.1,
+  funnel: { fall: 2.0, r: 1.6, deep: 1.1, throat: 0.5, aim: 0.75, screen: 2.0, low: 0.5 },
+  fit: { z: 0.15, y: 0 }, cw: 1.1, meter: 1.0,
+};
+
+/** Where things are, relative to the end of the track in (heading +x, the feeder's waiting spot `wait`, then the cup, the axle and the funnel). */
+export function trebuchetLayout(feedAhead: number, waitY: number) {
+  const T = TREB, F = T.funnel, g = 9.81, k = 0.12;   // Earth's gravity and marble drag: the flight is the same on every world
+  // A marble in the cup sits against its back wall, MR ahead of the arm's line (ahead: the way the cup swings, which is
+  // (sin a, -cos a) across and up at angle a).
+  const rest = { x: feedAhead, y: waitY - T.drop, z: T.side };
+  const pivot = { x: rest.x, y: rest.y + MR * Math.cos(T.rest) - T.arm * Math.sin(T.rest), z: rest.z - MR * Math.sin(T.rest) - T.arm * Math.cos(T.rest) };
+  const launch = { y: pivot.y + T.arm * Math.sin(T.stop) - MR * Math.cos(T.stop), z: pivot.z + T.arm * Math.cos(T.stop) + MR * Math.sin(T.stop) };
+  // The flight, with the engine's drag (velocity scaled down by 1/(1 + k dt) each step), from the launch point.
+  const v = Math.sqrt(T.q * g), dt = 1 / 600, path: { y: number; z: number }[] = [];
+  // The cup's point the marble sits at moves along the swing at arm * omega = v, and inward at MR * omega.
+  const vin = (v * MR) / T.arm;
+  let z = launch.z, y = launch.y, vz = v * Math.sin(T.stop) - vin * Math.cos(T.stop), vy = -v * Math.cos(T.stop) - vin * Math.sin(T.stop), land = { y: 0, z: 0 };
+  let top = -Infinity;
+  for (let t = 0; t < 5; t += dt) {
+    path.push({ y, z }); top = Math.max(top, y);
+    if (y < top - F.fall) { land = { y, z }; break; }
+    vy -= g * dt; vz /= 1 + k * dt; vy /= 1 + k * dt; z += vz * dt; y += vy * dt;
+  }
+  // The cone's surface under the landing marble, and so its rim.
+  const slope = F.deep / (F.r - F.throat), surf = land.y + T.fit.y - MR * Math.sqrt(1 + slope * slope);
+  const cz = land.z - F.aim - T.fit.z, rim = surf + slope * (F.r - F.aim), throatY = rim - F.deep;
+  return { rest, pivot, launch, path, land, funnel: { x: rest.x, y: rim, z: cz }, throatY, start: throatY - 0.35 };
+}
+
+function trebuchet(geom: PieceGeom, L: ReturnType<typeof trebuchetLayout>) {
+  const F = TREB.funnel, c = L.funnel;
+  // The funnel: a cone, and a throat down into the clear tube the track out starts with. The machine adds solid blocks
+  // under the cone, where marbles land hard.
+  geom.extras.push(revolve([[F.r + 0.05, c.y + 0.05], [F.r, c.y], [F.throat, L.throatY], [F.throat, L.start - 0.25]], c.x, c.z, 0xfdfdfd));
+  // A clear screen above the rim, low on the side the marble flies in over, tall on the far side.
+  const N = 32, sv: number[] = [], si: number[] = [];
+  for (let k = 0; k <= N; k++) {
+    const a = (k / N) * Math.PI * 2, x = c.x + Math.cos(a) * F.r, z = c.z + Math.sin(a) * F.r, h = F.low + (F.screen - F.low) * (1 + Math.sin(a)) / 2;
+    sv.push(x, c.y - 0.02, z, x, c.y + h, z);
+    if (k < N) si.push(2 * k, 2 * k + 2, 2 * k + 1, 2 * k + 1, 2 * k + 2, 2 * k + 3);
+  }
+  geom.extras.push({ verts: sv, idx: si, color: 0xcfeaff, clear: true });
+  // Room: the arm's swing, the counterweight's, the flight and the funnel.
+  const p = L.pivot;
+  for (let k = 0; k < 24; k++) { const a = (k / 24) * Math.PI * 2; geom.blobs.push({ x: p.x, y: p.y + Math.sin(a) * TREB.arm, z: p.z + Math.cos(a) * TREB.arm, r: 0.6 }); }
+  geom.blobs.push({ x: p.x, y: p.y, z: p.z, r: TREB.cw + 0.5 });
+  for (let i = 0; i < L.path.length; i += 40) geom.blobs.push({ x: p.x, y: L.path[i].y, z: L.path[i].z, r: 0.5 });
+  geom.blobs.push({ x: c.x, y: c.y - 0.4, z: c.z, r: F.r + 0.2 }, { x: c.x, y: c.y + 1.0, z: c.z + 0.6, r: 1.2 });
+  return Math.min(L.rest.y - 0.6, p.y - TREB.cw - 0.5);
+}
+
+/**
  * Pinball: a covered board with round bumpers that kick marbles off at speed (restitution near 1, no friction),
  * set out so every gap, bumper to bumper and bumper to wall, is wider than a marble.
  * `at`: bumpers as [along from where the slope starts, across]. The first is off the middle line, which every marble arrives on, so even a fast one glances off it rather than bouncing straight back up the track.
@@ -1212,6 +1280,26 @@ export const PIECES: PieceDef[] = [
       t.jump(J.x, J.y, J.z, 0.3).run(1.4);
     },
     build: (geom, samples) => blackHole(geom, samples) },
+  { id: 'trebuchet', name: 'Trebuchet', icon: 'side',
+    glyph: '<path class="line" d="M14 50l12-26 12 26M8 50h40M8 40L44 14"/><rect class="line" x="40" y="15" width="9" height="10"/><circle class="dot" cx="9" cy="40" r="4"/>',
+    draw: t => {
+      // In through an air brake (fast marbles are slowed to the speed of a slow lead-in), then a clear tube to the feeder.
+      t.tube = true; t.run(0.1); t.flow = FLOW_BRAKE; t.run(0.7); t.flow = FLOW_NONE; t.run(0.4).run(0.5, STD_SLOPE, 0.45); t.tube = false;
+      // The track starts again under the funnel, heading straight down in a clear tube, and turns to run on the way it came in.
+      const L = trebuchetLayout(FEED.ahead, -FEED.floor + FEED.rest);
+      t.jump(FEED.ahead, L.start, L.funnel.z, 0.3); t.tube = true; t.pitchArc(1.0, -HALF, P_STD).run(0.5); t.tube = false; t.run(1.4);
+    },
+    build: (geom, samples) => {
+      const out = samples.findIndex(s => s.brk), E = samples[out - 1], floorY = E.y - FEED.floor;
+      const L = trebuchetLayout(FEED.ahead, floorY + FEED.rest - E.y), at = (v: { x: number; y: number; z: number }) => ({ x: E.x + v.x, y: E.y + v.y, z: E.z + v.z });
+      const wait = { x: E.x + FEED.ahead, y: floorY + FEED.rest, z: E.z }, wall = { ...wait, x: wait.x + 0.25 };
+      geom.extras.push(...feederShell(E, 1, 0, floorY));
+      geom.blobs.push({ x: wait.x - FEED.dropAt, y: floorY + 0.5, z: E.z, r: 0.8 });
+      const placed = { ...L, rest: at(L.rest), pivot: at(L.pivot), funnel: at(L.funnel), throatY: E.y + L.throatY, start: E.y + L.start, path: L.path.map(q => ({ y: E.y + q.y, z: E.z + q.z })) };
+      const low = trebuchet(geom, placed);
+      geom.machine = { kind: 'trebuchet', wait, wall, floorY, pivot: placed.pivot, funnel: placed.funnel, gate: { x: E.x - TREB.meter, y: E.y - R + TREB.meter * 0.2, z: E.z }, out };
+      return low;
+    } },
   { id: 'pinball', name: 'Pinball', icon: 'top',
     glyph: '<path class="line" d="M8 6v30l14 14h12l14-14V6"/><circle class="line" cx="28" cy="14" r="5"/><circle class="line" cx="18" cy="26" r="5"/><circle class="line" cx="38" cy="26" r="5"/><path class="line" d="M28 6v3M24 10l-2-2M32 10l2-2"/>',
     draw: t => {
