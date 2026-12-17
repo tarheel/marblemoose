@@ -11,13 +11,14 @@
  * Math.sin, Math.exp or Math.pow, whose last bits differ between browsers.
  */
 
-export type MapId = 'flat' | 'hills';
+export type MapId = 'flat' | 'hills' | 'canyon';
 
 export interface MapInfo { id: MapId; name: string; seed: number }
 /** The maps a player can pick, each with the seed it opens on (checked: the demo run and random runs fit). */
 export const MAPS: MapInfo[] = [
   { id: 'flat', name: 'Flat', seed: 0 },
   { id: 'hills', name: 'Rolling hills', seed: 0 },
+  { id: 'canyon', name: 'Canyon', seed: 9 },
 ];
 
 /** Heights on a square grid. Point (ix, iz) is at (x0 + ix * cell, z0 + iz * cell); `h` is row by row along x. */
@@ -63,11 +64,15 @@ export const terrainOf = (m?: SavedMap | null): Terrain => (m && isMapId(m.id) &
 const cache = new Map<string, Terrain>();
 /** The ground for a map and seed. The same arguments always give the same ground (and the same object). Unknown maps are Flat. */
 export function makeTerrain(id: MapId | string = 'flat', seed = defaultSeed(id as MapId)): Terrain {
-  if (id !== 'hills') return FLAT;
+  if (!isMapId(id) || id === 'flat') return FLAT;
   seed = seed >>> 0;
   const key = id + ':' + seed;
   let t = cache.get(key);
-  if (!t) { t = gridTerrain(id, seed, 0, HILLS.pond, rollingHills(seed)); cache.set(key, t); }
+  if (!t) {
+    if (id === 'hills') t = gridTerrain(id, seed, 0, HILLS.pond, rollingHills(seed));
+    else t = gridTerrain(id, seed, 0, CANYON.river, canyon(seed));
+    cache.set(key, t);
+  }
   return t;
 }
 
@@ -201,6 +206,47 @@ function rollingHills(seed: number): Float32Array {
     if (v >= 0) { const t = v / (hi || 1); y = H.top * t * (0.6 + 0.4 * t); }
     else { const t = v / (lo || -1); y = H.bottom * t * (1.5 - 0.5 * t); }
     h[k] = y * mask[k];
+  }
+  return h;
+}
+
+/** Canyon's sizes. */
+export const CANYON = {
+  /** The canyon's middle line crosses the way ahead this far from the start, wandering this much either way. */
+  at: 54, wander: 13,
+  /** Its width at the rim (about), the share of that which is level floor, and its depth below the plateau. */
+  width: 38, floor: 0.58, depth: 19,
+  /** The floor rises this much from the river to the foot of the walls. */
+  bank: 0.5,
+  /** The river: its bed is cut this deep below the floor's lowest and this wide; its water stands here (a height). */
+  bed: 1.8, channel: 6, river: -19.4,
+  /** The plateau rolls this much either way; past the canyon it rises this high toward the edge of the map. */
+  roll: 0.35, rise: 6,
+  /** Level within `pad` of the start, the shapes in full from `padOut`; faded out to the plain between edge and edgeOut. */
+  pad: 10, padOut: 26, edge: 150, edgeOut: 176,
+};
+
+/** A level plateau with a winding canyon across the way ahead, a river on its floor. */
+function canyon(seed: number): Float32Array {
+  const C = CANYON, rnd = random(seed ^ 0x43414e59), n1 = noise2(rnd), n2 = noise2(rnd), n3 = noise2(rnd), n4 = noise2(rnd);
+  const off = [rnd() * 200, rnd() * 200, rnd() * 200, rnd() * 200, rnd() * 200, rnd() * 200];
+  const n = 2 * REACH / CELL + 1, h = new Float32Array(n * n), half = C.width / 2;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = -REACH + i * CELL, z = -REACH + j * CELL, k = j * n + i;
+    const r = Math.sqrt(x * x + z * z), edge = Math.max(Math.abs(x), Math.abs(z));
+    const pad = smooth(C.pad + 1.5 * CELL, C.padOut, r), fade = 1 - smooth(C.edge, C.edgeOut, edge);
+    // The middle line winds with z (two octaves of noise along it); the width breathes a little.
+    const mid = C.at + C.wander * (n1(z / 70 + off[0], off[1]) + 0.35 * n1(z / 23 + off[2], off[3] + 50));
+    const w = half * (1 + 0.12 * n2(z / 40 + off[4], off[5])), d = Math.abs(x - mid);
+    // The plateau: gentle rolls away from the pad, rising past the canyon to low hills.
+    const roll = C.roll * (n3(x / 36 + off[1], z / 36 + off[2]) + 0.4 * n3(x / 14 + off[3], z / 14 + off[0])) * pad;
+    const beyond = C.rise * smooth(18, 70, x - mid - w) * (0.55 + 0.45 * n4(x / 50 + off[5], z / 50 + off[4]));
+    const plateau = roll + beyond;
+    // Across the canyon: a floor in the middle, sloping gently down to the river, and steep walls up to the rim.
+    const wall = smooth(w * C.floor, w, d);
+    const floor = -C.depth + C.bank * smooth(C.channel * 0.5, w * C.floor, d) - C.bed * (1 - smooth(C.channel * 0.2, C.channel * 0.6, d));
+    const y = plateau * wall + floor * (1 - wall);
+    h[k] = y * fade;
   }
   return h;
 }
