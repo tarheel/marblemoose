@@ -285,7 +285,8 @@ function gumballView(g: Gumball, color: number): MachineView {
 /**
  * A tornado: a funnel cloud of gray bands round the spiral tube, narrow at the bottom and wide at
  * the top, under a dark storm cloud, with bits of debris (and a cow) whirling round it. It always
- * turns a little; while marbles ride it, it spins up, darkens, and the debris flies.
+ * turns a little; while marbles ride it, it spins up, darkens, and the debris flies. Drawn as a toy (looks.ts): the cloud
+ * one puffy shape, leaves in glossy plastic and splinters in wood (one instanced shape each), and a rounded toy cow.
  */
 function tornadoView(t: Tornado): MachineView {
   const s = t.spec, group = new THREE.Group();
@@ -297,26 +298,43 @@ function tornadoView(t: Tornado): MachineView {
       new THREE.MeshStandardMaterial({ color: 0x7d8491, roughness: 1, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false }));
     band.position.y = -0.6 + (u * (s.high + 1.2)); band.renderOrder = 3; group.add(band); bands.push(band);
   }
-  // The storm cloud on top: a few big soft lumps.
+  // The storm cloud on top: big soft lumps round a core, as one shape (still a little see-through: the spiral's top,
+  // where marbles leave it, runs into it).
   const cloud = new THREE.Group(); cloud.position.y = s.high + 1.1; group.add(cloud);
   const grayCloud = new THREE.MeshStandardMaterial({ color: 0x5d6470, roughness: 1, transparent: true, opacity: 0.85 });
-  for (let k = 0; k < 7; k++) {
-    const a = (k / 7) * Math.PI * 2, lump = new THREE.Mesh(new THREE.SphereGeometry(1.1 + (k % 3) * 0.25, 16, 10), grayCloud);
-    lump.position.set(Math.cos(a) * 1.8, (k % 2) * 0.3, Math.sin(a) * 1.8); lump.scale.y = 0.55; cloud.add(lump);
-  }
-  const core = new THREE.Mesh(new THREE.SphereGeometry(1.6, 16, 10), grayCloud); core.scale.y = 0.6; core.position.y = 0.2; cloud.add(core);
-  // Debris: leaves and splinters, and one small cow.
-  const debris: { o: THREE.Object3D; r: number; y: number; a: number; w: number }[] = [];
-  const leaf = mat(0x5aa83a), wood = mat(0x8a5a3c);
-  for (let k = 0; k < 10; k++) {
-    const o = new THREE.Mesh(new THREE.BoxGeometry(k % 2 ? 0.18 : 0.3, 0.04, k % 2 ? 0.12 : 0.06), k % 2 ? leaf : wood);
-    group.add(o); debris.push({ o, r: 1.4 + (k % 4) * 0.35, y: 0.5 + ((k * 0.37) % 1) * s.high, a: k * 1.3, w: 2 + (k % 3) });
-  }
-  const cow = new THREE.Group(), white = mat(0xffffff), black = mat(INK), pink = mat(0xf2a0b0);
-  const piece = (m: THREE.Material, sx: number, sy: number, sz: number, x: number, y: number, z: number) => { const b = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), m); b.position.set(x, y, z); cow.add(b); };
-  piece(white, 0.5, 0.26, 0.26, 0, 0, 0); piece(black, 0.16, 0.27, 0.27, 0.06, 0.005, 0); piece(white, 0.18, 0.18, 0.18, 0.3, 0.06, 0); piece(pink, 0.06, 0.1, 0.12, 0.41, 0.03, 0);
-  for (const [x, z] of [[0.17, 0.09], [0.17, -0.09], [-0.17, 0.09], [-0.17, -0.09]]) piece(black, 0.06, 0.18, 0.06, x, -0.2, z);
-  group.add(cow); debris.push({ o: cow, r: 2.1, y: s.high * 0.6, a: 0, w: 1.3 });
+  cloud.add(new THREE.Mesh(merged('twister-cloud', () => {
+    const out: Piece[] = [{ geo: ball(1.6, 16), at: [0, 0.2, 0], size: [1, 0.6, 1] }];
+    for (let k = 0; k < 7; k++) { const a = (k / 7) * Math.PI * 2, r = 1.1 + (k % 3) * 0.25; out.push({ geo: ball(r, 16), at: [Math.cos(a) * 1.8, (k % 2) * 0.3, Math.sin(a) * 1.8], size: [1, 0.55, 1] }); }
+    for (let k = 0; k < 5; k++) { const a = (k / 5) * Math.PI * 2 + 0.4; out.push({ geo: ball(0.8, 12), at: [Math.cos(a) * 1.0, 0.55 + (k % 2) * 0.15, Math.sin(a) * 1.0], size: [1, 0.75, 1] }); }
+    return out;
+  }), grayCloud));
+  // Debris: leaves and splinters (one instanced shape each, moved every frame as the pieces were), and one small toy cow.
+  const debris: { k: number; leaf: boolean; r: number; y: number; a: number; w: number }[] = [];
+  const leaves = new THREE.InstancedMesh(kept('twister-leaf', () => new THREE.SphereGeometry(0.1, 8, 4).scale(1, 0.25, 0.6)), plastic(0x5aa83a), 5);
+  const splinters = new THREE.InstancedMesh(roundedBox(0.3, 0.05, 0.07, 0.02, 1), wood(0x9a6a44), 5);
+  leaves.castShadow = splinters.castShadow = true; leaves.frustumCulled = splinters.frustumCulled = false;
+  group.add(leaves, splinters);
+  for (let k = 0; k < 10; k++) debris.push({ k: k >> 1, leaf: k % 2 === 1, r: 1.4 + (k % 4) * 0.35, y: 0.5 + ((k * 0.37) % 1) * s.high, a: k * 1.3, w: 2 + (k % 3) });
+  // The cow, as before about half a unit long, facing +X: a rounded white body with black patches, a head with a pink
+  // muzzle, ears and little horns, black legs with rounded hooves, and a tail.
+  const cow = new THREE.Group();
+  const cowPart = (key: string, list: () => Piece[], m: THREE.Material) => cow.add(part(merged('twister-cow-' + key, list), m));
+  cowPart('white', () => [
+    { geo: roundedBox(0.5, 0.26, 0.26, 0.09, 2) },
+    { geo: roundedBox(0.18, 0.18, 0.18, 0.07, 2), at: [0.3, 0.07, 0] },
+    { geo: ball(0.045, 8), at: [0.29, 0.13, 0.1], size: [0.6, 0.5, 1.4] }, { geo: ball(0.045, 8), at: [0.29, 0.13, -0.1], size: [0.6, 0.5, 1.4] },
+  ], plastic(0xffffff));
+  cowPart('black', () => [
+    { geo: ball(0.1, 10), at: [0.06, 0.09, 0.07], size: [1.1, 0.5, 0.9] }, { geo: ball(0.08, 10), at: [-0.14, 0.02, -0.1], size: [1, 0.8, 0.5] },
+    ...[[0.17, 0.09], [0.17, -0.09], [-0.17, 0.09], [-0.17, -0.09]].map(([x, z]) => ({ geo: roundedBox(0.06, 0.18, 0.06, 0.025, 1), at: [x, -0.2, z] as [number, number, number] })),
+    { geo: ball(0.022, 6), at: [0.39, 0.11, 0.06] }, { geo: ball(0.022, 6), at: [0.39, 0.11, -0.06] },
+    { geo: kept('twister-tail', () => new THREE.CapsuleGeometry(0.015, 0.16, 2, 6)), at: [-0.27, -0.02, 0], turn: [0, 0, -0.5] },
+  ], plastic(INK));
+  cowPart('pink', () => [{ geo: roundedBox(0.07, 0.1, 0.13, 0.035, 1), at: [0.41, 0.03, 0] }, { geo: ball(0.05, 8), at: [-0.08, -0.13, 0], size: [1, 0.6, 1] }], plastic(0xf2a0b0));
+  cowPart('horns', () => [{ geo: kept('twister-horn', () => new THREE.ConeGeometry(0.025, 0.07, 6)), at: [0.3, 0.18, 0.06] }, { geo: kept('twister-horn', () => new THREE.ConeGeometry(0.025, 0.07, 6)), at: [0.3, 0.18, -0.06] }], plastic(0xfff1c9));
+  group.add(cow);
+  const cowAt = { r: 2.1, y: s.high * 0.6, a: 0, w: 1.3 };
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), at = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), none = new THREE.Vector3(0, 0, 0);
   let spin = 0, last = 0;
   return {
     group,
@@ -328,11 +346,15 @@ function tornadoView(t: Tornado): MachineView {
       cloud.rotation.y = spin * 0.3;
       for (const d of debris) {
         d.a += d.w * (0.2 + 2.2 * w) * dt;
-        const y = d.y + Math.sin(d.a * 0.7) * 0.6 * w;
-        d.o.position.set(Math.cos(d.a) * d.r, y, Math.sin(d.a) * d.r);
-        d.o.rotation.set(d.a * 1.3, d.a, d.a * 0.7);
-        d.o.visible = d.o === cow ? w > 0.15 : w > 0.05 || d.r < 1.6;
+        const y = d.y + Math.sin(d.a * 0.7) * 0.6 * w, shown = w > 0.05 || d.r < 1.6;
+        m4.compose(at.set(Math.cos(d.a) * d.r, y, Math.sin(d.a) * d.r), q.setFromEuler(e.set(d.a * 1.3, d.a, d.a * 0.7)), shown ? one : none);
+        (d.leaf ? leaves : splinters).setMatrixAt(d.k, m4);
       }
+      leaves.instanceMatrix.needsUpdate = splinters.instanceMatrix.needsUpdate = true;
+      cowAt.a += cowAt.w * (0.2 + 2.2 * w) * dt;
+      cow.position.set(Math.cos(cowAt.a) * cowAt.r, cowAt.y + Math.sin(cowAt.a * 0.7) * 0.6 * w, Math.sin(cowAt.a) * cowAt.r);
+      cow.rotation.set(cowAt.a * 1.3, cowAt.a, cowAt.a * 0.7);
+      cow.visible = w > 0.15;
     },
   };
 }
