@@ -1,8 +1,10 @@
 import type { WorldName } from './core/constants';
+import type { SavedMap } from './core/terrain';
 
 /** What gets stored. `v` lets a later version (or a server) read old saves and convert them. */
 /** `colors` runs alongside `ids`: a paint color per piece, or null for the automatic rainbow. Older saves have none. */
-export interface SavedRun { ids: string[]; colors?: (number | null)[]; world: WorldName; count: number }
+/** `map` is the ground it was built on (see terrain.ts); missing means Flat, so older saves load unchanged. */
+export interface SavedRun { ids: string[]; colors?: (number | null)[]; world: WorldName; count: number; map?: SavedMap }
 /**
  * `cid`, `pid` and `bid` are for cloud saves (src/cloud): an id made on this device, the player it was
  * saved for, and the server's id for it once uploaded. Slots saved with no player signed in have none.

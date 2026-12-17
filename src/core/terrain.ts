@@ -11,12 +11,13 @@
  * Math.sin, Math.exp or Math.pow, whose last bits differ between browsers.
  */
 
-export type MapId = 'flat';
+export type MapId = 'flat' | 'hills';
 
 export interface MapInfo { id: MapId; name: string; seed: number }
 /** The maps a player can pick, each with the seed it opens on (checked: the demo run and random runs fit). */
 export const MAPS: MapInfo[] = [
   { id: 'flat', name: 'Flat', seed: 0 },
+  { id: 'hills', name: 'Rolling hills', seed: 0 },
 ];
 
 /** Heights on a square grid. Point (ix, iz) is at (x0 + ix * cell, z0 + iz * cell); `h` is row by row along x. */
@@ -53,10 +54,21 @@ export const FLAT: Terrain = flat;
 export const defaultSeed = (id: MapId) => MAPS.find(m => m.id === id)?.seed ?? 0;
 export const isMapId = (id: unknown): id is MapId => MAPS.some(m => m.id === id);
 
+/** What a save records about the ground: nothing on Flat (so every older save is a Flat run), else the map and seed. */
+export interface SavedMap { id: string; seed: number }
+export const mapOf = (t: Terrain): SavedMap | undefined => (t.grid ? { id: t.id, seed: t.seed } : undefined);
+/** The ground a save was built on. Missing, or a map this version does not know, is Flat. */
+export const terrainOf = (m?: SavedMap | null): Terrain => (m && isMapId(m.id) && Number.isFinite(m.seed) ? makeTerrain(m.id, m.seed) : FLAT);
+
+const cache = new Map<string, Terrain>();
 /** The ground for a map and seed. The same arguments always give the same ground (and the same object). Unknown maps are Flat. */
 export function makeTerrain(id: MapId | string = 'flat', seed = defaultSeed(id as MapId)): Terrain {
-  void id; void seed;
-  return FLAT;
+  if (id !== 'hills') return FLAT;
+  seed = seed >>> 0;
+  const key = id + ':' + seed;
+  let t = cache.get(key);
+  if (!t) { t = gridTerrain(id, seed, 0, -Infinity, rollingHills(seed)); cache.set(key, t); }
+  return t;
 }
 
 /** A terrain from a grid of heights (the maps use it; tests can build their own ground with it). */
@@ -100,4 +112,82 @@ export function checksum(t: Terrain): string {
   let s = 0x811c9dc5;
   for (let i = 0; i < bits.length; i++) { s ^= bits[i]; s = Math.imul(s, 0x01000193) >>> 0; }
   return s.toString(16).padStart(8, '0');
+}
+
+/* ---------- Generation. Frozen once merged: see the note at the top. ---------- */
+
+/** A small seeded random number generator (mulberry32). */
+function random(seed: number) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Gradient noise on a seeded lattice, about -1 to 1, smooth everywhere. */
+function noise2(rnd: () => number) {
+  const perm = new Uint8Array(512), gx = new Float64Array(256), gz = new Float64Array(256);
+  const p = Array.from({ length: 256 }, (_, i) => i);
+  for (let i = 255; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; }
+  for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
+  // Sixteen evenly spread directions (written out, so no trigonometry).
+  const D = [[1, 0], [0.92388, 0.38268], [0.70711, 0.70711], [0.38268, 0.92388], [0, 1], [-0.38268, 0.92388], [-0.70711, 0.70711], [-0.92388, 0.38268],
+    [-1, 0], [-0.92388, -0.38268], [-0.70711, -0.70711], [-0.38268, -0.92388], [0, -1], [0.38268, -0.92388], [0.70711, -0.70711], [0.92388, -0.38268]];
+  for (let i = 0; i < 256; i++) { const d = D[i & 15]; gx[i] = d[0]; gz[i] = d[1]; }
+  const fade = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
+  return (x: number, z: number) => {
+    const xi = Math.floor(x), zi = Math.floor(z), xf = x - xi, zf = z - zi, X = xi & 255, Z = zi & 255;
+    const dot = (i: number, dx: number, dz: number) => gx[i] * dx + gz[i] * dz;
+    const aa = perm[perm[X] + Z], ab = perm[perm[X] + Z + 1], ba = perm[perm[X + 1] + Z], bb = perm[perm[X + 1] + Z + 1];
+    const u = fade(xf), v = fade(zf);
+    const x1 = dot(aa, xf, zf) + (dot(ba, xf - 1, zf) - dot(aa, xf, zf)) * u;
+    const x2 = dot(ab, xf, zf - 1) + (dot(bb, xf - 1, zf - 1) - dot(ab, xf, zf - 1)) * u;
+    return (x1 + (x2 - x1) * v) * 1.41421;
+  };
+}
+
+const smooth = (a: number, b: number, x: number) => { const t = x <= a ? 0 : x >= b ? 1 : (x - a) / (b - a); return t * t * (3 - 2 * t); };
+
+/** Rolling hills' sizes. */
+export const HILLS = {
+  /** Highest hill top and deepest hollow, from the start pad's level. */
+  top: 5, bottom: -6,
+  /** Level within `pad` of the start, the shapes in full from `padOut`. */
+  pad: 10, padOut: 26,
+  /** The shapes fade out to `outer` between these distances (along x or z) from the start. */
+  edge: 150, edgeOut: 176,
+  /** The size of the biggest hills (a full wave, hill to hollow to hill, is about this long). */
+  wave: 64,
+};
+
+/** Soft hills and hollows, about 5 up and 6 down, level at the start, fading out to the plain at the edge. */
+function rollingHills(seed: number): Float32Array {
+  const rnd = random(seed ^ 0x48494c4c), n1 = noise2(rnd), n2 = noise2(rnd), n3 = noise2(rnd);
+  const off = [rnd() * 200, rnd() * 200, rnd() * 200, rnd() * 200, rnd() * 200, rnd() * 200];
+  const n = 2 * REACH / CELL + 1, raw = new Float64Array(n * n), mask = new Float64Array(n * n), H = HILLS, f = 1 / H.wave;
+  let lo = 0, hi = 0;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = -REACH + i * CELL, z = -REACH + j * CELL, k = j * n + i;
+    const v = n1(x * f + off[0], z * f + off[1]) + 0.45 * n2(x * f * 2 + off[2], z * f * 2 + off[3]) + 0.18 * n3(x * f * 4 + off[4], z * f * 4 + off[5]);
+    const r = Math.sqrt(x * x + z * z), edge = Math.max(Math.abs(x), Math.abs(z));
+    // Grid points out to `pad` plus a cell diagonal are level, so everything between them within `pad` is too.
+    const m = smooth(H.pad + 1.5 * CELL, H.padOut, r) * (1 - smooth(H.edge, H.edgeOut, edge));
+    raw[k] = v; mask[k] = m;
+    if (m > 0.5) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  }
+  // Hills scaled so the highest top is `top`; hollows so the deepest is `bottom`. Hollows get rounder, wider floors
+  // (where ponds will sit), hills stay soft.
+  const h = new Float32Array(n * n);
+  for (let k = 0; k < n * n; k++) {
+    const v = raw[k];
+    let y: number;
+    if (v >= 0) { const t = v / (hi || 1); y = H.top * t * (0.6 + 0.4 * t); }
+    else { const t = v / (lo || -1); y = H.bottom * t * (1.5 - 0.5 * t); }
+    h[k] = y * mask[k];
+  }
+  return h;
 }
