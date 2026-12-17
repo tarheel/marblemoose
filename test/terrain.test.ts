@@ -3,7 +3,7 @@ import { rapier } from './helpers';
 import { Run, DEMO_RUN, WHY } from '../src/core/run';
 import { Sim, WATER } from '../src/core/sim';
 import { PIECES } from '../src/core/pieces';
-import { FLAT, REACH, CELL, MAPS, HILLS, CANYON, makeTerrain, gridTerrain, gridHeight, checksum, mapOf, terrainOf, defaultSeed } from '../src/core/terrain';
+import { FLAT, REACH, CELL, MAPS, HILLS, CANYON, ISLAND, makeTerrain, gridTerrain, gridHeight, checksum, mapOf, terrainOf, defaultSeed } from '../src/core/terrain';
 import { eyeAt, blocked, pickVantage } from '../src/core/vantage';
 import { along, STEP } from '../src/core/sim';
 import { Gate, Pileup, stillComing } from '../src/core/machines';
@@ -101,7 +101,7 @@ describe('shaped ground', () => {
  * Generation is frozen: a saved run is only valid on the ground it was built on. If one of these fails, the map's
  * shape changed. Do not update the number: give the changed map a new id instead (see terrain.ts).
  */
-const PINNED: Record<string, string> = { flat: 'flat', hills: 'f6528d62', canyon: '186bdc70' };
+const PINNED: Record<string, string> = { flat: 'flat', hills: 'f6528d62', canyon: '186bdc70', island: '7d6664ed' };
 
 describe('Rolling hills', () => {
   const hills = makeTerrain('hills', defaultSeed('hills'));
@@ -346,3 +346,38 @@ describe('Canyon', () => {
 
   test('a race into the canyon gets everyone home', async () => { await raceHome(DOWN, canyon); });
 });
+
+describe('Island', () => {
+  const island = makeTerrain('island', defaultSeed('island'));
+  /** Out over the sea on straights, round, and back to a finish on the island. */
+  const OUT = ['start', 'curve-r', ...Array(14).fill('straight'), 'uturn-r', 'straight', 'straight', 'straight', 'finish'];
+  common('island', [defaultSeed('island'), 1, 2, 77, 4242], t => {
+    // The sea all round, as the level beyond the grid; the start 10 above it; the island about 150 across.
+    expect(t.water).toBe(ISLAND.sea);
+    expect(t.outer).toBeLessThan(t.water);
+    for (const [x, z] of [[400, 0], [0, -400], [170, 170]]) expect(t.height(x, z)).toBe(t.outer);
+    let across = 0;
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { let r = 0; while (t.height(r * dx, r * dz) > t.water) r++; across += r; }
+    expect(across / 2).toBeGreaterThan(120);
+    expect(across / 2).toBeLessThan(190);
+    // Two islets: dry land well out at sea, not joined to the island.
+    const dryFar: [number, number][] = [];
+    for (let x = -150; x <= 150; x += 2) for (let z = -150; z <= 150; z += 2) if (Math.hypot(x, z) > 105 && t.height(x, z) > t.water) dryFar.push([x, z]);
+    const groups: [number, number][] = [];
+    for (const p of dryFar) if (!groups.some(g => Math.hypot(g[0] - p[0], g[1] - p[1]) < 40)) groups.push(p);
+    expect(groups.length, `seed ${t.seed}`).toBeGreaterThanOrEqual(2);
+  });
+
+  test('track may run out over the sea, but the finish has to come back to land', () => {
+    const run = new Run(OUT, undefined, [], island);
+    expect(run.ids).toEqual(OUT);
+    const sw = run.swept;
+    let over = 0;
+    for (let i = 0; i < sw.n; i++) if (island.height(sw.P[3 * i], sw.P[3 * i + 2]) < island.water) over++;
+    expect(over).toBeGreaterThan(100);
+    expect(new Run(OUT.slice(0, 17), undefined, [], island).check('finish')).toEqual({ ok: false, why: 'wet' });
+  });
+
+  test('a race out over the sea and back gets everyone home', async () => { await raceHome(OUT, island); });
+});
+

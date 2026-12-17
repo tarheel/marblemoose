@@ -2,7 +2,7 @@
 // Wide check for the terrain maps (docs/handoffs/TERRAIN.md). Copy into test/ to run, remove afterward. Settings by
 // environment: MAPS="hills:0,hills:1,flat:0" RUNS=40 RACE=1 OUT=/tmp/terrain_wide.txt.
 // For each map and seed: random runs built the way a player would (only pieces the rules allow, coaster lines
-// included), the share of builder steps where no piece fits, and with RACE=1 a race of ten at Jupiter's gravity on
+// included), the share of builder steps where no piece fits (steps before it starts looking for a place to finish), and with RACE=1 a race of ten at Jupiter's gravity on
 // each run, counting marbles home, lost to the ground, lost to water and stranded (anything else not home).
 import * as fs from 'fs';
 import { test } from 'vitest';
@@ -30,8 +30,8 @@ export function randomRun(seed, length, terrain) {
     if (wantFinish && run.append('finish').ok) break;
     const ok = middle.filter(id => run.check(id).ok && (!wantFinish || id === 'lift' || id === 'straight'));
     if (!wantFinish) for (const line of COASTER_LINES) if (fits(run, line)) ok.push(line);
-    steps++;
-    if (!ok.length) { stuck++; if (!run.append('finish').ok) run.undo(); continue; }
+    if (!wantFinish) steps++;
+    if (!ok.length) { if (!wantFinish) stuck++; if (!run.append('finish').ok) run.undo(); continue; }
     const pick = ok[Math.floor(rnd() * ok.length)];
     for (const id of typeof pick === 'string' ? [pick] : pick) run.append(id);
   }
@@ -62,15 +62,15 @@ const maps = (process.env.MAPS ?? 'flat:0,hills:0').split(',').map(s => { const 
 const RUNS = +(process.env.RUNS ?? 40), RACE = process.env.RACE === '1';
 for (const m of maps) test(`${m.id} ${m.seed}`, async () => {
   const terrain = makeTerrain(m.id, m.seed);
-  const sum = { runs: 0, steps: 0, stuck: 0, home: 0, ground: 0, water: 0, stranded: 0, unfinished: 0 };
+  const sum = { runs: 0, steps: 0, stuck: 0, trapped: 0, home: 0, ground: 0, water: 0, stranded: 0, unfinished: 0 };
   for (let k = 1; k <= RUNS; k++) {
     const b = randomRun(k * 7919, 6 + (k % 9), terrain);
-    sum.runs++; sum.steps += b.steps; sum.stuck += b.stuck;
+    sum.runs++; sum.steps += b.steps; sum.stuck += b.stuck; if (b.stuck) sum.trapped++;
     if (!b.ended) { sum.unfinished++; continue; }
     if (!RACE) continue;
     const r = await raceOn(b.ids, terrain);
     sum.home += r.home; sum.ground += r.ground; sum.water += r.water; sum.stranded += r.stranded;
     if (r.home < 10) log(`  ${m.id}:${m.seed} run ${k} not all home`, r, b.ids.join(' '));
   }
-  log(`${m.id}:${m.seed}`, { ...sum, noFit: +(100 * sum.stuck / sum.steps).toFixed(1) });
+  log(`${m.id}:${m.seed}`, { ...sum, noFit: +(100 * sum.stuck / sum.steps).toFixed(1), stuckRuns: +(100 * sum.trapped / sum.runs).toFixed(1) });
 }, 3_600_000);

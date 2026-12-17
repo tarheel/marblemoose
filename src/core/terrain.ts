@@ -11,7 +11,7 @@
  * Math.sin, Math.exp or Math.pow, whose last bits differ between browsers.
  */
 
-export type MapId = 'flat' | 'hills' | 'canyon';
+export type MapId = 'flat' | 'hills' | 'canyon' | 'island';
 
 export interface MapInfo { id: MapId; name: string; seed: number }
 /** The maps a player can pick, each with the seed it opens on (checked: the demo run and random runs fit). */
@@ -19,6 +19,7 @@ export const MAPS: MapInfo[] = [
   { id: 'flat', name: 'Flat', seed: 0 },
   { id: 'hills', name: 'Rolling hills', seed: 0 },
   { id: 'canyon', name: 'Canyon', seed: 9 },
+  { id: 'island', name: 'Island', seed: 0 },
 ];
 
 /** Heights on a square grid. Point (ix, iz) is at (x0 + ix * cell, z0 + iz * cell); `h` is row by row along x. */
@@ -70,7 +71,8 @@ export function makeTerrain(id: MapId | string = 'flat', seed = defaultSeed(id a
   let t = cache.get(key);
   if (!t) {
     if (id === 'hills') t = gridTerrain(id, seed, 0, HILLS.pond, rollingHills(seed));
-    else t = gridTerrain(id, seed, 0, CANYON.river, canyon(seed));
+    else if (id === 'canyon') t = gridTerrain(id, seed, 0, CANYON.river, canyon(seed));
+    else t = gridTerrain(id, seed, ISLAND.bed, ISLAND.sea, island(seed));
     cache.set(key, t);
   }
   return t;
@@ -250,3 +252,49 @@ function canyon(seed: number): Float32Array {
   }
   return h;
 }
+
+/** Island's sizes. */
+export const ISLAND = {
+  /** The sea (a height: the start is 10 above it) and its bed beyond the shore, never more than 3 below it. */
+  sea: -10, bed: -12.5,
+  /** The island's radius (from the start, about; its coast wanders this much), and where its slopes begin. */
+  radius: 76, coast: 12, shoulder: 0.3,
+  /** Low hills on the island, at most this high. */
+  hills: 2.2,
+  /** Two islets, this far from the start, this wide and this high above the sea. */
+  isletAt: [114, 124], isletR: [18, 14], isletUp: [5, 3.5],
+  pad: 10, padOut: 26, edge: 150, edgeOut: 176,
+};
+
+/** One island about 150 across, the start on its top 10 above the sea, beaches all round, two islets offshore. */
+function island(seed: number): Float32Array {
+  const I = ISLAND, rnd = random(seed ^ 0x49534c44), n1 = noise2(rnd), n2 = noise2(rnd);
+  const off = [rnd() * 200, rnd() * 200, rnd() * 200, rnd() * 200];
+  // The islets' directions: two of sixteen, not ahead of the start nor on the same side as each other.
+  const D = [[0.92388, 0.38268], [0.70711, 0.70711], [0.38268, 0.92388], [0, 1], [-0.38268, 0.92388], [-0.70711, 0.70711], [-0.92388, 0.38268], [-1, 0],
+    [-0.92388, -0.38268], [-0.70711, -0.70711], [-0.38268, -0.92388], [0, -1], [0.38268, -0.92388], [0.70711, -0.70711], [0.92388, -0.38268], [1, 0]];
+  const a = Math.floor(rnd() * 16), b = (a + 5 + Math.floor(rnd() * 7)) % 16;
+  const islets = [a, b].map((d, k) => ({ x: D[d][0] * I.isletAt[k], z: D[d][1] * I.isletAt[k], r: I.isletR[k], up: I.isletUp[k] }));
+  const n = 2 * REACH / CELL + 1, h = new Float32Array(n * n), drop = -I.sea;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = -REACH + i * CELL, z = -REACH + j * CELL, k = j * n + i;
+    const r = Math.sqrt(x * x + z * z), edge = Math.max(Math.abs(x), Math.abs(z));
+    const pad = smooth(I.pad + 1.5 * CELL, I.padOut, r), fade = 1 - smooth(I.edge, I.edgeOut, edge);
+    // The coast: the island's radius in this direction, from noise read on a circle (no trigonometry).
+    const ux = r > 0 ? x / r : 1, uz = r > 0 ? z / r : 0;
+    const R = I.radius + I.coast * (n1(ux * 1.6 + off[0], uz * 1.6 + off[1]) + 0.4 * n1(ux * 4 + off[2], uz * 4 + off[3]));
+    const u = r / R;
+    // Land: level near the start, sloping down to a beach just above the sea, then the shore drops to the sea bed.
+    const land = 1 - smooth(I.shoulder, 0.92, u), shore = 1 - smooth(0.92, 1.12, u);
+    let y = I.bed + (I.sea - 0.7 - I.bed) * shore + (drop + 0.7) * land;
+    y += I.hills * n2(x / 34 + off[2], z / 34 + off[0]) * pad * land;
+    for (const s of islets) {
+      const d = Math.sqrt((x - s.x) * (x - s.x) + (z - s.z) * (z - s.z)), v = 1 - smooth(0, 1, d / s.r);
+      y = Math.max(y, I.bed + (I.sea + s.up - I.bed) * v * (2 - v));
+    }
+    h[k] = I.bed + (y - I.bed) * fade;
+    if (r <= I.pad + 1.5 * CELL) h[k] = 0;
+  }
+  return h;
+}
+

@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import type { Terrain } from './core/terrain';
-import { HILLS } from './core/terrain';
 import type { Palette } from './core/scenery';
 
 /**
@@ -11,9 +10,26 @@ import type { Palette } from './core/scenery';
  */
 
 /** Slopes (rise over run) where grass gives way to rock. */
-const ROCK_FROM = 0.4, ROCK_FULL = 0.65;
+const ROCK_FROM = 0.5, ROCK_FULL = 0.8;
 /** Sand by the water's edge (up to this far above it), snow up high (from this height above the start, full 3 higher). */
 const SAND_UP = 0.6, SNOW_FROM = 12;
+/** Light tops and deep hollows: height above or below the ground's average within BLUR grid points, for full color. */
+const RELIEF = 3, BLUR = 10;
+
+/** The grid's heights averaged over a square `r` points each way (two passes of a running box sum). */
+function blur(h: Float32Array, n: number, r: number): Float32Array {
+  const a = new Float32Array(n * n), b = new Float32Array(n * n);
+  for (let pass = 0; pass < 2; pass++) {
+    const src = pass ? a : h, dst = pass ? b : a;
+    for (let line = 0; line < n; line++) for (let i = 0; i < n; i++) {
+      let sum = 0, cnt = 0;
+      for (let d = Math.max(0, i - r); d <= Math.min(n - 1, i + r); d++) { sum += pass ? src[d * n + line] : src[line * n + d]; cnt++; }
+      if (pass) dst[i * n + line] = sum / cnt; else dst[line * n + i] = sum / cnt;
+    }
+  }
+  return b;
+}
+
 /** Grid squares are this wide, as on the flat ground. */
 const TILE = 5;
 
@@ -27,7 +43,7 @@ export function buildGround(terrain: Terrain, tile: THREE.Texture, palette: Pale
   const BED = new THREE.Color(palette.water).lerp(new THREE.Color(palette.grassLow), 0.35).multiplyScalar(0.55);
   const group = new THREE.Group(), g = terrain.grid!;
   const n = g.n, h = g.h, pos = new Float32Array(n * n * 3), col = new Float32Array(n * n * 3), uv = new Float32Array(n * n * 2);
-  const c = new THREE.Color();
+  const c = new THREE.Color(), near = blur(h, n, BLUR);
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const k = j * n + i, x = g.x0 + i * g.cell, z = g.z0 + j * g.cell, y = h[k];
     pos[3 * k] = x; pos[3 * k + 1] = y; pos[3 * k + 2] = z;
@@ -36,7 +52,8 @@ export function buildGround(terrain: Terrain, tile: THREE.Texture, palette: Pale
     const hx = (h[j * n + Math.min(n - 1, i + 1)] - h[j * n + Math.max(0, i - 1)]) / (2 * g.cell);
     const hz = (h[Math.min(n - 1, j + 1) * n + i] - h[Math.max(0, j - 1) * n + i]) / (2 * g.cell);
     const slope = Math.hypot(hx, hz);
-    const up = y >= terrain.outer ? smooth(0, HILLS.top, y - terrain.outer) : 0, down = y < terrain.outer ? smooth(0, -HILLS.bottom, terrain.outer - y) : 0;
+    // Tops lighter, hollows deeper: measured against the ground's average round about, so it works on every map.
+    const rel = y - near[k], up = smooth(0, RELIEF, rel), down = smooth(0, RELIEF, -rel);
     c.copy(GRASS);
     if (up > 0) c.lerp(GRASS_HIGH, up);
     if (down > 0) c.lerp(GRASS_LOW, down);
