@@ -130,7 +130,7 @@ A track piece is a centerline drawn with a small turtle (`src/core/pieces.ts`). 
 
 The drum pads sit where the engine actually lands a marble. `test/drums.test.ts` checks that and fails if the engine or the tuning moves; `VITE_CALIBRATE=1 npx vitest run test/drums.test.ts` prints fresh numbers for `DRUM_PADS`.
 
-**Races.** Every run is a race: GO puts up to ten numbered marbles in the start pen, a light counts down, the barrier lifts, and the podium shows the finishing order.
+**Races.** Every run is a race: GO puts up to ten numbered marbles in the start pen, a light counts down, the barrier lifts, and the podium shows the finishing order. The racers are of three kinds, all the same size: three steel ball bearings (shiny metal, 1.2 times a glass marble's mass: Blue, Silver, Black), four swirled glass marbles (Red, Green, Purple, Orange) and three clear bubble-glass ones (0.65: Yellow, Pink, Teal). In a knock the heavier keeps more of its speed and pushes the lighter aside, and each kind has its own knock sound (a lower ringing clank for steel, a light high tick for bubble glass). Air and water push every marble alike, so a light marble rises faster in an air lift or a tornado, is braked harder by an air brake, swirled faster by the toilet's water and thrown higher by the volcano's steam.
 
 ## Railways
 
@@ -197,6 +197,7 @@ Marbles ride a coaster train (design and progress notes in [docs/COASTER.md](doc
 ## Notes on the physics
 
 - Marbles are Rapier rigid bodies rolling on a triangle-mesh collider built from the same sweep as the visible track.
+- Racers differ in mass only (`MARBLE_KINDS` in constants.ts). Mass is just mass: contacts between marbles use it, and the moving air and water (lift, tornado, air brakes, toilet, volcano) change a marble's speed in inverse proportion to it. Drag does not depend on mass: it stands mostly for rolling losses, which grow with weight. The range (0.65 to 1.2) is what the volcano tolerates.
 - Marbles grip the track (friction 0.6) but slide on each other (0.09), as glass does. With grippy marbles, a queue wedges itself solid across the track and stays put even when the way ahead clears.
 - Marble drag scales with the square root of gravity, so a run plays out identically on every world, only faster or slower. The air lift is the exception: its blower has a fixed strength, so marbles rise fastest on the Moon and slowest on Jupiter.
 - Moving air is the one force that acts on marbles directly: the air lift and the tornado blow them along, and the air brakes (at the bullfrog and the coaster station) slow only marbles faster than a slow lead-in gives (`BRAKE_Q`, as v*v/g, so the same on every world).
