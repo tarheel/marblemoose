@@ -4,7 +4,8 @@ import './style.css';
 import { Run, DEMO_RUN, WHY, WHY_COASTER_SLOW, WOULD, EditResult } from './core/run';
 import { Sim, Marble, STEP, along } from './core/sim';
 import { Wheel, Trains, Gumball, Tornado, Gate, Volcano, Coaster, Trebuchet } from './core/machines';
-import { PIECES, pieceGeom, pieceDef } from './core/pieces';
+import { pieceGeom, pieceDef } from './core/pieces';
+import { PieceMenu } from './pieceMenu';
 import { Rocket } from './core/machines';
 import { WORLDS, WorldName, G0, PAINTS, RACERS } from './core/constants';
 import { View } from './view';
@@ -84,27 +85,24 @@ async function boot() {
   }
   const persist = () => saveCurrent({ ids: run.ids, colors: run.colors, world, count, map: mapOf(terrain) });
 
-  /* The piece strip */
-  const palette = $('palette'), cards = new Map<string, HTMLButtonElement>();
-  for (const p of PIECES) {
-    if (p.role === 'start') continue;
-    const b = document.createElement('button');
-    b.className = 'piece'; b.type = 'button';
-    b.innerHTML = `${icon(p.id)}<span>${p.name}</span>`;
-    b.addEventListener('click', () => {
-      if (mode !== 'add' && sel >= 0) { tryEdit(p.id, b); return; }
-      const ids = run.ids.slice(), colors = run.colors.slice();
-      const v = run.append(p.id, paint);
-      if (!v.ok) {
-        say(v.why === 'slow' && run.onLine === 'coaster' ? WHY_COASTER_SLOW : WHY[v.why]);
-        shake(b);
-        return;
-      }
-      hint.hidden = true;
-      commit(run, { ids, colors, look: true });
-    });
-    palette.appendChild(b); cards.set(p.id, b);
+  /* The piece menu: category tabs over the strip (src/pieceMenu.ts) */
+  const palette = $('palette');
+  const menu = new PieceMenu(palette, $('tabs'), icon, { pick: addPiece, say, shake: b => shake(b), refresh: () => refreshPalette() }), cards = menu.cards;
+  function addPiece(id: string, b: HTMLButtonElement) {
+    if (mode !== 'add' && sel >= 0) { tryEdit(id, b); return; }
+    const ids = run.ids.slice(), colors = run.colors.slice();
+    const v = run.append(id, paint);
+    if (!v.ok) {
+      say(v.why === 'slow' && run.onLine === 'coaster' ? WHY_COASTER_SLOW : early(id, v.why) ? STATION_FIRST[pieceDef(id)?.line ?? 'rail'] : WHY[v.why]);
+      shake(b);
+      return;
+    }
+    hint.hidden = true;
+    commit(run, { ids, colors, look: true });
   }
+  /** A line's piece off a line: the rules call it unknown; the menu shows it, waiting for its station. */
+  const early = (id: string, why: string) => why === 'unknown' && pieceDef(id)?.role === 'rail' && !run.onLine;
+  const STATION_FIRST: Record<string, string> = { rail: 'Start with a station.', coaster: 'Start with a coaster station.' };
   const shake = (b: HTMLElement) => { b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); };
   function tag(b: HTMLElement, text: string) {
     b.querySelector('.why')?.remove();
@@ -113,15 +111,13 @@ async function boot() {
   function refreshPalette() {
     if (mode !== 'add' && sel >= 0) { stripChoices(); return; }
     palette.classList.remove('choosing');
-    // While a line (a railway or the coaster) is unfinished the strip holds that line's pieces only, and the other way round.
-    const line = run.onLine;
+    // While a line (a railway or the coaster) is unfinished the menu holds that line's tab only (the others are locked).
+    menu.toEnd(run.onLine);
     for (const [id, b] of cards) {
-      const def = PIECES.find(p => p.id === id)!;
-      b.hidden = line ? def.role !== 'rail' || (def.line ?? 'rail') !== line : def.role === 'rail';
       if (b.hidden) continue;
       const v = run.check(id);
       b.classList.toggle('no', !v.ok); b.classList.remove('wait');
-      tag(b, v.ok ? '' : TAG[v.why]);
+      tag(b, v.ok ? '' : early(id, v.why) ? 'station first' : TAG[v.why]);
       b.setAttribute('aria-disabled', String(!v.ok));
     }
   }
@@ -146,9 +142,9 @@ async function boot() {
   }
   function stripChoices() {
     palette.classList.add('choosing');
-    const ok = new Set(choices());
+    menu.choose(new Set(choices()), run.ids[sel]);
+    countFits();
     for (const [id, b] of cards) {
-      b.hidden = !ok.has(id);
       if (b.hidden) continue;
       const r = verdicts.get(id);
       b.classList.toggle('wait', !r);
@@ -157,6 +153,7 @@ async function boot() {
       tag(b, r ? verdictTag(r) : '…');
     }
   }
+  const countFits = () => menu.setCounts(id => { const r = verdicts.get(id); return r && r.ok; });
   function startVerdicts() {
     const job = ++verdictJob, ids = choices(), at = mode === 'swap' ? sel : sel + 1, prefix = run.prefix(at);
     verdicts = new Map();
@@ -171,6 +168,7 @@ async function boot() {
         if (b) { b.classList.remove('wait'); b.classList.toggle('no', !r.ok); b.setAttribute('aria-disabled', String(!r.ok)); tag(b, verdictTag(r)); }
       }
       spent += performance.now() - t0; slices++;
+      countFits();
       if (k < ids.length) setTimeout(slice, 0);
       else Object.assign(stats, { verdictMs: Math.round(spent), verdicts: ids.length, slices });
     };

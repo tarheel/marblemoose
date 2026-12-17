@@ -24,6 +24,7 @@ Two promises, kept by different parts of the code:
 
 - **Every piece just works.** A piece never needs its angle or position tuned. The track generator banks and covers each stretch for the speed a marble will have there, and `test/pieces.test.ts` proves it: every piece, after every kind of lead-in (slow start, fast chutes, lift, spiral, Ferris wheel, toilet, drum set), under all three gravities, must account for every marble. So must 30 random runs built only from allowed moves (which may include whole coaster lines).
 - **Connecting takes thought.** A piece can only go on if the rules in `src/core/run.ts` allow it. The strip dims what does not fit and says why.
+- **The piece menu has two steps.** Six tabs over the strip (Track, Thrills, Lifts, Toys, Trains, Coaster) each show one group of cards; the chosen tab stays chosen while adding. Lifts are the pieces that leave higher than they came in. While a railway or coaster is unfinished its tab is chosen and the others are locked ("Finish the train first."). Off a line, the Trains and Coaster tabs show their whole set, the line pieces dimmed and tagged "station first". In Swap and Add after, tabs with no choices are dimmed and the others count the choices that fit. Each piece's tab is its `cat` in `src/core/pieces.ts`.
 
 | Rule | Tag on the piece | What the player does about it |
 |---|---|---|
@@ -236,6 +237,7 @@ Marbles ride a coaster train (design and progress notes in [docs/COASTER.md](doc
 | `tools/midi2song.py`, `tools/levels.mjs`, `src/loudness.ts` | The MIDI converter, and the loudness measurement behind `npm run levels` (`tools/levels.html` is the empty page it measures in). |
 | `src/settings.ts`, `src/settingsPanel.ts` | Settings storage, and the settings sheet (built from sections, so new settings are one more section). |
 | `src/main.ts` | Controls, piece strip, frame loop. |
+| `src/pieceMenu.ts` | The piece menu's tabs, and which cards of the strip each tab shows. |
 | `src/save.ts` | Local saves. Versioned format (`v: 2`), a run is a list of piece ids, and the land it is built on. |
 | `src/core/terrain.ts`, `src/terrain3d.ts`, `src/landPanel.ts` | The ground: maps generated from a seed onto a height grid, `height(x, z)` (no rendering); drawing shaped ground; the Land section of Settings. |
 | `src/core/scenery.ts`, `src/scenery3d.ts`, `src/sceneryPanel.ts` | Scenery skins: palettes, where props go and which a run hides (no rendering); drawing the props; the Scenery section of Settings. |
