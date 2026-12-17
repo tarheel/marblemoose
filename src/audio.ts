@@ -586,6 +586,28 @@ export class Sound {
     this.tone('square', f, f, 0.08, 0.12); this.tone('sine', f * 1.5, f * 1.5, 0.12, 0.25, 0.05);
   }
 
+  /** A pinball flipper: the solenoid's sharp clack and a low thump. */
+  flip() {
+    this.burst('bandpass', 2200, 0.35, 0.04, 3); this.tone('square', 180, 90, 0.18, 0.06);
+  }
+
+  /** A slingshot kicking: a rubbery thock and a short high ping. */
+  sling() {
+    this.tone('triangle', 330, 200, 0.22, 0.07); this.tone('sine', 1568, 1568, 0.07, 0.12, 0.02);
+  }
+
+  /** A rollover lane lighting: a quick rising blip, higher for each lane across. */
+  lane(which = 0) {
+    const f = [659, 784, 988][which % 3];
+    this.tone('square', f, f * 2, 0.08, 0.12); this.tone('sine', f * 2, f * 2, 0.08, 0.15, 0.1);
+  }
+
+  /** All three lanes lit: a jackpot fanfare, a fast climbing run of bells. */
+  jackpot() {
+    [523, 659, 784, 1047, 1319, 1568, 2093].forEach((f, k) => this.tone('square', f, f, 0.06, 0.14, k * 0.07));
+    [1047, 1319, 1568].forEach(f => this.tone('sine', f, f, 0.12, 0.6, 0.5));
+  }
+
   /** A domino knocked over: a short wooden click, rising along the row (`along` is 0 at the first, 1 at the last). */
   domino(along = 0) {
     const f = 520 * Math.pow(2, along * 1.5);

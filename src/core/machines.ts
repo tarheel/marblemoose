@@ -9,12 +9,13 @@ import { Loop, HOPPER, RAIL } from './rails';
 import { COASTER, CHUTE, CoasterTrack, PITCH, coasterTrack } from './coaster';
 import { SUSAN, FROG, VOLCANO, DOMINO, TREB, JACK, jackHat, Hold } from './pieces';
 import { Hole } from './hole';
+import { Pinball } from './pinball';
 import { ROCKET, CLAW } from './pieces';
 import { GONDOLA, gondolaPath, gondolaLength, DUCK } from './pieces';
 
 /** Something a mechanism did that the game may want to make a noise or a picture for. */
 /** `chuff` and `whistle` come from train `which`; a chuff's `strength` is how fast it is going (0..1). */
-export interface MachineEvent { type: 'plop' | 'flush' | 'drum' | 'boing' | 'feed' | 'load' | 'chuff' | 'whistle' | 'coin' | 'crank' | 'beep' | 'start' | 'croak' | 'spit' | 'bumper' | 'rumble' | 'erupt' | 'domino' | 'release' | 'warp' | 'fling' | 'wind' | 'countdown' | 'launch' | 'hatch' | 'land' | 'whirr' | 'grab' | 'prize' | 'slip' | 'quack' | 'wobble' | 'jingle' | 'pop' | 'lid'; piece: number; which?: number; strength?: number }
+export interface MachineEvent { type: 'plop' | 'flush' | 'drum' | 'boing' | 'feed' | 'load' | 'chuff' | 'whistle' | 'coin' | 'crank' | 'beep' | 'start' | 'croak' | 'spit' | 'bumper' | 'flip' | 'sling' | 'lane' | 'jackpot' | 'rumble' | 'erupt' | 'domino' | 'release' | 'warp' | 'fling' | 'wind' | 'countdown' | 'launch' | 'hatch' | 'land' | 'whirr' | 'grab' | 'prize' | 'slip' | 'quack' | 'wobble' | 'jingle' | 'pop' | 'lid'; piece: number; which?: number; strength?: number }
 
 /**
  * A mechanism only ever moves its own parts: a plug, a trapdoor, a drum, a bucket. Marbles are never
@@ -862,37 +863,6 @@ export class Jack implements Machine {
       }
     }
     this.place(false);
-  }
-}
-
-/**
- * Pinball bumpers. Their bodies are springy parts of the board; this only notices hits, to light them and ding.
- * A hit is a marble arriving in touching distance of a bumper it was not touching a moment ago.
- */
-export class Bumpers implements Machine {
-  readonly kind = 'bumpers';
-  readonly piece: number;
-  /** Seconds each bumper stays lit after a hit. */
-  static readonly GLOW = 0.3;
-  lit: number[];
-  hits = 0;
-  private touching = new Set<string>();
-  constructor(readonly spec: Extract<PlacedMachine, { kind: 'bumpers' }>) { this.piece = spec.piece; this.lit = spec.at.map(() => 0); }
-  adopt(old: Machine) { if (old instanceof Bumpers) { this.lit = old.lit.slice(0, this.lit.length); this.hits = old.hits; } }
-  dispose() {}
-  step(sim: Sim, dt: number) {
-    const s = this.spec, near = s.r + MR + 0.04, now = new Set<string>();
-    for (let k = 0; k < s.at.length; k++) {
-      this.lit[k] = Math.max(0, this.lit[k] - dt);
-      const b = s.at[k];
-      sim.marbles.forEach(m => {
-        const t = m.body.translation();
-        if (Math.abs(t.y - b.y - MR) > 0.35 || Math.hypot(t.x - b.x, t.z - b.z) > near) return;
-        const key = `${k}:${m.body.handle}`; now.add(key);
-        if (!this.touching.has(key)) { this.lit[k] = Bumpers.GLOW; this.hits++; sim.emit({ type: 'bumper', piece: this.piece, which: k }); }
-      });
-    }
-    this.touching = now;
   }
 }
 
@@ -2977,7 +2947,7 @@ export function buildMachine(spec: PlacedMachine, sim: Sim): Machine {
     case 'pegs': return new Pegs(spec, sim);
     case 'pileup': return new Pileup(spec, sim);
     case 'dominoes': return new Dominoes(spec, sim);
-    case 'bumpers': return new Bumpers(spec);
+    case 'pinball': return new Pinball(spec, sim);
     case 'volcano': return new Volcano(spec, sim);
     case 'hole': return new Hole(spec, sim);
     case 'trebuchet': return new Trebuchet(spec, sim);
