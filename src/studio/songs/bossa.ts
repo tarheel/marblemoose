@@ -39,13 +39,13 @@ const total = LEN.intro + 2 * (LEN.a + LEN.b);
 
 export const BOSSA: StudioSong = {
   id: 'bossa', name: 'Copacabana Marbles', style: 'Bossa nova', bpm: 132, steps: total,
-  swing: 0.06, swingUnit: 2, reverb: { secs: 1.8, bright: 0.45 }, level: 0.468,
+  swing: 0.06, swingUnit: 2, reverb: { secs: 1.8, bright: 0.45 }, level: 0.494,
   tracks: [
     { name: 'guitar', inst: 'rec:nylon', vol: 0.45, pan: -0.25, rev: 0.25,
       notes: seq([gtr(INTRO), LEN.intro], [gtr(A), LEN.a], [gtr(B), LEN.b], [gtr(A), LEN.a], [gtr(B), LEN.b]) },
     { name: 'bass', inst: 'rec:upright', vol: 1.2, pan: 0.05, rev: 0.08,
       notes: seq([vol(thumb(INTRO), 0.8), LEN.intro], [thumb(A), LEN.a], [thumb(B), LEN.b], [thumb(A), LEN.a], [thumb(B), LEN.b]) },
-    { name: 'piano', inst: 'rec:piano', vol: 1.0, pan: 0.15, rev: 0.3,
+    { name: 'piano', inst: 'rec:piano', vol: 0.8, pan: 0.15, rev: 0.3,
       notes: seq([[], LEN.intro], [mel(tuneA, 0, 0.6), LEN.a], [mel(tuneB, 0, 0.62), LEN.b], [[], LEN.a], [[...mel(tuneB, 0, 0.66), ...up(mel(tuneB, 0, 0.5), -12)], LEN.b]) },
     { name: 'vibes', inst: 'rec:vibes', vol: 0.6, pan: 0.3, rev: 0.4, trem: 5.5,
       notes: seq([[], LEN.intro], [[], LEN.a], [comp(B, '..x.......x.....', n => voicing(n, 74, 3), 0.35), LEN.b], [mel(tuneA, 0, 0.8), LEN.a], [comp(B, '..x.......x.....', n => voicing(n, 74, 3), 0.3), LEN.b]) },

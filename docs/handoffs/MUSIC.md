@@ -36,7 +36,14 @@ Owner's feedback on batch 1 (2026-12-17): bossa good but not the flute; 80s lead
 - New: yacht rock ("Harbor Lights", D, alto sax lead), psychedelic ("Slow Orbit", D minor, 64, organ, choir, sequence, overdriven guitar solo with bends), 90s guitar rock ("Static Sky", E flat, fuzz walls left and right, singing lead).
 - Not done: Entry of the Gladiators. No reliable source for its notes was reachable from the cloud container (score sites are not on the network allowlist), and writing it from memory risked wrong notes.
 
-Mixes are balanced by measuring each part alone (`--stems`): the lead about 3 to 6 dB over the accompaniment while it plays.
+Owner's feedback on batch 2: psychedelic great (make it a full song that loops smoothly); bossa good; 80s pretty good; guitar rock too poppy, wants heavier and more distortion; G-funk sparser, closer to the Chronic 2001 era instrumentals. Above all: leads sounded like stand-ins for vocals. These are ambient mood instrumentals; repetition is fine.
+
+## Batch 3 (2026-12-17)
+
+- Leads sit inside the band, at or below the accompaniment while they play (measured with `--stems`). Yacht rock's sax only answers with a short four-bar phrase in the choruses. Acid jazz horns, 80s hook, lo-fi kalimba and bossa piano turned down. Psychedelic lead left as it was.
+- 90s rock rewritten heavy: drop D at 120, palm-muted fuzz chugs on a sixteenth grid (`riff()` in grunge.ts), extra amp drive on both fuzz guitars and the bass, sustained power chord wall in the chorus, a quiet droning lead, no tune.
+- G-funk rewritten sparse, A minor, 94: hard boom kit, a deep moog bass mostly on the root, one staccato piano riff in octaves repeating throughout, strings only in the breakdown and last section.
+- Psychedelic is now a 3.5-minute song: intro, verse, bridge (new choir line), solo, a spacey break with a heartbeat kick, verse, a higher second solo, and an outro on the intro's chords that leads back into the start. Studio test now allows songs up to 240 s.
 
 ## Not known
 

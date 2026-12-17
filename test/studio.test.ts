@@ -75,7 +75,7 @@ describe('studio songs', () => {
   it('have unique ids', () => expect(new Set(STUDIO_SONGS.map(s => s.id)).size).toBe(STUDIO_SONGS.length));
   for (const s of STUDIO_SONGS) it(`${s.name}: notes in range, inside the loop, 30 s to 3 min`, () => {
     expect(studioSeconds(s)).toBeGreaterThanOrEqual(30);
-    expect(studioSeconds(s)).toBeLessThanOrEqual(180);
+    expect(studioSeconds(s)).toBeLessThanOrEqual(240);
     expect(s.level).toBeGreaterThan(0);
     for (const tr of s.tracks) for (const e of tr.notes) {
       expect(e.t, `${tr.name} at ${e.t}`).toBeGreaterThanOrEqual(0);

@@ -44,7 +44,7 @@ const none: Ev4 = () => [];
 
 export const FUNK: StudioSong = {
   id: 'funk', name: 'Cosmic Roller', style: 'Acid jazz funk', bpm: 116, steps: total, swing: 0.05, swingUnit: 2,
-  reverb: { secs: 1.6, bright: 0.55 }, delay: { steps: 3, fb: 0.3 }, level: 0.468,
+  reverb: { secs: 1.6, bright: 0.55 }, delay: { steps: 3, fb: 0.3 }, level: 0.555,
   tracks: [
     { name: 'drums', inst: 'drums', kit: 'disco', vol: 1.0, rev: 0.08,
       notes: [...seq([drums({ hat: 'x5.5x5.5x5.5x5.5', kick: 'x...x...x...x...' }, L.intro), L.intro], [beat(8), L.verse], [beat(8), L.chorus], [beat(8), L.verse], [beat(8), L.chorus]), crash(at.v1), crash(at.c1), crash(at.v2), crash(at.c2)] },
@@ -54,9 +54,9 @@ export const FUNK: StudioSong = {
     { name: 'strings', inst: 'rec:strings', vol: 0.35, pan: 0.2, rev: 0.4, notes: each(swell, none, swell) },
     { name: 'brass stabs', inst: 'rec:brass', vol: 0.6, pan: -0.1, rev: 0.25, notes: each(none, none, stabs) },
     // The horn section sings the tune: trumpet and tenor sax in unison.
-    { name: 'trumpet', inst: 'rec:trumpet', vol: 0.4, pan: 0.15, rev: 0.25,
+    { name: 'trumpet', inst: 'rec:trumpet', vol: 0.17, pan: 0.15, rev: 0.25,
       notes: up([...shift(mel(verse), at.v1), ...shift(mel(chorus, 0, 0.9), at.c1), ...shift(mel(verse, 0, 0.85), at.v2), ...shift(mel(chorus, 0, 0.9), at.c2)], -12) },
-    { name: 'tenor sax', inst: 'rec:tenorsax', vol: 0.36, pan: -0.15, rev: 0.25,
+    { name: 'tenor sax', inst: 'rec:tenorsax', vol: 0.15, pan: -0.15, rev: 0.25,
       notes: up([...shift(mel(verse), at.v1), ...shift(mel(chorus, 0, 0.9), at.c1), ...shift(mel(verse, 0, 0.85), at.v2), ...shift(mel(chorus, 0, 0.9), at.c2)], -12) },
   ],
 };

@@ -50,7 +50,7 @@ const none: F = () => [];
 
 export const SYNTHPOP: StudioSong = {
   id: 'synthpop', name: 'Neon Run', style: '80s synth pop', bpm: 118, steps: total,
-  reverb: { secs: 2.4, bright: 0.6 }, delay: { steps: 3, fb: 0.35 }, level: 0.395,
+  reverb: { secs: 2.4, bright: 0.6 }, delay: { steps: 3, fb: 0.35 }, level: 0.42,
   tracks: [
     { name: 'drums', inst: 'drums', kit: 'linn', vol: 0.6, rev: 0.15,
       notes: [...all(() => beat(4), () => beat(8), () => beat(8)), ...[at.v1, at.c1, at.r2, at.v2, at.c2, at.r3].flatMap(crash)] },
@@ -60,9 +60,9 @@ export const SYNTHPOP: StudioSong = {
     { name: 'brass', inst: 'rec:brass', vol: 0.45, pan: -0.15, rev: 0.3, notes: all(riff, answer, none) },
     { name: 'fm piano', inst: 'dxpiano', vol: 0.55, pan: 0.3, rev: 0.25, dly: 0.2,
       notes: [...shift(mel(call, 0, 0.8), at.v1), ...shift(mel(call, 0, 0.85), at.v2), ...shift(vol(comp(CHORUS, '..x...x...x...x.', n => voicing(n, 71, 3)), 0.45), at.c2)] },
-    { name: 'hook', inst: 'square', vol: 0.24, pan: 0.1, rev: 0.25, dly: 0.25,
+    { name: 'hook', inst: 'square', vol: 0.16, pan: 0.1, rev: 0.25, dly: 0.25,
       notes: [...shift(mel(hook, 0, 0.9), at.c1), ...shift(mel(hook, 0, 0.9), at.c2)] },
-    { name: 'hook octave', inst: 'saw', vol: 0.11, pan: -0.25, rev: 0.3, bright: 0.35,
+    { name: 'hook octave', inst: 'saw', vol: 0.07, pan: -0.25, rev: 0.3, bright: 0.35,
       notes: [...shift(up(mel(hook, 0, 0.8), 12).filter(e => e.m <= 96), at.c1), ...shift(up(mel(hook, 0, 0.8), 12).filter(e => e.m <= 96), at.c2)] },
   ],
 };

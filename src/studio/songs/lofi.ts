@@ -39,7 +39,7 @@ const total = 2 * L.a + L.b + L.a;   // A (kalimba), A (kalimba and piano), B, A
 
 export const LOFI: StudioSong = {
   id: 'lofi', name: 'Rainy Window', style: 'Lo-fi', bpm: 78, steps: total, swing: 0.2, swingUnit: 2,
-  reverb: { secs: 1.6, bright: 0.3 }, tape: { lp: 6500, wow: 9, crackle: 0.08 }, level: 0.724,
+  reverb: { secs: 1.6, bright: 0.3 }, tape: { lp: 6500, wow: 9, crackle: 0.08 }, level: 0.835,
   tracks: [
     { name: 'keys', inst: 'rec:epiano', vol: 0.6, pan: -0.15, rev: 0.2, lp: 3500, trem: 3.2,
       notes: seq([keys(A), L.a], [keys(A), L.a], [keys(B), L.b], [keys(A), L.a]) },
@@ -47,7 +47,7 @@ export const LOFI: StudioSong = {
       notes: seq([vol(low(A), 0.8), L.a], [low(A), L.a], [low(B), L.b], [low(A), L.a]) },
     { name: 'drums', inst: 'drums', kit: 'lofi', vol: 0.55, rev: 0.06, lp: 7000,
       notes: seq([drums({ hat: '5.3.5.3.5.3.5.33', rim: '....x.......x...' }, 4 * BAR), 4 * BAR], [beat(4), 4 * BAR], [beat(8), L.a], [beat(8), L.b], [beat(8), L.a]) },
-    { name: 'kalimba', inst: 'kalimba', vol: 0.55, pan: 0.25, rev: 0.3,
+    { name: 'kalimba', inst: 'kalimba', vol: 0.33, pan: 0.25, rev: 0.3,
       notes: [...mel(tuneA, 0, 0.7), ...shift(mel(tuneA, 0, 0.75), L.a), ...shift(mel(tuneA, 0, 0.7), 2 * L.a + L.b)] },
     { name: 'piano', inst: 'rec:piano', vol: 1.0, pan: 0.1, rev: 0.3, lp: 4000,
       notes: shift(mel(tuneB, 0, 0.5), 2 * L.a) },
