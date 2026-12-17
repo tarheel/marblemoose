@@ -1,0 +1,16 @@
+/**
+ * Where the server is. With no API address, none of the cloud features show and the game is exactly
+ * as it was. Set VITE_API_URL / VITE_GOOGLE_CLIENT_ID for local work (see server/README.md); the
+ * deployed game uses the constants below once the server is up.
+ */
+const DEPLOYED_API = '';
+const DEPLOYED_GOOGLE_CLIENT_ID = '';
+
+export const API_URL: string = import.meta.env.VITE_API_URL || DEPLOYED_API;
+export const GOOGLE_CLIENT_ID: string = import.meta.env.VITE_GOOGLE_CLIENT_ID || DEPLOYED_GOOGLE_CLIENT_ID;
+
+declare const __GAME_VERSION__: string;
+/** Date and commit of this build of the game, stamped in by vite.config.ts. Stored with each cloud build. */
+export const GAME_VERSION: string = typeof __GAME_VERSION__ === 'string' ? __GAME_VERSION__ : 'dev';
+/** The save format number (src/save.ts stores `v: 2`). */
+export const SAVE_FORMAT = 2;

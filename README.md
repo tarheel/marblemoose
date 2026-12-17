@@ -92,6 +92,12 @@ What to expect: notes are snapped to sixteenths, each MIDI track becomes one to 
 
 `tools/examples/make_demo.py` writes `tools/examples/demo.mid`, a short original tune (sax, electric piano, a pad that swells, bass, drums), and "Demo" in the tune list is that file converted; the tests check that converting it again gives the same song.
 
+## Online: players, cloud saves, sharing, gallery (not live yet)
+
+Built, but switched off in the deployed game until the server is up (`src/cloud/config.ts`). With it on, Settings gets a Players section: a grown-up signs in once with Google (behind a multiplication question) and makes players with names from word lists; a child then just picks who is playing. Runs saved while a player is picked also go to the server, and the Saves sheet lists that player's runs from other devices. Share gives a saved run a three-word name; the Gallery button shows everyone's shared runs (newest, most +1s, surprise me), each opened in the real game to play, +1, or copy with "Make it mine". Nothing online is needed to build or play. The server is in `server/` ([server/README.md](server/README.md)); the design is [docs/handoffs/SERVER-DESIGN.md](docs/handoffs/SERVER-DESIGN.md).
+
+To try it locally: run the server (server/README.md), then `VITE_API_URL=http://localhost:8000/graphql npm run dev`. Google sign-in also needs `VITE_GOOGLE_CLIENT_ID`; without it, link a device by creating a token in `manage.py shell` (`Device.issue(user)`) and putting it in localStorage under `marblemoose.cloud` as `{"token": "..."}`.
+
 ## Paint
 
 Pick a paint pot on the left, then add a piece; or tap a piece already built to choose it, then tap a pot. The rainbow pot puts a piece back on the automatic color cycle. Colors are saved with the run.

@@ -14,6 +14,7 @@ import { SONGS } from './music';
 import { loadSettings, saveSettings } from './settings';
 import { SettingsPanel } from './settingsPanel';
 import { CoasterSounds, rideEye, rideEyeBuf } from './coasterRide';
+import { startCloud, Cloud } from './cloud';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const MAX_MARBLES = 60;
@@ -425,16 +426,25 @@ async function boot() {
       const open = document.createElement('button'); open.className = 'toy'; open.textContent = 'Open';
       open.addEventListener('click', () => { touched = true; remember(run.ids.slice(), run.colors.slice()); load(s.ids, s.world, s.count, s.colors); sheet.hidden = true; });
       const del = document.createElement('button'); del.className = 'toy'; del.textContent = 'Delete';
-      del.addEventListener('click', () => { removeSlot(s.savedAt); drawSlots(); });
-      li.append(name, open, del); slotList.appendChild(li);
+      del.addEventListener('click', () => { removeSlot(s.savedAt); cloud?.removed(s); drawSlots(); });
+      li.append(name, open, ...(cloud?.slotButtons(s) ?? []), del); slotList.appendChild(li);
     }
+    cloud?.addCloudSlots(slotList);
   }
   $('saves-open').addEventListener('click', () => { drawSlots(); sheet.hidden = false; });
   $('saves-close').addEventListener('click', () => { sheet.hidden = true; });
   sheet.addEventListener('click', e => { if (e.target === sheet) sheet.hidden = true; });
   $('save-now').addEventListener('click', () => {
-    if (!addSlot({ ids: run.ids, colors: run.colors, world, count })) say('No more room. Delete one first.');
+    const slot = addSlot({ ids: run.ids, colors: run.colors, world, count });
+    if (!slot) say('No more room. Delete one first.'); else cloud?.saved(slot);
     drawSlots();
+  });
+
+  /* The online side (src/cloud): players, cloud saves, sharing, the gallery. Null when no server is configured. */
+  const cloud: Cloud | null = startCloud({
+    load: r => { touched = true; load(r.ids, r.world, r.count, r.colors); },
+    current: () => ({ ids: [...run.ids], colors: [...run.colors], world, count }),
+    say, panel, redrawSaves: () => { if (!sheet.hidden) drawSlots(); },
   });
 
   /* Camera: one finger turns it; two fingers pinch, twist and slide. */
