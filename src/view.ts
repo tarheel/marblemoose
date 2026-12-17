@@ -18,7 +18,7 @@ import { SceneryView } from './scenery3d';
 import { SkyView } from './sky3d';
 import { LifeView } from './life3d';
 import type { Quality } from './perf';
-import { setLooksLevel, setLooksEnv, plastic, lathe, ball, merged, kept, type Piece } from './looks';
+import { setLooksLevel, setLooksEnv, relook, plastic, lathe, ball, merged, kept, type Piece } from './looks';
 import { MeadowLook } from './meadow3d';
 
 const LOOK: Record<WorldName, { sky: number; ground: number; hemi: number; bounce: number }> = {
@@ -209,7 +209,8 @@ export class View {
    * How much to spend on the picture. 'simple' is the look the game has always had, with a smaller shadow map (1024) and
    * at most 1.5 screen pixels per page pixel. 'nice' adds the environment light (see LIGHT), a 2048 shadow map and
    * softer shadow edges, at the same 1.5 pixels. 'best' is nice at up to 2 pixels (the full sharpness of a Retina
-   * screen). It can be changed at any time; mechanisms' toy looks (looks.ts) change with it on the next setMachines.
+   * screen). It can be changed at any time; the track's toy looks (looks.ts) change with it at once, the mechanisms' on the
+   * next setMachines.
    */
   setQuality(q: Quality) {
     if (q === this.quality) return;
@@ -225,6 +226,9 @@ export class View {
     for (const g of this.glass) { const m = g.mesh.material as THREE.MeshStandardMaterial; if (m.userData.trough) m.roughness = L.trough; }
     this.marbleEnv();
     setLooksLevel(q, this.room, this.env);
+    // The track's fixed parts and supports use the kit's materials too: swap in this level's (chrome reflecting the
+    // environment in use, the lacquer coat at 'best'). The mechanisms are drawn again by the caller (setMachines).
+    this.track.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && !Array.isArray(m.material)) m.material = relook(m.material); });
     this.resize();
     this.applyReal();
   }

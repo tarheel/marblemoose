@@ -41,10 +41,21 @@ export function setLooksEnv(environment: THREE.Texture) {
   for (const m of metals) if (m.envMap !== env) { m.envMap = env; m.needsUpdate = true; }
 }
 
+const makers = new Map<string, () => THREE.Material>();
 function shared<T extends THREE.Material>(key: string, make: () => T): T {
   let m = mats.get(key) as T | undefined;
-  if (!m) { m = make(); m.userData.keep = true; mats.set(key, m); }
+  if (!m) { m = make(); m.userData.keep = true; m.userData.look = key; mats.set(key, m); makers.set(key, make); }
   return m;
+}
+
+/**
+ * The kit's material of the same kind and color as `m`, made for the current graphics level; `m` itself if it is not
+ * one of the kit's. View.setQuality hands the track's meshes (fixed parts, supports) through this after a change of
+ * level, so they match it without the run being built again.
+ */
+export function relook(m: THREE.Material): THREE.Material {
+  const key = m.userData.look as string | undefined, make = key ? makers.get(key) : undefined;
+  return key && make ? shared(key, make) : m;
 }
 
 /** Shiny molded plastic, like a toy's body. */
