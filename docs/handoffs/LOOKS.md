@@ -33,12 +33,22 @@ Small   60    33 ms     41      61     52k
 - **draws**: draw calls a frame, on average. Each is one thing handed to the graphics chip; on iPads this is often what costs most.
 - **triangles**: the most triangles drawn in one frame.
 - **Load time**: from opening the page to the first picture drawn.
-- **Graphics**: the level in effect, with "(Auto)" when Auto chose it.
+- **Graphics**: what Settings says and the level in effect, for example "Auto, running Nice".
 - **Pixels**: the picture's size in real pixels, the screen's pixel ratio, and the ratio it is drawn at (the level caps it).
 - **Device** and **Graphics chip**: what the browser says about itself. Chrome on an iPad says "CriOS"; an iPad that asks for desktop sites calls itself a Mac, so the touch points tell them apart. Safari reports the chip as "Apple GPU" only.
 - **Version**: the build's date and commit.
 
 Copy copies the same text. On a browser that blocks the clipboard the button says "Select and copy" and the text is selected.
+
+### A2. Time breakdown (2026-12-17)
+
+The frame loop now times its own parts with `performance.now()` (no allocation; `FrameCost` in `src/perf.ts`): **physics** (the `while (acc >= STEP ...)` loop, disaster steps included) and the **steps** it took, **drawing** (`view.render`: scene update plus submitting draw calls, the CPU side only), **other** (the rest of the frame callback), and **idle** (the frame interval less the whole callback: time the page waited on the GPU, the compositor or vsync). **slow-mo** counts frames where the step loop hit its cap of 8 steps, so the game ran slower than real time. The result screen and Copy text have a second table with these per scene (average ms per frame, average steps), under the first, with one plain sentence on how to read it. The frame rate readout has a second line with the same numbers over the last half second (only while "Show frame rate" is on).
+
+How to read it: physics + drawing + other is what the processor needs for a frame. If that sum is well under the frame interval and idle is the big number, the limit is the graphics chip or the pixel count (try a lower Graphics level or pixel ratio). If physics is the big number, it is the simulation (many marbles or mechanisms); if drawing is, it is the number of draw calls and objects. Steps near 8 with a nonzero slow-mo means physics cannot keep up. Caveat: `performance.now()` can be coarsened by the browser, so very small times are rough, and drawing is only the CPU side: the GPU's own work shows up as idle (or as a slow next frame). The Graphics line of the report now says what Settings has and what is in effect ("Auto, running Nice").
+
+First real iPad numbers, for the record (before this breakdown existed): 2026-12-17, owner's recent iPad, Chrome, 2360x1364 drawn at pixel ratio 2, Graphics Best, version 16e2bdb: Small 39 fps (slowest 54 ms, 65 draws, 122k triangles); Medium 28 fps (50 ms, 938 draws, 339k); Large 21 fps (slowest 620 ms, 1% low 4, 359 draws, 857k); load 6.4 s.
+
+Checked in headless Chrome (software GL, numbers say nothing about an iPad): idle was 127 to 232 ms against 2 to 9 ms of physics and drawing, as expected when the "GPU" is the CPU.
 
 ### B. Scene light (Nice and Best)
 

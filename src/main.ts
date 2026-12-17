@@ -24,7 +24,7 @@ import { Terrain, terrainOf, mapOf, MAPS } from './core/terrain';
 import { landSection } from './landPanel';
 import { scenerySection } from './sceneryPanel';
 import { DEFAULT_SKIN } from './core/scenery';
-import { FrameMeter, FpsReadout, AutoGraphics, type Quality, type ReportInfo } from './perf';
+import { FrameMeter, FrameCost, FpsReadout, AutoGraphics, type Quality, type ReportInfo } from './perf';
 import { TestScenes } from './testScenes';
 import { GAME_VERSION } from './cloud/config';
 import type { Graphics } from './settings';
@@ -496,7 +496,7 @@ async function boot() {
       try { gpu = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); } catch { /* some browsers hide it */ }
       return {
         loadMs, pixelRatio: window.devicePixelRatio || 1, drawRatio: view.renderer.getPixelRatio(), canvas: { w: canvas.width, h: canvas.height },
-        graphics: NAMES_Q[view.graphics] + (settings.graphics === 'auto' ? ' (Auto)' : ''), device: deviceHint(), gpu, version: GAME_VERSION, date: new Date().toISOString().slice(0, 10),
+        graphics: `${settings.graphics === 'auto' ? 'Auto' : NAMES_Q[settings.graphics]}, running ${NAMES_Q[view.graphics]}`, device: deviceHint(), gpu, version: GAME_VERSION, date: new Date().toISOString().slice(0, 10),
       };
     },
   });
@@ -662,7 +662,9 @@ async function boot() {
   const ears = new CoasterSounds();
   let acc = 0, last = 0, hidden = 0, sinceLook = 0, handsOff = 10;
   const shown = { home: -1, total: -1 };
+  const cost = new FrameCost();
   function tick(now: number) {
+    const tStart = performance.now();
     const real = (now - last) / 1000 || 0, dt = Math.min(0.05, real); last = now;
     const going = sim.marbles.length > 0 || queue.length > 0;
     $('pause').hidden = $('reset').hidden = !going && !paused;
@@ -675,7 +677,9 @@ async function boot() {
       looks.set(m, { mesh: view.addMarble(), shrink: 1, vx: v0.x, vy: v0.y, vz: v0.z });
     }
     let steps = 0;
+    const tPhys = performance.now();
     while (acc >= STEP && steps < 8) { sim.step(); if (disaster && !disaster.done) disaster.step(sim, STEP); acc -= STEP; steps++; }
+    const physMs = performance.now() - tPhys;
     if (disaster) {
       let broke = false, hailNoise = 0;
       for (const e of disaster.events) {
@@ -701,7 +705,8 @@ async function boot() {
       if (broke) { sound.crumble(); view.setBroken(sim.broken); view.setMachines(sim.machines, run); }
     }
     fx.update(paused ? 0 : dt, disaster);
-    if (steps === 8) acc = 0;
+    const capped = steps === 8;
+    if (capped) acc = 0;
 
     // The finishing order, as the physics saw them get home.
     for (const m of sim.finished) if (m.racer >= 0 && !results.includes(m.racer)) {
@@ -817,11 +822,15 @@ async function boot() {
     // A busy hamster squeaks now and then.
     if (!paused && sim.machines.some(m => m instanceof Wheel && m.busy && m.spec.look === 'hamster') && Math.random() < dt / 2.5) sound.squeak();
     tests.before();
+    const tDraw = performance.now();
     view.render(dt, sim.clock);
-    if (!loadMs) loadMs = performance.now();
+    const tEnd = performance.now(), drawMs = tEnd - tDraw;
+    if (!loadMs) loadMs = tEnd;
     const drawn = view.renderer.info.render;
-    meter.frame(now, drawn.calls, drawn.triangles); readout.update(now, meter);
-    tests.after(real);
+    meter.frame(now, drawn.calls, drawn.triangles);
+    cost.set(physMs, steps, drawMs, tEnd - tStart, capped, real * 1000);
+    readout.update(now, meter, cost);
+    tests.after(real, cost);
     if (settings.graphics === 'auto' && !tests.active && auto.feed(real, sim.marbles.length > 0 && !paused) === 'simple') applyQuality();
   }
   /*

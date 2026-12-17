@@ -58,6 +58,30 @@ export class FrameMeter {
   }
 }
 
+/**
+ * Where one frame's time went, written by the frame loop (fixed fields, nothing made per frame). All times in ms.
+ * `phys` is the physics stepping loop, `draw` is `view.render` (the CPU side of drawing), `other` is the rest of the frame
+ * callback, `total` is the whole callback. The sums are for the on-screen readout, which reads and clears them.
+ */
+export class FrameCost {
+  phys = 0; steps = 0; draw = 0; other = 0; total = 0;
+  /** True when the step loop stopped at its cap of 8 steps: the game is then running in slow motion. */
+  capped = false;
+  /** Sums since the readout last cleared them. */
+  sPhys = 0; sSteps = 0; sDraw = 0; sOther = 0; sTotal = 0; sInterval = 0; sCapped = 0; sFrames = 0;
+
+  /** Called once at the end of a frame, with the real time since the last frame (ms). */
+  set(phys: number, steps: number, draw: number, total: number, capped: boolean, intervalMs: number) {
+    this.phys = phys; this.steps = steps; this.draw = draw; this.total = total; this.other = Math.max(0, total - phys - draw); this.capped = capped;
+    if (!(intervalMs > 0 && intervalMs < 1000)) return;      // a hidden page is not a frame
+    this.sPhys += phys; this.sSteps += steps; this.sDraw += draw; this.sOther += this.other; this.sTotal += total; this.sInterval += intervalMs;
+    if (capped) this.sCapped++;
+    this.sFrames++;
+  }
+
+  clear() { this.sPhys = this.sSteps = this.sDraw = this.sOther = this.sTotal = this.sInterval = this.sCapped = this.sFrames = 0; }
+}
+
 /** What one test scene measured. */
 export interface SceneResult {
   name: string;
@@ -72,6 +96,14 @@ export interface SceneResult {
   calls: number;
   callsMax: number;
   tris: number;
+  /** Per frame, on average: physics ms, physics steps, drawing ms (CPU side), other ms, and idle ms (the frame interval less the frame callback). */
+  physMs: number;
+  steps: number;
+  drawMs: number;
+  otherMs: number;
+  idleMs: number;
+  /** Frames where the step loop hit its cap of 8 steps (the game ran in slow motion). */
+  capped: number;
 }
 
 /** Every frame of one test scene, for the result screen. Room for 30 s at 240 frames a second; more is not kept. */
@@ -81,10 +113,21 @@ export class FrameLog {
   private callSum = 0;
   private callMax = 0;
   private triMax = 0;
+  private physSum = 0;
+  private stepSum = 0;
+  private drawSum = 0;
+  private otherSum = 0;
+  private cbSum = 0;
+  private cappedN = 0;
 
-  add(dtMs: number, calls: number, tris: number) {
+  /** One frame: its interval (ms), what was drawn, and where its time went (`cost`, left out where only the interval matters). */
+  add(dtMs: number, calls: number, tris: number, cost?: FrameCost) {
     if (this.n >= this.dt.length || !(dtMs > 0)) return;
     this.dt[this.n++] = dtMs;
+    if (cost) {
+      this.physSum += cost.phys; this.stepSum += cost.steps; this.drawSum += cost.draw; this.otherSum += cost.other; this.cbSum += cost.total;
+      if (cost.capped) this.cappedN++;
+    }
     this.callSum += calls; if (calls > this.callMax) this.callMax = calls; if (tris > this.triMax) this.triMax = tris;
   }
 
@@ -92,14 +135,16 @@ export class FrameLog {
 
   result(name: string): SceneResult {
     const n = this.n;
-    if (!n) return { name, frames: 0, fps: 0, worstMs: 0, low1: 0, calls: 0, callsMax: 0, tris: 0 };
+    if (!n) return { name, frames: 0, fps: 0, worstMs: 0, low1: 0, calls: 0, callsMax: 0, tris: 0, physMs: 0, steps: 0, drawMs: 0, otherMs: 0, idleMs: 0, capped: 0 };
     let sum = 0, worst = 0;
     for (let i = 0; i < n; i++) { sum += this.dt[i]; if (this.dt[i] > worst) worst = this.dt[i]; }
     // Once, at the end: the slowest 1% (at least one frame), averaged.
     const sorted = Array.from(this.dt.subarray(0, n)).sort((a, b) => b - a), k = Math.max(1, Math.floor(n / 100));
     let slow = 0;
     for (let i = 0; i < k; i++) slow += sorted[i];
-    return { name, frames: n, fps: (1000 * n) / sum, worstMs: worst, low1: (1000 * k) / slow, calls: this.callSum / n, callsMax: this.callMax, tris: this.triMax };
+    return { name, frames: n, fps: (1000 * n) / sum, worstMs: worst, low1: (1000 * k) / slow, calls: this.callSum / n, callsMax: this.callMax, tris: this.triMax,
+      physMs: this.physSum / n, steps: this.stepSum / n, drawMs: this.drawSum / n, otherMs: this.otherSum / n,
+      idleMs: Math.max(0, sum / n - this.cbSum / n), capped: this.cappedN };
   }
 }
 
@@ -148,6 +193,12 @@ export function readoutText(fps: number, worstMs: number, calls: number, tris: n
   return `${Math.round(fps)} fps · slowest ${Math.round(worstMs)} ms · ${calls} draws · ${thousands(tris)} triangles`;
 }
 
+/** The readout's second line: average ms per frame since the last readout. */
+export function costText(c: FrameCost): string {
+  const n = c.sFrames || 1;
+  return `physics ${(c.sPhys / n).toFixed(1)} (${(c.sSteps / n).toFixed(1)} steps) · drawing ${(c.sDraw / n).toFixed(1)} · other ${(c.sOther / n).toFixed(1)} · idle ${Math.max(0, (c.sInterval - c.sTotal) / n).toFixed(1)} ms${c.sCapped ? ` · slow-mo ${c.sCapped}` : ''}`;
+}
+
 /** What the result screen shows besides the scenes. */
 export interface ReportInfo {
   loadMs: number;
@@ -162,7 +213,20 @@ export interface ReportInfo {
   date: string;
 }
 
-/** The result screen's text: one line a scene and a few lines about the device. This is also what Copy copies. */
+const ms1 = (n: number) => n.toFixed(1);
+
+/** One plain sentence, wrapped for the result screen, saying how to read the second table. */
+const HOW_TO_READ = [
+  'How to read it: physics is the time spent moving the marbles,',
+  'drawing is the time the game spends getting the picture ready,',
+  'other is the rest of the game, and idle is time spent waiting',
+  'for the screen to finish drawing, so when idle is the biggest',
+  'number the screen itself is the limit, not the game; slow-mo',
+  'counts the frames where the game could not keep up with the',
+  'marbles and ran in slow motion.',
+];
+
+/** The result screen's text: one line a scene, a second table of where the time goes, and a few lines about the device. This is also what Copy copies. */
 export function formatReport(scenes: SceneResult[], info: ReportInfo, cancelled = false): string {
   const pad = (s: string, n: number) => (s.length >= n ? s : s + ' '.repeat(n - s.length));
   const lines = [
@@ -173,6 +237,15 @@ export function formatReport(scenes: SceneResult[], info: ReportInfo, cancelled 
     lines.push(`${pad(s.name, 8)}${pad(String(Math.round(s.fps)), 6)}${pad(Math.round(s.worstMs) + ' ms', 10)}${pad(String(Math.round(s.low1)), 8)}${pad(String(Math.round(s.calls)), 7)}${thousands(s.tris)}`);
   }
   lines.push(
+    '',
+    "Where each frame's time goes (average ms per frame)",
+    `${pad('Scene', 8)}${pad('physics', 9)}${pad('steps', 7)}${pad('drawing', 9)}${pad('other', 7)}${pad('idle', 7)}slow-mo`,
+  );
+  for (const s of scenes) {
+    lines.push(`${pad(s.name, 8)}${pad(ms1(s.physMs), 9)}${pad(s.steps.toFixed(1), 7)}${pad(ms1(s.drawMs), 9)}${pad(ms1(s.otherMs), 7)}${pad(ms1(s.idleMs), 7)}${s.capped}`);
+  }
+  lines.push(
+    ...HOW_TO_READ,
     '',
     `Load time: ${(info.loadMs / 1000).toFixed(1)} s (page open to first picture)`,
     `Graphics: ${info.graphics}`,
@@ -202,9 +275,13 @@ export class FpsReadout {
 
   set shown(on: boolean) { this.el.hidden = !on; }
 
-  update(now: number, meter: FrameMeter) {
-    if (this.el.hidden || now < this.next) return;
+  update(now: number, meter: FrameMeter, cost?: FrameCost) {
+    if (this.el.hidden) { cost?.clear(); return; }
+    if (now < this.next) return;
     this.next = now + 500;
-    this.el.textContent = readoutText(meter.fps(now), meter.worst(now), meter.calls, meter.tris);
+    let text = readoutText(meter.fps(now), meter.worst(now), meter.calls, meter.tris);
+    if (cost && cost.sFrames > 0) text += '\n' + costText(cost);
+    cost?.clear();
+    this.el.textContent = text;
   }
 }

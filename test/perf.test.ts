@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { FrameMeter, FrameLog, AutoGraphics, formatReport, readoutText, thousands } from '../src/perf';
+import { FrameMeter, FrameLog, FrameCost, costText, AutoGraphics, formatReport, readoutText, thousands } from '../src/perf';
 
 /** Feeds a meter frames `ms` apart for `secs` seconds, starting at `t0`. Returns the time of the last frame. */
 function run(m: FrameMeter, ms: number, secs: number, t0 = 0): number {
@@ -132,16 +132,79 @@ describe('text', () => {
 
   test('the report has a line per scene and the device lines', () => {
     const text = formatReport(
-      [{ name: 'Small', frames: 1200, fps: 59.8, worstMs: 33.4, low1: 41.2, calls: 61.3, callsMax: 70, tris: 52000 }],
-      { loadMs: 2345, pixelRatio: 2, drawRatio: 1.5, canvas: { w: 2048, h: 1536 }, graphics: 'Nice (Auto)', device: 'iPad; CPU OS 17_0', gpu: 'Apple GPU', version: '20261217.abc123', date: '2026-12-17' },
+      [{ name: 'Small', frames: 1200, fps: 59.8, worstMs: 33.4, low1: 41.2, calls: 61.3, callsMax: 70, tris: 52000, physMs: 4.14, steps: 2.04, drawMs: 6.25, otherMs: 1, idleMs: 5.3, capped: 3 }],
+      { loadMs: 2345, pixelRatio: 2, drawRatio: 1.5, canvas: { w: 2048, h: 1536 }, graphics: 'Auto, running Nice', device: 'iPad; CPU OS 17_0', gpu: 'Apple GPU', version: '20261217.abc123', date: '2026-12-17' },
     );
     const lines = text.split('\n');
     expect(lines[2]).toBe('Small   60    33 ms     41      61     52k');
     expect(text).toContain('Load time: 2.3 s');
     expect(text).toContain('Pixels: 2048 x 1536, screen pixel ratio 2, drawn at 1.5');
-    expect(text).toContain('Graphics: Nice (Auto)');
+    expect(text).toContain('Graphics: Auto, running Nice');
     expect(text).toContain('Device: iPad; CPU OS 17_0');
     expect(text).toContain('Version: 20261217.abc123');
     expect(formatReport([], { loadMs: 0, pixelRatio: 1, drawRatio: 1, canvas: { w: 1, h: 1 }, graphics: '', device: '', gpu: '', version: '', date: '' }, true)).toContain('stopped early');
+  });
+
+  test('the second table lines up with its header and shows the averages', () => {
+    const text = formatReport(
+      [{ name: 'Small', frames: 1200, fps: 59.8, worstMs: 33.4, low1: 41.2, calls: 61.3, callsMax: 70, tris: 52000, physMs: 4.14, steps: 2.04, drawMs: 6.25, otherMs: 1, idleMs: 5.3, capped: 3 },
+       { name: 'Large', frames: 400, fps: 21, worstMs: 620, low1: 4, calls: 359, callsMax: 400, tris: 857000, physMs: 31.2, steps: 7.6, drawMs: 12, otherMs: 3.04, idleMs: 0, capped: 150 }],
+      { loadMs: 0, pixelRatio: 1, drawRatio: 1, canvas: { w: 1, h: 1 }, graphics: '', device: '', gpu: '', version: '', date: '' },
+    );
+    const lines = text.split('\n'), at = lines.indexOf("Where each frame's time goes (average ms per frame)");
+    expect(at).toBeGreaterThan(0);
+    const head = lines[at + 1], small = lines[at + 2], large = lines[at + 3];
+    expect(head).toBe('Scene   physics  steps  drawing  other  idle   slow-mo');
+    expect(small).toBe('Small   4.1      2.0    6.3      1.0    5.3    3');
+    expect(large).toBe('Large   31.2     7.6    12.0     3.0    0.0    150');
+    // Every column starts where its header does.
+    for (const col of ['physics', 'steps', 'drawing', 'other', 'idle', 'slow-mo']) {
+      const x = head.indexOf(col);
+      expect(small[x]).not.toBe(' '); expect(small[x - 1]).toBe(' ');
+      expect(large[x]).not.toBe(' '); expect(large[x - 1]).toBe(' ');
+    }
+    // The sentence is plain and every line is short enough for the sheet.
+    expect(text).toContain('How to read it');
+    expect(Math.max(...lines.map(l => l.length))).toBeLessThanOrEqual(66);
+    expect(lines.every(l => !l.includes('NaN'))).toBe(true);
+  });
+});
+
+describe('frame cost', () => {
+  const cost = (phys: number, steps: number, draw: number, total: number, capped = false) => { const c = new FrameCost(); c.set(phys, steps, draw, total, capped, 16.7); return c; };
+
+  test('the log averages physics, steps, drawing, other and idle, and counts capped frames', () => {
+    const log = new FrameLog();
+    log.add(20, 10, 1000, cost(4, 2, 6, 12));            // other 2, idle 8
+    log.add(20, 10, 1000, cost(8, 4, 8, 14, true));      // other -2 -> 0 (clamped), idle 6
+    log.add(20, 10, 1000, cost(6, 3, 7, 16));            // other 3, idle 4
+    const r = log.result('X');
+    expect(r.physMs).toBeCloseTo(6, 6);
+    expect(r.steps).toBeCloseTo(3, 6);
+    expect(r.drawMs).toBeCloseTo(7, 6);
+    expect(r.otherMs).toBeCloseTo((2 + 0 + 3) / 3, 6);
+    expect(r.idleMs).toBeCloseTo(20 - 14, 6);
+    expect(r.capped).toBe(1);
+  });
+
+  test('a frame without a cost still counts for the rest, and idle never goes below zero', () => {
+    const log = new FrameLog();
+    log.add(10, 1, 1);
+    log.add(10, 1, 1, cost(1, 1, 1, 50));
+    const r = log.result('X');
+    expect(r.frames).toBe(2);
+    expect(r.idleMs).toBe(0);
+    expect(new FrameLog().result('none').capped).toBe(0);
+  });
+
+  test('the readout sums since it was last cleared, and skips a hidden page', () => {
+    const c = new FrameCost();
+    c.set(2, 1, 5, 9, false, 16);
+    c.set(4, 3, 7, 13, true, 16);
+    c.set(50, 8, 50, 200, true, 5000);                    // the page was hidden: not a frame
+    expect(c.sFrames).toBe(2);
+    expect(costText(c)).toBe('physics 3.0 (2.0 steps) · drawing 6.0 · other 2.0 · idle 5.0 ms · slow-mo 1');
+    c.clear();
+    expect(c.sFrames).toBe(0);
   });
 });

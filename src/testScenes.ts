@@ -1,7 +1,7 @@
 import type { View } from './view';
 import type { Run } from './core/run';
 import { makeTerrain, type Terrain } from './core/terrain';
-import { FrameLog, formatReport, type SceneResult, type ReportInfo } from './perf';
+import { FrameLog, FrameCost, formatReport, type SceneResult, type ReportInfo } from './perf';
 
 /**
  * Test scenes: three fixed runs played one after another, 20 seconds each, with a race and a camera that moves the same
@@ -114,13 +114,13 @@ export class TestScenes {
   }
 
   /** After a frame is drawn: counts it, and moves on when the scene's time is up. `dt` is the frame's real time in seconds. */
-  after(dt: number) {
+  after(dt: number, cost?: FrameCost) {
     if (!this.active) return;
     if (this.shownAt < 0) { this.shownAt = 0; return; }       // the frame the scene appeared in is not one of its frames
     this.t += dt;
     if (this.t > SETTLE_SECS) {
       const info = this.host.view.renderer.info.render;
-      this.log.add(dt * 1000, info.calls, info.triangles);
+      this.log.add(dt * 1000, info.calls, info.triangles, cost);
     }
     const left = Math.ceil(SETTLE_SECS + SCENE_SECS - this.t);
     if (left >= 0) this.label.dataset.left = `${left} s`;
