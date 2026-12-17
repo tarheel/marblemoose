@@ -20,7 +20,7 @@ if (melLen(horn) !== 4 * BAR || melLen(stab) !== 4 * BAR) throw new Error('ska: 
 type F = (p: Span[]) => Ev[];
 const up8: F = p => comp(p, '..x...x...x...x.', n => voicing(n, 64, 3), 0.7);
 const skank: F = p => comp(p, '..o...o...o...o.', n => voicing(n, 60, 3), 0.5);
-const bounce: F = p => bass(p, '1/2 8/2 5/2 8/2 1/2 8/2 5/2 3/2', 33, 0.85);
+const bounce: F = p => bass(p, '1/4 5/4 1/4 5/4', 33, 0.8);
 const len = (p: Span[]) => p.reduce((a, s) => a + s.d, 0);
 const twoBeat: F = p => drums({ kick: 'x.......x.x.....', snare: '....x.......x...', hat: 'x.x.x.x.x.x.x.x.', hatOpen: '..x...x...x...x.' }, len(p));
 const halfTime: F = p => drums({ kick: 'x.........x.....', snare: '........x.......', ride: 'x.x.x.x.x.x.x.x.' }, len(p), 0, 0.9);
@@ -28,10 +28,10 @@ const twice = (s: string, k = 0): F => () => [...up(mel(s, 0, 0.75), k), ...shif
 
 export const SKA: StudioSong = {
   id: 'ska', name: 'Sugar Rush', style: 'Ska pop', bpm: 156, steps: total,
-  reverb: { secs: 1.4, bright: 0.55 }, level: 0.529,
+  reverb: { secs: 1.4, bright: 0.55 }, level: 0.629,
   tracks: [
     { name: 'drums', inst: 'drums', kit: 'rock', vol: 0.75, rev: 0.12, notes: part({ intro: twoBeat, verse: twoBeat, chorus: twoBeat, break: halfTime, end: p => drums({ crash: 'x' + '.'.repeat(31), kick: 'x' + '.'.repeat(31) }, len(p)) }) },
-    { name: 'bass', inst: 'rec:ebass', vol: 1.3, lp: 2600, notes: part({ intro: bounce, verse: bounce, chorus: bounce, break: p => bass(p, '1/6 5/2 8/8', 33, 0.85), end: p => bass(p, '1/32', 33, 0.9) }) },
+    { name: 'bass', inst: 'rec:ebass', vol: 0.85, lp: 2000, notes: part({ intro: bounce, verse: bounce, chorus: bounce, break: p => bass(p, '1/6 5/2 8/8', 33, 0.85), end: p => bass(p, '1/32', 33, 0.9) }) },
     { name: 'guitar', inst: 'rec:cleangtr', vol: 0.4, pan: 0.4, rev: 0.1, notes: part({ intro: up8, verse: up8, chorus: up8, break: up8, end: p => comp(p, 'x' + '-'.repeat(31), n => voicing(n, 64, 3), 0.8) }) },
     { name: 'organ', inst: 'rec:organ', vol: 0.6, pan: -0.4, rev: 0.2, notes: part({ verse: skank, chorus: skank, break: skank }) },
     { name: 'trumpet', inst: 'rec:trumpet', vol: 0.2, pan: -0.15, rev: 0.25, notes: part({ intro: () => mel(horn, 0, 0.75), chorus: twice(horn), verse: twice(stab) }) },

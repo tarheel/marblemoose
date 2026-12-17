@@ -23,12 +23,12 @@ const rock: F = p => comp(p, 'x-.x-.x-', n => voicing(n, 55, 3), 0.55);
 const comping: F = p => comp(p, '..x-....x.......', n => voicing(n, 57, 4), 0.5);
 const walk: F = p => bass(p, '1/4 3/4 5/4 6/4', 29, 0.85);
 const two: F = p => bass(p, '1/8 5/8', 29, 0.85);
-const brushes: F = p => drums({ brush: 'x...x...x...x...', ride: 'x...x.3.x...x.3.', hatPedal: '....x.......x...' }, len(p));
+const brushes: F = p => drums({ brush: '2...2...2...2...', ride: 'x...x.3.x...x.3.', hatPedal: '....x.......x...' }, len(p));
 const tune: F = () => [...mel(right, 0, 0.7), ...mel(third, 0, 0.55)];
 
 export const SNOWDAY: StudioSong = {
   id: 'snowday', name: 'Snow Day', style: 'Winter jazz trio', bpm: 118, steps: total, swing: 0.3, swingUnit: 2,
-  reverb: { secs: 1.8, bright: 0.45 }, level: 0.666,
+  reverb: { secs: 1.8, bright: 0.45 }, level: 0.781,
   tracks: [
     { name: 'drums', inst: 'drums', kit: 'brush', vol: 0.6, rev: 0.15, notes: part({ vamp: brushes, tune: brushes, solo: brushes, last: brushes }) },
     { name: 'bells', inst: 'drums', kit: 'brush', vol: 1.0, pan: 0.3, rev: 0.3, notes: part({ last: p => drums({ jingle: '....x.......x...' }, len(p)) }) },

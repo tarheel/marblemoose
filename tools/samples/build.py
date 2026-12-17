@@ -60,6 +60,13 @@ INSTS = {
     'accordion': ('accordion', 53, 89, True, 2.8),
     'harmonica': ('harmonica', 60, 84, True, 2.8),
     'steeldrums':('steel_drums', 52, 88, False, 2.0),
+    'oohs':      ('voice_oohs', 48, 84, True, 2.8),
+    'warmpad':   ('pad_2_warm', 36, 96, True, 2.8),
+    'polypad':   ('pad_3_polysynth', 36, 96, True, 2.8),
+    'halopad':   ('pad_7_halo', 36, 96, True, 2.8),
+    'synthstrings': ('synth_strings_1', 36, 96, True, 2.8),
+    'harpsichord': ('harpsichord', 36, 96, False, 2.0),
+    'jazzgtr':   ('electric_guitar_jazz', 40, 86, False, 2.5),
 }
 
 def note_name(m):

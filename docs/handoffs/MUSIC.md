@@ -55,6 +55,13 @@ Owner's direction (12:33 AM PT): a loop of several songs per land type, matched 
 - New recorded instruments: celesta, accordion, harmonica (unused so far), steel drums (unused so far). New drum: `jingle` (sleigh bells). `form()` in compose.ts lays out tracks section by section.
 - Bass and kick sit higher in the new mixes.
 
+## Feedback round on the land songs (2026-12-17 midday)
+
+Owner: desert waltz solid (brush must be very subtle); his "more interesting bass" note was for G-funk only, and "bass-heavy" was overweighted, so bass parts stay simple and underneath. Southern rock should feel like "Jessica" (bright, galloping, acoustic, piano, twin guitars). Reggae wants the classic "chk" guitar and the bass back. California pop sounded Christmasy (sleigh bells, glockenspiel), its lead synthetic, and the choir too like the space songs: surf guitar lead chosen. Jazz trio brushes too loud. Space 2 good (Stranger Things-like sequencer), pads repetitive. 90s rock closer; steady strum and full-bar chords felt plodding. He wants a short back-and-forth on feedback before big rewrites.
+
+- New recorded instruments: oohs, warmpad, polypad, halopad, synthstrings, harpsichord, jazzgtr.
+- Southern rewritten (D, 124, galloping acoustic, twin guitars, piano ride). Reggae: clipped clean-guitar skank, bass down. Surf: oohs and ba-ba voices, surf guitar lead, harpsichord, no jingle or glock, simple bass. Ska: plain quarter-note bass. Snowday: brushes ~13 dB down. Starfield: halo, warm, synth-strings pads per section, choir once. 90s rock: chords every half bar with borrowed D and C, pushed strum.
+
 ## Not known
 
 Nobody has heard these on an iPad. CPU: offline renders here take 5 to 25 percent of one desktop core; older iPads are slower.

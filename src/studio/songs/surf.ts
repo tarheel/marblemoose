@@ -1,11 +1,11 @@
 /*
  * "Sunny Breakers": an original mid-60s California pop instrumental in E, 128 beats a minute, in the spirit of
- * the Beach Boys' studio records: stacked wordless harmonies on the chords, a melodic bass that walks
- * between them, tambourine and sleigh bells, a reverb-drenched twangy guitar and a glockenspiel doubling
- * the tune softly, and an organ underneath.
+ * the Beach Boys' studio records: wordless 'ooh' and 'ba-ba' backing voices, a reverb-drenched surf guitar
+ * carrying the tune, a harpsichord comping, tambourine, an organ, and
+ * a simple bass underneath.
  */
 import type { Ev, StudioSong } from '../engine';
-import { arp, bass, comp, drums, form, mel, melLen, prog, up, voicing, vol, type Span } from '../compose';
+import { arp, bass, comp, drums, form, mel, melLen, prog, voicing, vol, type Span } from '../compose';
 
 const BAR = 16;
 const VERSE = prog('E C#m7 A B7 E C#m7 F#m7 B7');
@@ -20,23 +20,27 @@ const hook = ['C#5/4 E5/4 A5/8', 'F#5/4 A5/4 B5/8', 'G#5/8 E5/8', 'E5/4 C#5/4 G#
 if (melLen(tune) !== 8 * BAR || melLen(hook) !== 8 * BAR) throw new Error('surf: lengths');
 
 type F = (p: Span[]) => Ev[];
+// Wordless backing voices: sustained 'ooh' under the verse, bouncing 'ba-ba' rhythm in the chorus.
 const harmonies: F = p => comp(p, 'x-------x-------', n => voicing(n, 64, 4), 0.55);
+const baba: F = p => comp(p, 'x-.x-...x-.x-.x.', n => voicing(n, 66, 4), 0.55);
 const organ: F = p => comp(p, '..x-..x-..x-..x-', n => voicing(n, 57, 3), 0.5);
-const walk: F = p => bass(p, '1/4 5/4 8/2 7/2 5/4', 28, 0.9);
+const walk: F = p => bass(p, '1/8 5/8', 28, 0.8);
 const twang = (s: string, v: number): F => () => mel(s, 0, v);
 const len = (p: Span[]) => p.reduce((a, s) => a + s.d, 0);
-const beat: F = p => drums({ kick: 'x.....x.x.......', snare: '....x.......x...', tamb: 'x.x.x.x.x.x.x.x.', jingle: '....x.......x...' }, len(p));
+const beat: F = p => drums({ kick: 'x.....x.x.......', snare: '....x.......x...', tamb: 'x.x.x.x.x.x.x.x.' }, len(p));
 const soft: F = p => drums({ kick: 'x.......x.......', tamb: '....x.......x...' }, len(p), 0, 0.8);
 
 export const SURF: StudioSong = {
   id: 'surf', name: 'Sunny Breakers', style: 'California pop', bpm: 128, steps: total, swing: 0.04, swingUnit: 2,
-  reverb: { secs: 2.2, bright: 0.55 }, level: 0.626,
+  reverb: { secs: 2.2, bright: 0.55 }, level: 0.723,
   tracks: [
     { name: 'drums', inst: 'drums', kit: 'acoustic', vol: 0.75, rev: 0.2, notes: part({ intro: soft, verse: beat, chorus: beat, bridge: soft }) },
-    { name: 'bass', inst: 'rec:ebass', vol: 1.3, lp: 2500, notes: part({ intro: walk, verse: walk, chorus: walk, bridge: walk }) },
-    { name: 'organ', inst: 'rec:organ', vol: 0.45, pan: -0.4, rev: 0.25, notes: part({ verse: organ, chorus: organ, bridge: organ }) },
-    { name: 'harmonies', inst: 'rec:choir', vol: 0.45, pan: 0.1, rev: 0.5, notes: part({ intro: harmonies, chorus: harmonies, bridge: harmonies }) },
-    { name: 'guitar', inst: 'rec:cleangtr', vol: 0.4, pan: 0.4, rev: 0.5, trem: 7, notes: part({ verse: twang(tune, 0.75), bridge: p => arp(p, [0, 1, 2, 3], 2, n => voicing(n, 62, 4, true), 0.55) }) },
-    { name: 'glock', inst: 'rec:glock', vol: 0.35, pan: -0.15, rev: 0.4, notes: part({ verse: () => up(mel(tune, 0, 0.6), 12), chorus: () => vol(up(mel(hook, 0, 0.6), 12), 1) }) },
+    { name: 'bass', inst: 'rec:ebass', vol: 0.85, lp: 1800, notes: part({ intro: walk, verse: walk, chorus: walk, bridge: walk }) },
+    { name: 'organ', inst: 'rec:organ', vol: 0.4, pan: -0.4, rev: 0.25, notes: part({ verse: organ, chorus: organ, bridge: organ }) },
+    { name: 'voices', inst: 'rec:oohs', vol: 0.4, pan: 0.15, rev: 0.4, notes: part({ intro: harmonies, verse: p => vol(harmonies(p), 0.7), chorus: baba, bridge: harmonies }) },
+    // The lead is a surf guitar: bright single notes soaked in spring reverb, with a little tremolo.
+    { name: 'surf guitar', inst: 'rec:cleangtr', vol: 0.22, pan: 0.3, rev: 0.6, trem: 6, drive: 0.12,
+      notes: part({ verse: twang(tune, 0.75), chorus: twang(hook, 0.75), bridge: p => arp(p, [0, 1, 2, 3], 2, n => voicing(n, 62, 4, true), 0.55) }) },
+    { name: 'harpsichord', inst: 'rec:harpsichord', vol: 0.35, pan: -0.25, rev: 0.3, notes: part({ chorus: p => comp(p, '..x...x...x...x.', n => voicing(n, 69, 3), 0.4), verse: p => comp(p, '..x...x...x...x.', n => voicing(n, 69, 3), 0.4) }) },
   ],
 };

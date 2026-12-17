@@ -1,7 +1,7 @@
 /*
  * "Starfield": an original slow space-rock instrumental in E minor, 92 beats a minute, in the spirit of 70s
  * sequencer records: a deep synth bass pulsing in sixteenths, a shimmering arpeggio through a long echo,
- * choir and strings drifting underneath, plucked notes falling into the delay, and a heartbeat kick that
+ * pads that change colour from section to section (halo, warm analog, synth strings, a choir once), plucked notes falling into the delay, and a heartbeat kick that
  * grows into a steady beat and falls away again, so the end leads back to the start.
  */
 import type { Ev, StudioSong } from '../engine';
@@ -28,12 +28,16 @@ const beat: F = p => drums({ kick: 'x.......x.......', snare: '........x.......'
 
 export const STARFIELD: StudioSong = {
   id: 'starfield', name: 'Starfield', style: 'Space synths', bpm: 92, steps: total,
-  reverb: { secs: 4, bright: 0.5 }, delay: { steps: 3, fb: 0.5 }, level: 0.765,
+  reverb: { secs: 4, bright: 0.5 }, delay: { steps: 3, fb: 0.5 }, level: 0.874,
   tracks: [
-    { name: 'bass', inst: 'moog', vol: 0.75, lp: 900, notes: part({ drift: pulse, rise: pulse, drift2: pulse }) },
+    { name: 'bass', inst: 'moog', vol: 0.6, lp: 900, notes: part({ drift: pulse, rise: pulse, drift2: pulse }) },
     { name: 'sequence', inst: 'arp', vol: 0.3, pan: -0.3, dly: 0.5, rev: 0.35, notes: part({ open: shimmer, drift: p => vol(shimmer(p), 0.8), rise: shimmer, drift2: p => vol(shimmer(p), 0.8), close: shimmer }) },
-    { name: 'choir', inst: 'rec:choir', vol: 0.4, pan: 0.15, rev: 0.6, notes: part({ open: choir, drift: choir, rise: choir, drift2: choir, close: choir }) },
-    { name: 'strings', inst: 'rec:strings', vol: 0.35, pan: -0.15, rev: 0.5, notes: part({ rise: strings, drift2: strings }) },
+    // Each section gets its own pad, so the colour keeps changing: a halo pad opens and closes, a warm analog pad
+    // under the drifts, synth strings for the rise, and the choir only once, in the second drift.
+    { name: 'halo', inst: 'rec:halopad', vol: 0.6, pan: 0.1, rev: 0.5, notes: part({ open: choir, close: choir }) },
+    { name: 'warm pad', inst: 'rec:warmpad', vol: 0.6, pan: -0.1, rev: 0.45, notes: part({ drift: choir }) },
+    { name: 'synth strings', inst: 'rec:synthstrings', vol: 0.3, pan: -0.15, rev: 0.45, notes: part({ rise: strings }) },
+    { name: 'choir', inst: 'rec:choir', vol: 0.35, pan: 0.15, rev: 0.6, notes: part({ drift2: choir }) },
     { name: 'drops', inst: 'pluck', vol: 0.3, pan: 0.35, dly: 0.6, rev: 0.4, notes: part({ drift: () => mel(falling, 0, 0.6), drift2: () => mel(falling, 0, 0.65) }) },
     { name: 'drums', inst: 'drums', kit: 'rock', vol: 0.9, rev: 0.45, notes: part({ open: heart, drift: heart, rise: beat, drift2: beat, close: heart }) },
   ],
