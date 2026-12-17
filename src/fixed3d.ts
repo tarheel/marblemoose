@@ -22,7 +22,7 @@ export function fixedLook(id: string, k: number, e: MeshData, g: THREE.BufferGeo
   if (id === 'start' && k === 1) return penWalls(e, g, trim);
   if (id === 'finish' && k === 0 && e.verts.length === 3 * (1 + 36 * 6)) return tub(e, paint ?? e.color);
   // Boards (core/pieces.ts board(): five stretches of floor and two walls each, then the back wall), and plinko's wedges.
-  if (id === 'plinko' && k === 0 && e.verts.length === 3 * 64) return sheetLook(g, paint, trim, 60);
+  if ((id === 'plinko' || id === 'pileup' || id === 'dominoes') && k === 0 && e.verts.length === 3 * 64) return sheetLook(g, paint, trim, 60);
   if (id === 'plinko' && k === 2) return wedges(g);
   // The feeder's fixed floor (feederShell's first part), for the pieces no other stream owns.
   if (id === 'susan' && k === 0 && e.verts.length === 3 * 8) return feederFloor(g);

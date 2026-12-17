@@ -681,23 +681,38 @@ function pegsView(p: Pegs): MachineView {
   return { group, update() { group.position.set(-Math.sin(s.yaw) * p.shift, 0, Math.cos(s.yaw) * p.shift); } };
 }
 
-/** The gate across a holding pen: a striped board that drops into the floor to open. */
+/**
+ * The gate across a holding pen: a striped board that drops into the floor to open (the pile-up's and the dominoes').
+ * Drawn as a toy (looks.ts): a white board with rounded edges banded in red (two shapes), no bigger than the old board
+ * (inside the gate's physics wall), between two painted posts with rounded edges and chrome caps.
+ */
 function penGateView(s: Hold & { yaw: number }, isOpen: () => boolean): MachineView {
-  const group = new THREE.Group(), board = new THREE.Group(), stripes = 8, wide = 2 * s.halfWide;
+  const group = new THREE.Group(), board = new THREE.Group(), stripes = 8, wide = 2 * s.halfWide, step = wide / stripes;
   group.position.set(s.gate.x, s.gate.y, s.gate.z); group.rotation.y = -s.yaw; group.add(board);
-  for (let k = 0; k < stripes; k++) {
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.46, wide / stripes), mat(k % 2 ? 0xffffff : 0xe63946)); bar.position.set(0, 0.25, (k + 0.5) * (wide / stripes) - s.halfWide); bar.castShadow = true; board.add(bar);
-  }
-  for (const side of [-1, 1]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.25, 0.1), mat(0x30343f)); post.position.set(0, 0.02, side * (s.halfWide + 0.08)); group.add(post); }
+  // A white board 0.08 thick with red bands 0.1 thick round it (the old board's thickness, inside the physics wall).
+  const red = merged(`pen-gate:${Math.round(wide * 1000)}`, () => {
+    const out: Piece[] = [];
+    for (let k = 1; k < stripes; k += 2) out.push({ geo: roundedBox(0.1, 0.46, step, 0.025, 1), at: [0, 0.25, (k + 0.5) * step - s.halfWide] });
+    return out;
+  });
+  board.add(part(roundedBox(0.08, 0.44, wide, 0.035, 2), plastic(0xffffff), 0, 0.25), part(red, plastic(0xe63946)));
+  const z = s.halfWide + 0.08;
+  group.add(part(merged(`pen-posts:${Math.round(z * 1000)}`, () => [-1, 1].map(side => ({ geo: roundedBox(0.16, 1.25, 0.1, 0.04, 2), at: [0, 0.02, side * z] as [number, number, number] }))), paint(0x30343f)));
+  group.add(part(merged(`pen-caps:${Math.round(z * 1000)}`, () => [-1, 1].map(side => ({ geo: ball(0.075, 12), at: [0, 0.67, side * z] as [number, number, number] }))), chrome()));
   let down = isOpen() ? 1 : 0;
   return { group, update() { down += ((isOpen() ? 1 : 0) - down) * 0.3; board.position.y = -0.52 * down; } };
 }
 
-/** The pile-up gate: the board, and a light that is red while it holds marbles and green while it is open. */
+/**
+ * The pile-up gate: the board, and a light that is red while it holds marbles and green while it is open. Drawn as a
+ * toy: a painted post with a rounded end, a rounded lamp housing with a hood over each lamp.
+ */
 function pileupView(p: Pileup): MachineView {
-  const s = p.spec, gate = penGateView(s, () => p.gate.open), group = new THREE.Group(), z = -s.halfWide - 0.35;
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.0, 12), mat(0x30343f)); post.position.set(0, 0.6, z); gate.group.add(post);
-  const box = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.75, 0.36), mat(0x22252b)); box.position.set(0, 1.75, z); box.castShadow = true; gate.group.add(box);
+  const s = p.spec, gate = penGateView(s, () => p.gate.open), group = new THREE.Group(), z = -s.halfWide - 0.35, dark = plastic(0x22252b);
+  gate.group.add(part(post(0.06, 2.0, 16), paint(0x30343f), 0, 0.6, z));
+  gate.group.add(part(ball(0.06, 12), paint(0x30343f), 0, -0.4, z));
+  gate.group.add(part(roundedBox(0.26, 0.75, 0.36, 0.07), dark, 0, 1.75, z));
+  gate.group.add(part(merged('pileup-hoods', () => [0, 1].map(k => ({ geo: new THREE.CylinderGeometry(0.17, 0.17, 0.12, 16, 1, true, Math.PI, Math.PI), at: [-0.16, 1.93 - k * 0.34, 0] as [number, number, number], turn: [0, 0, Math.PI / 2] as [number, number, number] }))), dark, 0, 0, z));
   const lamps = [0xff3b30, 0x2fd36b].map((c, k) => {
     const m = new THREE.MeshStandardMaterial({ color: 0x333333, emissive: c, emissiveIntensity: 0, roughness: 0.3 });
     const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 12), m); lamp.position.set(-0.1, 1.92 - k * 0.34, z); gate.group.add(lamp);
