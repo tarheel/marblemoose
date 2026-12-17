@@ -1,4 +1,5 @@
 import { SONGS, DEFAULT_SONG } from './music';
+import { STUDIO_SONGS } from './studio/songs';
 import { DEFAULT_SKIN, isSkinId, type SkinId } from './core/scenery';
 
 /**
@@ -9,20 +10,32 @@ export interface Settings {
   v: 1;
   /** Sound on or off altogether. */
   sound: boolean;
-  /** The ambient tune's id (see SONGS in music.ts), or 'off'. */
+  /** The ambient tune's id (see SONGS in music.ts, STUDIO_SONGS in studio/songs), or 'off'. */
   music: string;
   /** Loudness of the music and of the sound effects, 0..1. */
   musicVol: number;
   sfxVol: number;
   /** The scenery skin (see core/scenery.ts): a look for the world, kept on the device, not with the run. */
   skin: SkinId;
+  /**
+   * How much the picture is worth spending on (see View.setQuality): 'simple' is the plain look, 'nice' and 'best' light
+   * everything with a soft sky and make softer shadows. 'auto' starts at nice and steps down to simple once, for the
+   * session, if the first seconds of a race draw slowly.
+   */
+  graphics: Graphics;
+  /** A small frame rate readout in a corner, for a grown-up checking how well the game runs. */
+  showFps: boolean;
 }
+
+export type Graphics = 'auto' | 'simple' | 'nice' | 'best';
+export const GRAPHICS: Graphics[] = ['auto', 'simple', 'nice', 'best'];
+const isGraphics = (x: unknown): x is Graphics => GRAPHICS.includes(x as Graphics);
 
 export const SETTINGS_KEY = 'marblemoose.settings';
 /** Before there were settings, the sound switch was kept on its own under this key ('on' or 'off'). */
 const OLD_SOUND_KEY = 'marblemoose.sound';
 
-export const DEFAULT_SETTINGS: Settings = { v: 1, sound: true, music: DEFAULT_SONG, musicVol: 0.5, sfxVol: 1, skin: DEFAULT_SKIN };
+export const DEFAULT_SETTINGS: Settings = { v: 1, sound: true, music: DEFAULT_SONG, musicVol: 0.5, sfxVol: 1, skin: DEFAULT_SKIN, graphics: 'auto', showFps: false };
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 const storage = (): Store | null => { try { return globalThis.localStorage ?? null; } catch { return null; } };
@@ -36,9 +49,11 @@ export function loadSettings(store: Store | null = storage()): Settings {
     const raw = JSON.parse(store.getItem(SETTINGS_KEY) || 'null');
     if (raw && typeof raw === 'object') {
       if (typeof raw.sound === 'boolean') s.sound = raw.sound;
-      if (raw.music === 'off' || SONGS.some(t => t.id === raw.music)) s.music = raw.music;
+      if (raw.music === 'off' || SONGS.some(t => t.id === raw.music) || STUDIO_SONGS.some(t => t.id === raw.music)) s.music = raw.music;
       s.musicVol = unit(raw.musicVol, s.musicVol); s.sfxVol = unit(raw.sfxVol, s.sfxVol);
       if (isSkinId(raw.skin)) s.skin = raw.skin;
+      if (isGraphics(raw.graphics)) s.graphics = raw.graphics;
+      if (typeof raw.showFps === 'boolean') s.showFps = raw.showFps;
     }
   } catch { /* storage may be blocked or hold junk; the defaults do */ }
   return s;

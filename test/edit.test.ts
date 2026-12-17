@@ -182,3 +182,19 @@ describe('edited runs race', () => {
     expect(await raceOn(sim)).toEqual({ home: 10, lost: 0 });
   });
 });
+
+// A piece added after a trebuchet, jack-in-the-box or bullfrog re-lays the track, and the rebuilt machine takes over the
+// old one's state. It used to ask the old barrier (a collider that went with the old track) whether it was up: the
+// physics engine failed for good, and the game froze (found by the owner: Clear, Trebuchet, Rocket).
+test.each(['trebuchet', 'jack', 'frog'])('adding a piece after a %s keeps the physics working', async id => {
+  const R = await rapier(), run = new Run(['start', id]), sim = new Sim(R);
+  expect(run.ids).toEqual(['start', id]);
+  sim.setGravity(WORLDS.jupiter.g); sim.setTrack(run.swept, run.extras, run.finish, run.machines);
+  for (let i = 0; i < 30; i++) sim.step();
+  for (const next of ['rocket', 'straight']) {
+    if (!run.append(next).ok) continue;
+    sim.setTrack(run.swept, run.extras, run.finish, run.machines);
+    for (let i = 0; i < 30; i++) sim.step();
+  }
+  expect(run.ids.length).toBeGreaterThan(2);
+});

@@ -4,7 +4,8 @@ import './style.css';
 import { Run, DEMO_RUN, WHY, WHY_COASTER_SLOW, WOULD, EditResult } from './core/run';
 import { Sim, Marble, STEP, along } from './core/sim';
 import { Wheel, Trains, Gumball, Tornado, Gate, Volcano, Coaster, Trebuchet } from './core/machines';
-import { PIECES, pieceGeom, pieceDef } from './core/pieces';
+import { pieceGeom, pieceDef } from './core/pieces';
+import { PieceMenu } from './pieceMenu';
 import { Rocket } from './core/machines';
 import { WORLDS, WorldName, G0, PAINTS, RACERS } from './core/constants';
 import { View } from './view';
@@ -12,6 +13,7 @@ import { blocked, pickVantage, eyeAt } from './core/vantage';
 import { loadCurrent, saveCurrent, listSlots, addSlot, removeSlot } from './save';
 import { Sound } from './audio';
 import { SONGS } from './music';
+import { STUDIO_SONGS } from './studio/songs';
 import { loadSettings, saveSettings } from './settings';
 import { SettingsPanel } from './settingsPanel';
 import { CoasterSounds, rideEye, rideEyeBuf } from './coasterRide';
@@ -21,10 +23,15 @@ import { startCloud, Cloud } from './cloud';
 import { Terrain, terrainOf, mapOf, MAPS } from './core/terrain';
 import { landSection } from './landPanel';
 import { scenerySection } from './sceneryPanel';
+import { DEFAULT_SKIN } from './core/scenery';
+import { FrameMeter, FpsReadout, AutoGraphics, type Quality, type ReportInfo } from './perf';
+import { TestScenes } from './testScenes';
+import { GAME_VERSION } from './cloud/config';
+import type { Graphics } from './settings';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const MAX_MARBLES = 60;
-const TAG: Record<string, string> = { low: 'too low', blocked: 'no room', ended: 'done', high: 'too high', slow: 'too slow', rails: '', coaster: '', short: 'too short', unknown: '', hill: 'hill', wet: 'water' };
+const TAG: Record<string, string> = { low: 'too low', blocked: 'no room', ended: 'has finish', high: 'too high', slow: 'too slow', rails: '', coaster: '', short: 'too short', unknown: '', hill: 'hill', wet: 'water' };
 /** How many earlier versions of the run Undo can go back to. */
 const UNDO_STEPS = 50;
 const nameOf = (id: string) => (pieceDef(id)?.name ?? id).toLowerCase();
@@ -54,6 +61,7 @@ async function boot() {
   /** The ground the run is built on (Settings, Land). Saved with the run. */
   let terrain: Terrain = terrainOf(saved?.map);
   const view = new View(canvas), sim = new Sim(RAPIER, terrain), sound = new Sound();
+  view.water.onSplash = s => sound.splash(s);
   // Disasters (core/disasters.ts): the one happening now, if any, and its drawing. Rebuild shows while anything is broken.
   const fx = new DisasterView(view);
   let disaster: Disaster | null = null;
@@ -64,6 +72,10 @@ async function boot() {
   const stats = { verdictMs: 0, verdicts: 0, slices: 0 };
   if (import.meta.env.DEV) (window as unknown as { marblemoose: unknown }).marblemoose = { view, sim, sound, stats, get run() { return run; }, get fx() { return fx; } };      // for poking at it while developing; not in the built site
   const settings = loadSettings();
+  // Graphics (Settings): Auto draws at 'nice' until the first seconds of a race show this device is slow (see AutoGraphics).
+  const auto = new AutoGraphics();
+  const quality = (): Quality => (settings.graphics === 'auto' ? auto.level : settings.graphics);
+  view.setQuality(quality());
   sound.muted = !settings.sound; sound.setVolumes(settings.musicVol, settings.sfxVol); sound.setSong(settings.music);
   // Browsers only allow sound after a touch, so touches switch it on (see Sound.unlock for why so many kinds).
   for (const kind of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) window.addEventListener(kind, () => sound.unlock(), { capture: true, passive: true });
@@ -82,29 +94,28 @@ async function boot() {
     clearTimeout(hintTimer);
     if (hold) hintTimer = window.setTimeout(() => { hint.hidden = true; }, hold);
   }
-  const persist = () => saveCurrent({ ids: run.ids, colors: run.colors, world, count, map: mapOf(terrain) });
+  /** True while the test scenes play: their runs are never saved (see TestScenes). */
+  let testing = false;
+  const persist = () => testing || saveCurrent({ ids: run.ids, colors: run.colors, world, count, map: mapOf(terrain) });
 
-  /* The piece strip */
-  const palette = $('palette'), cards = new Map<string, HTMLButtonElement>();
-  for (const p of PIECES) {
-    if (p.role === 'start') continue;
-    const b = document.createElement('button');
-    b.className = 'piece'; b.type = 'button';
-    b.innerHTML = `${icon(p.id)}<span>${p.name}</span>`;
-    b.addEventListener('click', () => {
-      if (mode !== 'add' && sel >= 0) { tryEdit(p.id, b); return; }
-      const ids = run.ids.slice(), colors = run.colors.slice();
-      const v = run.append(p.id, paint);
-      if (!v.ok) {
-        say(v.why === 'slow' && run.onLine === 'coaster' ? WHY_COASTER_SLOW : WHY[v.why]);
-        shake(b);
-        return;
-      }
-      hint.hidden = true;
-      commit(run, { ids, colors, look: true });
-    });
-    palette.appendChild(b); cards.set(p.id, b);
+  /* The piece menu: category tabs over the strip (src/pieceMenu.ts) */
+  const palette = $('palette');
+  const menu = new PieceMenu(palette, $('tabs'), icon, { pick: addPiece, say, shake: b => shake(b), refresh: () => refreshPalette() }), cards = menu.cards;
+  function addPiece(id: string, b: HTMLButtonElement) {
+    if (mode !== 'add' && sel >= 0) { tryEdit(id, b); return; }
+    const ids = run.ids.slice(), colors = run.colors.slice();
+    const v = run.append(id, paint);
+    if (!v.ok) {
+      say(v.why === 'slow' && run.onLine === 'coaster' ? WHY_COASTER_SLOW : early(id, v.why) ? STATION_FIRST[pieceDef(id)?.line ?? 'rail'] : WHY[v.why], v.why === 'ended' ? 4200 : undefined);
+      shake(b);
+      return;
+    }
+    hint.hidden = true;
+    commit(run, { ids, colors, look: true });
   }
+  /** A line's piece off a line: the rules call it unknown; the menu shows it, waiting for its station. */
+  const early = (id: string, why: string) => why === 'unknown' && pieceDef(id)?.role === 'rail' && !run.onLine;
+  const STATION_FIRST: Record<string, string> = { rail: 'Start with a station.', coaster: 'Start with a coaster station.' };
   const shake = (b: HTMLElement) => { b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); };
   function tag(b: HTMLElement, text: string) {
     b.querySelector('.why')?.remove();
@@ -113,15 +124,13 @@ async function boot() {
   function refreshPalette() {
     if (mode !== 'add' && sel >= 0) { stripChoices(); return; }
     palette.classList.remove('choosing');
-    // While a line (a railway or the coaster) is unfinished the strip holds that line's pieces only, and the other way round.
-    const line = run.onLine;
+    // While a line (a railway or the coaster) is unfinished the menu holds that line's tab only (the others are locked).
+    menu.toEnd(run.onLine);
     for (const [id, b] of cards) {
-      const def = PIECES.find(p => p.id === id)!;
-      b.hidden = line ? def.role !== 'rail' || (def.line ?? 'rail') !== line : def.role === 'rail';
       if (b.hidden) continue;
       const v = run.check(id);
       b.classList.toggle('no', !v.ok); b.classList.remove('wait');
-      tag(b, v.ok ? '' : TAG[v.why]);
+      tag(b, v.ok ? '' : early(id, v.why) ? 'station first' : TAG[v.why]);
       b.setAttribute('aria-disabled', String(!v.ok));
     }
   }
@@ -146,9 +155,9 @@ async function boot() {
   }
   function stripChoices() {
     palette.classList.add('choosing');
-    const ok = new Set(choices());
+    menu.choose(new Set(choices()), run.ids[sel]);
+    countFits();
     for (const [id, b] of cards) {
-      b.hidden = !ok.has(id);
       if (b.hidden) continue;
       const r = verdicts.get(id);
       b.classList.toggle('wait', !r);
@@ -157,6 +166,7 @@ async function boot() {
       tag(b, r ? verdictTag(r) : '…');
     }
   }
+  const countFits = () => menu.setCounts(id => { const r = verdicts.get(id); return r && r.ok; });
   function startVerdicts() {
     const job = ++verdictJob, ids = choices(), at = mode === 'swap' ? sel : sel + 1, prefix = run.prefix(at);
     verdicts = new Map();
@@ -171,6 +181,7 @@ async function boot() {
         if (b) { b.classList.remove('wait'); b.classList.toggle('no', !r.ok); b.setAttribute('aria-disabled', String(!r.ok)); tag(b, verdictTag(r)); }
       }
       spent += performance.now() - t0; slices++;
+      countFits();
       if (k < ids.length) setTimeout(slice, 0);
       else Object.assign(stats, { verdictMs: Math.round(spent), verdicts: ids.length, slices });
     };
@@ -404,7 +415,11 @@ async function boot() {
   panel.slider(sounds, 'sfx-vol', 'Sound effects', settings.sfxVol, v => { settings.sfxVol = v; sound.setVolumes(settings.musicVol, v); keep(); });
   const tunes = panel.section('music', 'Music');
   // Choosing a tune starts it at once (the tap has already woken the sound), so it can be tried out.
-  panel.choices(tunes, 'Music', [...SONGS.map(t => ({ id: t.id, label: t.name })), { id: 'off', label: 'Off' }], settings.music, id => { settings.music = id; sound.setSong(id); keep(); });
+  // Two groups that act as one choice: the game's tunes (and Off), and the studio songs in many styles (src/studio).
+  const pickTune = (id: string) => { settings.music = id; sound.setSong(id); keep(); };
+  const markTunes = panel.choices(tunes, 'Music', [...SONGS.map(t => ({ id: t.id, label: t.name })), { id: 'off', label: 'Off' }], settings.music, id => { markStyles(id); pickTune(id); });
+  const stylesHead = document.createElement('p'); stylesHead.className = 'choices-head'; stylesHead.textContent = 'New styles'; tunes.appendChild(stylesHead);
+  const markStyles = panel.choices(tunes, 'Music styles', STUDIO_SONGS.map(t => ({ id: t.id, label: t.style })), settings.music, id => { markTunes(id); pickTune(id); });
   panel.slider(tunes, 'music-vol', 'Music volume', settings.musicVol, v => { settings.musicVol = v; sound.setVolumes(v, settings.sfxVol); keep(); });
   // Land: the map the run is built on. Choosing one starts a new run on it (after asking, if anything is built).
   const refreshLand = landSection(panel, () => terrain, () => run.ids.length > 1, t => {
@@ -413,6 +428,82 @@ async function boot() {
   // Scenery: a look for the world (sky, ground colors, props), kept on the device. It never touches the run.
   view.setSkin(settings.skin);
   scenerySection(panel, settings.skin, id => { settings.skin = id; view.setSkin(id); keep(); });
+  // Graphics: for a grown-up. The level, a frame rate readout, and test scenes that measure how well this device draws.
+  /** Draws at the level now wanted, and redraws the mechanisms so their toy looks (looks.ts) match it. */
+  function applyQuality() {
+    const q = quality();
+    if (q === view.graphics) return;
+    view.setQuality(q); view.setMachines(sim.machines, run);
+  }
+  const gfx = panel.section('graphics', 'Graphics');
+  panel.choices(gfx, 'Graphics', [{ id: 'auto', label: 'Auto' }, { id: 'simple', label: 'Simple' }, { id: 'nice', label: 'Nice' }, { id: 'best', label: 'Best' }], settings.graphics, id => {
+    settings.graphics = id as Graphics; keep(); applyQuality();
+  });
+  const gfxNote = document.createElement('p'); gfxNote.className = 'set-note';
+  gfxNote.textContent = 'Simple is the fastest. Nice adds soft light and shine. Best is Nice, sharper. Auto starts on Nice and goes to Simple if the game runs slowly.';
+  gfx.appendChild(gfxNote);
+  const readout = new FpsReadout(), meter = new FrameMeter();
+  readout.shown = settings.showFps;
+  const gfxRow = document.createElement('div'); gfxRow.className = 'row'; gfx.appendChild(gfxRow);
+  panel.toggle(gfxRow, 'show-fps', 'Show frame rate', settings.showFps, on => { settings.showFps = on; readout.shown = on; keep(); });
+  const testButton = document.createElement('button'); testButton.type = 'button'; testButton.className = 'toy'; testButton.id = 'test-scenes'; testButton.textContent = 'Test scenes';
+  gfxRow.appendChild(testButton);
+  const testNote = document.createElement('p'); testNote.className = 'set-note';
+  testNote.textContent = 'Test scenes plays three races for 20 seconds each and shows how smoothly they ran, ready to copy or screenshot. Your own run comes back afterward.';
+  gfx.appendChild(testNote);
+  /** What was showing before the test scenes, to put back afterward. */
+  let before: { ids: string[]; colors: (number | null)[]; terrain: Terrain; cam: typeof view.cam; focus: THREE.Vector3; target: THREE.Vector3; follow: boolean } | null = null;
+  /** Page open to the first picture drawn, ms (performance.now counts from the page starting to load). */
+  let loadMs = 0;
+  const NAMES_Q: Record<Quality, string> = { simple: 'Simple', nice: 'Nice', best: 'Best' };
+  function deviceHint(): string {
+    const ua = navigator.userAgent, inside = ua.match(/\(([^)]*)\)/)?.[1] ?? '';
+    const browser = ua.match(/(CriOS|FxiOS|EdgiOS|Edg|Chrome|Firefox)\/[\d.]+/)?.[0] ?? ua.match(/Version\/[\d.]+.*Safari/)?.[0] ?? '';
+    return `${inside}; ${browser}; ${navigator.maxTouchPoints || 0} touch points; ${navigator.hardwareConcurrency || '?'} cores`;
+  }
+  const tests = new TestScenes({
+    view,
+    show(ids, ground) {
+      dropAllMarbles();
+      if (ground !== terrain) { terrain = ground; sim.setTerrain(ground); }
+      run = new Run(ids, undefined, [], terrain);
+      rebuilt(false, true); select(-1);
+      return run;
+    },
+    race(n) {
+      const gate = sim.machines.find(m => m instanceof Gate) as Gate | undefined;
+      if (!gate) return;
+      sim.home = 0; sim.finished = []; total = 0; results.length = 0; showResults();
+      for (const m of gate.race(sim, n)) looks.set(m, { mesh: view.addMarble(m.racer), shrink: 1, vx: 0, vy: 0, vz: 0 });
+      total += n;
+    },
+    restore() {
+      const b = before!;
+      dropAllMarbles(); sim.home = 0; sim.finished = []; results.length = 0; showResults();
+      if (b.terrain !== terrain) { terrain = b.terrain; sim.setTerrain(terrain); }
+      run = new Run(b.ids, undefined, b.colors, terrain);
+      rebuilt(false, true); select(-1); refreshLand();
+      view.setSkin(settings.skin);
+      Object.assign(view.cam, b.cam); view.focus.copy(b.focus); view.target.copy(b.target); view.goal = null; view.radiusGoal = null;
+      setFollow(b.follow);
+      before = null; testing = false;
+    },
+    info(): ReportInfo {
+      const gl = view.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
+      let gpu = 'unknown';
+      try { gpu = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); } catch { /* some browsers hide it */ }
+      return {
+        loadMs, pixelRatio: window.devicePixelRatio || 1, drawRatio: view.renderer.getPixelRatio(), canvas: { w: canvas.width, h: canvas.height },
+        graphics: NAMES_Q[view.graphics] + (settings.graphics === 'auto' ? ' (Auto)' : ''), device: deviceHint(), gpu, version: GAME_VERSION, date: new Date().toISOString().slice(0, 10),
+      };
+    },
+  });
+  testButton.addEventListener('click', () => {
+    before = { ids: run.ids.slice(), colors: run.colors.slice(), terrain, cam: { ...view.cam }, focus: view.focus.clone(), target: view.target.clone(), follow };
+    testing = true; setPaused(false); setFollow(false); view.setSkin(DEFAULT_SKIN);
+    panel.close(); hint.hidden = true;
+    tests.start();
+  });
   // Pause stops time: the physics, the marbles waiting to drop, and the sounds of rolling. Reset takes every marble off, ready for GO.
   let paused = false;
   function setPaused(on: boolean) { paused = on; $('pause').setAttribute('aria-pressed', String(on)); $('pause').textContent = on ? 'Resume' : 'Pause'; }
@@ -434,7 +525,7 @@ async function boot() {
       sim.home = 0; sim.finished = []; total = 0; results.length = 0; showResults();
       setFollow(true); view.zoomTo(Math.min(view.cam.radius, 13));
     }
-    for (const m of gate.race(sim, n)) looks.set(m, { mesh: view.addMarble(m.racer), shrink: 1, vx: 0, vy: 0, vz: 0 });
+    for (const m of gate.race(sim, n, Gate.randomSpots(gate.spec.spots.length))) looks.set(m, { mesh: view.addMarble(m.racer), shrink: 1, vx: 0, vy: 0, vz: 0 });
     total += n;
   });
 
@@ -569,8 +660,8 @@ async function boot() {
   const ears = new CoasterSounds();
   let acc = 0, last = 0, hidden = 0, sinceLook = 0, handsOff = 10;
   const shown = { home: -1, total: -1 };
-  function frame(now: number) {
-    const dt = Math.min(0.05, (now - last) / 1000 || 0); last = now;
+  function tick(now: number) {
+    const real = (now - last) / 1000 || 0, dt = Math.min(0.05, real); last = now;
     const going = sim.marbles.length > 0 || queue.length > 0;
     $('pause').hidden = $('reset').hidden = !going && !paused;
     if (!paused) { clock += dt; acc += dt; }
@@ -634,7 +725,7 @@ async function boot() {
       else if (e.type === 'launch') { sound.beep(true); sound.liftoff((Rocket.flight().t1 + Rocket.flight().t2) * Math.sqrt(G0 / sim.g)); }
       else if (e.type === 'hatch') sound.puff();
       else if (e.type === 'land') sound.touchdown();
-      else if (e.type === 'whirr') sound.whirr();
+      else if (e.type === 'whirr') sound.whirr(e.which === 1, (e.strength ?? 0.5) * Math.sqrt(G0 / sim.g));
       else if (e.type === 'grab') sound.grab();
       else if (e.type === 'prize') sound.prize();
       else if (e.type === 'slip') sound.slip();
@@ -717,7 +808,30 @@ async function boot() {
     sound.music(!paused && sim.machines.some(m => m instanceof Wheel && m.busy && m.spec.look !== 'hamster'), dt, 1 / slow);
     // A busy hamster squeaks now and then.
     if (!paused && sim.machines.some(m => m instanceof Wheel && m.busy && m.spec.look === 'hamster') && Math.random() < dt / 2.5) sound.squeak();
+    tests.before();
     view.render(dt, sim.clock);
+    if (!loadMs) loadMs = performance.now();
+    const drawn = view.renderer.info.render;
+    meter.frame(now, drawn.calls, drawn.triangles); readout.update(now, meter);
+    tests.after(real);
+    if (settings.graphics === 'auto' && !tests.active && auto.feed(real, sim.marbles.length > 0 && !paused) === 'simple') applyQuality();
+  }
+  /*
+   * The loop keeps going whatever goes wrong in a frame: one uncaught error used to stop it for good, and the game froze
+   * (camera, buttons, everything). An error the physics engine cannot get past (it poisons the whole world) keeps
+   * failing every frame; after half a second of that the page reloads, at most once a minute, with the run as saved.
+   */
+  let failing = 0;
+  function frame(now: number) {
+    try { tick(now); failing = 0; }
+    catch (err) {
+      if (failing++ === 0) console.error(err);
+      if (failing === 30) {
+        const was = Number(sessionStorage.getItem('marblemoose-recovered') ?? 0);
+        if (Date.now() - was > 60_000) { sessionStorage.setItem('marblemoose-recovered', String(Date.now())); location.reload(); }
+        else say('Something went wrong. Reload the page to play again.', 0);
+      }
+    }
     requestAnimationFrame(frame);
   }
 

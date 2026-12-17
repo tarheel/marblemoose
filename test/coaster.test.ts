@@ -187,8 +187,8 @@ test('station platforms and roofs take room: a piece that would pass through one
     for (const id of ['cst-track', 'cst-lift', 'cst-l', 'cst-r']) expect(run.check(id), `${lead.join(' ')} coaster ${id}`).toEqual({ ok: true });
   }
   // The rocket is left out: its flight, about 7 high, really does pass through the End station's roof posts when it is
-  // placed right beside the station after a U-turn. So is the jack-in-the-box, whose clown and throw go about 6 up.
-  const ordinary = PIECES.filter(p => !p.role && p.id !== 'rocket' && p.id !== 'jack').map(p => p.id);
+  // placed right beside the station after a U-turn.
+  const ordinary = PIECES.filter(p => !p.role && p.id !== 'rocket').map(p => p.id);
   for (const [label, ids] of Object.entries(LINES)) for (const paint of [false, true]) {
     const k = ids.indexOf('cst-end'), run = new Run(['start'], HEIGHT);
     for (const id of ids.slice(1, k + 1)) expect(run.append(id, paint ? 0x33aa55 : null).ok, `${label} ${id}`).toBe(true);
@@ -200,7 +200,12 @@ test('station platforms and roofs take room: a piece that would pass through one
       expect(two.ids.length, `${label} ${first}`).toBe(run.ids.length + 1);
       // The gondola is long and climbs 8: after a U-turn left its cabins climb back past the End station, through the room
       // its platform and roof take (within about 0.75 of them). Refusing it there is right.
-      for (const id of ordinary) if (!(id === 'gondola' && first === 'uturn-l')) expect(two.check(id), `${label}: ${first}, ${id} after the End station`).toEqual(bare2.check(id));
+      // The jack-in-the-box after a U-turn left stands right against the End station's deck. Measured (2026-12-17) on the
+      // three lines that allow it there: nothing passes through the platform as drawn, but its catch tray's clear wall
+      // comes within 0.16 of the deck, the hat within 0.35 and the lid within 0.26, and the throw passes 0.25 from a roof
+      // post. The clown and the throw stay well under the roof. Closer than the 0.18 slack every track blob has: refused.
+      const tight = (id: string) => (id === 'gondola' || id === 'jack') && first === 'uturn-l';
+      for (const id of ordinary) if (!tight(id)) expect(two.check(id), `${label}: ${first}, ${id} after the End station`).toEqual(bare2.check(id));
     }
   }
   // The room covers the platform as drawn, and keeps clear of the train's own space at both stations (open harness flaps included).

@@ -1,0 +1,123 @@
+import { PIECES, CATEGORIES, Cat, catOf } from './core/pieces';
+
+/** The tab each line's pieces are under, and the sentence for a tab that is locked while that line is unfinished. */
+const LINE_TAB: Record<'rail' | 'coaster', Cat> = { rail: 'trains', coaster: 'coaster' };
+const LOCKED: Record<'rail' | 'coaster', string> = { rail: 'Finish the train first.', coaster: 'Finish the coaster first.' };
+
+/**
+ * The piece menu: a row of category tabs over the strip of piece cards. Only the chosen tab's cards show.
+ *
+ * While a line (a railway or the coaster) is unfinished, its tab is chosen and the others are locked; when the line ends,
+ * the tab that was open before it comes back. In Swap and Add after, `choose` limits the cards to the pieces that may go
+ * there; tabs with none are dimmed. The caller still decides each card's look (dimmed, tagged): this only says which show.
+ */
+export class PieceMenu {
+  readonly cards = new Map<string, HTMLButtonElement>();
+  /** The chosen tab. */
+  tab: Cat = 'track';
+  private tabs = new Map<Cat, HTMLButtonElement>();
+  private counts = new Map<Cat, HTMLElement>();
+  private line: 'rail' | 'coaster' | null = null;
+  /** The tab open before the line started, and the one open before Swap or Add after. */
+  private before: Cat = 'track';
+  private adding: Cat = 'track';
+  /** In Swap or Add after: the pieces that may go there. Null while adding to the end. */
+  private choices: Set<string> | null = null;
+
+  constructor(private strip: HTMLElement, private bar: HTMLElement, icon: (id: string) => string,
+    private o: { pick(id: string, b: HTMLButtonElement): void; say(text: string): void; shake(b: HTMLElement): void; refresh(): void }) {
+    bar.setAttribute('role', 'tablist');
+    for (const c of CATEGORIES) {
+      const t = document.createElement('button');
+      t.type = 'button'; t.className = 'tab'; t.dataset.cat = c.id; t.setAttribute('role', 'tab'); t.setAttribute('aria-controls', strip.id);
+      t.innerHTML = `<svg viewBox="0 0 56 56" aria-hidden="true">${c.glyph}</svg><span>${c.name}</span><i class="lock" aria-hidden="true"></i>`;
+      const n = document.createElement('b'); n.className = 'count'; n.hidden = true; t.appendChild(n);
+      t.addEventListener('click', () => this.tap(c.id, t));
+      bar.appendChild(t); this.tabs.set(c.id, t); this.counts.set(c.id, n);
+    }
+    for (const p of PIECES) {
+      if (p.role === 'start') continue;
+      const b = document.createElement('button');
+      b.className = 'piece'; b.type = 'button'; b.dataset.cat = catOf(p); b.dataset.role = p.role ?? '';
+      b.innerHTML = `${icon(p.id)}<span>${p.name}</span>`;
+      b.addEventListener('click', () => o.pick(p.id, b));
+      strip.appendChild(b); this.cards.set(p.id, b);
+    }
+    this.draw();
+  }
+
+  private tap(cat: Cat, t: HTMLElement) {
+    if (this.choices) {
+      if (!this.has(cat)) { this.o.say('None of these fit there.'); this.o.shake(t); return; }
+    } else if (this.line && cat !== LINE_TAB[this.line]) { this.o.say(LOCKED[this.line]); this.o.shake(t); return; }
+    if (cat === this.tab) return;
+    this.tab = cat;
+    this.strip.scrollLeft = 0;
+    this.o.refresh();
+  }
+
+  /** Does a tab hold any of the Swap or Add after choices? */
+  private has(cat: Cat): boolean { return [...this.choices ?? []].some(id => this.cards.get(id)?.dataset.cat === cat); }
+
+  /** Adding to the end: `line` is the run's unfinished line, if any. Chooses and locks tabs to match. */
+  toEnd(line: 'rail' | 'coaster' | null) {
+    if (this.choices) { this.choices = null; this.tab = this.adding; }
+    if (line !== this.line) {
+      if (line) { if (!this.line) this.before = this.tab; this.tab = LINE_TAB[line]; }
+      else this.tab = this.before;
+      this.line = line;
+      this.strip.scrollLeft = 0;
+    }
+    this.draw();
+  }
+
+  /** Swap or Add after: only `ok` may go there. `own` is the chosen piece, whose tab opens first if it holds any. */
+  choose(ok: Set<string>, own?: string) {
+    const fresh = !this.choices;
+    if (fresh) this.adding = this.tab;
+    this.choices = ok;
+    if (fresh || !this.has(this.tab)) {
+      const mine = own ? this.cards.get(own)?.dataset.cat as Cat | undefined : undefined;
+      this.tab = mine && this.has(mine) ? mine : CATEGORIES.find(c => this.has(c.id))?.id ?? this.tab;
+      this.strip.scrollLeft = 0;
+    }
+    this.draw();
+  }
+
+  /** Small counts on the tabs in Swap or Add after: how many choices fit, once they are known. Null hides them. */
+  setCounts(fit: ((id: string) => boolean | undefined) | null) {
+    for (const c of CATEGORIES) {
+      const n = this.counts.get(c.id)!;
+      if (!fit || !this.choices) { n.hidden = true; continue; }
+      let k = 0, known = true;
+      for (const id of this.choices) {
+        if (this.cards.get(id)?.dataset.cat !== c.id) continue;
+        const f = fit(id);
+        if (f === undefined) known = false; else if (f) k++;
+      }
+      n.hidden = !known || !this.has(c.id); n.textContent = String(k);
+    }
+  }
+
+  /** Is this card in the chosen tab (and, in Swap or Add after, one of the choices)? On a line, its station is not. */
+  shows(id: string): boolean {
+    const b = this.cards.get(id);
+    if (!b || b.dataset.cat !== this.tab) return false;
+    return this.choices ? this.choices.has(id) : !this.line || b.dataset.role === 'rail';
+  }
+
+  private draw() {
+    this.bar.classList.toggle('choosing', !!this.choices);
+    for (const [cat, t] of this.tabs) {
+      const locked = !this.choices && !!this.line && cat !== LINE_TAB[this.line], none = !!this.choices && !this.has(cat);
+      t.setAttribute('aria-selected', String(cat === this.tab));
+      t.classList.toggle('locked', locked);
+      t.classList.toggle('none', none);
+      t.setAttribute('aria-disabled', String(locked || none));
+      if (!this.choices) this.counts.get(cat)!.hidden = true;
+    }
+    for (const [id, b] of this.cards) b.hidden = !this.shows(id);
+    // On a narrow screen the row scrolls: keep the chosen tab in sight (a line or Swap may have chosen it).
+    if (this.bar.scrollWidth > this.bar.clientWidth) this.tabs.get(this.tab)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+}

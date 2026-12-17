@@ -5,6 +5,8 @@
 
 import { WALTZ, WEASEL, SONGS, DRUM_SOUNDS, isInstPart, readPart, type Song, type Voice, type Inst, type DrumSound, type Note } from './music';
 export { WALTZ, readPart } from './music';
+import { STUDIO_SONGS } from './studio/songs';
+import { StudioPlayer } from './studio/engine';
 
 /** How loud a tune plays, before the player's music volume: the ambient tunes sit under the sound effects; the Ferris wheel's waltz is a feature. */
 const AMBIENT_LEVEL = 0.6, WALTZ_LEVEL = 0.35;
@@ -309,8 +311,8 @@ export class Sound {
   /** The ambient tune chosen in the settings, by id, or 'off'. */
   songId = 'meadow';
   private rig: Rig | null = null;
-  private ambient: Player | null = null;     // the chosen tune
-  private leaving: Player[] = [];            // tunes fading out after a change of tune
+  private ambient: Player | StudioPlayer | null = null;     // the chosen tune
+  private leaving: (Player | StudioPlayer)[] = [];            // tunes fading out after a change of tune
   private waltz: Player | null = null;       // the Ferris wheel's tune
 
   /**
@@ -361,7 +363,7 @@ export class Sound {
   }
 
   /** Chooses the ambient tune by id ('off' for none). The old one fades out as the new one fades in, from its start. */
-  setSong(id: string) { this.songId = SONGS.some(s => s.id === id) ? id : 'off'; }
+  setSong(id: string) { this.songId = SONGS.some(s => s.id === id) || STUDIO_SONGS.some(s => s.id === id) ? id : 'off'; }
 
   /** level 0..1: how much rolling is going on. */
   private windGain: GainNode | null = null;
@@ -415,18 +417,18 @@ export class Sound {
     this.tone('sine', 900, 380, 0.08 * s, 0.08, 0.05);
   }
 
-  /** A trampoline: a springy boing that bends up in pitch, then wobbles. Each mat a little higher than the one before. */
+  /** The trampoline: a springy boing that bends up in pitch, then wobbles; each bounce a little higher than the one before. `which` 2 is the big throw: lower, longer, swooping higher. */
   boing(which = 0, strength = 1) {
     const ctx = this.ctx; if (!ctx || !this.master) return;
-    const t = ctx.currentTime, base = 150 * Math.pow(1.19, which), s = 0.25 + 0.5 * Math.max(0, Math.min(1, strength));
+    const L = which >= 2 ? 1.8 : 1, t = ctx.currentTime, base = which >= 2 ? 110 : 150 * Math.pow(1.19, which), s = 0.25 + 0.5 * Math.max(0, Math.min(1, strength));
     const o = ctx.createOscillator(), g = ctx.createGain(), wob = ctx.createOscillator(), depth = ctx.createGain();
     o.type = 'triangle';
-    o.frequency.setValueAtTime(base, t); o.frequency.exponentialRampToValueAtTime(base * 2.3, t + 0.12); o.frequency.exponentialRampToValueAtTime(base * 1.6, t + 0.5);
-    wob.frequency.value = 11; depth.gain.setValueAtTime(base * 0.25, t); depth.gain.exponentialRampToValueAtTime(1, t + 0.5);
+    o.frequency.setValueAtTime(base, t); o.frequency.exponentialRampToValueAtTime(base * 2.3 * Math.sqrt(L), t + 0.12 * L); o.frequency.exponentialRampToValueAtTime(base * 1.6 * L, t + 0.5 * L);
+    wob.frequency.value = 11; depth.gain.setValueAtTime(base * 0.25, t); depth.gain.exponentialRampToValueAtTime(1, t + 0.5 * L);
     wob.connect(depth).connect(o.frequency);
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5 * s, t + 0.015); g.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5 * s, t + 0.015); g.gain.exponentialRampToValueAtTime(0.001, t + 0.55 * L);
     o.connect(g).connect(this.master);
-    o.start(t); o.stop(t + 0.6); wob.start(t); wob.stop(t + 0.6);
+    o.start(t); o.stop(t + 0.6 * L); wob.start(t); wob.stop(t + 0.6 * L);
     this.tone('sine', 90, 50, 0.3 * s, 0.1);
   }
 
@@ -759,10 +761,10 @@ export class Sound {
     }
   }
 
-  /** The drum kit, in the order a marble plays it: floor tom, snare, high tom, mid tom, hi-hat, crash. `strength` 0..1 is how hard the hit was. */
+  /** The drum kit, in the order a marble plays it: hi-hat, snare, high tom, mid tom, floor tom, crash. `strength` 0..1 is how hard the hit was. */
   drum(which: number, strength = 1) {
     const s = 0.35 + 0.65 * Math.max(0, Math.min(1, strength));
-    switch (which) {
+    switch ([4, 1, 2, 3, 0, 5][which] ?? 5) {                     // the voices below, by the kit's order
       case 0: this.tone('sine', 120, 55, 0.95 * s, 0.45); this.tone('triangle', 240, 110, 0.2 * s, 0.12); this.burst('lowpass', 400, 0.3 * s, 0.07); break;     // floor tom: deep and long
       case 1: this.burst('highpass', 1800, 0.6 * s, 0.2); this.burst('bandpass', 4500, 0.3 * s, 0.12, 1.5); this.tone('triangle', 260, 190, 0.45 * s, 0.08); break;   // snare: crack and rattle
       case 2: this.tone('sine', 280, 170, 0.8 * s, 0.2); this.tone('triangle', 560, 300, 0.12 * s, 0.06); this.burst('lowpass', 1200, 0.22 * s, 0.04); break;      // high tom
@@ -940,19 +942,56 @@ export class Sound {
     this.tone('sine', 120, 55, 0.5, 0.2, 0.05);
   }
 
-  /** The claw's trolley motor: a short electric whirr. */
-  whirr() { this.tone('sawtooth', 140, 175, 0.06, 0.45); this.tone('square', 280, 350, 0.025, 0.4); }
+  /**
+   * The claw's motor, for `secs`: a buzzing electric whirr that winds up, holds and winds down. `cable` is the lower,
+   * slower hum of the claw going down or up on its cable rather than along a rail.
+   */
+  whirr(cable = false, secs = 0.5) {
+    const ctx = this.ctx; if (!ctx || !this.master) return;
+    const t = ctx.currentTime, end = t + Math.max(0.2, secs), base = cable ? 72 : 104;
+    const f = ctx.createBiquadFilter(), g = ctx.createGain();
+    f.type = 'lowpass'; f.frequency.value = cable ? 650 : 950; f.Q.value = 2.5;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.1, t + 0.06); g.gain.setValueAtTime(0.1, end - 0.08); g.gain.exponentialRampToValueAtTime(0.0008, end);
+    f.connect(g).connect(this.master);
+    for (const [type, mul, level] of [['sawtooth', 1, 1], ['square', 2.01, 0.3]] as const) {
+      const o = ctx.createOscillator(), og = ctx.createGain(), hz = base * mul;
+      o.type = type; o.frequency.setValueAtTime(hz * 0.75, t); o.frequency.exponentialRampToValueAtTime(hz, t + 0.15);
+      o.frequency.setValueAtTime(hz, end - 0.12); o.frequency.exponentialRampToValueAtTime(hz * 0.7, end);
+      og.gain.value = level; o.connect(og).connect(f); o.start(t); o.stop(end + 0.02);
+    }
+    // The gears' rattle: the filter wobbling quickly.
+    const lfo = ctx.createOscillator(), depth = ctx.createGain();
+    lfo.frequency.value = cable ? 8 : 14; depth.gain.value = cable ? 180 : 300; lfo.connect(depth).connect(f.frequency); lfo.start(t); lfo.stop(end + 0.02);
+  }
 
   /** The claw's fingers snapping shut. */
   grab() { this.tone('square', 900, 500, 0.08, 0.05); this.burst('bandpass', 2400, 0.2, 0.05, 3); }
 
-  /** A prize won: a bright run of arcade notes. */
+  /** A prize won: a quick climb of arcade notes, a bright held chord, and a shower of twinkles. */
   prize() {
-    [784, 988, 1175, 1568, 1976].forEach((f, i) => { this.tone('square', f, f, 0.07, 0.12, i * 0.07); this.tone('triangle', f, f, 0.18, i === 4 ? 0.5 : 0.15, i * 0.07); });
+    [523, 659, 784, 1047, 1319].forEach((f, i) => { this.tone('square', f, f, 0.06, 0.11, i * 0.08); this.tone('triangle', f, f, 0.16, 0.14, i * 0.08); });
+    for (const f of [1047, 1319, 1568, 2093]) { this.tone('triangle', f, f, 0.12, 0.9, 0.42); this.tone('square', f, f * 1.003, 0.025, 0.8, 0.42); }
+    for (let k = 0; k < 8; k++) { const f = 2200 + ((k * 7) % 5) * 380; this.tone('sine', f, f, 0.07, 0.18, 0.55 + k * 0.08); }
   }
 
-  /** The claw letting go too soon: a sad "wah wah" sliding down. */
-  slip() { this.tone('sawtooth', 392, 370, 0.09, 0.35); this.tone('sawtooth', 349, 262, 0.09, 0.7, 0.38); }
+  /** A grab gone wrong: a sad trombone, "wah wah wah waaah", the last note wobbling as it sinks. */
+  slip() {
+    const ctx = this.ctx; if (!ctx || !this.master) return;
+    const t0 = ctx.currentTime;
+    for (const [hz, at, len] of [[392, 0, 0.36], [370, 0.4, 0.36], [349, 0.8, 0.36], [330, 1.2, 1.2]]) {
+      const t = t0 + at, o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(hz * 1.03, t); o.frequency.exponentialRampToValueAtTime(hz, t + 0.07);
+      // The "wah": a mute opening and closing over the bell.
+      f.type = 'lowpass'; f.Q.value = 7; f.frequency.setValueAtTime(280, t); f.frequency.exponentialRampToValueAtTime(1500, t + 0.13); f.frequency.exponentialRampToValueAtTime(420, t + len);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16, t + 0.04); g.gain.setValueAtTime(0.16, t + len * 0.7); g.gain.exponentialRampToValueAtTime(0.0008, t + len);
+      if (len > 1) {
+        const lfo = ctx.createOscillator(), depth = ctx.createGain();
+        lfo.frequency.value = 6; depth.gain.value = hz * 0.03; lfo.connect(depth).connect(o.frequency); lfo.start(t + 0.2); lfo.stop(t + len + 0.02);
+        o.frequency.setValueAtTime(hz, t + 0.2); o.frequency.exponentialRampToValueAtTime(hz * 0.92, t + len);
+      }
+      o.connect(f).connect(g).connect(this.master); o.start(t); o.stop(t + len + 0.02);
+    }
+  }
 
   /**
    * Call every frame. The chosen ambient tune plays all the time. While `wheel` is true (a marble is
@@ -965,12 +1004,13 @@ export class Sound {
     const ctx = this.ctx, rig = this.rig; if (!ctx || !rig || !this.musicBus) return;
     if (this.ambient?.song.id !== this.songId) {
       if (this.ambient) this.leaving.push(this.ambient);
-      const song = SONGS.find(s => s.id === this.songId);
-      this.ambient = song ? new Player(song, rig, this.musicBus) : null;
+      const song = SONGS.find(s => s.id === this.songId), studio = STUDIO_SONGS.find(s => s.id === this.songId);
+      this.ambient = song ? new Player(song, rig, this.musicBus) : studio ? new StudioPlayer(studio, ctx, this.musicBus) : null;
     }
     this.waltz ??= new Player(WALTZ, rig, this.musicBus);
     this.waltz.update(wheel ? WALTZ_LEVEL : 0, wheel ? 0.15 : 0.5, Math.max(0.75, Math.min(1.3, pace)));
-    if (this.ambient) this.ambient.update(wheel ? 0 : AMBIENT_LEVEL * this.ambient.song.level, wheel ? 0.4 : 0.8);
+    // A studio song carries its own loudness trim (measured to sit with the tunes at the default settings).
+    if (this.ambient) this.ambient.update(wheel ? 0 : this.ambient instanceof StudioPlayer ? 1 : AMBIENT_LEVEL * this.ambient.song.level, wheel ? 0.4 : 0.8);
     for (const p of this.leaving) p.update(0, 0.5);
     this.leaving = this.leaving.filter(p => { if (p.quiet < 3) return true; p.stop(); return false; });
   }

@@ -10,6 +10,7 @@ import { COASTER, CHUTE, CoasterTrack, PITCH, coasterTrack } from './coaster';
 import { SUSAN, FROG, VOLCANO, DOMINO, TREB, JACK, jackHat, Hold } from './pieces';
 import { Hole } from './hole';
 import { Pinball } from './pinball';
+import { Trampoline } from './trampoline';
 import { ROCKET, CLAW } from './pieces';
 import { GONDOLA, gondolaPath, gondolaLength, DUCK } from './pieces';
 
@@ -32,7 +33,7 @@ export interface Machine {
 }
 
 type BowlSpec = Extract<PlacedMachine, { kind: 'toilet' }>;
-type FeedSpec = Extract<PlacedMachine, { kind: 'drums' | 'wheel' | 'gumball' | 'susan' | 'trebuchet' | 'rocket' | 'claw' | 'gondola' | 'duck' }>;
+type FeedSpec = Extract<PlacedMachine, { kind: 'drums' | 'trampoline' | 'wheel' | 'gumball' | 'susan' | 'trebuchet' | 'rocket' | 'claw' | 'gondola' | 'duck' }>;
 
 /**
  * The solid parts of the feeder's drum, as seen from its own middle: a full cylinder for the
@@ -84,18 +85,27 @@ export class Feeder {
   private from = 0;
   private waited = 0;        // how long marbles have been waiting at this aim without one going in
   private idle = 0;          // how long nothing has been waiting
+  /** The meter: a barrier across the queue a little before the feeder (see `mend`), and where it stands. */
+  private meter: RAPIER_NS.Collider | null = null;
+  readonly gate: Vec | null = null;
+  static readonly METER = 1.0;                  // how far before the end of the track the meter stands
 
   /**
-   * `mend` turns on two fixes for rare jams found by racing hundreds of fields through the gondola and the duck. Only
-   * they use it for now; the older feeders could too (see docs/handoffs/DUCK_GONDOLA.md).
+   * `mend` turns on fixes for rare jams found by racing hundreds of fields through the gondola and the duck, and then
+   * the drum set (see docs/handoffs/DUCK_GONDOLA.md). It is on for every feeder.
    * - Sweep to and fro when marbles are waiting but all of them ride high (so none counts as next). Otherwise the drum
    *   stood still for good under a wedge of three: two riding high on one beneath, against the drum.
    * - If marbles have waited 6 s without one going in, give a half turn with both slots empty. On the Moon two sat side
    *   by side against the drum, above its slots, propped up by one beneath and behind them; no aim let any of them in.
    * - If a marble reaches the far slot while the drum is still easing toward a new aim, take the drum's angle as the aim.
    *   Otherwise the drum froze short of its aim (it does not move while the far slot is busy) and never let the marble go.
+   * - Meter the queue, as the trebuchet does with its own barrier: a barrier across the track a little before the feeder
+   *   lets at most three at a time down to the drum, and never comes down on a marble. Under a long queue (a stream of
+   *   25) the press of marbles from behind wedged two side by side above the slots, propped up by one beneath, and
+   *   nothing the drum did shifted them (drum set, Jupiter, start height 28, after a chute: 10 of 25 home).
+   * All feeders have `mend` on since 2026-12-17; the trebuchet keeps its own meter.
    */
-  constructor(private s: FeedSpec, sim: Sim, private mend = false) {
+  constructor(private s: FeedSpec, sim: Sim, private mend = true) {
     const R = sim.RAPIER, F = FEED, dx = s.wall.x - s.wait.x, dz = s.wall.z - s.wait.z, len = Math.hypot(dx, dz);
     this.ux = dx / len; this.uz = dz / len;
     this.cx = s.wait.x - this.ux * F.dropAt; this.cz = s.wait.z - this.uz * F.dropAt;
@@ -105,10 +115,22 @@ export class Feeder {
     const half = -Math.atan2(this.uz, this.ux) / 2, a = Math.sin(half), b = Math.cos(half), c = Math.sin(-F.tip / 2), d = Math.cos(-F.tip / 2), mid = 0.28;
     this.door = sim.addFixed(R.ColliderDesc.cuboid(0.3, 0.03, F.wallR + F.wallT).setTranslation(this.cx + this.ux * mid, s.floorY - 0.03 - 0.3 * Math.sin(F.tip), this.cz + this.uz * mid)
       .setRotation({ x: a * c, y: d * a, z: b * c, w: b * d }).setFriction(grip(0.6)).setRestitution(0.05));
+    if (mend && s.kind !== 'trebuchet') {
+      // From the marble waiting over the trapdoor back past the end of the track; the trough's floor there, a little low.
+      const back = F.ahead + Feeder.METER, g = { x: s.wait.x - this.ux * back, y: s.floorY + F.floor - TROUGH_R + Feeder.METER * 0.2, z: s.wait.z - this.uz * back };
+      this.gate = g;
+      this.meter = sim.addFixed(R.ColliderDesc.cuboid(0.04, 0.5, 0.6).setTranslation(g.x, g.y + 0.5, g.z)
+        .setRotation({ w: Math.cos(half), x: 0, y: Math.sin(half), z: 0 }).setFriction(grip(0.3)).setRestitution(0.1));
+      this.meter.setEnabled(false);
+    }
     this.place(true);
   }
 
-  adopt(old: Feeder) { this.phase = this.rest = Math.round(old.phase / Math.PI) * Math.PI; this.aim = this.base = 0; this.place(true); }
+  /** The meter is down across the queue. (Kept here: when the track is rebuilt the old barrier is gone before the new
+   *  feeder adopts the old one's state, and asking a removed collider crashes Rapier.) */
+  metering = false;
+
+  adopt(old: Feeder) { this.phase = this.rest = Math.round(old.phase / Math.PI) * Math.PI; this.aim = this.base = 0; this.place(true); this.metering = old.metering; this.meter?.setEnabled(this.metering); }
   dispose(sim: Sim) { sim.world.removeRigidBody(this.drum); }
 
   private place(jump: boolean) {
@@ -127,6 +149,19 @@ export class Feeder {
    */
   update(sim: Sim, dt: number): Marble | null {
     const s = this.s, F = FEED, slow = Math.sqrt(G0 / sim.g), lean = this.phase - this.rest, cl = Math.cos(lean), sl = Math.sin(lean);
+    if (this.meter && this.gate) {
+      const g = this.gate;
+      let past = 0, at = false;
+      for (const m of sim.marbles) {
+        const p = m.body.translation(), along = (p.x - g.x) * this.ux + (p.z - g.z) * this.uz, side = -(p.x - g.x) * this.uz + (p.z - g.z) * this.ux;
+        if (Math.abs(side) > 0.9 || Math.abs(p.y - g.y) > 1.5) continue;
+        if (Math.abs(along) < MR + 0.12) at = true;
+        else if (along > 0 && along < Feeder.METER + F.ahead + 0.3) past++;
+      }
+      if (past >= 3 && !at) this.metering = true;
+      else if (past <= 1) this.metering = false;
+      this.meter.setEnabled(this.metering);
+    }
     let seated = false, caught = false, below = false, far: Marble | null = null, ready: Marble | null = null, next = NaN, nearest = 1.3, crowd = false;
     for (const m of sim.marbles) {
       const p = m.body.translation(), ex = p.x - this.cx, ez = p.z - this.cz, dy = p.y - s.wait.y;
@@ -198,6 +233,34 @@ export class Feeder {
   }
 
   drop(m: Marble) { this.open = true; this.door.setEnabled(false); m.body.wakeUp(); }
+}
+
+/**
+ * The wishing well's water, a force on the marbles in it and nothing else (like the toilet's swirl, which it is modelled on). A
+ * marble under the surface, in the funnel and above its hole, is pulled toward the water's speed: round the funnel the way
+ * the track brought it in, and a little inward toward the hole; and the water holds it up a little (a share of its weight), so
+ * it sinks into the water instead of rolling through. The funnel itself, and the hole, are what they always were.
+ */
+export const WELL_WATER_FORCE = { pull: 3, swirl: 1.6, inward: 0.5, float: 0.4 };
+export class Well implements Machine {
+  readonly kind = 'well';
+  readonly piece: number;
+  constructor(readonly spec: Extract<PlacedMachine, { kind: 'well' }>, _sim: Sim) { this.piece = spec.piece; }
+  step(sim: Sim, dt: number) {
+    const s = this.spec, F = WELL_WATER_FORCE, rate = Math.sqrt(sim.g / G0), pull = Math.min(1, F.pull * dt * rate);
+    for (const m of sim.marbles) {
+      if (m.home) continue;
+      const p = m.body.translation();
+      if (p.y > s.c.y + 0.5 * MR || p.y < s.hole.y - 0.1) continue;
+      let dx = p.x - s.c.x, dz = p.z - s.c.z, d = Math.hypot(dx, dz);
+      if (d >= s.r) continue;
+      if (d < 1e-3) { dx = 1; dz = 0; d = 1; }
+      dx /= d; dz /= d;
+      const v = m.body.linvel(), tx = -dz, tz = dx, vt = v.x * tx + v.z * tz, vr = v.x * dx + v.z * dz;
+      const kt = (F.swirl * rate - vt) * pull / m.heft, kr = (-F.inward * rate - vr) * pull * 0.5 / m.heft;
+      m.body.setLinvel({ x: v.x + tx * kt + dx * kr, y: v.y + F.float * sim.g * dt, z: v.z + tz * kt + dz * kr }, true);
+    }
+  }
 }
 
 /** The plug in the drain of a bowl, and the marbles sitting on it. */
@@ -343,7 +406,7 @@ export class Drums implements Machine {
       if (was < -0.4 * sim.scale && vy > 0) {
         let which = -1, best = Infinity;
         s.pads.forEach((pad, i) => { const d = (p.x - pad.x) ** 2 + (p.z - pad.z) ** 2; if (d < best) { best = d; which = i; } });
-        if (which >= 0 && best < (s.pads[which].r + 0.25) ** 2) { this.hitAt[which] = sim.clock; sim.emit({ type: s.look === 'trampoline' ? 'boing' : 'drum', piece: this.piece, which, strength: Math.min(1, -was / (4 * sim.scale)) }); }
+        if (which >= 0 && best < (s.pads[which].r + 0.25) ** 2) { this.hitAt[which] = sim.clock; sim.emit({ type: 'drum', piece: this.piece, which, strength: Math.min(1, -was / (4 * sim.scale)) }); }
       }
       this.falling.set(m, vy);
     }
@@ -560,6 +623,9 @@ export class Trebuchet implements Machine {
   private settled = 0;
   private arm: RAPIER_NS.RigidBody;
   private barrier: RAPIER_NS.Collider;
+  /** Whether the barrier is up. Kept here, not read from the collider: by the time a rebuilt machine adopts this one, the old track (and the collider with it) is gone. */
+  private shut = false;
+  private setShut(on: boolean) { this.shut = on; this.barrier.setEnabled(on); }
 
   constructor(readonly spec: Extract<PlacedMachine, { kind: 'trebuchet' }>, sim: Sim) {
     this.piece = spec.piece; this.feed = new Feeder(spec, sim);
@@ -585,13 +651,13 @@ export class Trebuchet implements Machine {
     const g = spec.gate, half = -spec.yaw / 2;
     this.barrier = sim.addFixed(R.ColliderDesc.cuboid(0.04, 0.5, 0.6).setTranslation(g.x, g.y + 0.5, g.z)
       .setRotation({ w: Math.cos(half), x: 0, y: Math.sin(half), z: 0 }).setFriction(grip(0.3)).setRestitution(0.1));
-    this.barrier.setEnabled(false);
+    this.setShut(false);
     this.place(true);
   }
 
   adopt(old: Machine) {
     if (!(old instanceof Trebuchet)) return;
-    this.barrier.setEnabled(old.barrier.isEnabled());
+    this.setShut(old.shut);
     this.feed.adopt(old.feed);
     Object.assign(this, { phase: old.phase === 'load' ? 'ready' : old.phase, angle: old.angle, clock: old.clock, throws: old.throws });
     this.place(true);
@@ -635,8 +701,8 @@ export class Trebuchet implements Machine {
         if (Math.abs(along) < MR + 0.12) at = true;
         else if (along > 0 && along < TREB.meter + FEED.ahead + 0.3) past++;
       }
-      if (past >= 3 && !at) this.barrier.setEnabled(true);
-      else if (past <= 1) this.barrier.setEnabled(false);
+      if (past >= 3 && !at) this.setShut(true);
+      else if (past <= 1) this.setShut(false);
     }
     this.clock += dt * rate;
     switch (this.phase) {
@@ -687,15 +753,47 @@ export class Jack implements Machine {
   readonly kind = 'jack';
   readonly piece: number;
   static readonly TUNE = 5.4;        // seconds from the first marble in to the pop (the tune up to "Pop!")
-  static readonly LID = 0.15;        // seconds for the lid to fly open
+  static readonly LID = 0.06;        // seconds for the lid to fly open (the clown bursts it)
   static readonly OPEN = 1.75;       // how far the lid opens, radians
-  static readonly BOB = 1.4;         // seconds the clown bobs at the top
-  static readonly DOWN = 1.0;        // seconds to go back down
+  static readonly BOB = 1.4;         // seconds the clown bobs at the top, on its spring
+  static readonly KICK = 0.5;        // the spring's kick: how far up its line the hat goes to reach BURST of the throw's speed, from rest
+  static readonly BURST = 0.8;       // the share of the throw's speed the kick gives
+  static readonly BOUNCE = 0.55;     // how far the clown dips on its first bounce after the stop (drawn only; see 'bob')
+  static readonly SINK = 0.7;        // going back down: speeds up, then slows, at this share of gravity along the line (see 'down')
   static readonly SHUT = 0.4;        // seconds for the lid to close
+  static readonly PERCH = 2.0;       // seconds the clown waits at the top, at most, for a marble on the hat's rim to roll off it
   static readonly STUBBORN = 1.5;    // seconds it waits for the gate and the slot to clear before it pops anyway
   static readonly CAP = 8;           // the gate shuts early once this many are in the hat (one layer fits nine, and the slot is just above it)
-  /** The pop's time: constant acceleration over the rise, ending at the throw's speed. */
-  static pop(): number { return (2 * JACK.rise) / Math.sqrt(JACK.q * G0); }
+  /** The throw's speed on Earth. The other worlds scale time, so the speed scales with the square root of gravity. */
+  static speed(): number { return Math.sqrt(JACK.q * G0); }
+  /**
+   * The pop on Earth: a hard kick up to BURST of the throw's speed over KICK, then on up the line, still speeding up
+   * (gently, so the pile stays pressed to the floor and settles after the kick), to the throw's speed at the top.
+   * Coasting at the throw's speed after the kick was tried: the pile, jolted by the kick and no longer pressed down,
+   * jostled loose, and marbles that left the hat slower than the rest came down on its front rim and fell outside.
+   */
+  static popTimes(): { kick: number; all: number; a1: number; a2: number } {
+    const v = Jack.speed(), v0 = Jack.BURST * v, a1 = (v0 * v0) / (2 * Jack.KICK), a2 = (v * v - v0 * v0) / (2 * (JACK.rise - Jack.KICK));
+    const kick = v0 / a1;
+    return { kick, all: kick + (v - v0) / a2, a1, a2 };
+  }
+  static pop(): number { return Jack.popTimes().all; }
+  /** The smooth pop's time on Earth (constant acceleration from rest), used when it pops anyway with a marble in the slot. */
+  static smooth(): number { return (2 * JACK.rise) / Jack.speed(); }
+  /** Is this pop the smooth one (see 'close')? */
+  gentle = false;
+  /** How far up its line the hat is, `t` Earth seconds into the pop: a spring let go, not a smooth push. */
+  static popRise(t: number): number {
+    const { kick, a1, a2 } = Jack.popTimes(), v0 = Jack.BURST * Jack.speed();
+    if (t < kick) return 0.5 * a1 * t * t;
+    const u = t - kick;
+    return Math.min(JACK.rise, Jack.KICK + v0 * u + 0.5 * a2 * u * u);
+  }
+  /** The clown's bounce at the top as drawn, `t` Earth seconds after the stop: dips below the stop and back, smaller each time. */
+  static bounce(t: number): number {
+    const k = Math.min(1, t / Jack.BOB);
+    return -Jack.BOUNCE * Math.pow(Math.sin(t * 9), 2) * Math.exp(-t * 3.2) * (1 - k * k);
+  }
   phase: 'wait' | 'tune' | 'close' | 'lid' | 'pop' | 'bob' | 'down' | 'shut' = 'wait';
   /** How far up its line the hat is, how far open the lid is (radians), and seconds since the phase began (Earth time). */
   rise = 0; lid = 0; clock = 0;
@@ -704,6 +802,9 @@ export class Jack implements Machine {
   private hat: RAPIER_NS.RigidBody;
   private top: RAPIER_NS.RigidBody;
   private barrier: RAPIER_NS.Collider;
+  /** Whether the barrier is up. Kept here, not read from the collider: by the time a rebuilt machine adopts this one, the old track (and the collider with it) is gone. */
+  private shut = false;
+  private setShut(on: boolean) { this.shut = on; this.barrier.setEnabled(on); }
   readonly d: Vec; readonly t: Vec; readonly across: Vec; readonly hinge: Vec;
   private rimUp: number;
 
@@ -733,11 +834,11 @@ export class Jack implements Machine {
     const long = ahead - back + 0.25, Z = J.z + J.wall;
     this.top = sim.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased());
     sim.world.createCollider(R.ColliderDesc.cuboid(long / 2, 0.04, Z + 0.12).setTranslation(long / 2, 0.04, 0).setFriction(grip(0.5)).setRestitution(0.05), this.top);
-    this.lidLong = long;
+    this.lidLong = long; this.mouth = { back, ahead };
     const g = spec.gate, half = -spec.yaw / 2;
     this.barrier = sim.addFixed(R.ColliderDesc.cuboid(0.04, 0.5, 0.6).setTranslation(g.x, g.y + 0.5, g.z)
       .setRotation({ w: Math.cos(half), x: 0, y: Math.sin(half), z: 0 }).setFriction(grip(0.3)).setRestitution(0.1));
-    this.barrier.setEnabled(false);
+    this.setShut(false);
     // Solid slabs under the catch tray's V-shaped floor where it runs straight: marbles land on it hard, all at once.
     const [a, b] = spec.tray, V = 0.32, H = JACK.tray.half;
     for (const side of [-1, 1]) {
@@ -750,11 +851,13 @@ export class Jack implements Machine {
   }
   /** How long the lid is, from its hinge (for drawing). */
   lidLong = 0;
+  /** The hat's mouth at its rim, along the piece from the middle of its floor. */
+  private mouth = { back: 0, ahead: 0 };
 
   adopt(old: Machine) {
     if (!(old instanceof Jack)) return;
-    Object.assign(this, { phase: old.phase, rise: old.rise, lid: old.lid, clock: old.clock, pops: old.pops, thrown: old.thrown });
-    this.barrier.setEnabled(old.barrier.isEnabled());
+    Object.assign(this, { gentle: old.gentle, phase: old.phase, rise: old.rise, lid: old.lid, clock: old.clock, pops: old.pops, thrown: old.thrown });
+    this.setShut(old.shut);
     this.place(true);
   }
   dispose(sim: Sim) { sim.world.removeRigidBody(this.hat); sim.world.removeRigidBody(this.top); }
@@ -799,6 +902,17 @@ export class Jack implements Machine {
       return along > 0.05 && along < 1.0 && Math.abs(side) < 0.8 && t.y > g.y - 0.8 && t.y < g.y + 1.2;
     });
   }
+  /**
+   * Anyone lying on the hat's rim or sitting in its mouth just above it (a slow marble that came down short of the tray):
+   * the hat waits for it to roll in, or on, before it goes down, because going down left such a marble outside the hat.
+   */
+  private onRim(sim: Sim): boolean {
+    const o = this.floor(), fx = Math.cos(this.spec.yaw), fz = Math.sin(this.spec.yaw), top = o.y + this.rimUp;
+    return sim.marbles.some(m => {
+      const t = m.body.translation(), dx = t.x - o.x, dz = t.z - o.z, along = dx * fx + dz * fz, side = -dx * fz + dz * fx, v = m.body.linvel();
+      return along > this.mouth.back - MR && along < this.mouth.ahead + MR && Math.abs(side) < JACK.z + JACK.wall + MR && t.y > top - 0.1 && t.y < top + MR + 0.2 && Math.hypot(v.x, v.y, v.z) < 1.5 * Math.sqrt(sim.g / G0);
+    });
+  }
   /** Anyone above the hat's rim, where the lid would come down. */
   private underLid(sim: Sim): boolean {
     const fx = Math.cos(this.spec.yaw), fz = Math.sin(this.spec.yaw), h = this.hinge;
@@ -813,7 +927,7 @@ export class Jack implements Machine {
     for (const m of hat) m.held = true;
     for (const m of sim.marbles) if (m.at >= 0 && m.at < s.out && sim.pieceOf(m.at) === s.piece) m.held = true;    // queueing at the gate
     this.clock += dt * rate;
-    const shutGate = () => { if (!this.barrier.isEnabled() && !this.atGate(sim)) this.barrier.setEnabled(true); };
+    const shutGate = () => { if (!this.shut && !this.atGate(sim)) this.setShut(true); };
     switch (this.phase) {
       case 'wait':
         if (hat.length) { this.phase = 'tune'; this.clock = 0; sim.emit({ type: 'jingle', piece: this.piece }); }
@@ -830,7 +944,9 @@ export class Jack implements Machine {
         // after a moment it goes anyway. The skirt holds the queue back while the hat is up; the slot's edge lifts a
         // marble lying in it up into the open air (the track's end is open above), where it falls back onto the track or
         // into the hat.
-        if ((this.barrier.isEnabled() && !this.between(sim, hat)) || this.clock > Jack.STUBBORN) { this.phase = 'lid'; this.clock = 0; sim.emit({ type: 'pop', piece: this.piece }); }
+        // A pop that goes anyway rises smoothly from rest (the old way): the burst's kick flicked a marble lying in the
+        // slot back over the end of the track into the empty box (1 of 136 streams).
+        if ((this.shut && !this.between(sim, hat)) || this.clock > Jack.STUBBORN) { this.gentle = !(this.shut && !this.between(sim, hat)); this.phase = 'lid'; this.clock = 0; sim.emit({ type: 'pop', piece: this.piece }); }
         break;
       case 'lid': {
         const u = Math.min(1, this.clock / Jack.LID);
@@ -839,26 +955,30 @@ export class Jack implements Machine {
         break;
       }
       case 'pop': {
-        const u = Math.min(1, this.clock / Jack.pop());
-        this.rise = J.rise * u * u;
+        const all = this.gentle ? Jack.smooth() : Jack.pop();
+        this.rise = this.gentle ? J.rise * Math.min(1, this.clock / all) ** 2 : Jack.popRise(this.clock);
         for (const m of hat) m.riding = true;
-        if (u >= 1) { this.rise = J.rise; this.thrown += hat.length; this.phase = 'bob'; this.clock = 0; }
+        if (this.clock >= all) { this.rise = J.rise; this.thrown += hat.length; this.phase = 'bob'; this.clock = 0; }
         break;
       }
       case 'bob':
-        if (this.clock > Jack.BOB) { this.phase = 'down'; this.clock = 0; }
+        // The hat itself stays at the top (the bounce is drawn only): a hat bouncing back up knocked a slow marble from
+        // the top of the pile onto its front rim, and it fell off outside the tray when the hat went down.
+        if (this.clock > Jack.BOB && (!this.onRim(sim) || this.clock > Jack.BOB + Jack.PERCH)) { this.phase = 'down'; this.clock = 0; }
         break;
       case 'down': {
-        const u = Math.min(1, this.clock / Jack.DOWN), e = u * u * (3 - 2 * u);
-        this.rise = J.rise * (1 - e);
-        if (u >= 1) { this.rise = 0; this.phase = 'shut'; this.clock = 0; }
+        // Under gravity along the line, so that a marble still in the hat's mouth sinks in with it. Eased over 1 s it
+        // pulled away faster than a marble falls, and a marble that came down short onto the rim was left outside.
+        const half = Math.sqrt(J.rise / (Jack.SINK * G0)), a = Jack.SINK * G0, t = Math.min(this.clock, 2 * half);
+        this.rise = t < half ? J.rise - 0.5 * a * t * t : 0.5 * a * (2 * half - t) * (2 * half - t);
+        if (t >= 2 * half) { this.rise = 0; this.phase = 'shut'; this.clock = 0; }
         break;
       }
       case 'shut': {
         if (this.lid >= Jack.OPEN && this.underLid(sim)) { this.clock = 0; break; }      // never close on a marble
         const u = Math.min(1, this.clock / Jack.SHUT);
         this.lid = Jack.OPEN * (1 - u * u);
-        if (u >= 1) { this.lid = 0; this.phase = 'wait'; this.clock = 0; this.barrier.setEnabled(false); sim.emit({ type: 'lid', piece: this.piece }); }
+        if (u >= 1) { this.lid = 0; this.phase = 'wait'; this.clock = 0; this.setShut(false); sim.emit({ type: 'lid', piece: this.piece }); }
         break;
       }
     }
@@ -898,6 +1018,9 @@ export class Frog implements Machine {
   private rising = -1;
   private blocked = 0;
   private barrier: RAPIER_NS.Collider;
+  /** Whether the barrier is up. Kept here, not read from the collider: by the time a rebuilt machine adopts this one, the old track (and the collider with it) is gone. */
+  private shut = false;
+  private setShut(on: boolean) { this.shut = on; this.barrier.setEnabled(on); }
   private body: RAPIER_NS.RigidBody;
   private throat: RAPIER_NS.RigidBody;
 
@@ -906,7 +1029,7 @@ export class Frog implements Machine {
     this.piece = spec.piece;
     this.barrier = sim.addFixed(R.ColliderDesc.cuboid(0.04, 0.5, 0.6).setTranslation(g.x, g.y + 0.5, g.z)
       .setRotation({ w: Math.cos(half), x: 0, y: Math.sin(half), z: 0 }).setFriction(grip(0.3)).setRestitution(0.1));
-    this.barrier.setEnabled(false);
+    this.setShut(false);
     // The jaw, in its own frame: hinge at the origin, the mouth toward -x, the floor's top at y = 0.
     this.body = sim.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased());
     const part = (hx: number, hy: number, hz: number, x: number, y: number, z: number) =>
@@ -924,7 +1047,7 @@ export class Frog implements Machine {
   adopt(old: Machine) {
     if (!(old instanceof Frog)) return;
     Object.assign(this, { phase: old.phase, turn: old.turn, lift: old.lift, jaw: old.jaw, hopping: old.hopping, clock: old.clock, first: old.first, hop: old.hop, rising: old.rising });
-    this.barrier.setEnabled(old.barrier.isEnabled());
+    this.setShut(old.shut);
     this.place(true);
   }
   dispose(sim: Sim) { sim.world.removeRigidBody(this.body); sim.world.removeRigidBody(this.throat); }
@@ -989,7 +1112,7 @@ export class Frog implements Machine {
           // barrier: whoever follows it off the end of the track falls into the pond, which leads on.
           const blocked = this.atBarrier(sim);
           this.blocked = blocked ? this.blocked + dt * rate : 0;
-          if (!blocked || this.blocked > Frog.BLOCKED) { this.barrier.setEnabled(!blocked); this.phase = 'gulp'; this.clock = 0; this.blocked = 0; }
+          if (!blocked || this.blocked > Frog.BLOCKED) { this.setShut(!blocked); this.phase = 'gulp'; this.clock = 0; this.blocked = 0; }
         }
         break;
       case 'gulp': {
@@ -1017,7 +1140,7 @@ export class Frog implements Machine {
         break;
       }
       case 'back':
-        hops(-1, () => { this.phase = 'wait'; this.clock = 0; this.first = -1; this.barrier.setEnabled(false); });
+        hops(-1, () => { this.phase = 'wait'; this.clock = 0; this.first = -1; this.setShut(false); });
         break;
     }
     this.place(false);
@@ -1327,9 +1450,22 @@ export class Gate implements Machine {
   /** Can a new race be lined up now? */
   ready(sim: Sim): boolean { return this.count < 0 && !this.open && this.inPen(sim).length === 0; }
 
-  /** Lines up n racers (at most one per spot) and starts the countdown. Returns them. */
-  race(sim: Sim, n: number): Marble[] {
-    const out = this.spec.spots.slice(0, n).map((at, k) => sim.spawnAt(at, k));
+  /**
+   * A random order for the spots (a shuffle of 0..n-1, n being how many spots the pen has). Without it racer k always stands
+   * at spot k, and on plain track the one in the middle of the front row won every time: the pen's exit order decided the race.
+   */
+  static randomSpots(spots: number, rand: () => number = Math.random): number[] {
+    const order = Array.from({ length: spots }, (_, k) => k);
+    for (let k = spots - 1; k > 0; k--) { const j = Math.floor(rand() * (k + 1)); [order[k], order[j]] = [order[j], order[k]]; }
+    return order;
+  }
+
+  /**
+   * Lines up n racers (at most one per spot) and starts the countdown. Returns them. `spotOrder`, if given, says which spot
+   * each racer stands at (racer k at spot `spotOrder[k]`; see `randomSpots`); the default is racer k at spot k, which tests rely on.
+   */
+  race(sim: Sim, n: number, spotOrder?: number[]): Marble[] {
+    const spots = this.spec.spots, out = spots.slice(0, n).map((_, k) => sim.spawnAt(spots[spotOrder?.[k] ?? k] ?? spots[k], k));
     this.count = 0;
     sim.emit({ type: 'beep', piece: this.piece, which: 0 });
     return out;
@@ -2762,35 +2898,42 @@ export class Rocket implements Machine {
 
 /**
  * The claw crane. A feeder drops one marble at a time into the pit; it rolls down to the hole in the middle and settles
- * on its rim. The claw's head (a kinematic body the trolley moves) comes over wherever the marble is, goes down with its
- * three fingers open, and closes them: the hooks at their tips meet under the marble and lift it off the rim, so it
- * rests on the hooks, caged by the fingers, with room above it under the head. The claw rises, carries it to the prize
- * funnel and opens. One grab in five, the claw's grip slips on the way, as arcade claws do: the fingers loosen over the
- * pit, the marble drops back in, and the claw goes round and tries again (it never slips twice running). If the claw
- * comes up empty for any other reason, it tries again from wherever the marble now is. Times are Earth seconds, scaled
- * with the square root of gravity.
+ * on its rim. The claw waits parked over the prize funnel. Once the marble is still, it sets off along the rails as if
+ * someone were steering it with the joystick: one rail at a time, slowly, overshooting a little and nudging back, then
+ * down slowly with its three fingers open, and it closes them: the hooks at their tips meet under the marble and lift
+ * it off the rim, so it rests on the hooks, caged by the fingers, with room above it under the head. It rises and goes
+ * back the same way to the funnel and opens. Like an arcade claw it is not very good at this: a bit under half its grabs
+ * fail (never three running), either sagging open at the top of the lift or letting go over the pit on the way, and the
+ * marble drops back in. If the claw comes up empty for any other reason, it simply tries again. The head is a kinematic
+ * body, and so is each finger. Times are Earth seconds, scaled with the square root of gravity.
  */
 export class Claw implements Machine {
   readonly kind = 'claw';
   readonly piece: number;
-  static readonly DOWN = 0.7;       // seconds to go down to a marble
-  static readonly CLOSE = 0.4;      // seconds to close the fingers (and to open them)
-  static readonly UP = 0.6;         // seconds to rise with it
-  static readonly CARRY = 1.4;      // seconds from over the hole to over the funnel
-  static readonly BACK = 1.0;       // seconds back to over the hole
-  static readonly SETTLE = 0.1;     // seconds a marble must have been still, or settled in the hole, before the claw goes for it
+  static readonly SPEED = 1.0;      // along a rail, a second
+  static readonly NUDGE = 0.2;      // seconds' pause between one joystick move and the next
+  static readonly DOWN = 1.1;       // seconds to go down to a marble
+  static readonly OPEN = 0.35;      // seconds to open the fingers at the top before going down
+  static readonly CLOSE = 0.45;     // seconds to close the fingers (and to open them over the funnel)
+  static readonly UP = 0.8;         // seconds to rise with it
+  static readonly SAG = 0.55;       // seconds for a weak grip to sag open at the top and close again
+  static readonly SETTLE = 0.3;     // seconds a marble must have been still, or settled in the hole, before the claw goes for it
+  static readonly MISS = 0.35;      // the chance that a grab fails
   static readonly FINGERS = 3;
   /** Hook height below the head when closed (the head's origin is the middle of its underside), and the hook's top. */
   static readonly HINGE = 0.02;
   feed: Feeder;
-  phase: 'home' | 'down' | 'close' | 'up' | 'carry' | 'open' | 'back' = 'home';
+  phase: 'home' | 'seek' | 'down' | 'close' | 'up' | 'sag' | 'carry' | 'open' = 'home';
   /** The head (its underside's middle), how far the fingers are open (0 shut, 1 open), seconds since the phase began (Earth time). */
-  head: Vec; open = 1; clock = 0;
-  /** Grabs tried, marbles won, slips. */
+  head: Vec; open = 0; clock = 0;
+  /** Grabs tried, marbles won, grabs that failed. */
   tries = 0; won = 0; slips = 0;
   private from: Vec; private to: Vec;
+  private legs: Vec[] = [];
   private still = 0;
-  private slipping = false;
+  private fate: 'win' | 'sag' | 'slip' = 'win';
+  private fails = 0;                // failed grabs running
+  private slipAt = -1;              // the clock when a slip began on the way over, or -1
   private carrying = false;
   private dropped = false;
   private bodyHead: RAPIER_NS.RigidBody;
@@ -2799,7 +2942,7 @@ export class Claw implements Machine {
   constructor(readonly spec: Extract<PlacedMachine, { kind: 'claw' }>, sim: Sim) {
     this.piece = spec.piece; this.feed = new Feeder(spec, sim);
     const R = sim.RAPIER, F = CLAW.finger;
-    this.head = { ...spec.hole, y: spec.top }; this.from = { ...this.head }; this.to = { ...this.head };
+    this.head = this.parked(); this.from = { ...this.head }; this.to = { ...this.head };
     this.bodyHead = sim.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased());
     sim.world.createCollider(R.ColliderDesc.cylinder(0.08, F.at + 0.06).setTranslation(0, 0.08, 0).setFriction(grip(0.4)).setRestitution(0.05), this.bodyHead);
     // A finger, in its own frame: x out from the claw's axis, y up, z along its hinge. A shaft hanging from the hinge,
@@ -2818,11 +2961,25 @@ export class Claw implements Machine {
   adopt(old: Machine) {
     if (!(old instanceof Claw)) return;
     this.feed.adopt(old.feed);
-    // A rebuilt claw starts again over the hole, open (anything it held drops back into the pit).
+    // A rebuilt claw starts again parked over the funnel (anything it held drops back into the pit).
     Object.assign(this, { tries: old.tries, won: old.won, slips: old.slips });
     this.place(true);
   }
   dispose(sim: Sim) { this.feed.dispose(sim); sim.world.removeRigidBody(this.bodyHead); for (const b of this.fingers) sim.world.removeRigidBody(b); }
+
+  /** Where the claw waits: over the prize funnel, at the top. */
+  parked(): Vec { return { ...this.spec.prize, y: this.spec.top }; }
+
+  /** A spot in the cabinet's frame (`a` along the piece from the hole's middle, `side` across it), in the world at the top. */
+  private spot(a: number, side: number): Vec {
+    const s = this.spec, c = Math.cos(s.yaw), n = Math.sin(s.yaw);
+    return { x: s.hole.x + a * c - side * n, y: s.top, z: s.hole.z + a * n + side * c };
+  }
+  /** A point in the world, in the cabinet's frame. */
+  local(p: Vec) {
+    const s = this.spec, c = Math.cos(s.yaw), n = Math.sin(s.yaw), dx = p.x - s.hole.x, dz = p.z - s.hole.z;
+    return { a: dx * c + dz * n, side: -dx * n + dz * c };
+  }
 
   /** How far a finger is swung out: `open` from 0 (shut) to 1, in radians. */
   angle(open = this.open) { return CLAW.finger.open * open; }
@@ -2855,12 +3012,24 @@ export class Claw implements Machine {
     const s = this.spec, H = CLAW.cab;
     return sim.marbles.filter(m => {
       if (holding.includes(m)) return false;
-      const p = m.body.translation(), dx = p.x - s.hole.x, dz = p.z - s.hole.z, c = Math.cos(s.yaw), n = Math.sin(s.yaw), a = dx * c + dz * n, side = -dx * n + dz * c;
+      const p = m.body.translation(), { a, side } = this.local(p);
       return a > -H.back && a < H.part && Math.abs(side) < H.half && p.y < s.hole.y + 0.5 && p.y > s.hole.y - 0.5;
     });
   }
 
+  /** A number from 0 to 1 that stays the same for this claw's nth grab (so a run plays the same every time). */
+  private luck(n: number) { const x = Math.sin(this.piece * 12.9898 + this.tries * 78.233 + n * 37.719) * 43758.5453; return x - Math.floor(x); }
+
   private go(phase: Claw['phase'], to?: Vec) { this.phase = phase; this.clock = 0; this.from = { ...this.head }; if (to) this.to = to; }
+
+  /** Set off along `legs`, one rail at a time. */
+  private travel(sim: Sim, phase: 'seek' | 'carry', legs: Vec[]) {
+    this.legs = legs.filter((p, k) => Math.hypot(p.x - (k ? legs[k - 1] : this.head).x, p.z - (k ? legs[k - 1] : this.head).z) > 0.02);
+    this.go(phase, this.legs[0] ?? this.head);
+    this.whirr(sim);
+  }
+  private legTime() { return Math.max(0.3, Math.hypot(this.to.x - this.from.x, this.to.z - this.from.z) / Claw.SPEED); }
+  private whirr(sim: Sim) { if (this.legs.length) sim.emit({ type: 'whirr', piece: this.piece, which: 0, strength: this.legTime() }); }
 
   step(sim: Sim, dt: number) {
     const s = this.spec, rate = Math.sqrt(sim.g / G0);
@@ -2868,20 +3037,31 @@ export class Claw implements Machine {
     const holding = this.held(sim), pit = this.inPit(sim, holding);
     for (const m of holding) m.held = true;
     for (const m of pit) m.held = true;
-    // The feeder lets the next marble go once the last is in the funnel (or on its way there, past where a grip can slip).
+    // The feeder lets the next marble go once the last is in the funnel, or on its way up in a grip that will hold.
     const ready = this.feed.update(sim, dt);
-    const clear = !pit.length && (this.phase === 'open' || this.phase === 'back' || this.phase === 'home' || (this.phase === 'carry' && !this.slipping && this.clock > 0.5 * Claw.CARRY)) && !this.dropped;
+    const past = (this.phase === 'up' || this.phase === 'carry') && this.fate === 'win' && holding.length > 0;
+    const clear = !pit.length && (this.phase === 'open' || this.phase === 'home' || past) && !this.dropped;
     if (ready && clear) { this.feed.drop(ready); this.dropped = true; }
     this.clock += dt * rate;
     const ease = (u: number) => { const k = Math.min(1, Math.max(0, u)); return k * k * (3 - 2 * k); };
-    const move = (T: number) => {
-      const u = ease(this.clock / T), f = this.from, t = this.to;
+    const move = (T: number, t0 = 0) => {
+      const u = ease((this.clock - t0) / T), f = this.from, t = this.to;
       this.head = { x: f.x + (t.x - f.x) * u, y: f.y + (t.y - f.y) * u, z: f.z + (t.z - f.z) * u };
-      return this.clock >= T;
+      return this.clock >= t0 + T;
     };
-    const over = { ...s.prize, y: s.top };
+    // One rail move after another, with a pause between, as a hand on the joystick would; true once the last is done.
+    const legs = () => {
+      if (!this.legs.length) return true;
+      move(this.legTime());
+      if (this.clock < this.legTime() + Claw.NUDGE) return false;
+      this.legs.shift();
+      if (!this.legs.length) return true;
+      this.go(this.phase, this.legs[0]); this.whirr(sim);
+      return false;
+    };
     switch (this.phase) {
       case 'home': {
+        this.open = Math.max(0, this.open - (dt * rate) / Claw.CLOSE);
         if (!pit.length) { this.still = 0; break; }
         this.dropped = false;
         // Go for a marble once it has stopped, or once it is rattling about in the hole (the hooks centre it).
@@ -2889,51 +3069,99 @@ export class Claw implements Machine {
         const inHole = Math.hypot(p.x - s.hole.x, p.z - s.hole.z) < 0.06 && p.y < s.hole.y + MR;
         this.still = sp < 0.14 || (inHole && sp < 0.4) ? this.still + dt * rate : 0;
         if (this.still > Claw.SETTLE) {
-          // Over it and down, fingers open. (Over the hole, nearly always: that is where marbles settle.)
-          const at = inHole ? { ...s.hole, y: s.hole.y + Math.sqrt(MR * MR - CLAW.pit.hole * CLAW.pit.hole) } : p;
-          this.go('down', Claw.grabAt(at)); this.open = 1; sim.emit({ type: 'whirr', piece: this.piece });
+          // Over it (over the hole, nearly always: that is where marbles settle) along one rail and then the other,
+          // overshooting a little and nudging back, as a child at the joystick would.
+          this.to = inHole ? { ...s.hole, y: s.hole.y + Math.sqrt(MR * MR - CLAW.pit.hole * CLAW.pit.hole) } : { x: p.x, y: p.y, z: p.z };
+          const grab = Claw.grabAt(this.to), { a, side } = this.local(grab), clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+          const overA = clamp(a + (this.luck(1) - 0.3) * 0.45, -0.4, 0.5), overS = clamp(side + (this.luck(2) - 0.5) * 0.6, -0.35, 0.35);
+          const path = [this.spot(overA, this.local(this.head).side), this.spot(overA, overS)];
+          if (this.luck(3) < 0.6) path.push(this.spot(a, overS)); else path.push(this.spot(overA, side));
+          path.push(this.spot(a, side));
+          this.downTo = grab; this.aims = 0;
+          this.travel(sim, 'seek', path);
         }
         break;
       }
+      case 'seek':
+        if (legs()) {
+          // Where is the marble now? If it has rolled on (to the hole, mostly), steer after it: along, then across.
+          const p = pit[0]?.body.translation();
+          if (p && this.aims < 3) {
+            const inHole = Math.hypot(p.x - s.hole.x, p.z - s.hole.z) < 0.06;
+            const at = Claw.grabAt(inHole ? { ...s.hole, y: s.hole.y + Math.sqrt(MR * MR - CLAW.pit.hole * CLAW.pit.hole) } : { x: p.x, y: p.y, z: p.z });
+            if (Math.hypot(at.x - this.downTo.x, at.z - this.downTo.z) > 0.04) {
+              const now = this.local(this.head), l = this.local(at);
+              this.aims++; this.downTo = at; this.travel(sim, 'seek', [this.spot(l.a, now.side), this.spot(l.a, l.side)]);
+              break;
+            }
+          }
+          this.go('down', this.downTo); this.tries++;
+          sim.emit({ type: 'whirr', piece: this.piece, which: 1, strength: Claw.DOWN });
+        }
+        break;
       case 'down':
-        if (move(Claw.DOWN)) { this.go('close'); this.tries++; }
+        // Open at the top, then down slowly.
+        this.open = ease(this.clock / Claw.OPEN);
+        if (this.clock > Claw.OPEN && move(Claw.DOWN, Claw.OPEN)) this.go('close');
         break;
       case 'close':
         this.open = 1 - ease(this.clock / Claw.CLOSE);
-        if (this.clock >= Claw.CLOSE) { this.open = 0; this.go('up', { ...this.head, y: s.top }); sim.emit({ type: 'grab', piece: this.piece }); }
+        if (this.clock >= Claw.CLOSE) {
+          this.open = 0; this.go('up', { ...this.head, y: s.top }); sim.emit({ type: 'grab', piece: this.piece });
+          sim.emit({ type: 'whirr', piece: this.piece, which: 1, strength: Claw.UP });
+          // Whether this grab will hold. Never three failures running.
+          const r = this.luck(0), fail = this.fails < 2 && r < Claw.MISS;
+          this.fate = !fail ? 'win' : r < Claw.MISS / 2 ? 'sag' : 'slip';
+        }
         break;
       case 'up':
         for (const m of holding) m.riding = true;
         if (move(Claw.UP)) {
-          // One grab in five slips on the way over (never two running).
-          this.slipping = holding.length > 0 && this.tries % 5 === 3;
           this.carrying = holding.length > 0;
-          this.go('carry', over); sim.emit({ type: 'whirr', piece: this.piece });
+          if (this.carrying && this.fate === 'sag') { this.go('sag'); this.fail(sim); break; }
+          this.goHome(sim);
         }
+        break;
+      case 'sag':
+        // The grip is too weak: the fingers sag open and the marble drops back into the pit.
+        for (const m of holding) m.riding = true;
+        this.open = Math.sin(Math.PI * Math.min(1, this.clock / Claw.SAG));
+        if (this.clock >= Claw.SAG) { this.open = 0; this.goHome(sim); }
         break;
       case 'carry': {
         for (const m of holding) m.riding = true;
-        const done = move(Claw.CARRY);
-        if (this.slipping) {
-          // The fingers loosen over the pit and the marble drops back in; they close again once it is clear, and the claw goes on.
-          const u = this.clock / Claw.CARRY, k = (u - 0.1) / 0.3;
-          this.open = k > 0 && k < 1 ? Math.sin(Math.PI * k) : 0;
-          if (k > 0 && this.carrying) { this.carrying = false; this.slips++; sim.emit({ type: 'slip', piece: this.piece }); }
-          if (k >= 1) { this.slipping = false; this.open = 0; }
+        const done = legs();
+        // A slip: a little way along, still over the pit, the fingers loosen and the marble drops back in.
+        if (this.carrying && this.fate === 'slip' && this.slipAt < 0 && this.local(this.head).a > this.slipFrom) {
+          this.slipAt = this.clock; this.fail(sim);
         }
-        if (done) { this.go('open'); sim.emit({ type: 'whirr', piece: this.piece }); }
+        if (this.slipAt >= 0) {
+          const k = (this.clock - this.slipAt) / 0.45;
+          this.open = k < 1 ? Math.sin(Math.PI * k) : 0;
+          if (k >= 1) this.slipAt = -2;
+        }
+        if (done) { this.slipAt = -1; this.go('open'); }
         break;
       }
       case 'open':
         this.open = ease(this.clock / Claw.CLOSE);
-        if (this.carrying && !holding.length) { this.carrying = false; this.won++; sim.emit({ type: 'prize', piece: this.piece }); }
-        if (this.clock >= Claw.CLOSE + 0.15 && !holding.length) this.go('back', { ...s.hole, y: s.top });
-        break;
-      case 'back':
-        if (move(Claw.BACK)) this.go('home');
+        if (this.carrying && !holding.length) { this.carrying = false; this.fails = 0; this.won++; sim.emit({ type: 'prize', piece: this.piece }); }
+        if (this.clock >= Claw.CLOSE && !holding.length) this.go('home');
         break;
     }
     this.place(false);
+  }
+
+  private downTo: Vec = { x: 0, y: 0, z: 0 };
+  private aims = 0;
+  private slipFrom = 0;
+  private fail(sim: Sim) { this.carrying = false; this.fails++; this.slips++; sim.emit({ type: 'slip', piece: this.piece }); }
+  /** Back to the funnel at the top: across to the middle rail, then along. */
+  private goHome(sim: Sim) {
+    const { a } = this.local(this.head), home = this.local(this.parked());
+    this.slipFrom = Math.min(a + 0.1, 0.2);
+    this.slipAt = -1;
+    this.travel(sim, 'carry', [this.spot(a, home.side), this.spot(home.a, home.side)]);
   }
 }
 
@@ -2941,6 +3169,7 @@ export function buildMachine(spec: PlacedMachine, sim: Sim): Machine {
   switch (spec.kind) {
     case 'toilet': return new Toilet(spec, sim);
     case 'drums': return new Drums(spec, sim);
+    case 'trampoline': return new Trampoline(spec, sim);
     case 'gumball': return new Gumball(spec, sim);
     case 'tornado': return new Tornado(spec, sim);
     case 'frog': return new Frog(spec, sim);
@@ -2949,6 +3178,7 @@ export function buildMachine(spec: PlacedMachine, sim: Sim): Machine {
     case 'dominoes': return new Dominoes(spec, sim);
     case 'pinball': return new Pinball(spec, sim);
     case 'volcano': return new Volcano(spec, sim);
+    case 'well': return new Well(spec, sim);
     case 'hole': return new Hole(spec, sim);
     case 'trebuchet': return new Trebuchet(spec, sim);
     case 'jack': return new Jack(spec, sim);

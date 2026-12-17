@@ -11,7 +11,7 @@ export interface Placement { geom: PieceGeom; at: Pose; from: number; to: number
 export type Verdict = { ok: true } | { ok: false; why: 'ended' | 'low' | 'high' | 'blocked' | 'slow' | 'rails' | 'coaster' | 'short' | 'unknown' | 'hill' | 'wet' };
 
 export const WHY: Record<string, string> = {
-  ended: 'The run is finished.',
+  ended: 'The finish piece is already placed, so the run is finished. Tap Delete to take it off and keep building.',
   low: 'Too low. Add a lift.',
   high: 'Too high.',
   blocked: 'No room. Try a turn.',
@@ -366,6 +366,7 @@ export class Run {
       const w = (v: Vec) => place(v, p.at), ix = p.from + m.out - (piece > 0 ? 1 : 0), base = { piece, yaw: p.at.yaw, out: ix };
       if (m.kind === 'toilet') out.push({ ...m, ...base, c: w(m.c), plugY: p.at.y + m.plugY });
       else if (m.kind === 'drums') out.push({ ...m, ...base, wait: w(m.wait), wall: w(m.wall), floorY: p.at.y + m.floorY, pads: m.pads.map(q => ({ ...q, ...w(q) })) });
+      else if (m.kind === 'trampoline') out.push({ ...m, ...base, mat: w(m.mat), wait: w(m.wait), wall: w(m.wall), floorY: p.at.y + m.floorY });
       else if (m.kind === 'wheel') out.push({ ...m, ...base, c: w(m.c), wait: w(m.wait), wall: w(m.wall), floorY: p.at.y + m.floorY });
       else if (m.kind === 'gondola') out.push({ ...m, ...base, o: w(m.o), wait: w(m.wait), wall: w(m.wall), floorY: p.at.y + m.floorY });
       else if (m.kind === 'duck') out.push({ ...m, ...base, dock: w(m.dock), wait: w(m.wait), wall: w(m.wall), floorY: p.at.y + m.floorY });
@@ -380,6 +381,7 @@ export class Run {
       else if (m.kind === 'pegs') out.push({ ...m, ...base, top: w(m.top), pegs: m.pegs.map(w) });
       else if (m.kind === 'pinball') out.push({ ...m, ...base, o: w(m.o) });
       else if (m.kind === 'volcano') out.push({ ...m, ...base, c: w(m.c) });
+      else if (m.kind === 'well') out.push({ ...m, ...base, c: w(m.c), hole: w(m.hole) });
       else if (m.kind === 'hole') out.push({ ...m, ...base, c: w(m.c), exit: w(m.exit), ahead: w(m.ahead) });
       else if (m.kind === 'trebuchet') out.push({ ...m, ...base, pivot: w(m.pivot), funnel: w(m.funnel), gate: w(m.gate), wait: w(m.wait), wall: w(m.wall), floorY: p.at.y + m.floorY });
       else if (m.kind === 'jack') out.push({ ...m, ...base, hat: w(m.hat), gate: w(m.gate), tray: [w(m.tray[0]), w(m.tray[1])] });

@@ -1,31 +1,35 @@
 import * as THREE from 'three';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { Machine, Feeder } from './core/machines';
-import { Toilet, Drums, Wheel, Trains, Gumball, Tornado, Susan, Gate, Frog, Volcano, Pileup, Dominoes, Pegs, Coaster, Trebuchet, Gondola, Duck, Jack } from './core/machines';
+import { Well, Toilet, Drums, Wheel, Trains, Gumball, Tornado, Susan, Gate, Frog, Volcano, Pileup, Dominoes, Pegs, Coaster, Trebuchet, Gondola, Duck, Jack } from './core/machines';
 import { Rocket, Claw } from './core/machines';
 import { ROCKET, CLAW } from './core/pieces';
 import { trainsView } from './rails3d';
 import { coasterView } from './coaster3d';
 import { holeView } from './hole3d';
+import { trampolineView } from './trampoline3d';
+import { Trampoline } from './core/trampoline';
 import { Hole } from './core/hole';
 import { Pinball } from './core/pinball';
 import { pinballView } from './pinball3d';
 import { BUCKET, FEED, TANK, GUMBALL, SUSAN, FROG, VOLCANO, DOMINO, HOLD, TREB, Hold, GONDOLA, DUCK, gondolaPath, JACK, jackHat } from './core/pieces';
 import { PAINTS, MR } from './core/constants';
+import { chrome, paint, plastic, rubber, steel, clear, lathe, roundedBox, dome, ball, post, part } from './looks';
 
 /** The moving and decorative parts of a mechanism. The fixed solid parts marbles touch are drawn with the track. */
 export interface MachineView { group: THREE.Group; update(clock: number): void }
 
 const INK = 0x1b2238;
 const UP = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
-const mat = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.5, ...extra });
+export const mat = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.5, ...extra });
 const glass = () => mat(0xdff3ff, { transparent: true, opacity: 0.22, roughness: 0.1, side: THREE.DoubleSide, depthWrite: false });
 
 /** A rod from a to b. */
 /** The ground's height at a spot (see terrain.ts): legs and stands reach down to it. */
 type Ground = (x: number, z: number) => number;
 
-function strut(a: THREE.Vector3, b: THREE.Vector3, radius: number, material: THREE.Material): THREE.Mesh {
+export function strut(a: THREE.Vector3, b: THREE.Vector3, radius: number, material: THREE.Material): THREE.Mesh {
   const len = a.distanceTo(b), m = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, len, 10), material);
   m.position.copy(a).add(b).multiplyScalar(0.5);
   m.quaternion.setFromUnitVectors(UP, b.clone().sub(a).normalize());
@@ -34,7 +38,7 @@ function strut(a: THREE.Vector3, b: THREE.Vector3, radius: number, material: THR
 }
 
 /** The feeder at the end of a queue: a slotted drum in a glass case, and the trapdoor on its far side. */
-function feederView(f: Feeder, floorY: number, color: number): MachineView {
+export function feederView(f: Feeder, floorY: number, color: number): MachineView {
   const F = FEED, group = new THREE.Group();
   group.position.set(f.cx, floorY, f.cz); group.rotation.y = -Math.atan2(f.uz, f.ux);   // local +X is the way the track runs
   const drum = new THREE.Group(), paint = mat(color), y0 = 0.08, low = F.slotHigh - y0;
@@ -161,74 +165,55 @@ function toiletView(t: Toilet, color: number): MachineView {
  * shell: how deep the drum is; wrap: its finish ('paint' takes the piece's color).
  */
 const KIT: ({ kind: 'drum'; shell: number; wrap: 'wood' | 'chrome' | 'paint' | 'pearl' } | { kind: 'hihat' | 'crash' })[] = [
-  { kind: 'drum', shell: 0.75, wrap: 'wood' },      // floor tom
-  { kind: 'drum', shell: 0.3, wrap: 'chrome' },     // snare
-  { kind: 'drum', shell: 0.5, wrap: 'paint' },      // high tom
-  { kind: 'drum', shell: 0.45, wrap: 'pearl' },     // mid tom
   { kind: 'hihat' },
+  { kind: 'drum', shell: 0.3, wrap: 'chrome' },     // snare
+  { kind: 'drum', shell: 0.45, wrap: 'paint' },     // high tom
+  { kind: 'drum', shell: 0.5, wrap: 'paint' },      // mid tom
+  { kind: 'drum', shell: 0.8, wrap: 'paint' },      // floor tom
   { kind: 'crash' },
 ];
 
-/** Trampolines: black mats on round frames with a padded rim in the piece's color, springs all round, and a stand. The mat dips when a marble lands. */
-function trampolineView(d: Drums, color: number, ground: Ground): MachineView {
-  const s = d.spec, group = new THREE.Group(), mats: THREE.Mesh[] = [];
-  const steel = mat(0xdfe3ea, { metalness: 0.3, roughness: 0.3 }), pad = mat(color, { roughness: 0.5 }), black = mat(0x1d1f26, { roughness: 0.8 });
-  s.pads.forEach(p => {
-    const stand = new THREE.Group(); stand.position.set(p.x, p.y, p.z); stand.rotation.y = -s.yaw;
-    const part = new THREE.Group(); part.rotation.z = -p.tilt;
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(p.r * 0.86, p.r * 0.86, 0.03, 36), black); m.position.y = -0.02; m.receiveShadow = true;
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(p.r, 0.09, 10, 40), pad); rim.rotation.x = Math.PI / 2; rim.position.y = -0.03; rim.castShadow = true;
-    part.add(m, rim);
-    for (let k = 0; k < 16; k++) {
-      const a = (k / 16) * Math.PI * 2, spring = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, p.r * 0.14, 6), steel);
-      spring.rotation.z = Math.PI / 2; spring.rotation.y = -a; spring.position.set(Math.cos(a) * p.r * 0.93, -0.03, Math.sin(a) * p.r * 0.93); part.add(spring);
-    }
-    stand.add(part); group.add(stand); mats.push(m);
-    // Legs: four splayed ones down to the ground.
-    for (let k = 0; k < 4; k++) {
-      const a = (k / 4) * Math.PI * 2 + Math.PI / 4, top = new THREE.Vector3(p.x + Math.cos(a) * p.r * 0.8, p.y - 0.06, p.z + Math.sin(a) * p.r * 0.8);
-      const fx = p.x + Math.cos(a) * (p.r + 0.3), fz = p.z + Math.sin(a) * (p.r + 0.3);
-      group.add(strut(new THREE.Vector3(fx, ground(fx, fz), fz), top, 0.04, steel));
-    }
-  });
-  const feed = feederView(d.feed, s.floorY, color);
-  group.add(feed.group);
-  return {
-    group,
-    update(clock) {
-      feed.update(clock);
-      mats.forEach((m, i) => { const since = clock - d.hitAt[i], k = Math.exp(-since * 6); m.position.y = -0.02 - 0.18 * k * Math.max(0, Math.cos(since * 14)); });
-    },
-  };
-}
-
 /**
- * A gumball machine: a glass globe on a pedestal in the piece's color, with a coin slot and a chrome
- * dial on its front, and a chute. A hand brings a quarter, puts it in, and turns the dial a full turn.
- * Built in the feeder's frame: +X along the track, +Z the front, Y=0 at the feeder's floor.
+ * A gumball machine, drawn as a polished toy (looks.ts): a glass globe under a domed lid with a chrome finial, a chrome
+ * collar, a rounded body in glossy paint on a plinth with rubber feet, and on its front a chrome plate held by four
+ * screws, with the coin slot and a chrome dial. A hand brings a quarter, puts it in, and turns the dial a full turn.
+ * The body keeps the old box's size exactly: it hides the feeder and the top of the chute. Built in the feeder's
+ * frame: +X along the track, +Z the front, Y=0 at the feeder's floor.
  */
 function gumballView(g: Gumball, color: number): MachineView {
-  const s = g.spec, group = new THREE.Group(), chrome = mat(0xe3e7ee, { metalness: 0.3, roughness: 0.2 }), body = mat(color, { roughness: 0.35 });
+  const s = g.spec, group = new THREE.Group(), shine = chrome(), body = paint(color);
   group.position.set(s.wait.x, s.floorY, s.wait.z); group.rotation.y = -s.yaw;
   const c = Math.cos(s.yaw), sn = Math.sin(s.yaw), dx = s.globe.x - s.wait.x, dz = s.globe.z - s.wait.z;
   const gx = dx * c + dz * sn, gz = -dx * sn + dz * c, gy = s.globe.y - s.floorY, R = s.globe.r;
-  // The globe, with a cap and a collar.
-  const glass = new THREE.Mesh(new THREE.SphereGeometry(R, 40, 28), mat(0xdff3ff, { transparent: true, opacity: 0.22, roughness: 0.05, depthWrite: false }));
+  // The globe, under a domed lid with a finial, on a chrome collar.
+  const glass = new THREE.Mesh(new THREE.SphereGeometry(R, 40, 28), clear(0xdff3ff, 0.22));
   glass.position.set(gx, gy, gz); glass.renderOrder = 3; group.add(glass);
-  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 0.3, 24), body); cap.position.set(gx, gy + R - 0.05, gz); cap.castShadow = true; group.add(cap);
-  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 10), chrome); knob.position.set(gx, gy + R + 0.16, gz); group.add(knob);
-  const collar = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.62, R * 0.7, 0.22, 32), chrome); collar.position.set(gx, gy - R * 0.8, gz); group.add(collar);
-  // The pedestal: from under the globe down past the feeder and the top of the chute, wide enough to hide the feeder.
+  // The lid sits where the old cap did (0.5 wide at its foot, from just inside the glass) and rounds over to the finial.
+  const lidAt = gy + R - 0.2;
+  group.add(part(lathe([[0, 0], [0.5, 0], [0.52, 0.05], [0.5, 0.12], [0.44, 0.24], [0.32, 0.33], [0.16, 0.38], [0, 0.4]]), body, gx, lidAt, gz));
+  group.add(part(post(0.06, 0.14, 16), shine, gx, lidAt + 0.44, gz), part(ball(0.14), shine, gx, lidAt + 0.6, gz));
+  group.add(part(lathe([[R * 0.7, -0.11], [R * 0.72, -0.07], [R * 0.7, 0.0], [R * 0.64, 0.07], [R * 0.62, 0.11]], 40), shine, gx, gy - R * 0.8, gz));
+  // The body: from under the globe down past the feeder and the top of the chute, wide enough to hide the feeder.
   const top = gy - R * 0.8 - 0.1, bottom = -GUMBALL.drop - 0.25, x0 = Math.min(gx - R * 0.75, -1.2), x1 = 0.75, z0 = gz - R * 0.75, z1 = 0.75;
-  const base = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, top - bottom, z1 - z0), body); base.position.set((x0 + x1) / 2, (top + bottom) / 2, (z0 + z1) / 2); base.castShadow = true; group.add(base);
-  const foot = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0 + 0.3, 0.14, z1 - z0 + 0.3), body); foot.position.set((x0 + x1) / 2, bottom + 0.07, (z0 + z1) / 2); group.add(foot);
-  // On the front: the coin slot, and the dial below it.
-  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.0, 0.05), chrome); plate.position.set(-0.3, (top + bottom) / 2 + 0.1, z1 + 0.03); group.add(plate);
-  const slot = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.24, 0.02), mat(INK)); slot.position.set(-0.3, (top + bottom) / 2 + 0.4, z1 + 0.06); group.add(slot);
-  const dialAt = new THREE.Vector3(-0.3, (top + bottom) / 2 - 0.1, z1 + 0.1);
+  const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, my = (top + bottom) / 2;
+  group.add(part(roundedBox(x1 - x0, top - bottom, z1 - z0, 0.12), body, mx, my, mz));
+  // The plinth, in the same paint, on four rubber feet that tuck under its corners.
+  group.add(part(roundedBox(x1 - x0 + 0.3, 0.14, z1 - z0 + 0.3, 0.05), body, mx, bottom + 0.07, mz));
+  for (const fx of [x0 - 0.02, x1 + 0.02]) for (const fz of [z0 - 0.02, z1 + 0.02]) {
+    const foot = part(dome(0.1, 16), rubber(), fx, bottom, fz); foot.scale.y = -0.6; group.add(foot);
+  }
+  // On the front: a chrome plate with a screw in each corner, the coin slot, and the dial below it.
+  group.add(part(roundedBox(0.7, 1.0, 0.06, 0.025), shine, -0.3, my + 0.1, z1 + 0.03));
+  for (const sx of [-0.27, 0.27]) for (const sy of [-0.42, 0.42]) {
+    const screw = part(dome(0.035, 12), steel(), -0.3 + sx, my + 0.1 + sy, z1 + 0.06); screw.rotation.x = Math.PI / 2; group.add(screw);
+  }
+  group.add(part(roundedBox(0.06, 0.26, 0.03, 0.012), plastic(INK), -0.3, my + 0.4, z1 + 0.065));
+  const dialAt = new THREE.Vector3(-0.3, my - 0.1, z1 + 0.1);
   const dial = new THREE.Group(); dial.position.copy(dialAt); group.add(dial);
-  const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.08, 28), chrome); disc.rotation.x = Math.PI / 2; dial.add(disc);
-  const handle = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.1, 0.1), chrome); handle.position.z = 0.08; dial.add(handle);
+  // The disc: 0.26 round and 0.08 thick as before, its face bevelled; the handle across it with a round boss in the middle.
+  const disc = part(lathe([[0, -0.04], [0.26, -0.04], [0.26, 0.02], [0.23, 0.04], [0, 0.04]], 32), shine); disc.rotation.x = Math.PI / 2; dial.add(disc);
+  const handle = part(roundedBox(0.46, 0.1, 0.1, 0.045), shine, 0, 0, 0.08); dial.add(handle);
+  const boss = part(dome(0.07, 16), shine, 0, 0, 0.13); boss.rotation.x = Math.PI / 2; dial.add(boss);
   // The hand, holding a quarter.
   const hand = glove(); hand.group.scale.setScalar(1.1); hand.group.visible = false; group.add(hand.group);
   const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.02, 20), mat(0xc9ccd2, { metalness: 0.6, roughness: 0.3 })); coin.rotation.z = Math.PI / 2; group.add(coin);
@@ -327,13 +312,111 @@ function tornadoView(t: Tornado): MachineView {
   };
 }
 
+/**
+ * The volcano's mountain, drawn over the plain cone marbles roll on (which is felt but not drawn): low-poly rock in facets,
+ * charcoal at the top, brown and gray lower down, mossy at the foot. Its crater rim is broken and craggy, standing tall on
+ * the far side round the crater's dead lip and low where the track comes in, and three streams of lava run down its sides.
+ * Away from the rim the rock stays within a few hundredths of the real cone, so a rolling marble never sinks into it.
+ */
+function volcanoMountain(v: Volcano): { mesh: THREE.Group; glow: THREE.MeshStandardMaterial } {
+  const c = v.spec.c, V = VOLCANO, yaw = v.spec.yaw, rim = c.y + V.deep, mesh = new THREE.Group();
+  const hash = (i: number, j: number) => { const x = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return x - Math.floor(x); };
+  const N = 40, RINGS = 8, rs = Array.from({ length: RINGS + 1 }, (_, i) => V.crater + 0.03 + ((V.foot + 0.04 - V.crater - 0.03) * i) / RINGS);
+  const cone = (r: number) => rim - (V.high * (r - V.crater)) / (V.foot - V.crater);
+  // How tall the broken rim stands, by angle in the piece's own frame (0 toward the exit): up to the lip on the far side.
+  const lipAt = (local: number) => { const k = Math.min(1, Math.max(0, (Math.cos(local) - Math.cos(1.4)) / (Math.cos(0.9) - Math.cos(1.4)))); return k * k * (3 - 2 * k) * (V.lip + 0.05); };
+  const height = (i: number, j: number) => {
+    const r = rs[i], local = (j / N) * Math.PI * 2 - Math.PI, near = Math.max(0, 1 - (r - V.crater) / 0.5);
+    const crag = i === 0 ? 0.06 + 0.12 * hash(j, 7) : 0;                    // the rim's teeth
+    const bump = (hash(i, j) - 0.5) * (i === RINGS ? 0 : 0.05);            // facets, kept close to the cone
+    return cone(r) + lipAt(local) * near * near + crag * (Math.abs(local) > 2.4 ? 0.3 : 1) + bump + 0.015;
+  };
+  const top = new THREE.Color(0x3a302c), mid = new THREE.Color(0x6e5646), low = new THREE.Color(0x7a7066), moss = new THREE.Color(0x5f7a3c);
+  const pos: number[] = [], col: number[] = [], P = (i: number, j: number) => {
+    const local = (j / N) * Math.PI * 2 - Math.PI, a = local + yaw, r = rs[i] + (i > 0 && i < RINGS ? (hash(j, i + 3) - 0.5) * 0.06 : 0);
+    return [c.x + Math.cos(a) * r, height(i, j), c.z + Math.sin(a) * r];
+  };
+  const shade = (i: number, j: number) => {
+    const u = i / RINGS, k = hash(i + 11, j) * 0.12, cl = u < 0.35 ? top.clone().lerp(mid, u / 0.35) : u < 0.8 ? mid.clone().lerp(low, (u - 0.35) / 0.45) : low.clone().lerp(moss, (u - 0.8) / 0.2);
+    return cl.multiplyScalar(0.94 + k);
+  };
+  for (let i = 0; i < RINGS; i++) for (let j = 0; j < N; j++) {
+    const a = P(i, j), b = P(i, j + 1), d = P(i + 1, j), e = P(i + 1, j + 1), s1 = shade(i, j), s2 = shade(i, j + 0.5);
+    pos.push(...a, ...d, ...b, ...b, ...d, ...e);
+    for (let k = 0; k < 3; k++) col.push(s1.r, s1.g, s1.b);
+    for (let k = 0; k < 3; k++) col.push(s2.r, s2.g, s2.b);
+  }
+  // The inside of the broken rim, down to the crater's own rim, dark.
+  const inner = new THREE.Color(0x2a211e);
+  for (let j = 0; j < N; j++) {
+    const a0 = (j / N) * Math.PI * 2 - Math.PI + yaw, a1 = ((j + 1) / N) * Math.PI * 2 - Math.PI + yaw, r = V.crater - 0.04, t0 = P(0, j), t1 = P(0, j + 1);
+    const q0 = [c.x + Math.cos(a0) * r, Math.min(t0[1], rim), c.z + Math.sin(a0) * r], q1 = [c.x + Math.cos(a1) * r, Math.min(t1[1], rim), c.z + Math.sin(a1) * r];
+    pos.push(...q0, ...t0, ...q1, ...q1, ...t0, ...t1);
+    for (let k = 0; k < 6; k++) col.push(inner.r, inner.g, inner.b);
+  }
+  // A craggy ring of rocks round the moat, over its plain outer wall (open where the track leaves).
+  const foot = rim - V.high, far = foot - V.below, gate = Math.asin((0.5 + 0.05) / V.out) + 0.03, M = 72;
+  const moat = (local: number) => far - V.drop * (1 - Math.abs(local) / Math.PI) - V.tilt * (V.out - V.foot);
+  const stone = new THREE.Color(0x6a5f58), mossy = new THREE.Color(0x667a45);
+  for (let j = 0; j < M; j++) {
+    const l0 = (j / M) * Math.PI * 2 - Math.PI, l1 = ((j + 1) / M) * Math.PI * 2 - Math.PI;
+    if (Math.abs((l0 + l1) / 2) < gate) continue;
+    const prof = (local: number, k: number) => {
+      const yb = moat(local) - 0.06, yt = yb + V.wall + 0.04 + 0.14 * hash(k, 91), a = local + yaw, jag = (q: number) => 0.12 * (hash(k, q) - 0.5);
+      return [[V.out - 0.01, yb], [V.out - 0.01, yt], [V.out + 0.3 + jag(1), yt - 0.14], [V.out + 0.7 + jag(2), yb - 0.3 + jag(3)], [V.out + 1.1 + jag(4), yb - 0.95]]
+        .map(([r, y]) => [c.x + Math.cos(a) * r, y, c.z + Math.sin(a) * r]);
+    };
+    const A = prof(l0, j), B = prof(l1, (j + 1) % M);
+    for (let q = 0; q < 4; q++) {
+      pos.push(...A[q], ...B[q], ...A[q + 1], ...A[q + 1], ...B[q], ...B[q + 1]);
+      const cl = (q < 2 ? top.clone().lerp(mid, 0.5) : q === 2 ? mid.clone().lerp(stone, 0.5) : stone.clone().lerp(mossy, 0.25)).multiplyScalar(0.85 + 0.25 * hash(j, q + 20));
+      for (let k = 0; k < 6; k++) col.push(cl.r, cl.g, cl.b);
+    }
+  }
+  // The mountain's foot, down the step to the moat's floor.
+  for (let j = 0; j < N; j++) {
+    const t0 = P(RINGS, j), t1 = P(RINGS, j + 1), l0 = (j / N) * Math.PI * 2 - Math.PI, l1 = ((j + 1) / N) * Math.PI * 2 - Math.PI, r = V.foot + 0.05;
+    const q0 = [c.x + Math.cos(l0 + yaw) * r, moat(l0) + V.tilt * (V.out - V.foot) + 0.01, c.z + Math.sin(l0 + yaw) * r], q1 = [c.x + Math.cos(l1 + yaw) * r, moat(l1) + V.tilt * (V.out - V.foot) + 0.01, c.z + Math.sin(l1 + yaw) * r];
+    pos.push(...t0, ...q0, ...t1, ...t1, ...q0, ...q1);
+    const cl = moss.clone().lerp(low, 0.5).multiplyScalar(0.9 + 0.15 * hash(j, 55));
+    for (let k = 0; k < 6; k++) col.push(cl.r, cl.g, cl.b);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
+  const rock = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95, side: THREE.DoubleSide }));
+  rock.castShadow = true; rock.receiveShadow = true; mesh.add(rock);
+  // Lava streams: ribbons from the rim, winding a little on the way down, narrowing and fading to a dull red.
+  const glow = new THREE.MeshStandardMaterial({ color: 0xff6a1a, emissive: 0xff3a00, emissiveIntensity: 0.9, roughness: 0.5, vertexColors: true });
+  const lp: number[] = [], lc: number[] = [], hot = new THREE.Color(0xffd040), cool = new THREE.Color(0x8a1a08);
+  for (const [start, len] of [[0.45, 1], [-1.0, 0.8], [2.0, 0.65]] as [number, number][]) {
+    const STEPS = 14;
+    for (let s = 0; s < STEPS; s++) {
+      const row = (k: number) => {
+        const u = (k / STEPS) * len, r = V.crater + 0.04 + (V.foot - V.crater - 0.1) * u, local = start + 0.18 * Math.sin(u * 7 + start * 3), a = local + yaw;
+        const w = 0.09 * (1 - 0.6 * u), ux = Math.cos(a), uz = Math.sin(a), y = cone(r) + lipAt(local) * Math.max(0, 1 - (r - V.crater) / 0.5) ** 2 + 0.05;
+        return { L: [c.x + ux * r - uz * w, y, c.z + uz * r + ux * w], R: [c.x + ux * r + uz * w, y, c.z + uz * r - ux * w], col: hot.clone().lerp(cool, u / len) };
+      };
+      const p0 = row(s), p1 = row(s + 1);
+      lp.push(...p0.L, ...p1.L, ...p0.R, ...p0.R, ...p1.L, ...p1.R);
+      for (const q of [p0, p1, p0, p0, p1, p1]) lc.push(q.col.r, q.col.g, q.col.b);
+    }
+  }
+  const lg = new THREE.BufferGeometry();
+  lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3)); lg.setAttribute('color', new THREE.Float32BufferAttribute(lc, 3)); lg.computeVertexNormals();
+  mesh.add(new THREE.Mesh(lg, Object.assign(glow, { side: THREE.DoubleSide })));
+  return { mesh, glow };
+}
+
 /** The volcano's fire: lava glowing in the crater, smoke while it rumbles, and a fountain of sparks when it blows. */
 function volcanoView(v: Volcano): MachineView {
   const c = v.spec.c, V = VOLCANO, group = new THREE.Group();
+  const mountain = volcanoMountain(v);
+  group.add(mountain.mesh);
   const lavaMat = mat(0xff5a1f, { emissive: 0xff3300, emissiveIntensity: 0.6, roughness: 0.4 });
   const lava = new THREE.Mesh(new THREE.CircleGeometry(V.crater - 0.02, 28), lavaMat);
   lava.rotation.x = -Math.PI / 2; lava.position.set(c.x, c.y + 0.015, c.z); group.add(lava);
-  const light = new THREE.PointLight(0xff5a1f, 0, 6); light.position.set(c.x, c.y + 0.8, c.z); group.add(light);
+  // The crater's glow: an additive halo, not a light (adding a light makes every material recompile its shaders, a freeze).
+  const lightMat = new THREE.MeshBasicMaterial({ color: 0xff5a1f, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }), light = new THREE.Mesh(new THREE.SphereGeometry(1.1, 16, 12), lightMat); light.scale.y = 0.6; light.position.set(c.x, c.y + 0.5, c.z); group.add(light);
   const smokeMat = new THREE.MeshStandardMaterial({ color: 0x8a8a8a, transparent: true, opacity: 0.5, depthWrite: false, roughness: 1 });
   const sparkMat = mat(0xffb020, { emissive: 0xff6a00, emissiveIntensity: 1.5 });
   const puffs = Array.from({ length: 14 }, () => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), smokeMat.clone()); m.visible = false; group.add(m); return { m, t: 99, x: 0, z: 0 }; });
@@ -345,7 +428,9 @@ function volcanoView(v: Volcano): MachineView {
       const dt = Math.min(0.1, Math.max(0, clock - last)); last = clock;
       const heat = Math.max(v.shake, 0.15);
       lavaMat.emissiveIntensity = 0.5 + 1.8 * heat + 0.2 * Math.sin(clock * 9);
-      light.intensity = 3 * heat;
+      lightMat.opacity = 0.3 * heat;
+      mountain.glow.emissiveIntensity = 0.7 + 1.3 * heat + 0.15 * Math.sin(clock * 3);
+      mountain.mesh.position.y = v.shake > 0.4 ? 0.012 * Math.sin(clock * 47) : 0;
       lava.position.y = c.y + 0.015 + (v.shake > 0 ? 0.02 * Math.sin(clock * 40) : 0);
       // Smoke: a slow trickle always, thick while it rumbles and blows.
       next -= dt * (v.shake > 0 ? 9 : 0.8);
@@ -517,11 +602,13 @@ function jackView(j: Jack, color: number, ground: Ground): MachineView {
   return {
     group,
     update(clock) {
-      const bob = j.phase === 'bob' ? 0.14 * Math.sin(j.clock * 13) * Math.exp(-j.clock * 2.2) : 0;
-      const up = j.rise + bob;
+      // The clown bounces on its spring (drawn only), the head wobbles side to side and the lid shudders as it slams open.
+      const up = j.rise + (j.phase === 'bob' ? Jack.bounce(j.clock) : 0);
       clown.position.set(up * sn, up * cs, 0);
-      head.rotation.x = j.phase === 'bob' ? 0.12 * Math.sin(j.clock * 9) * Math.exp(-j.clock * 1.5) : 0;
-      lid.rotation.z = j.lid;
+      const boing = j.phase === 'bob' ? Math.exp(-j.clock * 2.4) : 0;
+      head.rotation.x = 0.28 * Math.sin(j.clock * 11) * boing;
+      head.scale.set(1, 1 + 0.12 * Math.sin(j.clock * 18) * boing, 1);
+      lid.rotation.z = j.lid + (j.phase === 'pop' || j.phase === 'bob' ? -0.18 * Math.sin((j.phase === 'pop' ? j.clock : j.clock + Jack.pop()) * 30) * Math.exp(-(j.phase === 'pop' ? j.clock : j.clock + Jack.pop()) * 7) : 0);
       crank.rotation.z = j.phase === 'tune' ? -j.clock * 5 : crank.rotation.z;
       // The coil runs from its base on the box's floor to under the ruff.
       neck.set(clown.position.x - 0.55 * sn - 0.6 * sn - J.floor * sn, clown.position.y - J.floor - 0.55 * cs - 0.6 * cs, 0);
@@ -626,30 +713,67 @@ function dominoesView(d: Dominoes): MachineView {
 }
 
 /** The bullfrog: a fat green body on a lily pad, bulging eyes on top, the jaw the marbles ride in, and legs that kick on each hop. */
+/** A smooth lumpy blob for living things: a unit sphere with a little noise pushed along its normals and vertex colors that fade from `top` to `under`, blotched with `spot`. Scale it to size. */
+function organic(top: number, under: number, spot: number, seed = 0, lump = 0.045): THREE.Mesh {
+  const g = new THREE.SphereGeometry(1, 40, 28), pos = g.attributes.position, colors: number[] = [], v = new THREE.Vector3(), c0 = new THREE.Color(top), c1 = new THREE.Color(under), c2 = new THREE.Color(spot), c = new THREE.Color();
+  const n = (x: number, y: number, z: number) => Math.sin(x * 7.1 + y * 3.3 + seed) * Math.cos(z * 6.3 - y * 2.1 + seed * 1.7) + 0.5 * Math.sin(x * 13 + z * 11 + seed) * Math.cos(y * 12 - seed);
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const bump = n(v.x, v.y, v.z) * lump; pos.setXYZ(i, v.x * (1 + bump), v.y * (1 + bump), v.z * (1 + bump));
+    const blotch = Math.max(0, Math.sin(v.x * 5.3 + seed) * Math.sin(v.z * 6.1 - seed) * Math.cos(v.y * 4.2) - 0.1) * 3, side = THREE.MathUtils.smoothstep(v.y, -0.55, 0.0);
+    c.copy(c1).lerp(c0, side).lerp(c2, Math.min(1, blotch) * side * 0.85); colors.push(c.r, c.g, c.b);
+  }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3)); g.computeVertexNormals();
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38 })); m.castShadow = true; return m;
+}
+
+/** The bullfrog: a glossy mottled green body, a wide flat head with golden bulging eyes, a pale throat that pulses, folded hind legs with webbed feet, the jaw the marbles ride in, and legs that kick on each hop. */
 function frogView(f: Frog): MachineView {
   const s = f.spec, F = FROG, group = new THREE.Group(), frog = new THREE.Group();
-  const skin = mat(0x4f9d2d, { roughness: 0.6 }), belly = mat(0xd9e58a, { roughness: 0.7 }), mouth = mat(0xd9576b, { roughness: 0.6 }), dark = mat(0x2f6b1b, { roughness: 0.6 });
-  const ball = (r: number, m: THREE.Material, sx: number, sy: number, sz: number, x: number, y: number, z: number, parent: THREE.Object3D = frog) => {
-    const b = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), m); b.scale.set(sx, sy, sz); b.position.set(x, y, z); b.castShadow = true; parent.add(b); return b;
-  };
+  const skin = mat(0x4f9d2d, { roughness: 0.4 }), mouth = mat(0xd9576b, { roughness: 0.6 });
+  const gold = mat(0xe8b923, { roughness: 0.2 }), black = mat(0x0b0b0b, { roughness: 0.2 }), tan = mat(0xa9a35a, { roughness: 0.5 }), web = new THREE.MeshStandardMaterial({ color: 0x6fae45, roughness: 0.5, side: THREE.DoubleSide });
+  const TOP = 0x5f9a2b, UNDER = 0xe3e9a8, SPOT = 0x41762a;
   group.add(frog);
   // The lily pad it sits on, which stays put.
   const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.05, 28, 1, false, 0.4, Math.PI * 2 - 0.8), mat(0x3e8e3e, { roughness: 0.8 }));
   pad.position.set(s.c.x, s.c.y - 0.12, s.c.z); group.add(pad);
-  // Body and head (the mouth faces -x in the frog's own frame, its hinge F.behind toward -x).
-  ball(0.75, skin, 1.0, 0.7, 0.9, 0.35, 0.55, 0);
-  ball(0.72, belly, 0.85, 0.55, 0.8, 0.25, 0.38, 0);
-  ball(0.7, skin, 1.05, 0.38, 0.9, -0.85, 1.12, 0);                   // the head, high over the mouth
+  const place = (o: THREE.Object3D, sx: number, sy: number, sz: number, x: number, y: number, z: number, parent: THREE.Object3D = frog) => { o.scale.set(sx, sy, sz); o.position.set(x, y, z); parent.add(o); return o; };
+  // A limb part between two points.
+  const seg = (a: THREE.Vector3, b: THREE.Vector3, r: number, m: THREE.Material, parent: THREE.Object3D) => {
+    const len = a.distanceTo(b), o = new THREE.Mesh(new THREE.CapsuleGeometry(r, Math.max(0.001, len - 2 * r), 6, 12), m);
+    o.position.copy(a).add(b).multiplyScalar(0.5); o.quaternion.setFromUnitVectors(UP, b.clone().sub(a).normalize()); o.castShadow = true; parent.add(o); return o;
+  };
+  const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  // Body and head (the mouth faces -x in the frog's own frame, its hinge F.behind toward -x). Body plump, head wide and flat.
+  place(organic(TOP, UNDER, SPOT, 1), 0.85, 0.62, 0.8, 0.4, 0.62, 0);
+  place(organic(TOP, UNDER, SPOT, 2, 0.03), 0.88, 0.3, 0.78, -0.88, 1.1, 0);
+  const sac = place(organic(0xc9d484, 0xe9eeb0, 0xc9d484, 3, 0.02), 0.6, 0.3, 0.55, -0.78, 0.9, 0);               // the throat, which pulses
+  // Eyes: a bulging socket, a golden eye with a black bar of a pupil, and a lid over the top; the eardrum behind.
   for (const side of [-1, 1]) {
-    ball(0.22, mat(0xffffff, { roughness: 0.3 }), 1, 1, 1, -0.5, 1.45, side * 0.4);
-    ball(0.11, mat(0x111111, { roughness: 0.2 }), 0.6, 1, 1, -0.68, 1.47, side * 0.4);
-    ball(0.1, dark, 2.2, 0.6, 0.9, -1.1, 1.0, side * 0.62);             // the upper lip's corners
+    place(new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), skin), 0.22, 0.16, 0.22, -0.55, 1.3, side * 0.5);          // the socket
+    place(new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), gold), 0.2, 0.19, 0.2, -0.62, 1.48, side * 0.55);           // the eye, bulging out of it
+    const pupil = place(new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), black), 0.12, 0.035, 0.04, -0.62, 1.66, side * 0.59); pupil.rotation.y = side * 0.5;   // a horizontal bar, on the eye's top
+    const brow = new THREE.Mesh(new THREE.TorusGeometry(1, 0.12, 8, 24, Math.PI), skin); place(brow, 0.2, 0.2, 0.2, -0.62, 1.5, side * 0.55); brow.rotation.set(Math.PI / 2, 0, 0); brow.position.y = 1.5;   // a ridge behind the eye
+    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.03, 20), tan); place(drum, 1, 1, 1, -0.08, 1.05, side * 0.74); drum.rotation.x = Math.PI / 2 - side * 0.0;
+    place(new THREE.Mesh(new THREE.SphereGeometry(1, 8, 6), black), 0.025, 0.025, 0.025, -1.58, 1.2, side * 0.14);   // nostrils
   }
-  const legs: THREE.Mesh[] = [];
+  // Hind legs: a thigh up and out, a shin folded back along the body, and a long webbed foot with four toes. A pivot at the hip, so a kick stretches them.
+  const legs: THREE.Group[] = [];
   for (const side of [-1, 1]) {
-    legs.push(ball(0.3, skin, 1.5, 0.75, 0.7, 0.75, 0.22, side * 0.75));          // back legs, folded
-    ball(0.15, skin, 2.0, 0.5, 0.9, 1.05, 0.02, side * 0.85);                       // big back feet
-    ball(0.12, skin, 0.7, 1.9, 0.7, -0.25, 0.12, side * 0.6);                       // front legs
+    const leg = new THREE.Group(); leg.position.set(0.8, 0.65, side * 0.62); frog.add(leg);
+    const hip = V(0, 0, 0), knee = V(-0.55, -0.1, side * 0.4), ankle = V(0.25, -0.5, side * 0.3), toe = V(-0.25, -0.55, side * 0.5);
+    seg(hip, knee, 0.22, skin, leg); seg(knee, ankle, 0.14, skin, leg); seg(ankle, toe, 0.1, skin, leg);
+    place(new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), skin), 0.26, 0.2, 0.2, -0.25, -0.05, side * 0.2, leg);       // the muscle of the thigh
+    for (let k = 0; k < 4; k++) { const tip = V(-0.62, -0.58, side * (0.28 + k * 0.18)); seg(toe, tip, 0.04, skin, leg); }
+    const webM = new THREE.Mesh(new THREE.CircleGeometry(0.4, 8, 0, Math.PI), web); webM.position.copy(toe).add(V(-0.12, 0.0, side * 0.12)); webM.rotation.x = -Math.PI / 2; webM.scale.set(0.75, 1, 1); leg.add(webM);
+    legs.push(leg);
+  }
+  // Front legs, planted, with a hand of four fingers.
+  for (const side of [-1, 1]) {
+    const arm = new THREE.Group(); arm.position.set(-0.05, 0.7, side * 0.55); frog.add(arm);
+    const elbow = V(0.35, -0.3, side * 0.25), wrist = V(-0.2, -0.55, side * 0.15);
+    seg(V(0, 0, 0), elbow, 0.12, skin, arm); seg(elbow, wrist, 0.09, skin, arm);
+    for (let k = 0; k < 4; k++) seg(wrist, V(-0.5, -0.6, side * (0.0 + (k - 1.5) * 0.12 + side * 0.1)), 0.035, skin, arm);
   }
   // The jaw, hinged at the throat; it is what the marbles sit in.
   const jaw = new THREE.Group(); jaw.position.set(-F.behind, 0, 0); frog.add(jaw);
@@ -671,11 +795,13 @@ function frogView(f: Frog): MachineView {
   rail(2 * F.wide + 0.1, -F.long - 0.04, F.lip - 0.04, 0, false);
   return {
     group,
-    update() {
+    update(clock) {
       frog.position.set(s.c.x, s.c.y + f.lift, s.c.z); frog.rotation.y = -s.yaw + f.turn;
       jaw.rotation.z = f.jaw;
       const kick = f.hopping >= 0 ? Math.sin(Math.PI * Math.min(1, f.hopping * 1.6)) : 0;
-      for (const l of legs) { l.scale.set(1.5 + 0.9 * kick, 0.75 - 0.25 * kick, 0.7); l.position.y = 0.22 - 0.25 * kick; }
+      for (const l of legs) { l.scale.set(1 + 0.35 * kick, 1 + 0.2 * kick, 1); l.rotation.z = -0.35 * kick; }
+      const breath = 1 + 0.12 * Math.sin(clock * 3.2) + 0.25 * kick;                    // the throat pulses, harder when it hops
+      sac.scale.set(0.6 * breath, 0.3 * breath, 0.55 * breath);
     },
   };
 }
@@ -722,8 +848,28 @@ function susanView(su: Susan, color: number, ground: Ground): MachineView {
   }
   const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.72, 0.5, 32), wood); hub.position.y = 0.06; hub.castShadow = true; table.add(hub);
   const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.5, 24, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), mat(0xf4f1e8)); bowl.position.y = 0.72; table.add(bowl);
-  const fruit = [0xff9f1c, 0xe63946, 0xffd23f, 0x7bc043];
-  for (let k = 0; k < 6; k++) { const a = k * 1.1, f = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 10), mat(fruit[k % 4])); f.position.set(Math.cos(a) * 0.22, 0.62 + (k % 2) * 0.12, Math.sin(a) * 0.22); table.add(f); }
+  // The bowl of fruit (looks only): an apple, an orange, a pear, a lemon, a bunch of grapes and bananas, each lumpy and glossy like the real thing.
+  const stem = mat(0x6b4a2b, { roughness: 0.8 }), leafM = new THREE.MeshStandardMaterial({ color: 0x4f9d2d, roughness: 0.5, side: THREE.DoubleSide });
+  const fruitAt = (o: THREE.Object3D, sx: number, sy: number, sz: number, x: number, y: number, z: number, ry = 0, rz = 0) => { o.scale.set(sx, sy, sz); o.position.set(x, y, z); o.rotation.set(0, ry, rz); table.add(o); return o; };
+  const bit = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, rx = 0, rz = 0, parent: THREE.Object3D = table) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, 0, rz); o.castShadow = true; parent.add(o); return o; };
+  fruitAt(organic(0xd22b2f, 0xe9c34a, 0x8f1519, 11, 0.02), 0.19, 0.17, 0.19, -0.14, 0.86, 0.1);                       // apple, with a stem and a leaf
+  bit(new THREE.CylinderGeometry(0.01, 0.012, 0.09, 6), stem, -0.14, 1.04, 0.1, 0.1, 0); bit(new THREE.SphereGeometry(0.06, 10, 6), leafM, -0.09, 1.04, 0.13, 0, -0.4).scale.set(1, 0.12, 0.5);
+  fruitAt(organic(0xf28a1a, 0xf6ab45, 0xd9700f, 12, 0.035), 0.18, 0.17, 0.18, 0.2, 0.82, -0.12);                      // orange, with a navel
+  bit(new THREE.SphereGeometry(0.02, 8, 6), mat(0xb35a0e), 0.2, 0.98, -0.12);
+  const pear = organic(0xb7c93a, 0xe4e08a, 0x8a9a2a, 13, 0.025); fruitAt(pear, 0.17, 0.15, 0.17, 0.0, 0.82, -0.28);   // pear: a fat bottom and a narrower top
+  fruitAt(organic(0xb7c93a, 0xe4e08a, 0x8a9a2a, 14, 0.02), 0.11, 0.13, 0.11, 0.0, 0.97, -0.28); bit(new THREE.CylinderGeometry(0.008, 0.01, 0.08, 6), stem, 0.0, 1.1, -0.28);
+  const lemon = organic(0xf4d52b, 0xf8e46a, 0xd8b81a, 15, 0.02); fruitAt(lemon, 0.2, 0.14, 0.14, -0.28, 0.8, -0.1, 0.5);      // lemon: pointed ends
+  bit(new THREE.SphereGeometry(0.03, 8, 6), mat(0xe0c020), -0.44, 0.82, -0.18); bit(new THREE.SphereGeometry(0.03, 8, 6), mat(0xe0c020), -0.13, 0.78, -0.03);
+  // Bananas: three curved yellow tubes, brown at the ends, joined at a stalk.
+  for (let k = 0; k < 3; k++) {
+    const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(0.0, 0, 0), new THREE.Vector3(0.18, 0.07, 0.02), new THREE.Vector3(0.36, 0.05, 0.0), new THREE.Vector3(0.5, -0.02, -0.04)]);
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.05, 8), mat(0xf6d02f, { roughness: 0.4 })); tube.castShadow = true;
+    const holder = new THREE.Group(); holder.position.set(-0.05, 0.92 + k * 0.05, 0.2 - k * 0.04); holder.rotation.set(0.2 * k, 0.9 + 0.12 * k, 0); holder.add(tube); table.add(holder);
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), stem); tip.position.set(0.5, -0.02, -0.04); holder.add(tip);
+  }
+  // Grapes: a cluster of small purple balls hanging over the bowl's rim.
+  const grape = mat(0x5a2a82, { roughness: 0.25 });
+  [[0.38, 0.62, 0.22], [0.44, 0.56, 0.3], [0.34, 0.54, 0.3], [0.4, 0.46, 0.26], [0.46, 0.64, 0.14], [0.34, 0.66, 0.1], [0.4, 0.5, 0.36], [0.3, 0.46, 0.2]].forEach(([x, y, z]) => bit(new THREE.SphereGeometry(0.07, 12, 10), grape, x, y + 0.12, z));
   // A pedestal down to the ground, which does not turn.
   const h = s.c.y - 0.25 - ground(s.c.x, s.c.z);
   if (h > 0.2) { const post = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.5, h, 20), dark); post.position.y = -0.25 - h / 2; post.castShadow = true; group.add(post); }
@@ -733,14 +879,13 @@ function susanView(su: Susan, color: number, ground: Ground): MachineView {
 }
 
 function drumsView(d: Drums, color: number, ground: Ground): MachineView {
-  if (d.spec.look === 'trampoline') return trampolineView(d, color, ground);
   const s = d.spec, group = new THREE.Group(), heads: THREE.Object3D[] = [];
   const steel = mat(0xdfe3ea, { metalness: 0.3, roughness: 0.3 }), brass = mat(0xe8c14a, { metalness: 0.45, roughness: 0.3 });
   const finish = { wood: mat(0xa0582c, { roughness: 0.45 }), chrome: mat(0xe9edf3, { metalness: 0.35, roughness: 0.15 }), paint: mat(color, { roughness: 0.25 }), pearl: mat(0xf7f2e6, { roughness: 0.2 }) };
   s.pads.forEach((p, i) => {
     const kit = KIT[i] ?? { kind: 'drum', shell: 0.5, wrap: 'paint' };
     const stand = new THREE.Group(); stand.position.set(p.x, p.y, p.z); stand.rotation.y = -s.yaw;
-    const part = new THREE.Group(); part.rotation.z = -p.tilt;                 // the first drum leans forward
+    const part = new THREE.Group(); part.rotation.set(p.side, 0, -p.tilt);     // leaning forward (the hi-hat) and to the side (to curve the marble's path)
     let bottom = 0.5;
     if (kit.kind === 'drum') {
       const shell = new THREE.Mesh(new THREE.CylinderGeometry(p.r, p.r, kit.shell, 32), finish[kit.wrap]);
@@ -779,6 +924,39 @@ function drumsView(d: Drums, color: number, ground: Ground): MachineView {
       group.add(strut(out, new THREE.Vector3(p.x, g0 + Math.min(0.9, (p.y - g0) * 0.3), p.z), 0.03, steel));
     }
   });
+  // The rest of the kit, for looks: a kick drum under the two toms, its front head facing out with a big dot in the piece's
+  // color, a pedal behind it, and the drummer's stool in the middle of the curve. Built in the kit's own frame: from the
+  // feeder's waiting spot, +X along the track, +Z the front (the side the curve bulges toward).
+  const kit = new THREE.Group(); kit.position.set(s.wait.x, 0, s.wait.z); kit.rotation.y = -s.yaw; group.add(kit);
+  const cy = Math.cos(s.yaw), sy = Math.sin(s.yaw), groundAt = (x: number, z: number) => ground(s.wait.x + x * cy - z * sy, s.wait.z + x * sy + z * cy);
+  const local = (p: { x: number; z: number }) => ({ x: (p.x - s.wait.x) * cy + (p.z - s.wait.z) * sy, z: -(p.x - s.wait.x) * sy + (p.z - s.wait.z) * cy });
+  if (s.pads.length >= 4) {
+    const a = local(s.pads[2]), b = local(s.pads[3]), KR = 0.62, KD = 0.75;
+    const kx = (a.x + b.x) / 2, kz = (a.z + b.z) / 2 - 0.15, ky = Math.min(s.pads[2].y - 0.45, s.pads[3].y - 0.5) - 0.15 - KR;
+    const kick = new THREE.Group(); kick.position.set(kx, ky, kz); kit.add(kick);
+    const shell = new THREE.Mesh(new THREE.CylinderGeometry(KR, KR, KD, 40), finish.paint); shell.rotation.x = Math.PI / 2; shell.castShadow = true; kick.add(shell);
+    const face = new THREE.Mesh(new THREE.CircleGeometry(KR * 0.97, 40), mat(0xfff6e0, { roughness: 0.8 })); face.position.z = KD / 2 + 0.005; kick.add(face);
+    const dot = new THREE.Mesh(new THREE.CircleGeometry(KR * 0.45, 32), finish.paint); dot.position.z = KD / 2 + 0.01; kick.add(dot);
+    const port = new THREE.Mesh(new THREE.CircleGeometry(KR * 0.15, 20), mat(INK)); port.position.set(KR * 0.55, -KR * 0.4, KD / 2 + 0.012); kick.add(port);
+    for (const z of [-KD / 2, KD / 2]) { const hoop = new THREE.Mesh(new THREE.TorusGeometry(KR + 0.01, 0.045, 8, 40), finish.wood); hoop.position.z = z; kick.add(hoop); }
+    // Spurs down to the ground at the front, and the pedal at the back.
+    for (const side of [-1, 1]) {
+      const top = new THREE.Vector3(kx + side * KR * 0.8, ky - KR * 0.4, kz + KD * 0.3), fx = kx + side * (KR + 0.25), fz = kz + KD * 0.5;
+      kit.add(strut(top, new THREE.Vector3(fx, groundAt(fx, fz), fz), 0.025, steel));
+    }
+    const bottom = ky - KR, gk = groundAt(kx, kz);
+    if (bottom - gk > 0.1) kit.add(strut(new THREE.Vector3(kx, bottom, kz), new THREE.Vector3(kx, gk, kz), 0.07, steel));
+    const pedal = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.04, 0.5), steel); pedal.position.set(kx, bottom + 0.02, kz - KD / 2 - 0.3); pedal.rotation.x = 0.25; kit.add(pedal);
+    const beater = strut(new THREE.Vector3(kx, bottom + 0.1, kz - KD / 2 - 0.12), new THREE.Vector3(kx, ky - 0.05, kz - KD / 2 - 0.08), 0.015, steel); kit.add(beater);
+    // Toms' arms from the kick up to the toms.
+    for (const t of [a, b]) kit.add(strut(new THREE.Vector3(kx + (t.x - kx) * 0.3, ky + KR * 0.9, kz), new THREE.Vector3(t.x, ky + KR + 0.35, t.z), 0.03, steel));
+    // The stool: a round padded seat on a post, in the middle of the curve.
+    const sx = kx, sz = Math.min(...s.pads.map(p => local(p).z)) - 0.75, seatY = ky + 0.1;
+    const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.3, 0.16, 28), mat(0x23252d, { roughness: 0.6 })); seat.position.set(sx, seatY, sz); seat.castShadow = true; kit.add(seat);
+    const gs = groundAt(sx, sz);
+    kit.add(strut(new THREE.Vector3(sx, seatY - 0.08, sz), new THREE.Vector3(sx, gs, sz), 0.05, steel));
+    for (let k = 0; k < 3; k++) { const ang = (k / 3) * Math.PI * 2, fx = sx + Math.cos(ang) * 0.4, fz = sz + Math.sin(ang) * 0.4; kit.add(strut(new THREE.Vector3(sx, gs + Math.min(0.5, (seatY - gs) * 0.25), sz), new THREE.Vector3(fx, groundAt(fx, fz), fz), 0.03, steel)); }
+  }
   const feed = feederView(d.feed, s.floorY, color);
   group.add(feed.group);
   return {
@@ -787,8 +965,8 @@ function drumsView(d: Drums, color: number, ground: Ground): MachineView {
       feed.update(clock);
       heads.forEach((part, i) => {
         const kind = (KIT[i] ?? { kind: 'drum' }).kind, since = clock - d.hitAt[i];
-        if (kind === 'crash') { const ring = Math.exp(-since * 3); part.rotation.z = -s.pads[i].tilt + 0.3 * ring * Math.sin(since * 26); part.rotation.x = 0.2 * ring * Math.cos(since * 21); }
-        else if (kind === 'hihat') { const ring = Math.exp(-since * 14); part.position.y = -0.06 * ring; part.rotation.x = 0.08 * ring * Math.sin(since * 40); }
+        if (kind === 'crash') { const ring = Math.exp(-since * 3); part.rotation.z = -s.pads[i].tilt + 0.3 * ring * Math.sin(since * 26); part.rotation.x = s.pads[i].side + 0.2 * ring * Math.cos(since * 21); }
+        else if (kind === 'hihat') { const ring = Math.exp(-since * 14); part.position.y = -0.06 * ring; part.rotation.x = s.pads[i].side + 0.08 * ring * Math.sin(since * 40); }
         else { const ring = Math.exp(-since * 10); part.scale.y = 1 - 0.22 * ring * Math.cos(since * 30); }
       });
     },
@@ -846,19 +1024,48 @@ function wheelView(w: Wheel, color: number, ground: Ground): MachineView {
     add(B.halfLen + 0.05, B.wall / 2, 0.03, 0, wy, -B.halfWide - 0.03);
     buckets.push(b); group.add(b);
   }
-  // The hamster, running at the bottom of the wheel (it is what turns it, of course).
-  const pet = new THREE.Group(), legs: THREE.Mesh[] = [];
+  // The hamster, running flat out at the bottom of the wheel (it is what turns it, of course). Looks only. It is big, leans
+  // into the run, pumps all four legs fast, bobs, flaps its ears and tongue, and kicks up dust, speed streaks and sweat, so
+  // it reads as frantic from a normal camera height and not only from a low one.
+  const pet = new THREE.Group(), torso = new THREE.Group(), legs: THREE.Object3D[] = [], arms: THREE.Object3D[] = [], ears: THREE.Object3D[] = [];
+  let tongue: THREE.Object3D | null = null, streaks: THREE.Mesh[] = [], puffs: THREE.Mesh[] = [], drops: THREE.Mesh[] = [];
   if (hamster) {
-    const fur = mat(0xd9923f, { roughness: 0.9 }), cream = mat(0xfff1dc, { roughness: 0.9 }), pinkM = mat(0xf2a0b0), dark = mat(INK);
-    const blob = (m: THREE.Material, r: number, sx: number, sy: number, sz: number, x: number, y: number, z: number) => { const o = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), m); o.scale.set(sx, sy, sz); o.position.set(x, y, z); o.castShadow = true; pet.add(o); return o; };
-    blob(fur, 0.3, 1.35, 1, 1, 0, 0.3, 0); blob(cream, 0.25, 1.2, 0.8, 0.9, 0.02, 0.22, 0);
-    blob(fur, 0.2, 1, 1, 1, 0.38, 0.42, 0); blob(cream, 0.1, 1, 0.8, 1, 0.53, 0.38, 0);
-    for (const z of [0.12, -0.12]) { blob(pinkM, 0.07, 0.6, 1, 1, 0.33, 0.62, z); blob(dark, 0.035, 1, 1, 1, 0.52, 0.47, z * 0.8); }
-    blob(pinkM, 0.03, 1, 1, 1, 0.58, 0.4, 0);
-    for (const [x, z] of [[0.2, 0.15], [0.2, -0.15], [-0.22, 0.15], [-0.22, -0.15]]) {
-      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.12, 4, 6), pinkM); leg.position.set(x, 0.08, z); pet.add(leg); legs.push(leg);
+    const fur = mat(0xd9923f, { roughness: 0.9 }), patch = mat(0xa8602a, { roughness: 0.9 }), cream = mat(0xfff1dc, { roughness: 0.9 }), pinkM = mat(0xf2a0b0), dark = mat(INK), white = mat(0xffffff, { roughness: 0.3 });
+    const blob = (parent: THREE.Object3D, m: THREE.Material, r: number, sx: number, sy: number, sz: number, x: number, y: number, z: number) => { const o = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 14), m); o.scale.set(sx, sy, sz); o.position.set(x, y, z); o.castShadow = true; parent.add(o); return o; };
+    // A limb that swings about its top: a pivot group with a capsule hanging from it and a paw or foot at the end.
+    const limb = (x: number, y: number, z: number, len: number, rad: number, paw: number) => {
+      const g = new THREE.Group(); g.position.set(x, y, z);
+      const bone = new THREE.Mesh(new THREE.CapsuleGeometry(rad, len, 4, 8), fur); bone.position.y = -len / 2; bone.castShadow = true; g.add(bone);
+      blob(g, pinkM, paw, 1.5, 0.7, 1, 0.05, -len - rad * 0.6, 0);
+      torso.add(g); return g;
+    };
+    // Body: plump, with a darker back and a cream belly, a stub of a tail.
+    blob(torso, fur, 0.3, 1.4, 1.05, 1.1, 0, 0.38, 0); blob(torso, patch, 0.24, 1.2, 0.5, 0.8, -0.05, 0.6, 0); blob(torso, cream, 0.26, 1.2, 0.8, 1, 0.04, 0.27, 0);
+    blob(torso, pinkM, 0.06, 1, 1, 1, -0.45, 0.4, 0);
+    // Head: round, with cream cheek pouches, big eyes with highlights, a pink nose, whiskers, ears and a panting mouth.
+    const head = new THREE.Group(); head.position.set(0.4, 0.5, 0); torso.add(head);
+    blob(head, fur, 0.23, 1.1, 1, 1.05, 0, 0, 0); blob(head, cream, 0.15, 1, 0.9, 0.9, 0.1, -0.06, 0.15); blob(head, cream, 0.15, 1, 0.9, 0.9, 0.1, -0.06, -0.15);
+    blob(head, cream, 0.11, 1.1, 0.8, 1, 0.22, -0.07, 0);
+    for (const z of [0.12, -0.12]) { blob(head, white, 0.07, 0.7, 1, 1, 0.19, 0.08, z); blob(head, dark, 0.045, 0.7, 1, 1, 0.23, 0.08, z); blob(head, white, 0.015, 1, 1, 1, 0.26, 0.1, z - 0.01 * Math.sign(z)); }
+    blob(head, pinkM, 0.04, 1, 0.8, 1, 0.34, 0.01, 0);
+    for (const z of [0.1, -0.1]) for (const dy of [0.02, -0.03]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.28, 4), dark); w.rotation.x = Math.PI / 2; w.rotation.z = dy * 6; w.position.set(0.28, -0.03 + dy, z * 1.9); head.add(w);
     }
-    pet.scale.setScalar(2.5); pet.position.set(0, -R + 0.05, 0);
+    for (const z of [0.15, -0.15]) { const ear = new THREE.Group(); ear.position.set(-0.04, 0.2, z); blob(ear, pinkM, 0.1, 0.55, 1, 1, 0, 0.05, 0); head.add(ear); ears.push(ear); }
+    const mouth = blob(head, dark, 0.06, 1, 0.55, 1, 0.3, -0.1, 0); mouth.scale.set(1.2, 0.5, 1);
+    tongue = blob(head, pinkM, 0.045, 1.3, 0.5, 0.9, 0.34, -0.14, 0);
+    // Legs and arms: all four pump, the front pair opposite the back pair.
+    legs.push(limb(-0.18, 0.2, 0.17, 0.16, 0.06, 0.1), limb(-0.18, 0.2, -0.17, 0.16, 0.06, 0.1));
+    arms.push(limb(0.22, 0.24, 0.16, 0.14, 0.045, 0.06), limb(0.22, 0.24, -0.16, 0.14, 0.045, 0.06));
+    pet.add(torso);
+    // Speed streaks behind, dust puffs off its feet and sweat flying off its head.
+    const streakM = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false });
+    for (let k = 0; k < 4; k++) { const st = new THREE.Mesh(new THREE.BoxGeometry(1, 0.025, 0.025), streakM.clone()); st.position.set(-0.8, 0.25 + k * 0.17, (k % 2 ? 1 : -1) * (0.15 + 0.04 * k)); pet.add(st); streaks.push(st); }
+    const dustM = new THREE.MeshBasicMaterial({ color: 0xf1e3c8, transparent: true, opacity: 0.6, depthWrite: false });
+    for (let k = 0; k < 5; k++) { const d = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), dustM.clone()); pet.add(d); puffs.push(d); }
+    const dropM = new THREE.MeshBasicMaterial({ color: 0x7fd1ff, transparent: true, opacity: 0.85, depthWrite: false });
+    for (let k = 0; k < 3; k++) { const d = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), dropM.clone()); d.scale.set(0.8, 1.3, 0.8); pet.add(d); drops.push(d); }
+    pet.scale.setScalar(3.1); pet.position.set(0, -R + 0.05, 0);
     pet.rotation.y = Math.PI;              // facing against the way the rungs pass underneath
     frame.add(pet);
   }
@@ -871,9 +1078,18 @@ function wheelView(w: Wheel, color: number, ground: Ground): MachineView {
       feed.update(clock);
       spinner.rotation.z = w.angle;
       if (hamster) {
-        stride += Math.abs(w.angle - lastAngle) * R * 9; lastAngle = w.angle;
-        legs.forEach((l, i) => { l.rotation.z = Math.sin(stride + (i % 2 ? Math.PI : 0) + (i > 1 ? 1 : 0)) * 0.9; });
-        pet.position.y = -R + 0.05 + Math.abs(Math.sin(stride)) * 0.04;
+        // The legs go at about five strides a second whenever the wheel turns, however slowly; paused, they stop with it.
+        const moving = Math.abs(w.angle - lastAngle) > 1e-6 || stride === 0; lastAngle = w.angle;
+        if (moving) stride = clock * 30;
+        legs.forEach((l, i) => { l.rotation.z = Math.sin(stride + (i % 2 ? Math.PI : 0)) * 1.0; });
+        arms.forEach((l, i) => { l.rotation.z = Math.sin(stride + Math.PI * 0.5 + (i % 2 ? Math.PI : 0)) * 1.1; });
+        const bob = Math.abs(Math.sin(stride * 0.5));
+        torso.position.y = bob * 0.07; torso.rotation.z = -0.2 + Math.sin(stride) * 0.04;       // leaning into the run, shaking
+        ears.forEach((e, i) => { e.rotation.z = -0.5 + Math.sin(stride * 0.5 + i) * 0.45; });
+        if (tongue) tongue.position.y = -0.14 + Math.sin(stride) * 0.025;
+        streaks.forEach((st, k) => { const u = ((clock * 3.2 + k * 0.37) % 1); st.scale.x = 0.5 + 0.9 * u; st.position.x = -0.7 - u * 0.5; (st.material as THREE.MeshBasicMaterial).opacity = 0.7 * (1 - u); });
+        puffs.forEach((d, k) => { const u = ((clock * 2.4 + k * 0.2) % 1); d.position.set(-0.1 - u * 0.7, 0.06 + u * 0.22, (k % 2 ? 1 : -1) * (0.15 + 0.05 * k)); d.scale.setScalar(0.6 + u * 1.4); (d.material as THREE.MeshBasicMaterial).opacity = 0.55 * (1 - u); });
+        drops.forEach((d, k) => { const u = ((clock * 1.8 + k * 0.34) % 1); d.position.set(0.3 - u * 0.5, 0.75 + Math.sin(u * Math.PI) * 0.45, (k - 1) * 0.2); (d.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - u * u); });
       }
       buckets.forEach((b, k) => {
         const at = w.seat(k);
@@ -945,7 +1161,10 @@ function rocketView(r: Rocket, color: number): MachineView {
   // Flame and smoke.
   const flameMat = new THREE.MeshStandardMaterial({ color: 0xffb020, emissive: 0xff6a00, emissiveIntensity: 1.6, transparent: true, opacity: 0.85, depthWrite: false });
   const flame = new THREE.Mesh(new THREE.ConeGeometry(0.36, 1.7, 16, 1, true), flameMat); flame.rotation.x = Math.PI; ship.add(flame);
-  const light = new THREE.PointLight(0xff8a1f, 0, 5); light.position.y = -1.6; ship.add(light);
+  // The flame's glow on the pad: a soft additive halo, not a light (a new light would make every material in the scene
+  // recompile its shaders, which froze the game for a moment when a rocket was added).
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0xff8a1f, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+  const glow = new THREE.Mesh(new THREE.SphereGeometry(0.9, 16, 12), glowMat); glow.position.y = -1.6; glow.scale.set(1, 0.6, 1); ship.add(glow);
   const smokeMat = new THREE.MeshStandardMaterial({ color: 0xdedede, transparent: true, opacity: 0.6, depthWrite: false, roughness: 1 });
   const puffs = Array.from({ length: 16 }, (_, k) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), smokeMat.clone()); m.visible = false; base.add(m); const a = (k / 16) * Math.PI * 2; return { m, t: 99, vx: Math.cos(a), vz: Math.sin(a) }; });
   let last = 0, wasPhase = r.phase;
@@ -965,7 +1184,7 @@ function rocketView(r: Rocket, color: number): MachineView {
       const burn = r.phase === 'rise' ? Math.max(0.3, 1 - r.clock / (Rocket.flight().t1 + Rocket.flight().t2) * 0.7) : r.phase === 'fall' && r.clock > Rocket.FALL * 0.55 ? 0.45 : 0;
       flame.visible = burn > 0;
       if (burn > 0) { const f = burn * (0.85 + 0.15 * Math.sin(clock * 47)); flame.scale.set(f, f * (1 + 0.2 * Math.sin(clock * 31)), f); flame.position.y = -1.45 - 0.85 * f; }
-      light.intensity = 4 * burn;
+      glowMat.opacity = 0.35 * burn; glow.visible = burn > 0;
       // A cloud of smoke rolls out over the pad at lift-off and touchdown.
       if (r.phase !== wasPhase && (r.phase === 'rise' || r.phase === 'open')) for (const p of puffs) p.t = 0;
       wasPhase = r.phase;
@@ -981,22 +1200,78 @@ function rocketView(r: Rocket, color: number): MachineView {
   };
 }
 
-/** A stuffed toy for the claw crane's pit, sitting at (x, y, z): a bear, a bunny, a duck or a pig, made of soft round shapes. */
-function plush(kind: number, x: number, y: number, z: number, turn: number): THREE.Group {
-  const g = new THREE.Group(), colors = [0xb07a4f, 0xf4f1ea, 0xffd23f, 0xff9fb8], fur = mat(colors[kind % 4], { roughness: 0.95 }), eye = mat(0x1b1b1b, { roughness: 0.3 });
-  const ball = (r: number, m: THREE.Material, sx: number, sy: number, sz: number, px: number, py: number, pz: number) => { const b = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), m); b.scale.set(sx, sy, sz); b.position.set(px, py, pz); b.castShadow = true; g.add(b); };
-  ball(0.2, fur, 1, 1.05, 0.9, 0, 0.19, 0);                       // body
-  ball(0.15, fur, 1, 1, 1, 0, 0.47, 0);                           // head
+/** A small seeded random number source, so a cabinet's pile of prizes is the same every time it is drawn. */
+function seeded(seed: number) { let x = (seed * 2654435761) >>> 0 || 1; return () => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x / 4294967296; }; }
+
+const PLUSH_FUR = [0xb07a4f, 0xf4f1ea, 0xffd23f, 0xff9fb8, 0x8fd16a, 0x7cc6ff, 0xc39bff, 0xff8f5a, 0x9a9a9a, 0x3a3a46];
+/**
+ * A stuffed toy for the claw crane's pit, sitting with its legs out in front (+x), its head big and low on its body as
+ * plush toys have, arms forward, a lighter muzzle and tummy. `kind`: 0 bear, 1 bunny, 2 duck, 3 pig, 4 cat, 5 frog,
+ * 6 penguin, 7 monkey. About 0.75 tall at size 1; its bottom is at y = 0.
+ */
+function plush(kind: number, fur: number, size: number): THREE.Group {
+  const g = new THREE.Group(), body = mat(fur, { roughness: 0.95 }), light = mat(new THREE.Color(fur).lerp(new THREE.Color(0xffffff), 0.55).getHex(), { roughness: 0.95 });
+  const eye = mat(0x111111, { roughness: 0.2 }), shine = mat(0xffffff, { roughness: 0.2 });
+  const ball = (r: number, m: THREE.Material, sx: number, sy: number, sz: number, px: number, py: number, pz: number) => { const b = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), m); b.scale.set(sx, sy, sz); b.position.set(px, py, pz); b.castShadow = true; g.add(b); return b; };
+  const k = kind % 8;
+  const belly = k === 6 ? mat(0xffffff, { roughness: 0.9 }) : light;
+  ball(0.19, body, 1, 1.1, 1, 0, 0.2, 0);                                // body, a little pear-shaped
+  ball(0.13, belly, 0.5, 1.1, 1, 0.12, 0.2, 0);                          // tummy patch
+  const hy = 0.5, hr = k === 6 ? 0.17 : 0.2;
+  ball(hr, body, 1, k === 5 ? 0.8 : 0.95, 1.1, 0.02, hy, 0);            // head, big
   for (const side of [-1, 1]) {
-    ball(0.025, eye, 1, 1, 1, 0.13, 0.5, side * 0.055);
-    ball(0.07, fur, 1, 0.7, 1, 0.03, 0.06, side * 0.15);          // feet
-    if (kind % 4 === 0) ball(0.06, fur, 1, 1, 0.5, 0, 0.6, side * 0.1);                   // round ears
-    if (kind % 4 === 1) ball(0.045, fur, 0.8, 2.8, 0.6, 0, 0.7, side * 0.06);             // long ears
-    if (kind % 4 === 3) ball(0.04, fur, 0.6, 1, 1, 0.02, 0.6, side * 0.09);               // pointed ears
+    // Eyes: a frog's stand on top of its head.
+    if (k === 5) { ball(0.07, body, 1, 1, 1, 0.07, hy + 0.13, side * 0.1); ball(0.035, eye, 1, 1, 1, 0.12, hy + 0.15, side * 0.1); }
+    else { ball(0.032, eye, 1, 1.2, 1, 0.19, hy + 0.04, side * 0.08); ball(0.01, shine, 1, 1, 1, 0.215, hy + 0.06, side * 0.075); }
+    ball(0.07, body, 1.6, 0.8, 0.9, 0.13, 0.06, side * 0.12);            // legs out in front
+    ball(0.05, light, 0.4, 1, 1, 0.24, 0.06, side * 0.12);               // foot pads
+    ball(0.055, body, 1.5, 0.8, 0.8, 0.12, 0.28, side * 0.17).rotation.y = side * 0.5;   // arms forward
+    if (k === 0 || k === 7) { ball(0.065, body, 0.6, 1, 1, -0.02, hy + 0.17, side * 0.14); ball(0.04, light, 0.4, 1, 1, 0.01, hy + 0.17, side * 0.14); }   // round ears
+    if (k === 7) ball(0.06, light, 0.5, 1, 1, 0, hy, side * 0.21);                                // a monkey's side ears
+    if (k === 1) ball(0.05, body, 0.6, 2.8, 0.8, -0.03, hy + 0.27, side * 0.08).rotation.x = side * 0.25;   // long ears
+    if (k === 3 || k === 4) { const e = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.12, 4), body); e.position.set(0, hy + 0.2, side * 0.1); e.rotation.x = side * 0.3; g.add(e); }   // pointed ears
+    if (k === 6) ball(0.06, body, 0.4, 1.6, 1, 0, 0.25, side * 0.19);                            // flippers
   }
-  if (kind % 4 === 2) ball(0.07, mat(0xff8a1f, { roughness: 0.6 }), 1.4, 0.5, 1, 0.16, 0.45, 0);   // a duck's bill
-  else ball(0.05, mat(kind % 4 === 3 ? 0xff7a9a : 0x5a3a22, { roughness: 0.8 }), 1, 0.8, 1.2, 0.15, 0.45, 0);   // nose or snout
-  g.position.set(x, y, z); g.rotation.y = turn;
+  if (k === 2) ball(0.075, mat(0xff8a1f, { roughness: 0.6 }), 1.4, 0.45, 1.1, 0.2, hy - 0.04, 0);       // a duck's bill
+  else if (k === 6) ball(0.04, mat(0xff9a1f, { roughness: 0.6 }), 1.6, 0.6, 1, 0.18, hy - 0.03, 0);     // a penguin's beak
+  else if (k === 5) { const smile = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.012, 6, 12, Math.PI), eye); smile.position.set(0.18, hy - 0.04, 0); smile.rotation.set(Math.PI, Math.PI / 2, 0); g.add(smile); }
+  else {
+    ball(0.08, light, 0.8, 0.7, 1.1, 0.15, hy - 0.06, 0);                       // muzzle
+    ball(0.028, k === 3 ? mat(0xff6f91) : eye, 1, 0.8, 1.2, 0.225, hy - 0.03, 0);                 // nose
+  }
+  if (k === 4 || k === 7) { const tail = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.025, 6, 12, Math.PI * 1.3), body); tail.position.set(-0.2, 0.15, 0); tail.rotation.y = Math.PI / 2; g.add(tail); }
+  g.scale.setScalar(size);
+  return g;
+}
+
+/** A plastic capsule egg, two halves of different colors, about 0.3 tall; its middle at y = 0. */
+function prizeEgg(top: number, bottom: number): THREE.Group {
+  const g = new THREE.Group();
+  for (const [c, up] of [[top, 1], [bottom, -1]] as const) {
+    const half = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 8, 0, Math.PI * 2, up > 0 ? 0 : Math.PI / 2, Math.PI / 2), mat(c, { roughness: 0.25, metalness: 0.05 }));
+    half.scale.y = 1.3; half.castShadow = true; g.add(half);
+  }
+  const band = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.008, 6, 20), mat(0xffffff, { roughness: 0.3 })); band.rotation.x = Math.PI / 2; g.add(band);
+  return g;
+}
+
+/** A small toy: 0 a striped ball, 1 a letter block, 2 a ring, 3 a little rocket. Its middle at y = 0. */
+function prizeToy(kind: number, color: number): THREE.Group {
+  const g = new THREE.Group(), m = mat(color, { roughness: 0.4 }), white = mat(0xffffff, { roughness: 0.4 });
+  if (kind === 0) {
+    g.add(new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 12), m));
+    const stripe = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.025, 6, 20), white); stripe.rotation.x = Math.PI / 2; g.add(stripe);
+  } else if (kind === 1) {
+    g.add(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), m));
+    for (const [x, y, z] of [[0.101, 0, 0], [0, 0.101, 0], [0, 0, 0.101]]) { const dot = new THREE.Mesh(new THREE.BoxGeometry(x ? 0.01 : 0.1, y ? 0.01 : 0.1, z ? 0.01 : 0.1), white); dot.position.set(x, y, z); g.add(dot); }
+  } else if (kind === 2) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.045, 8, 20), m); ring.rotation.x = Math.PI / 2; g.add(ring);
+  } else {
+    const hull = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.22, 10), white); g.add(hull);
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.1, 10), m); nose.position.y = 0.16; g.add(nose);
+    for (let k = 0; k < 3; k++) { const fin = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.08, 0.06), m); const a = (k / 3) * Math.PI * 2; fin.position.set(Math.cos(a) * 0.06, -0.08, Math.sin(a) * 0.06); fin.rotation.y = -a; g.add(fin); }
+  }
+  g.traverse(o => { o.castShadow = true; });
   return g;
 }
 
@@ -1005,17 +1280,31 @@ function plush(kind: number, x: number, y: number, z: number, turn: number): THR
  * pile of stuffed toys in the corners of the pit. Rails under the roof carry a bridge and a trolley; a cable hangs from
  * the trolley to the claw. The claw's head and fingers are drawn where the machine has them.
  */
-function clawView(cl: Claw, color: number): MachineView {
+function clawView(cl: Claw, color: number, ground: Ground): MachineView {
   const s = cl.spec, C = CLAW, H = C.cab, group = new THREE.Group(), feed = feederView(cl.feed, s.floorY, color);
   group.add(feed.group);
   const cab = new THREE.Group(); cab.position.set(s.hole.x, s.hole.y, s.hole.z); cab.rotation.y = -s.yaw; group.add(cab);
   const paint = mat(color, { roughness: 0.4 }), white = mat(0xfdfdfd, { roughness: 0.5 }), gold = mat(0xffc94d, { metalness: 0.6, roughness: 0.3 }), chrome = mat(0xc9ced6, { metalness: 0.2, roughness: 0.3 }), dark = mat(0x30343f);
   const box = (parent: THREE.Object3D, w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.castShadow = true; parent.add(b); return b; };
   const x0 = -H.back, x1 = H.front, mid = (x0 + x1) / 2, len = x1 - x0, roof = H.glass;
-  // Corner posts, a skirt round the bottom, and the roof.
-  for (const x of [x0 - 0.06, x1 + 0.06]) for (const z of [-H.half - 0.06, H.half + 0.06]) box(cab, 0.12, roof + 1.0, 0.12, paint, x, roof / 2 - 0.5, z);
-  for (const z of [-H.half - 0.06, H.half + 0.06]) box(cab, len + 0.12, 0.8, 0.06, paint, mid, -0.6, z);
-  box(cab, 0.06, 0.8, 2 * H.half + 0.12, paint, x1 + 0.06, -0.6, 0);
+  // The ground under a spot in the cabinet's frame, measured from the hole.
+  const c = Math.cos(s.yaw), n = Math.sin(s.yaw), under = (x: number, z: number) => ground(s.hole.x + x * c - z * n, s.hole.z + x * n + z * c) - s.hole.y;
+  const lowest = (pts: [number, number][]) => Math.min(...pts.map(([x, z]) => under(x, z))) - 0.05;
+  // Corner posts from the ground up to the roof, and the cabinet's base: solid panels from under the pit down to the
+  // ground on the sides and back, and on the front either side of the track out (which leaves through the middle).
+  const xa = x0 - 0.06, xb = x1 + 0.06, za = H.half + 0.06, base = -0.2;
+  for (const x of [xa, xb]) for (const z of [-za, za]) { const g = under(x, z) - 0.05; box(cab, 0.12, roof - g, 0.12, paint, x, (roof + g) / 2, z); }
+  const panel = (w: number, d: number, x: number, z: number, pts: [number, number][]) => { const g = lowest(pts); return box(cab, w, base - g, d, paint, x, (base + g) / 2, z); };
+  for (const z of [-za, za]) panel(len + 0.12, 0.06, mid, z, [[xa, z], [mid, z], [xb, z]]);
+  panel(0.06, 2 * za, xa, 0, [[xa, -za], [xa, 0], [xa, za]]);
+  const gap = 0.45, wing = za - gap;
+  for (const side of [-1, 1]) panel(0.06, wing, xb, side * (gap + wing / 2), [[xb, side * gap], [xb, side * za]]);
+  box(cab, 0.06, 0.8, 2 * gap, paint, xb, -0.6, 0);
+  // On the front: a coin box with two glowing slots on one side, and the prize door on the other.
+  box(cab, 0.04, 0.42, 0.34, chrome, xb + 0.04, -0.7, -0.8);
+  for (const z of [-0.88, -0.72]) box(cab, 0.03, 0.1, 0.025, mat(0xff3b3b, { emissive: 0xff2020, emissiveIntensity: 0.8 }), xb + 0.07, -0.62, z);
+  box(cab, 0.04, 0.36, 0.42, dark, xb + 0.04, -0.75, 0.75);
+  box(cab, 0.05, 0.06, 0.46, chrome, xb + 0.05, -0.55, 0.75);
   // The roof: a frame round a glass top, so the claw can be watched from above.
   for (const z of [-H.half - 0.06, H.half + 0.06]) box(cab, len + 0.24, 0.18, 0.12, paint, mid, roof + 0.09, z);
   for (const x of [x0 - 0.06, x1 + 0.06]) box(cab, 0.12, 0.18, 2 * H.half + 0.24, paint, x, roof + 0.09, 0);
@@ -1036,13 +1325,53 @@ function clawView(cl: Claw, color: number): MachineView {
   starMesh.position.set(x1 + 0.15, roof + 0.45, 0); starMesh.rotation.y = Math.PI / 2; cab.add(starMesh);
   // Controls at the front: a joystick and a big button, on a ledge beside the prize chute.
   const ledge = box(cab, 0.35, 0.08, 0.7, paint, x1 + 0.2, -0.2, H.half - 0.45); void ledge;
-  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.22, 8), dark); stick.position.set(x1 + 0.2, -0.05, H.half - 0.6); cab.add(stick);
-  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 10), mat(0xe63946)); knob.position.set(x1 + 0.2, 0.07, H.half - 0.6); cab.add(knob);
+  // The joystick leans the way the claw is going.
+  const joystick = new THREE.Group(); joystick.position.set(x1 + 0.2, -0.16, H.half - 0.6); cab.add(joystick);
+  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.22, 8), dark); stick.position.y = 0.11; joystick.add(stick);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 10), mat(0xe63946)); knob.position.y = 0.23; joystick.add(knob);
   const button = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.05, 16), mat(0xe63946, { emissive: 0xff0000, emissiveIntensity: 0.3 })); button.position.set(x1 + 0.2, -0.14, H.half - 0.3); cab.add(button);
-  // Stuffed toys piled in the pit's corners, clear of where marbles roll.
+  // The prizes: a jumbled pile of big stuffed toys, plastic eggs and little toys, round the walls of the pit. Drawing
+  // only. They leave clear the bowl round the hole and the lane from the feeder, where marbles roll, and stay under the
+  // claw's shut fingers wherever it can go (it keeps to within 0.35 of the middle rail, and opens them only over the bowl).
   const floorAt = (x: number, z: number) => Math.max(0, Math.hypot(x, z) - C.pit.hole) * C.pit.slope;
-  const spots: [number, number][] = [[-0.75, -0.8], [-0.45, -0.88], [-0.78, 0.8], [-0.4, 0.9], [0.55, -0.85], [0.7, 0.82], [0.2, -0.95], [0.25, 0.95]];
-  spots.forEach(([x, z], k) => cab.add(plush(k, x, floorAt(x, z) - 0.03, z, Math.atan2(-z, -x) + (k % 3) * 0.3)));
+  const rnd = seeded(s.piece * 31 + 7), placed: { x: number; z: number; r: number; top: number }[] = [];
+  const reach = (x: number, z: number, r: number) => Math.abs(z) - r < 0.35 + 0.34 && x + r > -0.4 - 0.34;
+  const EGG = [0xff5fa2, 0x5fd3ff, 0xffe066, 0x8ee07a, 0xc08cff, 0xff9a4d];
+  const put = (item: THREE.Object3D, r: number, high: number, tries = 80) => {
+    for (let t = 0; t < tries; t++) {
+      const x = -H.back + r + 0.03 + rnd() * (H.back + H.part - 2 * r - 0.06), z = (rnd() * 2 - 1) * (H.half - r - 0.03);
+      if (Math.hypot(x, z) < 0.62 + r * 0.5 || (x < 0.1 && Math.abs(z) < 0.5 + r * 0.4)) continue;
+      // Rest on the floor, or partly on whatever it overlaps (a jumble, not a stack).
+      let y = floorAt(x, z) - 0.02;
+      for (const o of placed) { const d = Math.hypot(o.x - x, o.z - z); if (d < (o.r + r) * 0.85) y = Math.max(y, o.top - high * 0.6 - (d / (o.r + r)) * 0.2); }
+      if (y + high > (reach(x, z, r) ? 1.08 : 1.8)) continue;
+      item.position.set(x, y, z); cab.add(item); placed.push({ x, z, r, top: y + high });
+      return true;
+    }
+    return false;
+  };
+  for (let k = 0; k < 16; k++) {
+    // A stuffed toy, sitting, slumped back, or lying on its back, side or front.
+    const size = 1.0 + rnd() * 0.5, kind = (k * 5 + Math.floor(rnd() * 3)) % 8, fur = PLUSH_FUR[Math.floor(rnd() * PLUSH_FUR.length)];
+    const toy = plush(kind, kind === 6 ? 0x2b2f3a : kind === 5 ? 0x7ccf5a : kind === 2 ? 0xffd23f : fur, size), pose = rnd();
+    const holder = new THREE.Group(), tilt = new THREE.Group(); holder.add(tilt); tilt.add(toy);
+    let high = 0.75 * size;
+    if (pose > 0.45 && pose < 0.65) { tilt.rotation.z = 0.55; high = 0.68 * size; }
+    else if (pose >= 0.65 && pose < 0.8) { tilt.rotation.z = 1.35; tilt.position.y = 0.17 * size; high = 0.45 * size; }
+    else if (pose >= 0.8) { tilt.rotation.x = (rnd() < 0.5 ? -1 : 1) * 1.4; tilt.position.y = 0.2 * size; high = 0.48 * size; }
+    holder.rotation.y = rnd() * Math.PI * 2;
+    put(holder, 0.27 * size, high);
+  }
+  for (let k = 0; k < 14; k++) {
+    const egg = new THREE.Group(), e = prizeEgg(EGG[k % EGG.length], EGG[(k * 2 + 3) % EGG.length]);
+    e.position.y = 0.13; e.rotation.set(rnd() * 1.6 - 0.8, 0, rnd() * 1.6 - 0.8); egg.add(e);
+    put(egg, 0.14, 0.27);
+  }
+  for (let k = 0; k < 10; k++) {
+    const toy = new THREE.Group(), t = prizeToy(k % 4, EGG[(k * 3 + 1) % EGG.length]);
+    t.position.y = 0.13; t.rotation.set(rnd() * 3, rnd() * 3, rnd() * 3); toy.add(t);
+    put(toy, 0.15, 0.27);
+  }
   // Rails under the roof, the bridge across them, the trolley, and the cable down to the claw (all in world space below).
   for (const z of [-H.half + 0.1, H.half - 0.1]) box(cab, len, 0.05, 0.06, chrome, mid, roof - 0.05, z);
   const bridge = box(cab, 0.1, 0.06, 2 * H.half - 0.2, chrome, 0, roof - 0.1, 0);
@@ -1058,7 +1387,7 @@ function clawView(cl: Claw, color: number): MachineView {
     const knuckle = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 8), gold); f.add(knuckle);
     group.add(f); return f;
   });
-  const inv = new THREE.Vector3(), c = Math.cos(s.yaw), n = Math.sin(s.yaw);
+  const inv = new THREE.Vector3(), was = { a: 0, side: 0 };
   return {
     group,
     update(clock: number) {
@@ -1070,6 +1399,10 @@ function clawView(cl: Claw, color: number): MachineView {
       inv.set(h.x - s.hole.x, 0, h.z - s.hole.z);
       const a = inv.x * c + inv.z * n, side = -inv.x * n + inv.z * c;
       bridge.position.x = a; trolley.position.set(a, roof - 0.16, side);
+      // The joystick leans the way the claw is going along the rails (towards the cabinet's back is "up").
+      const va = a - was.a, vs = side - was.side; was.a = a; was.side = side;
+      const lean = (v: number) => Math.max(-0.4, Math.min(0.4, v * 40));
+      joystick.rotation.z += (-lean(va) - joystick.rotation.z) * 0.3; joystick.rotation.x += (lean(vs) - joystick.rotation.x) * 0.3;
       const topY = s.hole.y + roof - 0.22, bottom = h.y + 0.2;
       cable.position.set(h.x, (topY + bottom) / 2, h.z); cable.scale.y = Math.max(0.01, topY - bottom);
       // Chasing lamps, faster while the claw is working.
@@ -1103,46 +1436,121 @@ function rod(radius: number, material: THREE.Material): { mesh: THREE.Mesh; set(
 }
 
 /**
- * The gondola: a cable loop over two bullwheels, a pylon halfway up, roofs over both stations, and the cabins. The
- * cable runs inside the cabins' path, so the hangers (out sideways, then up) stay clear of the feeder at the bottom.
+ * One ski-resort gondola cabin, drawn round the bucket the marbles ride in (pivot at the origin, the inner side at -z):
+ * a rounded belly in its paint, tall windows with corner posts, a roof with a big hatch in it (marbles drop in through
+ * it at the bottom station and pour out past its rim at the top), a door on the outer side, and skis in racks on both
+ * ends. Returns the group and where the hanger meets the roof.
+ */
+function skiCabin(tint: number): THREE.Group {
+  const B = BUCKET, g = new THREE.Group(), paint = mat(tint, { roughness: 0.35 }), white = mat(0xfafafa, { roughness: 0.4 }), dark = mat(INK, { roughness: 0.5 });
+  const hx = B.halfLen + 0.04, hz = B.halfWide + 0.04, bot = -B.floor - 0.12, belt = -B.floor + 0.14, top = B.wall - B.floor;
+  const add = (o: THREE.Mesh) => { o.castShadow = true; g.add(o); return o; };
+  // The belly: a rounded box under the floor and up to the belt line.
+  const belly = add(new THREE.Mesh(new RoundedBoxGeometry(2 * hx + 0.04, belt - bot, 2 * hz + 0.04, 3, 0.07), paint));
+  belly.position.y = (bot + belt) / 2;
+  // Windows: tinted glass all round, from the belt line to the roof.
+  const glassMat = mat(0xbfe6ff, { transparent: true, opacity: 0.28, roughness: 0.05, depthWrite: false, side: THREE.DoubleSide });
+  const pane = (w: number, x: number, z: number, ry: number) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, top - belt), glassMat); m.position.set(x, (belt + top) / 2, z); m.rotation.y = ry; m.renderOrder = 2; g.add(m); };
+  pane(2 * hx, 0, hz, 0); pane(2 * hx, 0, -hz, 0); pane(2 * hz, hx, 0, Math.PI / 2); pane(2 * hz, -hx, 0, Math.PI / 2);
+  // Corner posts and a post in the middle of each long side (the outer one is the door's edge).
+  for (const [x, z] of [[hx, hz], [hx, -hz], [-hx, hz], [-hx, -hz], [0, hz], [0, -hz]]) {
+    const post = add(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, top - belt + 0.02, 8), x === 0 ? white : paint)); post.position.set(x, (belt + top) / 2, z);
+  }
+  // A white stripe along the belt line.
+  const stripe = add(new THREE.Mesh(new RoundedBoxGeometry(2 * hx + 0.06, 0.035, 2 * hz + 0.06, 2, 0.015), white)); stripe.position.y = belt - 0.02;
+  // The roof: a rounded frame round a hatch big enough for a marble, with a little dome over the hanger's mount.
+  const shape = new THREE.Shape(), hole = new THREE.Path(), rr = (path: THREE.Path | THREE.Shape, w: number, d: number, r: number) => {
+    path.moveTo(-w + r, -d); path.lineTo(w - r, -d); path.quadraticCurveTo(w, -d, w, -d + r); path.lineTo(w, d - r); path.quadraticCurveTo(w, d, w - r, d);
+    path.lineTo(-w + r, d); path.quadraticCurveTo(-w, d, -w, d - r); path.lineTo(-w, -d + r); path.quadraticCurveTo(-w, -d, -w + r, -d);
+  };
+  rr(shape, hx + 0.03, hz + 0.03, 0.12); rr(hole, 0.34, 0.27, 0.1); shape.holes.push(hole);
+  const roofGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.04, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.025, bevelSegments: 2, curveSegments: 6 });
+  const roof = add(new THREE.Mesh(roofGeo, paint)); roof.rotation.x = -Math.PI / 2; roof.position.y = top + 0.01;
+  const dome = add(new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), white)); dome.scale.set(1.4, 0.7, 0.7); dome.position.set(0, top + 0.07, -hz + 0.02);
+  // A dark door line on the outer side, and skis standing in racks on both ends.
+  const door = add(new THREE.Mesh(new THREE.BoxGeometry(0.02, top - bot - 0.1, 0.01), dark)); door.position.set(0.25, (bot + top) / 2, hz + 0.035);
+  const skis = [0xff4f9a, 0x2ec4ff, 0xffd23f, 0x3ddc84];
+  for (const side of [-1, 1]) {
+    const rack = add(new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.5), dark)); rack.position.set(side * (hx + 0.06), belt - 0.05, 0);
+    for (const [k, z] of [[0, -0.15], [1, -0.08], [2, 0.08], [3, 0.15]] as const) {
+      const ski = add(new THREE.Mesh(new RoundedBoxGeometry(0.025, 0.62, 0.05, 2, 0.012), mat(skis[(k + (side > 0 ? 1 : 0)) % 4], { roughness: 0.4 })));
+      ski.position.set(side * (hx + 0.09), belt + 0.13, z); ski.rotation.z = side * 0.06;
+    }
+  }
+  return g;
+}
+
+/**
+ * The gondola, drawn as a ski-resort gondola: a haul rope round two bullwheels, each under a terminal's roof, a steel
+ * tower with wheel trains halfway up, and enclosed cabins on curved hangers. The rope runs inside the cabins' path, so
+ * the hangers (up from the roof's inner edge, then curving in to the grip) stay clear of the feeder at the bottom.
  */
 function gondolaView(g: Gondola, color: number, ground: Ground): MachineView {
-  const s = g.spec, G = GONDOLA, group = new THREE.Group(), paint = mat(color), steel = mat(0xe4e7ec, { metalness: 0.4, roughness: 0.3 }), dark = mat(INK);
+  const s = g.spec, G = GONDOLA, group = new THREE.Group(), paint = mat(color, { roughness: 0.4 }), steel = mat(0x9aa4b1, { metalness: 0.5, roughness: 0.35 }), dark = mat(INK);
+  const white = mat(0xfafafa, { roughness: 0.45 }), snow = mat(0xffffff, { roughness: 0.9 });
   const IN = 0.95, c = Math.cos(s.yaw), sn = Math.sin(s.yaw);
   const world = (x: number, y: number, z: number) => new THREE.Vector3(s.o.x + x * c - z * sn, s.o.y + y, s.o.z + x * sn + z * c);
+  const local = (o: THREE.Object3D, x: number, y: number, z: number) => { o.position.copy(world(x, y, z)); o.rotation.y = -s.yaw; group.add(o); return o; };
   const cableAt = (u: number) => { const p = gondolaPath(u); return world(p.x + Math.sin(p.yaw) * IN, p.y + G.cable, p.z - Math.cos(p.yaw) * IN); };
   const pts: THREE.Vector3[] = [];
   for (let u = 0; u < g.length; u += 0.25) pts.push(cableAt(u));
-  const cable = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), pts.length * 2, 0.035, 6, true), dark);
-  group.add(cable);
-  // Bullwheels, each on a post down to the ground, under a roof in the piece's paint.
+  group.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), pts.length * 2, 0.035, 6, true), dark));
+  // Terminals: each bullwheel on a steel column, under a housing in the piece's paint with a snowy roof.
   const rc = G.r - IN, tx = G.foot + G.climb + G.top;
   for (const [x, y] of [[0, 0], [tx, G.rise]]) {
-    const hub = world(x, y + G.cable, 0), wheel = new THREE.Mesh(new THREE.CylinderGeometry(rc + 0.06, rc + 0.06, 0.1, 28), steel);
+    const hub = world(x, y + G.cable, 0), wheel = new THREE.Mesh(new THREE.CylinderGeometry(rc + 0.06, rc + 0.06, 0.12, 32), steel);
     wheel.position.copy(hub); wheel.castShadow = true; group.add(wheel);
-    group.add(strut(world(x, y + G.cable + (x ? 0.55 : 0.1), 0), new THREE.Vector3(hub.x, ground(hub.x, hub.z), hub.z), 0.09, paint));
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 8), dark); cap.position.set(hub.x, hub.y + 0.08, hub.z); group.add(cap);
+    for (let k = 0; k < 3; k++) { const spoke = local(new THREE.Mesh(new THREE.BoxGeometry(2 * rc, 0.05, 0.06), steel), x, y + G.cable + 0.07, 0); spoke.rotation.y = -s.yaw + (k * Math.PI) / 3; }
+    group.add(strut(world(x, y + G.cable + 0.2, 0), new THREE.Vector3(hub.x, ground(hub.x, hub.z), hub.z), 0.14, steel));
+    // The housing over the wheel, and its roof: a low gable with snow on it.
+    const w = 2 * rc + 0.5, hy = y + G.cable + 0.3;
+    local(new THREE.Mesh(new RoundedBoxGeometry(w, 0.34, w, 3, 0.06), paint), x, hy, 0).castShadow = true;
+    local(new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.05, w + 0.04), white), x, hy - 0.16, 0);
+    const cap = new THREE.Group();
+    for (const side of [-1, 1]) {
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(w + 0.3, 0.07, (w / 2 + 0.15) / Math.cos(0.5)), dark); slab.position.set(0, 0.13, side * (w / 4 + 0.07)); slab.rotation.x = side * 0.5; slab.castShadow = true; cap.add(slab);
+      const lay = new THREE.Mesh(new THREE.BoxGeometry(w + 0.24, 0.05, (w / 2 + 0.08) / Math.cos(0.5)), snow); lay.position.set(0, 0.18, side * (w / 4 + 0.05)); lay.rotation.x = side * 0.5; cap.add(lay);
+    }
+    local(cap, x, hy + 0.17, 0);
   }
-  // The top station's roof: a little gable in the piece's paint, over the bullwheel and where the cabins tip.
-  const roof = new THREE.Group(), long = G.top + G.r + 0.4, wide = G.r + 0.5;
+  // The top terminal's canopy: a wide snowy roof over where the cabins tip, on the column, so riders stay dry.
+  const long = G.top + 0.6, wide = 2 * G.r + 1.2, canopy = new THREE.Group();
   for (const side of [-1, 1]) {
-    const slope = new THREE.Mesh(new THREE.BoxGeometry(long, 0.08, wide / Math.cos(0.45)), paint);
-    slope.position.set(0, 0.5 * wide * Math.tan(0.45), side * wide / 2); slope.rotation.x = side * 0.45; slope.castShadow = true; roof.add(slope);
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(long, 0.08, wide / 2 / Math.cos(0.3)), paint); slab.position.set(0, 0.5 * (wide / 2) * Math.tan(0.3), side * wide / 4); slab.rotation.x = side * 0.3; slab.castShadow = true; canopy.add(slab);
+    const lay = new THREE.Mesh(new THREE.BoxGeometry(long - 0.1, 0.06, wide / 2 / Math.cos(0.3) - 0.1), snow); lay.position.set(0, 0.5 * (wide / 2) * Math.tan(0.3) + 0.06, side * wide / 4); lay.rotation.x = side * 0.3; canopy.add(lay);
   }
-  roof.position.copy(world(tx - G.top / 2 + G.r / 2, G.rise + G.cable + 0.6, 0)); roof.rotation.y = -s.yaw; group.add(roof);
-  // A pylon halfway up, holding both cables on a cross arm.
-  const mx = G.foot + G.climb / 2, my = G.rise / 2 + G.cable + 0.15, arm = world(mx, my, 0);
-  group.add(strut(new THREE.Vector3(arm.x, ground(arm.x, arm.z), arm.z), arm, 0.1, paint));
-  group.add(strut(world(mx, my, -rc - 0.1), world(mx, my, rc + 0.1), 0.06, paint));
-  // Cabins, each in its own paint, on a hanger: out from the cabin's inner side, then up to its grip on the cable.
-  const cabins: { box: THREE.Group; low: ReturnType<typeof rod>; high: ReturnType<typeof rod>; grip: THREE.Mesh }[] = [];
+  local(canopy, tx - G.top / 2 + 0.2, G.rise + G.cable + 0.95, 0);
+  group.add(strut(world(tx - G.top / 2 + 0.2, G.rise + G.cable + 0.95, 0), world(tx, G.rise + G.cable + 0.6, 0), 0.06, steel));
+  // A steel tower halfway up: a tapered column, a cross arm in the piece's paint, and a train of small wheels under each rope.
+  const mx = G.foot + G.climb / 2, my = G.rise / 2 + G.cable, foot = world(mx, 0, 0), slope = Math.atan2(G.rise, G.climb);
+  const colH = my - 0.25 - (ground(foot.x, foot.z) - s.o.y);
+  const column = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.16, colH, 12), steel); column.castShadow = true;
+  column.position.copy(world(mx, my - 0.25 - colH / 2, 0)); group.add(column);
+  local(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 2 * rc + 0.5), paint), mx, my - 0.25, 0).castShadow = true;
+  for (const side of [-1, 1]) {
+    const train = new THREE.Group();
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.06, 0.05), steel); beam.position.y = -0.13; train.add(beam);
+    for (let k = 0; k < 4; k++) {
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.04, 14), dark); wheel.rotation.x = Math.PI / 2; wheel.position.set(-0.33 + k * 0.22, -0.08, 0); train.add(wheel);
+    }
+    train.rotation.z = slope;
+    const t = local(train, mx, my, side * rc); t.rotation.set(0, -s.yaw, 0); t.rotateZ(slope);
+    group.add(strut(world(mx, my - 0.25, side * rc), world(mx, my - 0.14, side * rc), 0.03, steel));
+  }
+  // A little ladder up the column.
+  for (let y = 0.6; y < colH - 0.4; y += 0.3) local(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.02, 0.02), steel), mx + 0.16, ground(foot.x, foot.z) - s.o.y + y, 0);
+  // Cabins, each in its own paint, on a curved hanger from the roof's inner edge up and over to its grip on the rope.
+  const ARM = 6, top = BUCKET.wall - BUCKET.floor + 0.06;
+  const cabins: { box: THREE.Group; arm: ReturnType<typeof rod>[]; grip: THREE.Mesh }[] = [];
   for (let k = 0; k < g.cabins; k++) {
-    const box = bucketMesh(BUCKET, PAINTS[k % PAINTS.length]), low = rod(0.03, steel), high = rod(0.03, steel);
-    const grip = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), dark);
-    group.add(box, low.mesh, high.mesh, grip);
-    cabins.push({ box, low, high, grip });
+    const box = skiCabin(PAINTS[k % PAINTS.length]), arm = Array.from({ length: ARM }, () => rod(0.032, steel));
+    const grip = new THREE.Mesh(new RoundedBoxGeometry(0.3, 0.13, 0.12, 2, 0.04), dark);
+    group.add(box, grip, ...arm.map(a => a.mesh));
+    cabins.push({ box, arm, grip });
   }
-  const feed = feederView(g.feed, s.floorY, color), qy = new THREE.Quaternion(), qx = new THREE.Quaternion(), edge = new THREE.Vector3(), elbow = new THREE.Vector3(), top = new THREE.Vector3();
+  const feed = feederView(g.feed, s.floorY, color), qy = new THREE.Quaternion(), qx = new THREE.Quaternion();
+  const mount = new THREE.Vector3(), bend = new THREE.Vector3(), grip = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3();
+  const bez = (t: number, out: THREE.Vector3) => out.set(0, 0, 0).addScaledVector(mount, (1 - t) * (1 - t)).addScaledVector(bend, 2 * t * (1 - t)).addScaledVector(grip, t * t);
   group.add(feed.group);
   return {
     group,
@@ -1152,10 +1560,11 @@ function gondolaView(g: Gondola, color: number, ground: Ground): MachineView {
         const at = g.cabin(k), inX = Math.sin(at.yaw), inZ = -Math.cos(at.yaw);
         cab.box.position.set(at.x, at.y, at.z);
         cab.box.quaternion.copy(qy.setFromAxisAngle(UP, -at.yaw)).multiply(qx.setFromAxisAngle(X, at.tip));
-        edge.set(0, BUCKET.wall - BUCKET.floor, -BUCKET.halfWide - 0.05).applyQuaternion(cab.box.quaternion).add(cab.box.position);
-        elbow.set(at.x + inX * IN, at.y + 0.25, at.z + inZ * IN);
-        top.set(elbow.x, at.y + G.cable, elbow.z);
-        cab.low.set(edge, elbow); cab.high.set(elbow, top); cab.grip.position.copy(top);
+        mount.set(0, top + 0.04, -BUCKET.halfWide - 0.02).applyQuaternion(cab.box.quaternion).add(cab.box.position);
+        grip.set(at.x + inX * IN, at.y + G.cable, at.z + inZ * IN);
+        bend.set(mount.x, grip.y - 0.1, mount.z);
+        for (let i = 0; i < ARM; i++) cab.arm[i].set(bez(i / ARM, a), bez((i + 1) / ARM, b));
+        cab.grip.position.set(grip.x, grip.y - 0.02, grip.z); cab.grip.rotation.set(0, -at.yaw, 0);
       });
     },
   };
@@ -1224,6 +1633,7 @@ function duckView(d: Duck, color: number): MachineView {
 export function buildMachineView(m: Machine, color: number, ground: Ground = () => 0): MachineView {
   if (m instanceof Toilet) return toiletView(m, color);
   if (m instanceof Drums) return drumsView(m, color, ground);
+  if (m instanceof Trampoline) return trampolineView(m, color, ground);
   if (m instanceof Trains) return trainsView(m);
   if (m instanceof Coaster) return coasterView(m, color);
   if (m instanceof Gumball) return gumballView(m, color);
@@ -1236,10 +1646,11 @@ export function buildMachineView(m: Machine, color: number, ground: Ground = () 
   if (m instanceof Frog) return frogView(m);
   if (m instanceof Pinball) return pinballView(m);
   if (m instanceof Volcano) return volcanoView(m);
+  if (m instanceof Well) return { group: new THREE.Group(), update() {} };      // the water is drawn with the piece (src/water3d.ts)
   if (m instanceof Hole) return holeView(m);
   if (m instanceof Trebuchet) return trebuchetView(m, color, ground);
   if (m instanceof Rocket) return rocketView(m, color);
-  if (m instanceof Claw) return clawView(m, color);
+  if (m instanceof Claw) return clawView(m, color, ground);
   if (m instanceof Gondola) return gondolaView(m, color, ground);
   if (m instanceof Duck) return duckView(m, color);
   if (m instanceof Jack) return jackView(m, color, ground);
