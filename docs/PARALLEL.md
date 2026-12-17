@@ -12,7 +12,7 @@ Updated 2026-12-16, late afternoon. The main session's machine has two cores and
 | Delete or swap a piece mid-run | `stream/editing` | main session, in progress | docs/HANDOFF.md |
 | Rough track; marbles of different weights | `stream/racing` | main session, in progress | docs/HANDOFF.md |
 | Disasters | `stream/disasters` | project thread "Build disasters", design first | docs/handoffs/DISASTERS.md |
-| Server and gallery | its own repo; `stream/gallery` here | project thread "Build the gallery and server", in progress | docs/handoffs/SERVER.md |
+| Server and gallery | `server/` in this repo (owner's choice); `stream/gallery` | project thread "Build the gallery and server", in progress | docs/handoffs/SERVER.md |
 | Rubber duck and gondola | `stream/pieces-duck-gondola` | project thread "Add rubber duck and gondola pieces", in progress | docs/handoffs/DUCK_GONDOLA.md |
 | Black/white hole | `stream/pieces-hole` | project thread "Add black and white hole piece", done (merged 2026-12-17) | docs/HANDOFF.md pieces section (add a dated note per piece) |
 | Claw crane and rocket | `stream/pieces-crane-rocket` | project thread "Add claw crane and rocket pieces", in progress | docs/HANDOFF.md pieces section (add a dated note per piece) | docs/HANDOFF.md pieces section (add a dated note per piece) |
@@ -43,6 +43,7 @@ If a stream needs a change in a file another stream owns, keep it small and addi
 
 One line per stream, newest first. Update it in the same commit as each merge to `main`.
 
+- 2026-12-17 server and gallery: merged. Server in `server/` (Django, Postgres, Strawberry; own workflow, runs only on server changes; the game's workflow skips server-only pushes). Game side in `src/cloud/`, off until `src/cloud/config.ts` has the server's address, so the live game is unchanged. Hooks: a few lines in main.ts (Saves sheet, one `startCloud` call), optional cloud fields on slots in save.ts, `__GAME_VERSION__` in vite.config.ts. Next: deploy, once the owner's Google Cloud setup is done.
 - 2026-12-17 train hills: Hill up and Hill down merged. Wide checks show railways lose marbles at the stations (predates hills); fixing that next on `stream/train-hills`.
 - 2026-12-17 terrain: step 1 merged. `src/core/terrain.ts` (`makeTerrain`, `FLAT`, `terrain.height(x, z)`, `terrain.water`, `terrain.outer`); `Run` (fourth constructor argument), `Sim` (`new Sim(R, terrain)` or `setTerrain`), supports and camera read the ground through it. Flat only, nothing visible changed. Next: Rolling hills.
 - 2026-12-17 black/white hole: merged. Piece "Black hole" (id `hole`): a dark funnel; marbles come out one at a time from a white hole further on. Wide check clean (700 races, 100 streams). Notes in docs/HANDOFF.md, pieces section.
