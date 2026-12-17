@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { SkinId } from './core/scenery';
+import { SKY_PHOTO } from './meadowAssets';
 
 /**
  * Skies per scenery skin: a gradient dome with the sun drawn into it, and a few far things in it (clouds, birds, a
@@ -81,6 +82,13 @@ export class SkyView {
   private tmp = { m: new THREE.Matrix4(), q: new THREE.Quaternion(), p: v3(), s: v3(), a: v3(), b: v3(), c: v3(), col: new THREE.Color(), e: new THREE.Euler() };
   /** Counts for the notes: draw calls and triangles the sky adds now. */
   stats = { draws: 0, triangles: 0 };
+  /**
+   * The realistic Meadow's sky (Nice and Best, once fetched): a photo on the dome in place of the gradient, sun and
+   * puffy clouds, and the same photo made into the light that surrounds the scene (`env`). Null: today's sky.
+   */
+  private photo: { map: THREE.Texture; env: THREE.Texture } | null = null;
+  private photoMat: THREE.ShaderMaterial = photoSkyMaterial('dome');
+  private gradientAt = new THREE.Vector3(...MEADOW_SUN);
 
   constructor() {
     // The dome: a gradient from the horizon (the fog's color) to the top, the sun and its glow drawn in. Drawn first,
@@ -233,7 +241,8 @@ export class SkyView {
   /** Shows a skin's sky. `horizon` is its fog color. */
   setSkin(id: SkinId, horizon: number) {
     const L = this.look = SKY_LOOKS[id] ?? SKY_LOOKS.meadow, u = this.domeMat.uniforms;
-    this.sunAt.set(...L.sunAt);
+    this.sunAt.set(...L.sunAt); this.gradientAt.copy(this.sunAt);
+    if (id !== 'meadow') this.photo = null;
     (u.top.value as THREE.Color).setHex(L.top); (u.horizon.value as THREE.Color).setHex(horizon); u.curve.value = L.curve;
     const az = Math.atan2(L.sunAt[2], L.sunAt[0]);
     (u.sunDir.value as THREE.Vector3).set(Math.cos(az) * Math.cos(L.sunUp), Math.sin(L.sunUp), Math.sin(az) * Math.cos(L.sunUp)); (u.sun.value as THREE.Color).setHex(L.sun);
@@ -247,8 +256,43 @@ export class SkyView {
     this.ufo.visible = false; this.ufoState.t = -1; this.ufoState.wait = 9;
     this.rainbow.visible = !!L.rainbow;
     this.snow.visible = !!L.snow;
+    this.showPhoto();
     this.setStorm(this.storm);
     this.count();
+  }
+
+  /**
+   * Shows the sky photo (`map`, made by tools/meadow/build.py) with `env`, the light made from it (a prefiltered
+   * environment map, meadow3d.ts), or null for today's sky. Only Meadow has one: a change of skin drops it.
+   */
+  setPhoto(photo: { map: THREE.Texture; env: THREE.Texture } | null) {
+    if (photo && this.look !== SKY_LOOKS.meadow) photo = null;
+    this.photo = photo;
+    this.showPhoto(); this.setStorm(this.storm); this.count();
+  }
+
+  /** The sky photo's material, for meadow3d.ts to prepare its shader before it is first drawn. */
+  get photoMaterial() { return this.photoMat; }
+
+  /**
+   * The sky as light, for View.setEnv: the environment texture, the direction the sunlight comes from, its color, and
+   * the color low on the horizon (which the fog should take). Null while today's sky is shown.
+   */
+  env(): { texture: THREE.Texture; sunDir: THREE.Vector3; sunColor: THREE.Color; horizon: THREE.Color } | null {
+    if (!this.photo) return null;
+    return { texture: this.photo.env, sunDir: this.sunAt.clone().normalize(), sunColor: new THREE.Color(SKY_PHOTO.sun), horizon: new THREE.Color(SKY_PHOTO.horizon) };
+  }
+
+  private showPhoto() {
+    const P = this.photo;
+    this.dome.material = P ? this.photoMat : this.domeMat;
+    this.clouds.visible = !P && this.cloudCount > 0;
+    if (P) {
+      // The photo's sun stands where the scene's light comes from (same compass direction), at the photo's own height.
+      const u = this.photoMat.uniforms, g = this.gradientAt, az = Math.atan2(g.z, g.x), up = SKY_PHOTO.sunUp * Math.PI / 180, len = g.length();
+      this.sunAt.set(Math.cos(az) * Math.cos(up), Math.sin(up), Math.sin(az) * Math.cos(up)).multiplyScalar(len);
+      u.map.value = P.map; u.turn.value = az; (u.horizon.value as THREE.Color).setHex(SKY_PHOTO.horizon);
+    } else this.sunAt.copy(this.gradientAt);
   }
 
   /**
@@ -257,7 +301,7 @@ export class SkyView {
    */
   setStorm(k: number) {
     this.storm = Math.max(0, Math.min(1, k));
-    this.domeMat.uniforms.storm.value = this.storm;
+    this.domeMat.uniforms.storm.value = this.storm; this.photoMat.uniforms.storm.value = this.storm;
     this.cloudMat.color.setRGB(1 - 0.45 * this.storm, 1 - 0.43 * this.storm, 1 - 0.4 * this.storm);
   }
 
@@ -292,6 +336,7 @@ export class SkyView {
     this.group.position.copy(eye);
     // Clouds drift slowly round.
     this.clouds.rotation.y = t * 0.0035;
+    this.photoMat.uniforms.drift.value = t * 0.0035;
     if (this.snow.visible) { this.snowMat.uniforms.time.value = t; (this.snowMat.uniforms.eye.value as THREE.Vector3).copy(eye); }
     if (this.birdKind) this.flyBirds(t, eye, look);
     if (this.meteors.visible) this.flyMeteors(dt);
@@ -387,7 +432,7 @@ export class SkyView {
   private count() {
     const tri = (g: THREE.BufferGeometry) => (g.index ? g.index.count : g.getAttribute('position').count) / 3;
     let draws = 1, tris = tri(this.dome.geometry);
-    if (this.cloudCount) { draws++; tris += this.cloudCount * tri(this.clouds.geometry); }
+    if (this.cloudCount && !this.photo) { draws++; tris += this.cloudCount * tri(this.clouds.geometry); }
     if (this.birdKind) { draws++; tris += (this.birdKind === 'flock' ? BIRDS.flock : 1) * 2; }
     if (this.look.planet) { draws++; tris += tri(this.planet.geometry); }
     if (this.look.meteors) { draws++; tris += 6; }
@@ -420,4 +465,39 @@ function planetTexture(): THREE.Texture {
   g.fillStyle = '#f4f8ff'; g.fillRect(0, 0, W, 9); g.fillRect(0, H - 9, W, 9);
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
   return t;
+}
+
+/**
+ * The sky photo on a sphere. 'dome': the backdrop, its foot melting into the horizon color (the fog's) just above the
+ * horizon and below it. 'env': the scene's surrounding light, with the ground below the horizon (a dim meadow green)
+ * so things are lit by the sky from above and by the grass from below. The photo's columns go round the compass, turned
+ * so its sun stands at `turn` (the light's compass direction); its rows climb from the horizon (SKY_PHOTO.rows).
+ */
+export function photoSkyMaterial(mode: 'dome' | 'env'): THREE.ShaderMaterial {
+  const a = SKY_PHOTO.rows.toFixed(4);
+  return new THREE.ShaderMaterial({
+    uniforms: { map: { value: null }, turn: { value: 0 }, drift: { value: 0 }, horizon: { value: new THREE.Color(SKY_PHOTO.horizon) }, storm: { value: 0 }, ground: { value: new THREE.Color(0x56603f) }, gain: { value: 1 } },
+    vertexShader: `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `
+      uniform sampler2D map; uniform float turn; uniform float drift; uniform vec3 horizon; uniform float storm; uniform vec3 ground; uniform float gain; varying vec3 vDir;
+      void main() {
+        vec3 d = normalize(vDir);
+        float el = asin(clamp(d.y, -1.0, 1.0)) / 1.5707963, A = ${a};
+        // The camera looks down and sees only the lowest few degrees, mostly haze: the photo is drawn ${SKY_PHOTO.lift} times
+        // steeper near the horizon (easing back to true at the top), so its clouds show above the hills.
+        float e = 1.0 - pow(1.0 - max(el, 0.0), ${SKY_PHOTO.lift.toFixed(2)});
+        float t = (-A + sqrt(A * A + 4.0 * (1.0 - A) * e)) / (2.0 * (1.0 - A));
+        float u = fract((atan(d.z, d.x) - turn - drift) / 6.2831853 + ${SKY_PHOTO.sunU.toFixed(4)});
+        // The photo is magnified (texels larger than pixels), so no mipmaps: none of the seam they would draw where u wraps.
+        vec3 col = texture2D(map, vec2(u, clamp(t, 0.002, 0.998))).rgb;
+        ${mode === 'dome'
+          ? 'col = mix(horizon, col, smoothstep(0.0, 0.035, el));'
+          : 'col = el >= 0.0 ? mix(horizon, col, smoothstep(0.0, 0.03, el)) : mix(horizon, ground, smoothstep(0.0, 0.12, -el));'}
+        float grey = dot(col, vec3(0.3, 0.55, 0.15));
+        col = mix(col, vec3(grey * 0.7), storm * 0.6) * gain;
+        gl_FragColor = vec4(col, 1.0);
+        #include <colorspace_fragment>
+      }`,
+    side: THREE.BackSide, depthWrite: false, fog: false,
+  });
 }
