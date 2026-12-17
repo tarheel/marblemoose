@@ -569,7 +569,7 @@ async function boot() {
   const ears = new CoasterSounds();
   let acc = 0, last = 0, hidden = 0, sinceLook = 0, handsOff = 10;
   const shown = { home: -1, total: -1 };
-  function frame(now: number) {
+  function tick(now: number) {
     const dt = Math.min(0.05, (now - last) / 1000 || 0); last = now;
     const going = sim.marbles.length > 0 || queue.length > 0;
     $('pause').hidden = $('reset').hidden = !going && !paused;
@@ -718,6 +718,23 @@ async function boot() {
     // A busy hamster squeaks now and then.
     if (!paused && sim.machines.some(m => m instanceof Wheel && m.busy && m.spec.look === 'hamster') && Math.random() < dt / 2.5) sound.squeak();
     view.render(dt, sim.clock);
+  }
+  /*
+   * The loop keeps going whatever goes wrong in a frame: one uncaught error used to stop it for good, and the game froze
+   * (camera, buttons, everything). An error the physics engine cannot get past (it poisons the whole world) keeps
+   * failing every frame; after half a second of that the page reloads, at most once a minute, with the run as saved.
+   */
+  let failing = 0;
+  function frame(now: number) {
+    try { tick(now); failing = 0; }
+    catch (err) {
+      if (failing++ === 0) console.error(err);
+      if (failing === 30) {
+        const was = Number(sessionStorage.getItem('marblemoose-recovered') ?? 0);
+        if (Date.now() - was > 60_000) { sessionStorage.setItem('marblemoose-recovered', String(Date.now())); location.reload(); }
+        else say('Something went wrong. Reload the page to play again.', 0);
+      }
+    }
     requestAnimationFrame(frame);
   }
 

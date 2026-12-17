@@ -560,6 +560,9 @@ export class Trebuchet implements Machine {
   private settled = 0;
   private arm: RAPIER_NS.RigidBody;
   private barrier: RAPIER_NS.Collider;
+  /** Whether the barrier is up. Kept here, not read from the collider: by the time a rebuilt machine adopts this one, the old track (and the collider with it) is gone. */
+  private shut = false;
+  private setShut(on: boolean) { this.shut = on; this.barrier.setEnabled(on); }
 
   constructor(readonly spec: Extract<PlacedMachine, { kind: 'trebuchet' }>, sim: Sim) {
     this.piece = spec.piece; this.feed = new Feeder(spec, sim);
@@ -585,13 +588,13 @@ export class Trebuchet implements Machine {
     const g = spec.gate, half = -spec.yaw / 2;
     this.barrier = sim.addFixed(R.ColliderDesc.cuboid(0.04, 0.5, 0.6).setTranslation(g.x, g.y + 0.5, g.z)
       .setRotation({ w: Math.cos(half), x: 0, y: Math.sin(half), z: 0 }).setFriction(grip(0.3)).setRestitution(0.1));
-    this.barrier.setEnabled(false);
+    this.setShut(false);
     this.place(true);
   }
 
   adopt(old: Machine) {
     if (!(old instanceof Trebuchet)) return;
-    this.barrier.setEnabled(old.barrier.isEnabled());
+    this.setShut(old.shut);
     this.feed.adopt(old.feed);
     Object.assign(this, { phase: old.phase === 'load' ? 'ready' : old.phase, angle: old.angle, clock: old.clock, throws: old.throws });
     this.place(true);
@@ -635,8 +638,8 @@ export class Trebuchet implements Machine {
         if (Math.abs(along) < MR + 0.12) at = true;
         else if (along > 0 && along < TREB.meter + FEED.ahead + 0.3) past++;
       }
-      if (past >= 3 && !at) this.barrier.setEnabled(true);
-      else if (past <= 1) this.barrier.setEnabled(false);
+      if (past >= 3 && !at) this.setShut(true);
+      else if (past <= 1) this.setShut(false);
     }
     this.clock += dt * rate;
     switch (this.phase) {
@@ -704,6 +707,9 @@ export class Jack implements Machine {
   private hat: RAPIER_NS.RigidBody;
   private top: RAPIER_NS.RigidBody;
   private barrier: RAPIER_NS.Collider;
+  /** Whether the barrier is up. Kept here, not read from the collider: by the time a rebuilt machine adopts this one, the old track (and the collider with it) is gone. */
+  private shut = false;
+  private setShut(on: boolean) { this.shut = on; this.barrier.setEnabled(on); }
   readonly d: Vec; readonly t: Vec; readonly across: Vec; readonly hinge: Vec;
   private rimUp: number;
 
@@ -737,7 +743,7 @@ export class Jack implements Machine {
     const g = spec.gate, half = -spec.yaw / 2;
     this.barrier = sim.addFixed(R.ColliderDesc.cuboid(0.04, 0.5, 0.6).setTranslation(g.x, g.y + 0.5, g.z)
       .setRotation({ w: Math.cos(half), x: 0, y: Math.sin(half), z: 0 }).setFriction(grip(0.3)).setRestitution(0.1));
-    this.barrier.setEnabled(false);
+    this.setShut(false);
     // Solid slabs under the catch tray's V-shaped floor where it runs straight: marbles land on it hard, all at once.
     const [a, b] = spec.tray, V = 0.32, H = JACK.tray.half;
     for (const side of [-1, 1]) {
@@ -754,7 +760,7 @@ export class Jack implements Machine {
   adopt(old: Machine) {
     if (!(old instanceof Jack)) return;
     Object.assign(this, { phase: old.phase, rise: old.rise, lid: old.lid, clock: old.clock, pops: old.pops, thrown: old.thrown });
-    this.barrier.setEnabled(old.barrier.isEnabled());
+    this.setShut(old.shut);
     this.place(true);
   }
   dispose(sim: Sim) { sim.world.removeRigidBody(this.hat); sim.world.removeRigidBody(this.top); }
@@ -813,7 +819,7 @@ export class Jack implements Machine {
     for (const m of hat) m.held = true;
     for (const m of sim.marbles) if (m.at >= 0 && m.at < s.out && sim.pieceOf(m.at) === s.piece) m.held = true;    // queueing at the gate
     this.clock += dt * rate;
-    const shutGate = () => { if (!this.barrier.isEnabled() && !this.atGate(sim)) this.barrier.setEnabled(true); };
+    const shutGate = () => { if (!this.shut && !this.atGate(sim)) this.setShut(true); };
     switch (this.phase) {
       case 'wait':
         if (hat.length) { this.phase = 'tune'; this.clock = 0; sim.emit({ type: 'jingle', piece: this.piece }); }
@@ -830,7 +836,7 @@ export class Jack implements Machine {
         // after a moment it goes anyway. The skirt holds the queue back while the hat is up; the slot's edge lifts a
         // marble lying in it up into the open air (the track's end is open above), where it falls back onto the track or
         // into the hat.
-        if ((this.barrier.isEnabled() && !this.between(sim, hat)) || this.clock > Jack.STUBBORN) { this.phase = 'lid'; this.clock = 0; sim.emit({ type: 'pop', piece: this.piece }); }
+        if ((this.shut && !this.between(sim, hat)) || this.clock > Jack.STUBBORN) { this.phase = 'lid'; this.clock = 0; sim.emit({ type: 'pop', piece: this.piece }); }
         break;
       case 'lid': {
         const u = Math.min(1, this.clock / Jack.LID);
@@ -858,7 +864,7 @@ export class Jack implements Machine {
         if (this.lid >= Jack.OPEN && this.underLid(sim)) { this.clock = 0; break; }      // never close on a marble
         const u = Math.min(1, this.clock / Jack.SHUT);
         this.lid = Jack.OPEN * (1 - u * u);
-        if (u >= 1) { this.lid = 0; this.phase = 'wait'; this.clock = 0; this.barrier.setEnabled(false); sim.emit({ type: 'lid', piece: this.piece }); }
+        if (u >= 1) { this.lid = 0; this.phase = 'wait'; this.clock = 0; this.setShut(false); sim.emit({ type: 'lid', piece: this.piece }); }
         break;
       }
     }
@@ -898,6 +904,9 @@ export class Frog implements Machine {
   private rising = -1;
   private blocked = 0;
   private barrier: RAPIER_NS.Collider;
+  /** Whether the barrier is up. Kept here, not read from the collider: by the time a rebuilt machine adopts this one, the old track (and the collider with it) is gone. */
+  private shut = false;
+  private setShut(on: boolean) { this.shut = on; this.barrier.setEnabled(on); }
   private body: RAPIER_NS.RigidBody;
   private throat: RAPIER_NS.RigidBody;
 
@@ -906,7 +915,7 @@ export class Frog implements Machine {
     this.piece = spec.piece;
     this.barrier = sim.addFixed(R.ColliderDesc.cuboid(0.04, 0.5, 0.6).setTranslation(g.x, g.y + 0.5, g.z)
       .setRotation({ w: Math.cos(half), x: 0, y: Math.sin(half), z: 0 }).setFriction(grip(0.3)).setRestitution(0.1));
-    this.barrier.setEnabled(false);
+    this.setShut(false);
     // The jaw, in its own frame: hinge at the origin, the mouth toward -x, the floor's top at y = 0.
     this.body = sim.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased());
     const part = (hx: number, hy: number, hz: number, x: number, y: number, z: number) =>
@@ -924,7 +933,7 @@ export class Frog implements Machine {
   adopt(old: Machine) {
     if (!(old instanceof Frog)) return;
     Object.assign(this, { phase: old.phase, turn: old.turn, lift: old.lift, jaw: old.jaw, hopping: old.hopping, clock: old.clock, first: old.first, hop: old.hop, rising: old.rising });
-    this.barrier.setEnabled(old.barrier.isEnabled());
+    this.setShut(old.shut);
     this.place(true);
   }
   dispose(sim: Sim) { sim.world.removeRigidBody(this.body); sim.world.removeRigidBody(this.throat); }
@@ -989,7 +998,7 @@ export class Frog implements Machine {
           // barrier: whoever follows it off the end of the track falls into the pond, which leads on.
           const blocked = this.atBarrier(sim);
           this.blocked = blocked ? this.blocked + dt * rate : 0;
-          if (!blocked || this.blocked > Frog.BLOCKED) { this.barrier.setEnabled(!blocked); this.phase = 'gulp'; this.clock = 0; this.blocked = 0; }
+          if (!blocked || this.blocked > Frog.BLOCKED) { this.setShut(!blocked); this.phase = 'gulp'; this.clock = 0; this.blocked = 0; }
         }
         break;
       case 'gulp': {
@@ -1017,7 +1026,7 @@ export class Frog implements Machine {
         break;
       }
       case 'back':
-        hops(-1, () => { this.phase = 'wait'; this.clock = 0; this.first = -1; this.barrier.setEnabled(false); });
+        hops(-1, () => { this.phase = 'wait'; this.clock = 0; this.first = -1; this.setShut(false); });
         break;
     }
     this.place(false);
