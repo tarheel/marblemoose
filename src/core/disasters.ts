@@ -15,7 +15,7 @@ import type { Blob } from './pieces';
 import { G0, MR, R, WALL } from './constants';
 import { cutTrench, type Terrain } from './terrain';
 
-export type DisasterKind = 'meteor' | 'lightning' | 'earthquake' | 'tornado' | 'flood' | 'hail';
+export type DisasterKind = 'meteor' | 'lightning' | 'earthquake' | 'tornado' | 'flood' | 'hail' | 'beavers';
 
 /** The picker's list, in the order shown. `breaks`: it needs something to hit. */
 export const DISASTERS: { id: DisasterKind; name: string; breaks: boolean }[] = [
@@ -25,6 +25,7 @@ export const DISASTERS: { id: DisasterKind; name: string; breaks: boolean }[] = 
   { id: 'tornado', name: 'Tornado', breaks: true },
   { id: 'flood', name: 'Flood', breaks: true },
   { id: 'hail', name: 'Hailstorm', breaks: false },
+  { id: 'beavers', name: 'Beavers', breaks: true },
 ];
 
 /** What a disaster did, for the drawing and the sounds. Emptied by the game every frame. */
@@ -40,6 +41,8 @@ export type DisasterEvent =
   | { type: 'flood'; secs: number }                                    // water starts to rise
   | { type: 'hailstone'; strength: number; x: number; y: number; z: number }  // a hailstone hit something
   | { type: 'hail'; secs: number }                                     // a hailstorm starts
+  | { type: 'chomp'; x: number; y: number; z: number }               // a beaver bites
+  | { type: 'slap'; x: number; y: number; z: number }                // a beaver's tail slaps a marble up
   | { type: 'crack'; points: { x: number; z: number }[] }             // a fault line races across the ground
   | { type: 'open'; points: { x: number; z: number }[]; ground: Terrain; width: number };  // and opens: this is the ground now                                    // a hailstorm starts
 
@@ -572,6 +575,113 @@ export class Hail extends Disaster {
 }
 
 /** Starts a disaster on a run laid in a sim. Pieces in `broken` (already down) are not aimed at. */
+/**
+ * Beavers: a few round beavers waddle in from far off, each to a piece it can reach (a support post's foot, or a part of
+ * the track near the ground), gnaw it in `bites` bites a second apart, and the piece comes down (and what it held up,
+ * by the toppling rule). Each then goes on to another piece, until `eat` pieces (or half of what stands) are eaten, and
+ * waddles off. Drawn only, but a marble rolling on the ground next to one gets its tail slapped and pops up.
+ */
+export const BEAVERS = { most: 8, eat: 8, speed: 2.6, bite: 1, bites: 3, from: 24, start: 0.5, leave: 14, slap: 3.5, near: 1.6, secs: 30 };
+
+export interface Beaver { x: number; y: number; z: number; heading: number; state: 'wait' | 'walk' | 'chew' | 'leave' | 'gone'; job: number; to: { x: number; z: number }; t: number; bites: number }
+
+export class Beavers extends Disaster {
+  readonly kind = 'beavers';
+  readonly beavers: Beaver[] = [];
+  /** The pieces still to be eaten, each with the spot a beaver gnaws it from. */
+  private jobs: { piece: number; x: number; z: number }[] = [];
+  private eaten = 0;
+  private readonly cap: number;
+  private readonly middle: P3;
+  private slapped = new Map<unknown, number>();
+  constructor(run: Run, random: () => number, broken?: ReadonlySet<number>) {
+    super(run, random);
+    const pool = breakable(run, broken), sw = run.swept, B = BEAVERS;
+    const spots: { piece: number; x: number; z: number }[] = [];
+    for (const p of pool) {
+      // A post's foot (where the drawn posts stand), or the lowest part of it if that is within reach of the ground.
+      const pl = run.placements[p];
+      let best: { x: number; z: number; h: number } | null = null;
+      for (let i = pl.from; i < Math.min(pl.to, sw.n); i++) {
+        const c = 3 * i, foot = groundAt(run, sw.P[c], sw.P[c + 2]), h = sw.P[c + 1] - (R + WALL) - foot;
+        const post = i >= 4 && !sw.tube[i] && i % 12 === 4 && Math.abs(sw.T[c + 1]) <= 0.5 && !sw.roll[i] && h >= 0.3;
+        const score = post ? 0 : h;
+        if ((post || h < 2.2) && (!best || score < best.h)) best = { x: sw.P[c], z: sw.P[c + 2], h: score };
+      }
+      if (best) spots.push({ piece: p, x: best.x, z: best.z });
+    }
+    if (!spots.length && pool.length) { const p = pool[Math.floor(random() * pool.length)], m = middleOf(run, p); spots.push({ piece: p, x: m.x, z: m.z }); }
+    for (let i = spots.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [spots[i], spots[j]] = [spots[j], spots[i]]; }
+    this.cap = Math.max(1, Math.min(B.eat, Math.ceil(pool.length / 2)));
+    this.jobs = spots;
+    const all = pool.flatMap(p => pointsOf(run, p));
+    this.middle = all.length ? all.reduce((a, q) => ({ x: a.x + q.x / all.length, y: 0, z: a.z + q.z / all.length }), { x: 0, y: 0, z: 0 }) : { x: run.end.x, y: 0, z: run.end.z };
+    const n = Math.min(B.most, this.cap, spots.length);
+    for (let i = 0; i < n; i++) {
+      const job = this.jobs.shift()!;
+      let ax = job.x - this.middle.x, az = job.z - this.middle.z;
+      const L = Math.hypot(ax, az);
+      if (L < 1) { const a = random() * 2 * Math.PI; ax = Math.cos(a); az = Math.sin(a); } else { ax /= L; az /= L; }
+      const x = job.x + ax * B.from, z = job.z + az * B.from;
+      this.beavers.push({ x, y: groundAt(run, x, z), z, heading: Math.atan2(-az, -ax), state: 'wait', job: job.piece, to: { x: job.x, z: job.z }, t: -i * B.start, bites: 0 });
+    }
+    if (!n) this.done = true;
+  }
+  get focus(): P3 | null { return this.done ? null : { x: this.middle.x, y: groundAt(this.run, this.middle.x, this.middle.z), z: this.middle.z }; }
+  /** Sends a beaver on to the next piece still standing, or away when enough is eaten. */
+  private next(b: Beaver, sim: Sim) {
+    while (this.jobs.length && sim.broken.has(this.jobs[0].piece)) this.jobs.shift();
+    const busy = this.eaten + this.beavers.filter(o => o !== b && (o.state === 'walk' || o.state === 'chew')).length;
+    const job = busy < this.cap && this.t < BEAVERS.secs - 8 ? this.jobs.shift() : undefined;
+    if (job) { b.job = job.piece; b.to = { x: job.x, z: job.z }; b.state = 'walk'; return; }
+    let ax = b.x - this.middle.x, az = b.z - this.middle.z;
+    const L = Math.hypot(ax, az) || 1;
+    ax /= L; az /= L;
+    b.to = { x: b.x + ax * BEAVERS.leave, z: b.z + az * BEAVERS.leave }; b.state = 'leave';
+  }
+  step(sim: Sim, dt: number) {
+    this.t += dt;
+    const B = BEAVERS;
+    for (const b of this.beavers) {
+      b.t += dt;
+      if (b.state === 'wait') { if (b.t >= 0) b.state = 'walk'; continue; }
+      if (b.state === 'gone') continue;
+      if (b.state === 'walk' || b.state === 'leave') {
+        if (b.state === 'walk' && sim.broken.has(b.job)) { this.next(b, sim); continue; }
+        const dx = b.to.x - b.x, dz = b.to.z - b.z, L = Math.hypot(dx, dz), go = B.speed * dt;
+        if (L > 1e-6) b.heading = Math.atan2(dz, dx);
+        if (L <= go + 0.9) {
+          if (b.state === 'leave') { b.state = 'gone'; continue; }
+          b.state = 'chew'; b.t = 0; b.bites = 0; continue;
+        }
+        b.x += (dx / L) * go; b.z += (dz / L) * go; b.y = groundAt(this.run, b.x, b.z);
+        continue;
+      }
+      // Chewing: a bite a second; the last one brings the piece down.
+      if (sim.broken.has(b.job)) { this.next(b, sim); continue; }
+      if (b.t >= B.bite * (b.bites + 1)) {
+        b.bites++;
+        this.events.push({ type: 'chomp', x: b.to.x, y: b.y, z: b.to.z });
+        if (b.bites >= B.bites) { this.eaten++; this.breakNow(sim, [b.job]); this.next(b, sim); }
+      }
+    }
+    // Tail slaps: a marble rolling on the ground beside a beaver pops up.
+    for (const m of sim.marbles) {
+      if (m.home) continue;
+      const p = m.body.translation(), g = groundAt(this.run, p.x, p.z);
+      if (p.y - g > MR + 0.6 || (this.slapped.get(m) ?? -9) > this.t - 1) continue;
+      for (const b of this.beavers) {
+        if (b.state === 'gone' || b.state === 'wait' || Math.hypot(p.x - b.x, p.z - b.z) > B.near) continue;
+        const s = B.slap * m.body.mass();
+        m.body.applyImpulse({ x: Math.cos(b.heading) * s * 0.3, y: s, z: Math.sin(b.heading) * s * 0.3 }, true);
+        this.slapped.set(m, this.t); this.events.push({ type: 'slap', x: p.x, y: p.y, z: p.z });
+        break;
+      }
+    }
+    if (this.beavers.every(b => b.state === 'gone') || this.t > B.secs + 15) this.done = true;
+  }
+}
+
 export function startDisaster(kind: DisasterKind, run: Run, seed = (Math.random() * 2 ** 32) >>> 0, broken?: ReadonlySet<number>): Disaster {
   const random = rng(seed);
   switch (kind) {
@@ -581,6 +691,7 @@ export function startDisaster(kind: DisasterKind, run: Run, seed = (Math.random(
     case 'tornado': return new TornadoStorm(run, random, broken);
     case 'flood': return new Flood(run, random, broken);
     case 'hail': return new Hail(run, random, broken);
+    case 'beavers': return new Beavers(run, random, broken);
     default: throw new Error(`Not built yet: ${kind}`);
   }
 }

@@ -565,6 +565,19 @@ export class Sound {
     this.tone('triangle', 1800 + Math.random() * 900, 900, s * 0.4, 0.05);
   }
 
+  /** Disasters: a beaver's bite, a woody crunch: two quick knocks and a scrape. */
+  chomp() {
+    this.tone('square', 210 + Math.random() * 60, 120, 0.12, 0.05);
+    this.tone('square', 260 + Math.random() * 60, 140, 0.1, 0.05, 0.07);
+    this.burst('bandpass', 1400 + Math.random() * 600, 0.18, 0.12, 4);
+  }
+
+  /** Disasters: a beaver's tail slapping a marble up, a flat smack and a little boing. */
+  slap() {
+    this.burst('lowpass', 1200, 0.3, 0.06, 0.7);
+    this.tone('sine', 300, 700, 0.12, 0.18, 0.04);
+  }
+
   /** Disasters: a piece breaking up, a clatter of short knocks. */
   crumble() {
     for (let i = 0; i < 6; i++) this.tone('square', 240 + Math.random() * 260, 70, 0.07, 0.09, i * 0.06 + Math.random() * 0.04);

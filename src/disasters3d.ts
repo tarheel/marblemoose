@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import type { Run } from './core/run';
-import { Disaster, DisasterEvent, Earthquake, Flood, HAIL, Hail, METEOR, Meteor, TORNADO_STORM, TornadoStorm, groundAt, middleOf, pointsOf } from './core/disasters';
+import { BEAVERS, Beavers, Disaster, DisasterEvent, Earthquake, Flood, HAIL, Hail, METEOR, Meteor, TORNADO_STORM, TornadoStorm, groundAt, middleOf, pointsOf } from './core/disasters';
 import type { View } from './view';
 import type { Terrain } from './core/terrain';
 
@@ -43,6 +43,9 @@ export class DisasterView {
   private group = new THREE.Group();
   private chunks: Chunk[] = [];
   private fallers: Faller[] = [];
+  /** The beavers, drawn in parts, each part one instanced mesh: body, head, tail, teeth, eyes (two each), nose, feet (four each), stick. */
+  private beaverParts: THREE.InstancedMesh[] = [];
+  private bt = 0;
   /** Scenery props this disaster has taken (moved as fallers) or hidden; at most TAKE taken, each is its own draw. */
   private gone = new Set<number>();
   private taken = 0;
@@ -139,6 +142,18 @@ export class DisasterView {
     this.iceOnGround = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ color: 0xf4fbff, roughness: 0.3 }), MAX_ICE);
     this.iceOnGround.count = 0; this.iceOnGround.frustumCulled = false; this.iceOnGround.receiveShadow = true;
     this.group.add(this.streaks, this.iceOnGround);
+    const part = (geo: THREE.BufferGeometry, color: number, per = 1, rough = 0.8) => {
+      const im = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color, roughness: rough, flatShading: true }), BEAVERS.most * per);
+      im.count = 0; im.frustumCulled = false; im.castShadow = true; this.group.add(im); this.beaverParts.push(im);
+    };
+    part(new THREE.SphereGeometry(1, 12, 9), 0x8a5a32);              // body
+    part(new THREE.SphereGeometry(1, 12, 9), 0x9b6a3e);              // head
+    part(new THREE.BoxGeometry(1, 1, 1), 0x4a3426, 1, 0.6);          // tail
+    part(new THREE.BoxGeometry(1, 1, 1), 0xfff6e0, 1, 0.3);          // teeth
+    part(new THREE.SphereGeometry(1, 8, 6), 0x111111, 2, 0.2);       // eyes
+    part(new THREE.SphereGeometry(1, 8, 6), 0x2a1a12, 1, 0.4);       // nose
+    part(new THREE.SphereGeometry(1, 8, 6), 0x5e3c22, 4);            // feet
+    part(new THREE.CylinderGeometry(1, 1, 1, 6), 0xb88a50, 1);       // the stick it takes home
   }
 
   /** Reacts to what the disaster just did. */
@@ -154,6 +169,17 @@ export class DisasterView {
     else if (e.type === 'strike') { this.strike(e.x, e.y, e.z); this.shake = Math.max(this.shake, 0.6); this.flash.position.set(e.x, e.y + 3, e.z); this.flash.intensity = 500; }
     else if (e.type === 'far') this.sheetT = 0;
     else if (e.type === 'crack') this.faultLine(run, e.points);
+    else if (e.type === 'chomp') {
+      // Wood chips fly from the bite.
+      for (let i = 0; i < 4; i++) {
+        if (this.chunks.length >= MAX_CHUNKS) this.chunks.shift();
+        this.chunks.push({
+          p: new THREE.Vector3(e.x, e.y + 0.4, e.z), v: new THREE.Vector3((Math.random() - 0.5) * 3, 2 + Math.random() * 2, (Math.random() - 0.5) * 3),
+          axis: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(), spin: 6, angle: 0, size: 0.08 + Math.random() * 0.06,
+          life: 0, landed: false, color: i % 2 ? 0xd9b07a : 0xb88a50, long: 1.8,
+        });
+      }
+    }
     else if (e.type === 'open') {
       // The ground drops away along the line: the cut ground is drawn, dust bursts up, props over it fall in.
       this.cut = e.ground; this.run = Object.create(this.run!, { terrain: { value: e.ground } }) as Run;
@@ -353,6 +379,44 @@ export class DisasterView {
       dir: dir.clone(), qFrom: new THREE.Quaternion(), qTo: new THREE.Quaternion(), pFrom: new THREE.Vector3(), pTo: new THREE.Vector3(), k: 0,
       whirl: 2.5 + Math.random() * 2, orbit: b ? Math.hypot(group.position.x - b.x, group.position.z - b.z) : 0, at: b ? Math.atan2(group.position.z - b.z, group.position.x - b.x) : 0,
     });
+  }
+
+  /**
+   * The beavers: round brown bodies with a big head, two white teeth, a flat tail, waddling (a bob and a roll) as they
+   * walk, nodding fast while they chew, and carrying a stick as they leave.
+   */
+  private drawBeavers(dt: number, d: Beavers | null) {
+    this.bt += dt;
+    const list = d ? d.beavers.filter(b => b.state !== 'gone' && b.state !== 'wait') : [];
+    const [body, head, tail, teeth, eyes, nose, feet, stick] = this.beaverParts;
+    const m = this.m, q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), e = new THREE.Euler(), base = new THREE.Matrix4(), local = new THREE.Matrix4(), v = new THREE.Vector3(), sc = new THREE.Vector3();
+    const put = (im: THREE.InstancedMesh, i: number, x: number, y: number, z: number, sx: number, sy: number, sz: number, rx = 0, ry = 0, rz = 0) => {
+      local.compose(v.set(x, y, z), q2.setFromEuler(e.set(rx, ry, rz)), sc.set(sx, sy, sz));
+      im.setMatrixAt(i, m.multiplyMatrices(base, local));
+    };
+    list.forEach((b, i) => {
+      const walking = b.state === 'walk' || b.state === 'leave', chew = b.state === 'chew', ph = this.bt * 11 + i * 1.7;
+      const bob = walking ? Math.abs(Math.sin(ph)) * 0.06 : 0, roll = walking ? Math.sin(ph) * 0.12 : 0;
+      // The beaver's own frame: +x is where it faces.
+      q.setFromEuler(e.set(roll, -b.heading, 0, 'YXZ'));
+      base.compose(v.set(b.x, b.y + bob, b.z), q, sc.set(1.6, 1.6, 1.6));
+      const nod = chew ? Math.sin(this.bt * 18) * 0.25 : 0;
+      put(body, i, 0, 0.36, 0, 0.5, 0.36, 0.38);
+      put(head, i, 0.48, 0.5 - nod * 0.3, 0, 0.26, 0.24, 0.25, 0, 0, -nod);
+      put(tail, i, -0.62, 0.12, 0, 0.5, 0.06, 0.3, 0, 0, walking ? Math.sin(ph * 0.5) * 0.3 : 0.15);
+      put(teeth, i, 0.7, 0.4 - nod * 0.35, 0, 0.04, 0.12, 0.1);
+      put(eyes, 2 * i, 0.64, 0.6 - nod * 0.3, 0.1, 0.045, 0.05, 0.045);
+      put(eyes, 2 * i + 1, 0.64, 0.6 - nod * 0.3, -0.1, 0.045, 0.05, 0.045);
+      put(nose, i, 0.73, 0.52 - nod * 0.33, 0, 0.06, 0.05, 0.06);
+      for (let k = 0; k < 4; k++) {
+        const fx = k < 2 ? 0.25 : -0.22, fz = k % 2 ? 0.22 : -0.22, step = walking ? Math.sin(ph + (k === 0 || k === 3 ? 0 : Math.PI)) * 0.08 : 0;
+        put(feet, 4 * i + k, fx + step, 0.06, fz, 0.12, 0.07, 0.09);
+      }
+      if (b.state === 'leave') put(stick, i, 0.72, 0.4, 0, 0.04, 1.3, 0.04, Math.PI / 2, 0, 0);
+      else put(stick, i, 0, 0, 0, 0, 0, 0);
+    });
+    const counts = [1, 1, 1, 1, 2, 1, 4, 1];
+    this.beaverParts.forEach((im, k) => { im.count = list.length * counts[k]; im.instanceMatrix.needsUpdate = true; });
   }
 
   /** Moves the whole pieces on: waiting, whirling, flying, settling flat. */
@@ -634,6 +698,7 @@ export class DisasterView {
     if (d instanceof TornadoStorm) this.sweepScenery(d);
     else if (d instanceof Flood && !d.done) this.floodScenery(d);
     for (const f of this.faults) { f.t += dt; f.mesh.geometry.setDrawRange(0, Math.min(f.n, Math.ceil((f.t / 0.45) * f.n / 6) * 6)); }
+    this.drawBeavers(dt, d instanceof Beavers ? d : null);
     this.fall(dt, d);
     this.view.sky?.setStorm(this.view.dark);
     // A tornado's chunks circle its funnel, closing in and climbing, then are flung out to fall.

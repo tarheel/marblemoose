@@ -169,7 +169,7 @@ The drum pads sit where the engine actually lands a marble. `test/drums.test.ts`
 
 ## Disasters
 
-The Disasters button opens a picker of six: meteor, lightning, earthquake, tornado, flood and hailstorm. Tapping one starts it at once, even mid-race. Design and the owner's decisions: [docs/handoffs/DISASTERS-DESIGN.md](docs/handoffs/DISASTERS-DESIGN.md).
+The Disasters button opens a picker of seven: meteor, lightning, earthquake, tornado, flood, hailstorm and beavers. Tapping one starts it at once, even mid-race. Design and the owner's decisions: [docs/handoffs/DISASTERS-DESIGN.md](docs/handoffs/DISASTERS-DESIGN.md).
 
 - A disaster picks a piece to hit at random and builds itself round it, so something is always hit. The start and the finish never break. A hit on any piece of a railway or coaster line wrecks the whole line.
 - A broken piece stops being solid: its stretch of track, its covers and its mechanism go, it falls apart into tumbling chunks (drawing only; they never touch a marble), and marbles on it drop. A race carries on for whoever survives.
@@ -178,7 +178,9 @@ The Disasters button opens a picker of six: meteor, lightning, earthquake, torna
 - **Earthquake:** four seconds of shaking. The track is fixed to the ground, so marbles feel the shaking as a sideways push that sways back and forth; about a third of the pieces collapse in three waves.
 - **Tornado:** a funnel crosses the board in a straight line in eight seconds, through a random piece. Pieces under its core break; marbles near it are dragged toward its swirling, rising air, lifted and flung out.
 - **Flood:** water rises to just above one of the three lowest pieces, holds, and drains. Every piece whose lowest point it reaches washes out. Marbles under the surface float (real glass sinks; floating was chosen) and drift with the current.
-- **Hailstorm:** ten seconds of hailstones, real balls bigger than a marble, falling over the run and knocking marbles off open track. Each melts two seconds after it lands, so none clogs a mechanism. Nothing breaks.
+- **Hailstorm:** twelve seconds of hailstones, real balls bigger than a marble, falling over the run and knocking marbles off open track. Each melts two seconds after it lands, so none clogs a mechanism. Nothing breaks.
+- **Beavers:** a few beavers waddle in, gnaw through posts and low track (three bites each), and go home with a stick. A marble rolling on the ground next to one gets its tail slapped and pops up.
+- **Falling:** a broken piece tips over and lies on the ground whole (only the meteor's direct hit smashes into bits), and a piece left with no posts and nothing standing to hold it falls too. The earthquake also opens a crack in the ground that pieces, trees and marbles fall into. Trees are knocked flat, lifted, or toppled.
 - **Rebuild** shows after a disaster. It lays the track again exactly as built and takes every marble off, ready for GO. Any change to the run also mends everything. The run and its save are never changed by a disaster.
 
 ## Railways
