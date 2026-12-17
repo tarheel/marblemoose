@@ -143,6 +143,17 @@ Each fix below answered a failure seen in a traced race, not a guess:
 
 The owner's brief: a train station is a piece; the player then builds a rail line from rail pieces until it ends at another station; a steam engine is waiting to carry the marble; the destination station connects back to ordinary pieces.
 
+### Decision (2026-12-17): the railway loading fix on `stream/fixes` is kept
+
+Two fixes for marbles lost at the first station were made the same day: the train-hills stream's (a bigger car that takes any overflow, a chute two marbles wide with solid backing, a slower tip; c8bc1de on main) and the main session's on `stream/fixes` (the coaster station's gate, chute and door, the door counting each car's load; section 7, "Found 2026-12-16, fixed 2026-12-17"). Both were run through one shared check, `tools/dev/checks/rail_compare.test.ts`: the same random lines on both trees (1 to 4 rail pieces of every kind, hills included, after 32 lead-ins including drops, a corkscrew, a helix and a loop; starts 16 to 33; races of ten, with every tenth line a stream of 25 and every twentieth a single marble).
+- Seed 4242, 200 lines each at Jupiter's and Earth's gravity: c8bc1de 394 of 400 clean (Earth 196, Jupiter 198), `stream/fixes` 397 of 400 (Earth 199, Jupiter 198).
+- Seed 9001, 200 lines each: c8bc1de 395 of 400 (Earth 198, Jupiter 197), `stream/fixes` 399 of 400 (Earth 199, Jupiter 200).
+- The Moon, 80 lines each: 80 of 80 on both.
+- Totals: c8bc1de 869 of 880, `stream/fixes` 876 of 880. Lines that failed on both: a stream of 25 after a left helix, and a stream of 25 after a volcano. c8bc1de also lost marbles on plain lines such as `start, curve-l, station, rail, station-end, finish` from 16.
+- Cost: `stream/fixes` races are slower, mean 100 s against 86 s of Earth time on seed 9001 (about 15%), because a car leaves with at most four and the rest wait for the next.
+
+So `stream/fixes` was merged over c8bc1de's railway code: the car, chute, door and far tray are `stream/fixes`'. c8bc1de's test "big fields after fast lead-ins" is kept and passes on it. Not checked: the four lines that still fail were not traced.
+
 ### Decisions he has made
 
 | Question | Decision |

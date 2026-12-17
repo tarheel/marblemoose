@@ -8,8 +8,8 @@ import { Coaster, type Machine } from './core/machines';
 import { buildMachineView, MachineView } from './machines3d';
 import { buildRails } from './rails3d';
 import { buildCoaster, COASTER_PAINT } from './coaster3d';
-import { Terrain, FLAT } from './core/terrain';
-import { EYE_CLEAR } from './core/vantage';
+import { Terrain, FLAT, REACH, surface } from './core/terrain';
+import { EYE_CLEAR, groundHit, zoomAbout } from './core/vantage';
 import { buildGround } from './terrain3d';
 import { skinOf, DEFAULT_SKIN, type SkinId } from './core/scenery';
 import { SceneryView } from './scenery3d';
@@ -52,6 +52,9 @@ export class View {
   /** The glow over the chosen piece, and a red one over a piece that would no longer fit. */
   private marks = { sel: new THREE.Group(), warn: new THREE.Group() };
   private warnUntil = 0;
+  /** A big arrow bobbing over the chosen piece, and the box round the chosen piece (for moving the camera to it). */
+  private selArrow: THREE.Group;
+  private selBox: THREE.Box3 | null = null;
   private machineGroup = new THREE.Group();
   /** Disasters: how hard the camera shakes now (set every frame by the disasters' drawing), and what setBroken hides. */
   shake = 0;
@@ -145,6 +148,20 @@ export class View {
         : new THREE.MeshStandardMaterial({ color, map: swirl, roughness: 0.2, metalness: 0.05 }));
 
     this.marker = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.9, 20), new THREE.MeshStandardMaterial({ color: INK, roughness: 0.5 }));
+    this.selArrow = new THREE.Group();
+    {
+      const mat = new THREE.MeshBasicMaterial({ color: 0xffd23f, depthTest: false, depthWrite: false, transparent: true });
+      const edge = new THREE.MeshBasicMaterial({ color: INK, depthTest: false, depthWrite: false, transparent: true });
+      const head = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.1, 24), mat), shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 1.1, 16), mat);
+      head.rotation.x = Math.PI; head.position.y = 0.55; shaft.position.y = 1.6;
+      const rim = new THREE.Mesh(new THREE.ConeGeometry(0.9, 1.3, 24), edge); rim.rotation.x = Math.PI; rim.position.y = 0.6;
+      const rimShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 1.3, 16), edge); rimShaft.position.y = 1.6;
+      // The dark outline draws first, the yellow over it: readable on grass, sand, snow and sky.
+      rim.renderOrder = rimShaft.renderOrder = 10001; head.renderOrder = shaft.renderOrder = 10002;
+      this.selArrow.add(rim, rimShaft, head, shaft);
+      this.selArrow.visible = false;
+    }
+    this.scene.add(this.selArrow);
     this.scene.add(this.track, this.machineGroup, this.marker, this.marks.sel, this.marks.warn, this.scenery.group);
     this.setWorld('earth');
     this.resize();
@@ -375,10 +392,30 @@ export class View {
       const step = Math.max(1, Math.floor(n / 160)), vs: THREE.Vector3[] = [];
       for (let i = 0; i < n; i += step) vs.push(new THREE.Vector3(pts[3 * i], pts[3 * i + 1], pts[3 * i + 2]));
       if ((n - 1) % step) vs.push(new THREE.Vector3(pts[3 * n - 3], pts[3 * n - 2], pts[3 * n - 1]));
-      const geo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(vs), Math.min(400, vs.length * 3), R + WALL + 0.18, 12, false);
+      const curve = new THREE.CatmullRomCurve3(vs), segs = Math.min(400, vs.length * 3);
+      const geo = new THREE.TubeGeometry(curve, segs, R + WALL + 0.18, 12, false);
       const mat = new THREE.MeshBasicMaterial({ color: kind === 'sel' ? 0xffd23f : 0xff4d2e, transparent: true, opacity: 0.5, depthWrite: false, depthTest: false });
       const mesh = new THREE.Mesh(geo, mat); mesh.renderOrder = 10000;
       g.add(mesh);
+      if (kind === 'sel') {
+        // A wide soft halo round the glow, so the chosen piece shows from far off too.
+        const halo = new THREE.Mesh(new THREE.TubeGeometry(curve, segs, R + WALL + 0.75, 12, false),
+          new THREE.MeshBasicMaterial({ color: 0xfff3a0, transparent: true, opacity: 0.2, depthWrite: false, depthTest: false }));
+        halo.renderOrder = 9999; halo.userData.halo = true;
+        g.add(halo);
+      }
+    }
+    if (kind === 'sel') {
+      const all = lines.filter(l => l.length >= 6);
+      this.selBox = all.length ? new THREE.Box3() : null;
+      for (const pts of all) for (let i = 0; i < pts.length; i += 3) this.selBox!.expandByPoint(new THREE.Vector3(pts[i], pts[i + 1], pts[i + 2]));
+      this.selArrow.visible = !!this.selBox;
+      if (this.selBox) {
+        // Over the middle sample of the piece (always on it, where a spiral's box middle may be empty air).
+        const l = all[0], m = 3 * Math.floor(l.length / 6);
+        this.selArrow.position.set(l[m], this.selBox.max.y + 1.2, l[m + 2]);
+        this.selArrow.userData.y = this.selBox.max.y + 1.2;
+      }
     }
     if (kind === 'warn') this.warnUntil = this.time + 2.2;
   }
@@ -415,8 +452,33 @@ export class View {
     this.cam.radius = clamp(Math.hypot(x1 - x0, z1 - z0, y1) * 1.15 + 6, 16, 150);
   }
 
+  /** Eases the camera to the chosen piece: centered on it and near enough that it fills a good part of the screen. */
+  showSelected() {
+    const b = this.selBox; if (!b) return;
+    const c = b.getCenter(new THREE.Vector3()), size = b.getSize(new THREE.Vector3());
+    this.focus.set(c.x, c.y + size.y * 0.25 + 1, c.z);                // a little above its middle, so the arrow over it shows too
+    this.zoomTo(clamp(Math.hypot(size.x, size.y, size.z) * 2 + 12, 16, 70));
+  }
+
   orbit(dx: number, dy: number) { this.goal = null; this.cam.theta -= dx * 0.006; this.cam.phi = clamp(this.cam.phi - dy * 0.005, 0.12, 1.5); }
-  zoom(factor: number) { this.radiusGoal = null; this.cam.radius = clamp(this.cam.radius * factor, 6, 160); }
+  /**
+   * Moves the camera nearer (factor below 1) or further. Given a point on the screen, it zooms toward the ground under
+   * that point, so what is under the fingers stays there; otherwise toward the middle of the view.
+   */
+  zoom(factor: number, at?: { x: number; y: number }) {
+    this.radiusGoal = null;
+    const r0 = this.cam.radius, r1 = clamp(r0 * factor, 6, 160), f = r1 / r0;
+    this.cam.radius = r1;
+    if (!at || f === 1 || this.ride || this.rideBlend > 0) return;
+    const r = this.canvas.getBoundingClientRect();
+    this.ray.setFromCamera(new THREE.Vector2(((at.x - r.left) / r.width) * 2 - 1, -((at.y - r.top) / r.height) * 2 + 1), this.camera);
+    const hit = groundHit(this.camera.position, this.ray.ray.direction, this.terrain);
+    if (!hit) return;
+    for (const p of [this.focus, this.target]) {
+      const q = zoomAbout(p, hit, f), d = Math.hypot(q.x, q.z), k = d > REACH ? REACH / d : 1;
+      p.set(q.x * k, Math.max(q.y, surface(this.terrain, q.x * k, q.z * k)), q.z * k);
+    }
+  }
   /** Eases the camera to this distance. */
   zoomTo(radius: number) { this.radiusGoal = clamp(radius, 6, 160); }
   twist(angle: number) { this.goal = null; this.cam.theta += angle; }
@@ -475,7 +537,14 @@ export class View {
     this.stars.position.copy(this.camera.position);
     if (this.marker.visible) this.marker.scale.setScalar(1 + 0.15 * Math.sin(this.time * 5));
     // The chosen piece pulses gently; a warning blinks, then goes.
-    for (const o of this.marks.sel.children) ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.32 + 0.16 * Math.sin(this.time * 4);
+    const beat = Math.sin(this.time * 4);
+    for (const o of this.marks.sel.children) ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = o.userData.halo ? 0.18 + 0.1 * beat : 0.62 + 0.2 * beat;
+    if (this.selArrow.visible) {
+      // Bigger when the camera is further off, so it reads at any zoom; bobs up and down.
+      const k = clamp(this.camera.position.distanceTo(this.selArrow.position) / 22, 0.8, 5);
+      this.selArrow.scale.setScalar(k);
+      this.selArrow.position.y = this.selArrow.userData.y + k * (0.5 + 0.4 * Math.sin(this.time * 5));
+    }
     if (this.marks.warn.children.length && this.time > this.warnUntil) this.mark('warn', []);
     for (const o of this.marks.warn.children) ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = Math.sin(this.time * 9) > 0 ? 0.6 : 0.25;
     this.glass.sort((a, b) => b.at.distanceToSquared(this.camera.position) - a.at.distanceToSquared(this.camera.position));

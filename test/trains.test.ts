@@ -122,6 +122,14 @@ test('marbles queue for the gate, ride the train, are tipped out at the far stat
   }
 }, 900_000);
 
+test('big fields after fast lead-ins: no car spills, and the chute never jams', async () => {
+  // Crowds that overfilled cars before the chute's door counted the load. Found by wide checks (tools/dev/checks/train_lines.test.ts).
+  for (const [ids, g, n] of [[['start', 'plinko', 'station', 'rail-r', 'station-end', 'finish'], WORLDS.jupiter.g, 25], [['start', 'chute', 'station', 'rail', 'rail-r', 'station-end', 'straight', 'finish'], WORLDS.earth.g, 25], [['start', 'lift', 'curve-l', 'station', 'rail-r', 'station-end', 'curve-l', 'finish'], WORLDS.moon.g, 10]] as [string[], number, number][]) {
+    const out = await play(ids, g, n, 22);
+    expect(clean(out), `${ids.join(' ')} at g=${g}: ${JSON.stringify(out)}`).toEqual(CLEAN(n));
+  }
+}, 600_000);
+
 test('a car tips over its outside edge at the far station, and is back down before it leaves', () => {
   expect(Trains.tipAt(0)).toBe(0);
   const P = TRAIN.tip;
