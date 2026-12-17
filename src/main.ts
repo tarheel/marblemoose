@@ -23,6 +23,11 @@ import { startCloud, Cloud } from './cloud';
 import { Terrain, terrainOf, mapOf, MAPS } from './core/terrain';
 import { landSection } from './landPanel';
 import { scenerySection } from './sceneryPanel';
+import { DEFAULT_SKIN } from './core/scenery';
+import { FrameMeter, FpsReadout, AutoGraphics, type Quality, type ReportInfo } from './perf';
+import { TestScenes } from './testScenes';
+import { GAME_VERSION } from './cloud/config';
+import type { Graphics } from './settings';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const MAX_MARBLES = 60;
@@ -67,6 +72,10 @@ async function boot() {
   const stats = { verdictMs: 0, verdicts: 0, slices: 0 };
   if (import.meta.env.DEV) (window as unknown as { marblemoose: unknown }).marblemoose = { view, sim, sound, stats, get run() { return run; }, get fx() { return fx; } };      // for poking at it while developing; not in the built site
   const settings = loadSettings();
+  // Graphics (Settings): Auto draws at 'nice' until the first seconds of a race show this device is slow (see AutoGraphics).
+  const auto = new AutoGraphics();
+  const quality = (): Quality => (settings.graphics === 'auto' ? auto.level : settings.graphics);
+  view.setQuality(quality());
   sound.muted = !settings.sound; sound.setVolumes(settings.musicVol, settings.sfxVol); sound.setSong(settings.music);
   // Browsers only allow sound after a touch, so touches switch it on (see Sound.unlock for why so many kinds).
   for (const kind of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) window.addEventListener(kind, () => sound.unlock(), { capture: true, passive: true });
@@ -85,7 +94,9 @@ async function boot() {
     clearTimeout(hintTimer);
     if (hold) hintTimer = window.setTimeout(() => { hint.hidden = true; }, hold);
   }
-  const persist = () => saveCurrent({ ids: run.ids, colors: run.colors, world, count, map: mapOf(terrain) });
+  /** True while the test scenes play: their runs are never saved (see TestScenes). */
+  let testing = false;
+  const persist = () => testing || saveCurrent({ ids: run.ids, colors: run.colors, world, count, map: mapOf(terrain) });
 
   /* The piece menu: category tabs over the strip (src/pieceMenu.ts) */
   const palette = $('palette');
@@ -417,6 +428,82 @@ async function boot() {
   // Scenery: a look for the world (sky, ground colors, props), kept on the device. It never touches the run.
   view.setSkin(settings.skin);
   scenerySection(panel, settings.skin, id => { settings.skin = id; view.setSkin(id); keep(); });
+  // Graphics: for a grown-up. The level, a frame rate readout, and test scenes that measure how well this device draws.
+  /** Draws at the level now wanted, and redraws the mechanisms so their toy looks (looks.ts) match it. */
+  function applyQuality() {
+    const q = quality();
+    if (q === view.graphics) return;
+    view.setQuality(q); view.setMachines(sim.machines, run);
+  }
+  const gfx = panel.section('graphics', 'Graphics');
+  panel.choices(gfx, 'Graphics', [{ id: 'auto', label: 'Auto' }, { id: 'simple', label: 'Simple' }, { id: 'nice', label: 'Nice' }, { id: 'best', label: 'Best' }], settings.graphics, id => {
+    settings.graphics = id as Graphics; keep(); applyQuality();
+  });
+  const gfxNote = document.createElement('p'); gfxNote.className = 'set-note';
+  gfxNote.textContent = 'Simple is the fastest. Nice adds soft light and shine. Best is Nice, sharper. Auto starts on Nice and goes to Simple if the game runs slowly.';
+  gfx.appendChild(gfxNote);
+  const readout = new FpsReadout(), meter = new FrameMeter();
+  readout.shown = settings.showFps;
+  const gfxRow = document.createElement('div'); gfxRow.className = 'row'; gfx.appendChild(gfxRow);
+  panel.toggle(gfxRow, 'show-fps', 'Show frame rate', settings.showFps, on => { settings.showFps = on; readout.shown = on; keep(); });
+  const testButton = document.createElement('button'); testButton.type = 'button'; testButton.className = 'toy'; testButton.id = 'test-scenes'; testButton.textContent = 'Test scenes';
+  gfxRow.appendChild(testButton);
+  const testNote = document.createElement('p'); testNote.className = 'set-note';
+  testNote.textContent = 'Test scenes plays three races for 20 seconds each and shows how smoothly they ran, ready to copy or screenshot. Your own run comes back afterward.';
+  gfx.appendChild(testNote);
+  /** What was showing before the test scenes, to put back afterward. */
+  let before: { ids: string[]; colors: (number | null)[]; terrain: Terrain; cam: typeof view.cam; focus: THREE.Vector3; target: THREE.Vector3; follow: boolean } | null = null;
+  /** Page open to the first picture drawn, ms (performance.now counts from the page starting to load). */
+  let loadMs = 0;
+  const NAMES_Q: Record<Quality, string> = { simple: 'Simple', nice: 'Nice', best: 'Best' };
+  function deviceHint(): string {
+    const ua = navigator.userAgent, inside = ua.match(/\(([^)]*)\)/)?.[1] ?? '';
+    const browser = ua.match(/(CriOS|FxiOS|EdgiOS|Edg|Chrome|Firefox)\/[\d.]+/)?.[0] ?? ua.match(/Version\/[\d.]+.*Safari/)?.[0] ?? '';
+    return `${inside}; ${browser}; ${navigator.maxTouchPoints || 0} touch points; ${navigator.hardwareConcurrency || '?'} cores`;
+  }
+  const tests = new TestScenes({
+    view,
+    show(ids, ground) {
+      dropAllMarbles();
+      if (ground !== terrain) { terrain = ground; sim.setTerrain(ground); }
+      run = new Run(ids, undefined, [], terrain);
+      rebuilt(false, true); select(-1);
+      return run;
+    },
+    race(n) {
+      const gate = sim.machines.find(m => m instanceof Gate) as Gate | undefined;
+      if (!gate) return;
+      sim.home = 0; sim.finished = []; total = 0; results.length = 0; showResults();
+      for (const m of gate.race(sim, n)) looks.set(m, { mesh: view.addMarble(m.racer), shrink: 1, vx: 0, vy: 0, vz: 0 });
+      total += n;
+    },
+    restore() {
+      const b = before!;
+      dropAllMarbles(); sim.home = 0; sim.finished = []; results.length = 0; showResults();
+      if (b.terrain !== terrain) { terrain = b.terrain; sim.setTerrain(terrain); }
+      run = new Run(b.ids, undefined, b.colors, terrain);
+      rebuilt(false, true); select(-1); refreshLand();
+      view.setSkin(settings.skin);
+      Object.assign(view.cam, b.cam); view.focus.copy(b.focus); view.target.copy(b.target); view.goal = null; view.radiusGoal = null;
+      setFollow(b.follow);
+      before = null; testing = false;
+    },
+    info(): ReportInfo {
+      const gl = view.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
+      let gpu = 'unknown';
+      try { gpu = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); } catch { /* some browsers hide it */ }
+      return {
+        loadMs, pixelRatio: window.devicePixelRatio || 1, drawRatio: view.renderer.getPixelRatio(), canvas: { w: canvas.width, h: canvas.height },
+        graphics: NAMES_Q[view.graphics] + (settings.graphics === 'auto' ? ' (Auto)' : ''), device: deviceHint(), gpu, version: GAME_VERSION, date: new Date().toISOString().slice(0, 10),
+      };
+    },
+  });
+  testButton.addEventListener('click', () => {
+    before = { ids: run.ids.slice(), colors: run.colors.slice(), terrain, cam: { ...view.cam }, focus: view.focus.clone(), target: view.target.clone(), follow };
+    testing = true; setPaused(false); setFollow(false); view.setSkin(DEFAULT_SKIN);
+    panel.close(); hint.hidden = true;
+    tests.start();
+  });
   // Pause stops time: the physics, the marbles waiting to drop, and the sounds of rolling. Reset takes every marble off, ready for GO.
   let paused = false;
   function setPaused(on: boolean) { paused = on; $('pause').setAttribute('aria-pressed', String(on)); $('pause').textContent = on ? 'Resume' : 'Pause'; }
@@ -574,7 +661,7 @@ async function boot() {
   let acc = 0, last = 0, hidden = 0, sinceLook = 0, handsOff = 10;
   const shown = { home: -1, total: -1 };
   function tick(now: number) {
-    const dt = Math.min(0.05, (now - last) / 1000 || 0); last = now;
+    const real = (now - last) / 1000 || 0, dt = Math.min(0.05, real); last = now;
     const going = sim.marbles.length > 0 || queue.length > 0;
     $('pause').hidden = $('reset').hidden = !going && !paused;
     if (!paused) { clock += dt; acc += dt; }
@@ -721,7 +808,13 @@ async function boot() {
     sound.music(!paused && sim.machines.some(m => m instanceof Wheel && m.busy && m.spec.look !== 'hamster'), dt, 1 / slow);
     // A busy hamster squeaks now and then.
     if (!paused && sim.machines.some(m => m instanceof Wheel && m.busy && m.spec.look === 'hamster') && Math.random() < dt / 2.5) sound.squeak();
+    tests.before();
     view.render(dt, sim.clock);
+    if (!loadMs) loadMs = performance.now();
+    const drawn = view.renderer.info.render;
+    meter.frame(now, drawn.calls, drawn.triangles); readout.update(now, meter);
+    tests.after(real);
+    if (settings.graphics === 'auto' && !tests.active && auto.feed(real, sim.marbles.length > 0 && !paused) === 'simple') applyQuality();
   }
   /*
    * The loop keeps going whatever goes wrong in a frame: one uncaught error used to stop it for good, and the game froze
