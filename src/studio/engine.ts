@@ -10,13 +10,14 @@
  * pads, strings, organ, synth basses, distorted guitar) are oscillators with filter envelopes, because
  * they need to sustain, glide and bend.
  */
+import { REC, READY, isRec, loadRec, nearest, recName, type RecInst, type RecName } from './samples';
 import { BUF_SPEC, DRUM_GAIN, layerOf, makeDrum, makeNote, rng, zoneOf, hz, type BufInst, type DrumName, type Kit, type Made } from './instruments';
 
 /* ---------- Songs ---------- */
 
 export type SynthInst =
   | 'saw' | 'square' | 'whistle' | 'sine' | 'sub' | 'pad' | 'strings' | 'brass' | 'organ' | 'flute' | 'choir' | 'gtr' | 'lead';
-export type Inst = BufInst | SynthInst | 'drums';
+export type Inst = BufInst | SynthInst | RecInst | 'drums';
 
 /** One note: start and length in sixteenths from the start of the loop, MIDI pitch (or a drum), loudness 0..1. */
 export interface Ev {
@@ -209,6 +210,13 @@ export function bufferJobs(ctx: BaseAudioContext, song: StudioSong): (() => void
   return [...jobs.values()];
 }
 
+/** The recorded instruments a song uses, loading (or loaded). */
+export function recLoads(ctx: BaseAudioContext, song: StudioSong): Promise<unknown> {
+  const names = new Set<RecName>();
+  for (const tr of song.tracks) if (isRec(tr.inst) && tr.notes.length) names.add(recName(tr.inst));
+  return Promise.all([...names].map(n => loadRec(ctx, n)));
+}
+
 /* ---------- Synth voices ---------- */
 
 /** The organ's drawbars (16', 5 1/3', 8', 4', 2 2/3', 2'), as harmonics of an oscillator an octave down. */
@@ -260,6 +268,31 @@ function play(rig: Rig, ti: number, tr: Track, e: Ev, t: number, sp: number) {
     const b = drumBuf(ctx, tr.kit ?? 'acoustic', e.dr!), src = ctx.createBufferSource(), g = ctx.createGain();
     src.buffer = b; g.gain.value = e.v * DRUM_GAIN[e.dr!];
     src.connect(g).connect(strip.input); src.start(t); rig.busy.push(t + b.duration);
+    return;
+  }
+  if (isRec(tr.inst)) {
+    const name = recName(tr.inst), set = READY.get(name);
+    if (!set) return;
+    const z = nearest(set, e.m), rate = hz(e.m) / hz(z.midi), rel = REC[name].rel;
+    const end = z.loop ? t + len + rel : Math.min(t + z.buffer.duration / rate, t + len + rel);
+    if (!room(rig, t, 1, end)) return;
+    const src = ctx.createBufferSource(), g = ctx.createGain();
+    src.buffer = z.buffer; src.playbackRate.value = rate;
+    if (z.loop) { src.loop = true; src.loopStart = z.loop[0]; src.loopEnd = z.loop[1]; }
+    const from = tr.glide && strip.lastAt >= 0 && t - strip.lastAt < 0.05 + tr.glide ? strip.last : 0;
+    if (from) { src.playbackRate.setValueAtTime(rate * from / hz(e.m), t); src.playbackRate.exponentialRampToValueAtTime(rate, t + tr.glide!); }
+    else if (e.bend) { src.playbackRate.setValueAtTime(rate * 2 ** (e.bend / 12), t); src.playbackRate.linearRampToValueAtTime(rate, t + (e.bt ?? 1) * sp); }
+    strip.last = hz(e.m); strip.lastAt = t + len;
+    if (rig.desk.wow) rig.desk.wow.connect(src.detune);
+    if (tr.vib && len > 0.3) {     // vibrato that comes in as a long note is held (a singer's, or a guitarist's finger)
+      const o = ctx.createOscillator(), dg = ctx.createGain(); o.frequency.value = 5.2;
+      dg.gain.setValueAtTime(0, t); dg.gain.linearRampToValueAtTime(0, t + 0.25); dg.gain.linearRampToValueAtTime(tr.vib, t + Math.min(0.8, len));
+      o.connect(dg).connect(src.detune); o.start(t); o.stop(end + 0.05);
+    }
+    const v = e.v * e.v * 0.9 + 0.1 * e.v;      // recorded at one loudness: shape the gain so soft notes are soft
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + 0.004);
+    g.gain.setValueAtTime(v, Math.max(t + 0.004, end - rel)); g.gain.linearRampToValueAtTime(0.0001, end);
+    src.connect(g).connect(strip.input); src.start(t); src.stop(end + 0.02);
     return;
   }
   if (tr.inst in BUF_SPEC) {
@@ -372,12 +405,15 @@ export class StudioPlayer {
     this.gain = ctx.createGain(); this.gain.gain.value = 0; this.gain.connect(dest);
     this.rig = { ctx, desk: new Desk(ctx, song, this.gain, ctx.currentTime), busy: [], dropped: 0, most: 0, noise: noiseBuf(ctx) };
     this.due = schedule(song); this.jobs = bufferJobs(ctx, song);
+    recLoads(ctx, song).then(() => { this.loaded = true; }, () => { this.loaded = true; });   // without them, those parts are silent
   }
-  get ready() { return this.jobs.length === 0; }
+  private loaded = false;
+  get ready() { return this.jobs.length === 0 && this.loaded; }
   update(level: number, fade: number) {
     const ctx = this.rig.ctx, now = ctx.currentTime;
     // Make buffers for at most ~8 ms a frame until all are ready.
     if (this.jobs.length) { const t0 = performance.now(); while (this.jobs.length && performance.now() - t0 < 8) this.jobs.pop()!(); if (this.jobs.length) return; }
+    if (!this.loaded) return;
     if (level > 0) this.wanted = now;
     this.quiet = now - this.wanted;
     if (level !== this.aim) { this.aim = level; this.gain.gain.setTargetAtTime(level, now, fade); }
@@ -412,6 +448,7 @@ export async function renderStudio(ctx: OfflineAudioContext, song: StudioSong, l
   const out = ctx.createGain(); out.connect(ctx.destination);
   const s = { ...song, level }, rig: Rig = { ctx, desk: new Desk(ctx, s, out, 0), busy: [], dropped: 0, most: 0, noise: noiseBuf(ctx) };
   for (const j of bufferJobs(ctx, s)) j();
+  await recLoads(ctx, s);
   const due = schedule(s), sp = stepSecs(s), L = s.steps * sp, CH = 2;
   let k = 0, loop = 0;
   const ahead = (until: number) => {

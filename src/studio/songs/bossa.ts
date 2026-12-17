@@ -1,11 +1,11 @@
 /*
  * "Copacabana Marbles": an original bossa nova in D, 132 beats a minute. Nylon guitar comps the
  * syncopated bossa pattern, upright bass plays the surdo's root-and-fifth, brushes and a rim click
- * keep the clave, a shaker runs sixteenths. A flute sings the tune (A, B), then vibes take the A and
- * the flute comes back for B.
+ * keep the clave, a shaker runs sixteenths. A piano plays the tune (A, B), then vibes take the A and
+ * the piano comes back for B in octaves.
  */
 import type { StudioSong } from '../engine';
-import { bass, comp, drums, mel, melLen, prog, progLen, seq, voicing, vol } from '../compose';
+import { bass, comp, drums, mel, melLen, prog, progLen, seq, up, voicing, vol } from '../compose';
 
 const A = prog('Dmaj9 Dmaj9 Em9 A13 F#m7 B7b9 Em9 A7sus4:8 A7b9:8');
 const B = prog('Gmaj7 Gm6 F#m7 B7#9 Em9 A13 Dmaj9 Em9:8 A13:8');
@@ -39,15 +39,15 @@ const total = LEN.intro + 2 * (LEN.a + LEN.b);
 
 export const BOSSA: StudioSong = {
   id: 'bossa', name: 'Copacabana Marbles', style: 'Bossa nova', bpm: 132, steps: total,
-  swing: 0.06, swingUnit: 2, reverb: { secs: 1.8, bright: 0.45 }, level: 0.309,
+  swing: 0.06, swingUnit: 2, reverb: { secs: 1.8, bright: 0.45 }, level: 0.468,
   tracks: [
-    { name: 'guitar', inst: 'nylon', vol: 0.55, pan: -0.25, rev: 0.25,
+    { name: 'guitar', inst: 'rec:nylon', vol: 0.45, pan: -0.25, rev: 0.25,
       notes: seq([gtr(INTRO), LEN.intro], [gtr(A), LEN.a], [gtr(B), LEN.b], [gtr(A), LEN.a], [gtr(B), LEN.b]) },
-    { name: 'bass', inst: 'upright', vol: 0.8, pan: 0.05, rev: 0.08,
+    { name: 'bass', inst: 'rec:upright', vol: 1.2, pan: 0.05, rev: 0.08,
       notes: seq([vol(thumb(INTRO), 0.8), LEN.intro], [thumb(A), LEN.a], [thumb(B), LEN.b], [thumb(A), LEN.a], [thumb(B), LEN.b]) },
-    { name: 'flute', inst: 'flute', vol: 0.32, pan: 0.15, rev: 0.35, vib: 14,
-      notes: seq([[], LEN.intro], [mel(tuneA, 0, 0.75), LEN.a], [mel(tuneB, 0, 0.75), LEN.b], [[], LEN.a], [mel(tuneB, 0, 0.8), LEN.b]) },
-    { name: 'vibes', inst: 'vibes', vol: 0.4, pan: 0.3, rev: 0.4, trem: 5.5,
+    { name: 'piano', inst: 'rec:piano', vol: 1.0, pan: 0.15, rev: 0.3,
+      notes: seq([[], LEN.intro], [mel(tuneA, 0, 0.6), LEN.a], [mel(tuneB, 0, 0.62), LEN.b], [[], LEN.a], [[...mel(tuneB, 0, 0.66), ...up(mel(tuneB, 0, 0.5), -12)], LEN.b]) },
+    { name: 'vibes', inst: 'rec:vibes', vol: 0.6, pan: 0.3, rev: 0.4, trem: 5.5,
       notes: seq([[], LEN.intro], [[], LEN.a], [comp(B, '..x.......x.....', n => voicing(n, 74, 3), 0.35), LEN.b], [mel(tuneA, 0, 0.8), LEN.a], [comp(B, '..x.......x.....', n => voicing(n, 74, 3), 0.3), LEN.b]) },
     { name: 'drums', inst: 'drums', kit: 'brush', vol: 0.55, rev: 0.12,
       notes: seq([drums({ shaker: '7353735373537353', rim: 'x..x..x...x..x.. ..x..x...x..x...' }, LEN.intro), LEN.intro], [kit(8), LEN.a], [kit(8), LEN.b], [kit(8), LEN.a], [kit(8), LEN.b]) },

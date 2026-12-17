@@ -3,6 +3,8 @@ import { BUF_INSTS, BUF_SPEC, makeNote, makeDrum, hz, zoneOf, ZONE, type DrumNam
 import { STUDIO_SONGS } from '../src/studio/songs';
 import { chord, voicing, mel, bassNote } from '../src/studio/compose';
 import { studioSeconds, type SynthInst } from '../src/studio/engine';
+import { REC, isRec, recName } from '../src/studio/samples';
+import { readFileSync, existsSync } from 'node:fs';
 
 const SR = 44100;
 
@@ -82,9 +84,22 @@ describe('studio songs', () => {
       expect(e.v, `${tr.name} at ${e.t}`).toBeGreaterThan(0);
       expect(e.v, `${tr.name} at ${e.t}`).toBeLessThanOrEqual(1);
       if (tr.inst === 'drums') { expect(e.dr, tr.name).toBeTruthy(); continue; }
-      const [lo, hi] = tr.inst in BUF_SPEC ? BUF_SPEC[tr.inst as keyof typeof BUF_SPEC].range : SYNTH_RANGE[tr.inst as SynthInst];
+      const [lo, hi] = isRec(tr.inst) ? REC[recName(tr.inst)].range : tr.inst in BUF_SPEC ? BUF_SPEC[tr.inst as keyof typeof BUF_SPEC].range : SYNTH_RANGE[tr.inst as SynthInst];
       expect(e.m, `${s.id} ${tr.name} at ${e.t}`).toBeGreaterThanOrEqual(lo);
       expect(e.m, `${s.id} ${tr.name} at ${e.t}`).toBeLessThanOrEqual(hi);
     }
+  });
+});
+
+describe('recorded instruments', () => {
+  const manifest = JSON.parse(readFileSync('public/samples/manifest.json', 'utf8'));
+  it('every one listed in samples.ts is built, every zone file is there', () => {
+    for (const name of Object.keys(REC)) {
+      expect(manifest[name], name).toBeTruthy();
+      for (const midi of Object.keys(manifest[name].zones)) expect(existsSync(`public/samples/${name}/${midi}.mp3`), `${name} ${midi}`).toBe(true);
+    }
+  });
+  it('songs use only built ones', () => {
+    for (const s of STUDIO_SONGS) for (const tr of s.tracks) if (isRec(tr.inst)) expect(manifest[recName(tr.inst)], `${s.id} ${tr.name}`).toBeTruthy();
   });
 });

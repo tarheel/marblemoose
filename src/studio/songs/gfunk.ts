@@ -1,10 +1,11 @@
 /*
  * "Westside Roll": original West Coast G-funk in C minor, 92 beats a minute, lightly swung sixteenths.
- * A deep sliding synth bass, a laid-back kit with the clap on the snare, a high whistling sine lead that
- * glides between notes, an electric piano, and strings in the bridge.
+ * A deep sliding synth bass with a different line every bar, a laid-back kit with the clap on the snare,
+ * an electric piano, a high whistling sine lead that glides between notes (kept back, with room around
+ * it), and strings carrying the bridge.
  */
 import type { StudioSong } from '../engine';
-import { bass, comp, drums, mel, melLen, prog, progLen, seq, shift, voicing, vol, type Span } from '../compose';
+import { comp, drums, mel, melLen, prog, progLen, seq, shift, up, voicing, vol, type Span } from '../compose';
 
 const BAR = 16;
 const A = prog('Cm9 Fm9 Abmaj7 G7#9 Cm9 Fm9 Abmaj7 G7#9');
@@ -21,7 +22,19 @@ const whistleB = [
 ].join(' ');
 if (melLen(whistleA) !== 8 * BAR || melLen(whistleB) !== 8 * BAR) throw new Error('gfunk: tune lengths');
 
-const groove = (p: Span[]) => bass(p, '1/4 r/2 1/2@0.6 8/2 5/2 7/2 8/2', 28, 0.9);
+// The bass, written out: a different line every bar, octave pops, runs up to the next chord, chromatic approaches.
+const bassA = [
+  'C2/3 C2/1 r/2 G2/2 Bb2/2 C3/1 r/1 Eb3/2 D3/2', 'F2/3 F2/1 r/2 Ab2/2 C3/2 F3/1 r/1 Eb3/2 C3/2',
+  'Ab1/4 r/2 Ab2/2 G2/2 Eb2/2 Ab1/2 Bb1/2', 'G1/3 G1/1 r/2 B1/2 D2/2 F2/2 Ab2/2 B1/2',
+  'C2/2 r/1 C3/1 r/2 Bb2/1 G2/1 r/2 r/2 Eb2/2 E2/2', 'F2/3 F3/1 r/2 Eb3/2 C3/2 Ab2/2 F2/2 G2/2',
+  'Ab1/3 Ab2/1 r/2 Eb2/2 G2/2 Ab2/2 Bb2/2 C3/2', 'G2/4 F2/2 D2/2 B1/2 G1/2 Ab1/2 B1/2',
+].join(' ');
+const bassB = [
+  'Ab1/3 Ab1/1 r/2 Eb2/2 G2/2 Ab2/1 r/1 G2/2 Eb2/2', 'Bb1/3 Bb1/1 r/2 F2/2 Ab2/2 Bb2/1 r/1 G2/2 F2/2',
+  'G1/3 G1/1 r/2 D2/2 F2/2 G2/1 r/1 Bb2/2 A2/2', 'G1/4 r/2 B1/2 D2/2 F2/2 Ab2/2 B1/2',
+].join(' ');
+if (melLen(bassA) !== 8 * BAR || melLen(bassB) !== 4 * BAR) throw new Error('gfunk: bass lengths');
+const groove = (p: Span[]) => (p === B ? [...mel(bassB, 0, 0.9), ...mel(bassB, 4 * BAR, 0.9)] : mel(bassA, 0, 0.9));
 const keys = (p: Span[]) => comp(p, 'x-----..o-------', n => voicing(n, 63, 4), 0.55);
 const strings = (p: Span[]) => comp(p, 'x---------------', n => voicing(n, 67, 3), 0.6);
 const beat = (bars: number) => drums({
@@ -35,16 +48,17 @@ const total = at.a2 + L.a;
 
 export const GFUNK: StudioSong = {
   id: 'gfunk', name: 'Westside Roll', style: 'G-funk', bpm: 92, steps: total, swing: 0.12, swingUnit: 2,
-  reverb: { secs: 1.8, bright: 0.4 }, delay: { steps: 3, fb: 0.25 }, level: 0.337,
+  reverb: { secs: 1.8, bright: 0.4 }, delay: { steps: 3, fb: 0.25 }, level: 0.536,
   tracks: [
-    { name: 'drums', inst: 'drums', kit: 'boom', vol: 0.65, rev: 0.06,
+    { name: 'drums', inst: 'drums', kit: 'boom', vol: 0.9, rev: 0.06,
       notes: seq([drums({ hat: '7.5.7.5.7.5.7.55' }, L.intro), L.intro], [beat(8), L.a], [beat(8), L.b], [beat(8), L.a]) },
-    { name: 'bass', inst: 'moog', vol: 0.6, glide: 0.06, lp: 1200,
+    { name: 'bass', inst: 'moog', vol: 0.6, glide: 0.04, lp: 1300,
       notes: seq([[], L.intro], [groove(A), L.a], [groove(B), L.b], [groove(A), L.a]) },
-    { name: 'keys', inst: 'rhodes', vol: 0.45, pan: -0.25, rev: 0.25, trem: 4,
+    { name: 'keys', inst: 'rec:epiano', vol: 1.0, pan: -0.25, rev: 0.25, trem: 4,
       notes: seq([keys(INTRO), L.intro], [keys(A), L.a], [vol(keys(B), 0.8), L.b], [keys(A), L.a]) },
-    { name: 'whistle', inst: 'whistle', vol: 0.22, pan: 0.15, glide: 0.09, vib: 28, rev: 0.3, dly: 0.2,
-      notes: [...shift(mel('r/32 G5/16 F5/8 D5/8'), 0), ...shift(mel(whistleA, 0, 0.8), at.a1), ...shift(mel(whistleB, 0, 0.75), at.b), ...shift(mel(whistleA, 0, 0.85), at.a2)] },
-    { name: 'strings', inst: 'strings', vol: 0.2, pan: 0.3, rev: 0.4, chorus: 0.3, notes: shift(strings(B), at.b) },
+    { name: 'whistle', inst: 'whistle', vol: 0.09, pan: 0.15, glide: 0.09, vib: 28, rev: 0.3, dly: 0.2,
+      notes: [...shift(mel('r/32 G5/16 F5/8 D5/8'), 0), ...shift(mel(whistleA, 0, 0.8).filter(e => e.t >= 4 * BAR), at.a1), ...shift(mel(whistleA, 0, 0.85), at.a2)] },
+    { name: 'violins', inst: 'rec:violin', vol: 0.35, pan: -0.2, rev: 0.35, notes: shift(up(mel(whistleB, 0, 0.75), -12), at.b) },
+    { name: 'strings', inst: 'rec:strings', vol: 0.45, pan: 0.3, rev: 0.35, notes: shift(strings(B), at.b) },
   ],
 };
