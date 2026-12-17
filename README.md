@@ -172,10 +172,10 @@ The drum pads sit where the engine actually lands a marble. `test/drums.test.ts`
 The Disasters button opens a picker of seven: meteor, lightning, earthquake, tornado, flood, hailstorm and beavers. Tapping one starts it at once, even mid-race. Design and the owner's decisions: [docs/handoffs/DISASTERS-DESIGN.md](docs/handoffs/DISASTERS-DESIGN.md).
 
 - A disaster picks a piece to hit at random and builds itself round it, so something is always hit. The start and the finish never break. A hit on any piece of a railway or coaster line wrecks the whole line.
-- A broken piece stops being solid: its stretch of track, its covers and its mechanism go, it falls apart into tumbling chunks (drawing only; they never touch a marble), and marbles on it drop. A race carries on for whoever survives.
+- A broken piece stops being solid: its stretch of track, its covers and its mechanism go, it comes down whole (see Falling; drawing only, it never touches a marble), and marbles on it drop. A race carries on for whoever survives.
 - **Meteor:** a glowing rock comes in on a slant for two seconds and lands on the target, breaking it, the pieces either side and anything within 3 of where it lands. The blast throws nearby marbles outward, and a scorched crater stays on the ground.
-- **Lightning:** the sky darkens, and a bolt strikes one of the three highest pieces, shatters it and jolts marbles near it. Thunder.
-- **Earthquake:** four seconds of shaking. The track is fixed to the ground, so marbles feel the shaking as a sideways push that sways back and forth; about a third of the pieces collapse in three waves.
+- **Lightning:** the sky darkens, and a bolt strikes one of the three highest pieces, knocks it over and jolts marbles near it. Distant thunder first, then a crash.
+- **Earthquake:** four seconds of shaking. The track is fixed to the ground, so marbles feel the shaking as a sideways push that sways back and forth; about a fifth of the pieces collapse in three waves, and a crack opens through one piece.
 - **Tornado:** a funnel crosses the board in a straight line in eight seconds, through a random piece. Pieces under its core break; marbles near it are dragged toward its swirling, rising air, lifted and flung out.
 - **Flood:** water rises to just above one of the three lowest pieces, holds, and drains. Every piece whose lowest point it reaches washes out. Marbles under the surface float (real glass sinks; floating was chosen) and drift with the current.
 - **Hailstorm:** twelve seconds of hailstones, real balls bigger than a marble, falling over the run and knocking marbles off open track. Each melts two seconds after it lands, so none clogs a mechanism. Nothing breaks.
