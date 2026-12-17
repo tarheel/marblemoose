@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { FrameMeter, FrameLog, FrameCost, costText, AutoGraphics, formatReport, readoutText, thousands } from '../src/perf';
+import { FrameMeter, FrameLog, FrameCost, FrameNotes, StallLog, STALL_KEEP, heldBy, stallNotes, wrap, costText, AutoGraphics, formatReport, readoutText, thousands, type SceneResult } from '../src/perf';
 
 /** Feeds a meter frames `ms` apart for `secs` seconds, starting at `t0`. Returns the time of the last frame. */
 function run(m: FrameMeter, ms: number, secs: number, t0 = 0): number {
@@ -206,5 +206,94 @@ describe('frame cost', () => {
     expect(costText(c)).toBe('physics 3.0 (2.0 steps) · drawing 6.0 · other 2.0 · idle 5.0 ms · slow-mo 1');
     c.clear();
     expect(c.sFrames).toBe(0);
+  });
+});
+
+describe('stall log', () => {
+  const quiet = { buffers: 0, decodes: 0, decoded: 0, reverbs: 0, ms: 0 };
+  const cost = (phys: number, draw: number, other: number) => ({ phys, draw, other, total: phys + draw + other });
+
+  test('frame notes keep each event type once, at most four, and say when there were more', () => {
+    const n = new FrameNotes();
+    for (const t of ['drum', 'drum', 'boing', 'coin', 'drum', 'flush', 'plop', 'croak']) n.event(t);
+    expect(n.events.slice(0, n.nEvents)).toEqual(['drum', 'boing', 'coin', 'flush']);
+    expect(n.moreEvents).toBe(true);
+    const m = new FrameNotes(); m.copy(n);
+    expect(m.events.slice(0, m.nEvents)).toEqual(['drum', 'boing', 'coin', 'flush']);
+    n.clear();
+    expect(n.nEvents).toBe(0); expect(n.moreEvents).toBe(false);
+    // The copy keeps its own values after the original is cleared and refilled.
+    n.event('pop');
+    expect(m.events[0]).toBe('drum');
+  });
+
+  test('ignores frames of 100 ms or less, and keeps the longest few, longest first', () => {
+    const log = new StallLog(), notes = new FrameNotes();
+    log.add(1, 100, cost(1, 1, 1), notes, 0, quiet);
+    log.add(1, 16.7, cost(1, 1, 1), notes, 0, quiet);
+    expect(log.list()).toEqual([]);
+    for (let i = 0; i < 20; i++) log.add(i, 101 + i * 10, cost(1, 2, 3), notes, 0, quiet);
+    const l = log.list();
+    expect(log.count).toBe(20);
+    expect(l.length).toBe(STALL_KEEP);
+    expect(l.map(s => s.ms)).toEqual([291, 281, 271, 261, 251, 241, 231, 221]);
+    expect(l[0].at).toBe(19);
+    // A shorter one than all kept is counted but not kept.
+    log.add(30, 150, cost(1, 2, 3), notes, 0, quiet);
+    expect(log.count).toBe(21);
+    expect(log.list().map(s => s.ms)).not.toContain(150);
+  });
+
+  test('a stall keeps the costs and notes of the frame before it, and the sound work during it', () => {
+    const log = new StallLog(), notes = new FrameNotes();
+    notes.event('drum'); notes.event('flush'); notes.programs = 3; notes.geometries = 12;
+    log.add(7.3, 1409, cost(0.4, 1.2, 0.3), notes, 1400, { buffers: 2, decodes: 5, decoded: 1, reverbs: 1, ms: 12.4 });
+    notes.clear();                                        // the log has its own copy
+    const [s] = log.list();
+    expect(s).toMatchObject({ at: 7.3, ms: 1409, phys: 0.4, draw: 1.2, other: 0.3, busy: 1400, programs: 3, geometries: 12, buffers: 2, decodes: 5, decoded: 1, reverbs: 1 });
+    expect(s.idle).toBeCloseTo(1409 - 1.9, 6);
+    expect(s.events).toEqual(['drum', 'flush']);
+    expect(stallNotes(s)).toBe('3 new shaders; 12 new shapes; 2 sound buffers; 1 reverb; decodes 5 begun, 1 done; sound calls 12 ms; events: drum, flush');
+  });
+
+  test('what held a stall: the game, the page, or the graphics chip', () => {
+    const log = new StallLog(), notes = new FrameNotes();
+    log.add(1, 600, cost(1, 400, 1), notes, 600, quiet);      // a long draw: the game (a shader being prepared, say)
+    log.add(2, 500, cost(1, 2, 1), notes, 480, quiet);        // short frame code, but the page could not run: the page
+    log.add(3, 400, cost(1, 2, 1), notes, 30, quiet);         // the page was free: the graphics chip or the screen
+    const [a, b, c] = log.list();
+    expect([heldBy(a), heldBy(b), heldBy(c)]).toEqual(['game', 'page', 'graphics']);
+    expect(stallNotes(c)).toBe('');
+  });
+
+  test('wrap splits at spaces', () => {
+    expect(wrap('one two three four', 9)).toEqual(['one two', 'three', 'four']);
+    expect(wrap('', 9)).toEqual([]);
+  });
+
+  test('the report has a stalls table, the sound line and the time each scene took to get ready', () => {
+    const base: SceneResult = { name: 'Medium', frames: 1200, fps: 57, worstMs: 1409, low1: 7, calls: 900, callsMax: 950, tris: 340000, physMs: 0.5, steps: 2, drawMs: 3, otherMs: 0.3, idleMs: 13, capped: 0 };
+    const log = new StallLog(), notes = new FrameNotes();
+    notes.event('drum'); notes.programs = 3;
+    log.add(7.31, 1409, cost(0.4, 1.2, 0.3), notes, 1400, quiet);
+    const info = { loadMs: 0, pixelRatio: 2, drawRatio: 2, canvas: { w: 1, h: 1 }, graphics: 'Best, running Best', device: '', gpu: '', version: '', date: '', sound: 'on, music: Matches the land' };
+    const text = formatReport([{ ...base, name: 'Small', stalls: [], stallCount: 0, readyMs: 200 }, { ...base, stalls: log.list(), stallCount: 11, readyMs: 1460 }], info);
+    const lines = text.split('\n'), at = lines.indexOf('Stalls (frames over 100 ms)');
+    expect(lines[1]).toBe('Sound on, music: Matches the land');
+    expect(at).toBeGreaterThan(0);
+    const head = lines[at + 1], row = lines[at + 2];
+    expect(head).toBe('Scene   at s  frame  phys  draw  other idle  busy  held by');
+    expect(row).toBe('Medium  7.3   1409   0.4   1.2   0.3   1407  1400  page');
+    for (const col of ['at s', 'frame', 'phys', 'draw', 'other', 'idle', 'busy', 'held by']) {
+      const x = head.indexOf(col);
+      expect(row[x]).not.toBe(' '); expect(row[x - 1]).toBe(' ');
+    }
+    expect(lines[at + 3]).toBe('    3 new shaders; events: drum');
+    expect(text).toContain('(Medium: 11 in all, the 1 longest shown)');
+    expect(text).toContain('How to read it: each row is one freeze');
+    expect(text).toMatch(/Small 0\.2 s, Medium 1\.5 s/);
+    expect(Math.max(...lines.map(l => l.length))).toBeLessThanOrEqual(66);
+    // No stalls at all: says so.
+    expect(formatReport([base], info).split('\n')).toContain('None.');
   });
 });

@@ -1,7 +1,7 @@
 import type { View } from './view';
 import type { Run } from './core/run';
 import { makeTerrain, type Terrain } from './core/terrain';
-import { FrameLog, FrameCost, formatReport, type SceneResult, type ReportInfo } from './perf';
+import { FrameLog, FrameCost, FrameNotes, StallLog, audioCount, probeAudio, formatReport, type SceneResult, type ReportInfo } from './perf';
 
 /**
  * Test scenes: three fixed runs played one after another, 20 seconds each, with a race and a camera that moves the same
@@ -62,6 +62,24 @@ export class TestScenes {
   private sheet: HTMLElement;
   private text: HTMLElement;
   private shownAt = 0;
+  /**
+   * The stall log (see StallLog). A long frame is the gap between two pictures, so it holds the frame callback before
+   * it: that callback's costs and notes are kept (`prevCost`, `prevNotes`) until the next frame shows how long the gap was.
+   */
+  private stalls = new StallLog();
+  /** What the game did in this frame callback; the frame loop writes it (events, new shaders). */
+  readonly notes = new FrameNotes();
+  private prevNotes = new FrameNotes();
+  private prevCost = { phys: 0, draw: 0, other: 0, total: 0 };
+  private hadPrev = false;
+  /** A timer every 10 ms while the scenes run: the longest gap between its ticks is how long the page was held. */
+  private beatTimer = 0;
+  private lastBeat = 0;
+  private maxGap = 0;
+  /** The longest gap of the frame now starting, and the sound counts over it (taken in `begin`). */
+  private gap = 0;
+  private audioAt = { ...audioCount };
+  private audioGap = { ...audioCount };
 
   constructor(private host: TestHost) {
     this.bar = document.createElement('div'); this.bar.className = 'testing'; this.bar.hidden = true;
@@ -88,6 +106,9 @@ export class TestScenes {
     if (this.active) return;
     this.active = true; this.results = []; this.k = -1;
     this.bar.hidden = false; this.sheet.hidden = true;
+    probeAudio();
+    this.lastBeat = performance.now(); this.maxGap = 0;
+    this.beatTimer = window.setInterval(() => this.beat(), 10);
     this.next();
   }
 
@@ -98,10 +119,29 @@ export class TestScenes {
     const run = this.host.show(sc.ids, makeTerrain(sc.map));
     v.frame(run);
     this.radius = v.cam.radius;
-    this.t = 0; this.log = new FrameLog();
+    this.t = 0; this.log = new FrameLog(); this.stalls = new StallLog(); this.hadPrev = false;
     this.host.race(sc.marbles);
     this.label.textContent = `Test scene ${this.k + 1} of ${TEST_SCENES.length}: ${sc.about}`;
     this.shownAt = -1;
+  }
+
+  private beat() {
+    const t = performance.now();
+    if (t - this.lastBeat > this.maxGap) this.maxGap = t - this.lastBeat;
+    this.lastBeat = t;
+  }
+
+  /**
+   * At the very start of a frame callback: closes the gap since the last one. Takes the longest time the page was held
+   * in it (the heartbeat) and the sound work done in it.
+   */
+  begin() {
+    if (!this.active) return;
+    this.beat();
+    this.gap = this.maxGap; this.maxGap = 0;
+    const a = this.audioAt, g = this.audioGap;
+    g.buffers = audioCount.buffers - a.buffers; g.decodes = audioCount.decodes - a.decodes; g.decoded = audioCount.decoded - a.decoded; g.reverbs = audioCount.reverbs - a.reverbs; g.ms = audioCount.ms - a.ms;
+    a.buffers = audioCount.buffers; a.decodes = audioCount.decodes; a.decoded = audioCount.decoded; a.reverbs = audioCount.reverbs; a.ms = audioCount.ms;
   }
 
   /** Before a frame is drawn: places the camera on its path. */
@@ -116,24 +156,33 @@ export class TestScenes {
   /** After a frame is drawn: counts it, and moves on when the scene's time is up. `dt` is the frame's real time in seconds. */
   after(dt: number, cost?: FrameCost) {
     if (!this.active) return;
-    if (this.shownAt < 0) { this.shownAt = 0; return; }       // the frame the scene appeared in is not one of its frames
+    if (this.shownAt < 0) { this.shownAt = 0; this.notes.clear(); return; }       // the frame the scene appeared in is not one of its frames
     this.t += dt;
     if (this.t > SETTLE_SECS) {
       const info = this.host.view.renderer.info.render;
       this.log.add(dt * 1000, info.calls, info.triangles, cost);
+      if (this.hadPrev) this.stalls.add(this.t - SETTLE_SECS, dt * 1000, this.prevCost, this.prevNotes, this.gap, this.audioGap);
     }
+    // This callback's costs and notes wait for the next frame, which shows how long the gap after them was.
+    if (cost) { const p = this.prevCost; p.phys = cost.phys; p.draw = cost.draw; p.other = cost.other; p.total = cost.total; }
+    this.prevNotes.copy(this.notes); this.notes.clear(); this.hadPrev = true;
     const left = Math.ceil(SETTLE_SECS + SCENE_SECS - this.t);
     if (left >= 0) this.label.dataset.left = `${left} s`;
-    if (this.t >= SETTLE_SECS + SCENE_SECS) { this.results.push(this.log.result(TEST_SCENES[this.k].name)); this.next(); }
+    if (this.t >= SETTLE_SECS + SCENE_SECS) { this.results.push(this.result()); this.next(); }
   }
 
   private finish(cancelled: boolean) {
     if (!this.active) return;
     this.active = false; this.bar.hidden = true;
-    if (cancelled && this.log.frames > 0) this.results.push(this.log.result(TEST_SCENES[this.k].name));
+    clearInterval(this.beatTimer);
+    if (cancelled && this.log.frames > 0) this.results.push(this.result());
     this.host.restore();
     this.text.textContent = formatReport(this.results, this.host.info(), cancelled);
     this.sheet.hidden = false;
+  }
+
+  private result(): SceneResult {
+    return { ...this.log.result(TEST_SCENES[this.k].name), stalls: this.stalls.list(), stallCount: this.stalls.count };
   }
 
   private async copy(b: HTMLButtonElement) {

@@ -82,6 +82,151 @@ export class FrameCost {
   clear() { this.sPhys = this.sSteps = this.sDraw = this.sOther = this.sTotal = this.sInterval = this.sCapped = this.sFrames = 0; }
 }
 
+/** A frame longer than this (ms) is a stall: a freeze a child sees. The test scenes log each one. */
+export const STALL_MS = 100;
+/** How many stalls each scene keeps (the longest). */
+export const STALL_KEEP = 8;
+
+/**
+ * What happened in one frame callback, for naming the cause of a stall the frame after it. The frame loop fills it
+ * while the test scenes run; fixed fields, nothing made per frame. Event types are kept by reference (at most four).
+ */
+export class FrameNotes {
+  readonly events: string[] = ['', '', '', ''];
+  nEvents = 0;
+  /** More different event types than fit. */
+  moreEvents = false;
+  /** Shader programs, textures and shapes the renderer took on while drawing this frame (first use of a material or object). */
+  programs = 0; textures = 0; geometries = 0;
+  event(type: string) {
+    for (let i = 0; i < this.nEvents; i++) if (this.events[i] === type) return;
+    if (this.nEvents < this.events.length) this.events[this.nEvents++] = type; else this.moreEvents = true;
+  }
+  clear() { this.nEvents = 0; this.moreEvents = false; this.programs = this.textures = this.geometries = 0; }
+  copy(o: FrameNotes) {
+    for (let i = 0; i < o.nEvents; i++) this.events[i] = o.events[i];
+    this.nEvents = o.nEvents; this.moreEvents = o.moreEvents; this.programs = o.programs; this.textures = o.textures; this.geometries = o.geometries;
+  }
+}
+
+/**
+ * Sound work seen across the page, counted by `probeAudio` (which wraps the browser's audio calls once): buffers made,
+ * recordings handed to the decoder and decodes finished, reverbs set up (a ConvolverNode's impulse, which the browser
+ * prepares on the spot), and the ms spent inside those calls. Only ever counted up; the test scenes read differences.
+ */
+export const audioCount = { buffers: 0, decodes: 0, decoded: 0, reverbs: 0, ms: 0 };
+let probed = false;
+/** Starts counting sound work in `audioCount`. Safe to call more than once, and where there is no Web Audio. */
+export function probeAudio() {
+  if (probed || typeof window === 'undefined') return;
+  probed = true;
+  const Base = (window as unknown as { BaseAudioContext?: typeof BaseAudioContext }).BaseAudioContext;
+  const proto = Base?.prototype;
+  if (!proto) return;
+  const create = proto.createBuffer;
+  proto.createBuffer = function (this: BaseAudioContext, ...a: Parameters<BaseAudioContext['createBuffer']>) {
+    const t = performance.now(); audioCount.buffers++;
+    try { return create.apply(this, a); } finally { audioCount.ms += performance.now() - t; }
+  };
+  const decode = proto.decodeAudioData;
+  proto.decodeAudioData = function (this: BaseAudioContext, data: ArrayBuffer, ok?: DecodeSuccessCallback | null, fail?: DecodeErrorCallback | null) {
+    audioCount.decodes++;
+    const t = performance.now();
+    const done = ok ? (b: AudioBuffer) => { audioCount.decoded++; ok(b); } : ok;
+    try {
+      const p = decode.call(this, data, done, fail);
+      if (!ok && p && typeof p.then === 'function') p.then(() => { audioCount.decoded++; }, () => {});
+      return p;
+    } finally { audioCount.ms += performance.now() - t; }
+  } as typeof proto.decodeAudioData;
+  const Conv = (window as unknown as { ConvolverNode?: typeof ConvolverNode }).ConvolverNode;
+  const d = Conv && Object.getOwnPropertyDescriptor(Conv.prototype, 'buffer');
+  if (d?.set && d.get) {
+    const set = d.set;
+    Object.defineProperty(Conv!.prototype, 'buffer', {
+      configurable: true, enumerable: d.enumerable, get: d.get,
+      set(this: ConvolverNode, b: AudioBuffer | null) { const t = performance.now(); if (b) audioCount.reverbs++; try { set.call(this, b); } finally { audioCount.ms += performance.now() - t; } },
+    });
+  }
+}
+
+/** One stall: when it came, how long it was, where the frame before it spent its time, and what happened then. */
+export interface Stall {
+  /** Seconds into the scene. */
+  at: number;
+  /** The long frame, ms (from one picture to the next). */
+  ms: number;
+  /** The game's own work in the frame callback before the long gap, ms. */
+  phys: number; draw: number; other: number;
+  /** The rest of the long frame: the page waiting, or busy outside the game's frame. */
+  idle: number;
+  /**
+   * The longest time a timer firing every 10 ms could not run during the long frame (ms): how long the page itself was
+   * held. Near the frame's length, something on the page held it (the game, memory clean-up, sound being prepared);
+   * small, the page was free and the wait was for the graphics chip or the screen.
+   */
+  busy: number;
+  events: string[]; nEvents: number; moreEvents: boolean;
+  programs: number; textures: number; geometries: number;
+  /** Sound work during the long frame (see audioCount). */
+  buffers: number; decodes: number; decoded: number; reverbs: number; audioMs: number;
+}
+
+const emptyStall = (): Stall => ({ at: 0, ms: 0, phys: 0, draw: 0, other: 0, idle: 0, busy: 0, events: ['', '', '', ''], nEvents: 0, moreEvents: false, programs: 0, textures: 0, geometries: 0, buffers: 0, decodes: 0, decoded: 0, reverbs: 0, audioMs: 0 });
+
+/** The longest stalls of one scene: the `STALL_KEEP` longest, in fixed storage (a longer one replaces the shortest kept). */
+export class StallLog {
+  private rows: Stall[] = Array.from({ length: STALL_KEEP }, emptyStall);
+  private n = 0;
+  /** Stalls seen, kept or not. */
+  count = 0;
+
+  /**
+   * A frame of `ms` (its interval), `at` seconds into the scene, after a frame callback that cost `cost` with `notes`;
+   * `busy` and the sound counts (`audio`, differences over the long frame) as in Stall. Frames under STALL_MS are ignored.
+   */
+  add(at: number, ms: number, cost: { phys: number; draw: number; other: number; total: number }, notes: FrameNotes, busy: number, audio: typeof audioCount) {
+    if (!(ms > STALL_MS)) return;
+    this.count++;
+    let k = this.n;
+    if (k >= STALL_KEEP) {
+      k = 0;
+      for (let i = 1; i < STALL_KEEP; i++) if (this.rows[i].ms < this.rows[k].ms) k = i;
+      if (this.rows[k].ms >= ms) return;
+    } else this.n++;
+    const r = this.rows[k];
+    r.at = at; r.ms = ms; r.phys = cost.phys; r.draw = cost.draw; r.other = cost.other; r.idle = Math.max(0, ms - cost.total); r.busy = busy;
+    for (let i = 0; i < notes.nEvents; i++) r.events[i] = notes.events[i];
+    r.nEvents = notes.nEvents; r.moreEvents = notes.moreEvents; r.programs = notes.programs; r.textures = notes.textures; r.geometries = notes.geometries;
+    r.buffers = audio.buffers; r.decodes = audio.decodes; r.decoded = audio.decoded; r.reverbs = audio.reverbs; r.audioMs = audio.ms;
+  }
+
+  /** The kept stalls, longest first (copies). */
+  list(): Stall[] {
+    return this.rows.slice(0, this.n).map(r => ({ ...r, events: r.events.slice(0, r.nEvents) })).sort((a, b) => b.ms - a.ms);
+  }
+}
+
+/** What most likely held a stall: the game's own frame, the page (busy outside the frame), or the graphics chip and screen. */
+export function heldBy(s: Stall): 'game' | 'page' | 'graphics' {
+  if (s.phys + s.draw + s.other >= s.ms / 2) return 'game';
+  return s.busy >= s.ms / 2 ? 'page' : 'graphics';
+}
+
+/** A stall's notes in words (empty if nothing was noticed). */
+export function stallNotes(s: Stall): string {
+  const out: string[] = [];
+  if (s.programs) out.push(`${s.programs} new shader${s.programs > 1 ? 's' : ''}`);
+  if (s.textures) out.push(`${s.textures} new texture${s.textures > 1 ? 's' : ''}`);
+  if (s.geometries) out.push(`${s.geometries} new shape${s.geometries > 1 ? 's' : ''}`);
+  if (s.buffers) out.push(`${s.buffers} sound buffer${s.buffers > 1 ? 's' : ''}`);
+  if (s.reverbs) out.push(`${s.reverbs} reverb${s.reverbs > 1 ? 's' : ''}`);
+  if (s.decodes || s.decoded) out.push(`decodes ${s.decodes} begun, ${s.decoded} done`);
+  if (s.audioMs >= 1) out.push(`sound calls ${Math.round(s.audioMs)} ms`);
+  if (s.nEvents) out.push('events: ' + s.events.slice(0, s.nEvents).join(', ') + (s.moreEvents ? ', more' : ''));
+  return out.join('; ');
+}
+
 /** What one test scene measured. */
 export interface SceneResult {
   name: string;
@@ -104,6 +249,11 @@ export interface SceneResult {
   idleMs: number;
   /** Frames where the step loop hit its cap of 8 steps (the game ran in slow motion). */
   capped: number;
+  /** The longest frames over STALL_MS, longest first (see StallLog), and how many there were in all. */
+  stalls?: Stall[];
+  stallCount?: number;
+  /** How long the scene took to get ready before it was measured: built, and its shaders prepared (ms). */
+  readyMs?: number;
 }
 
 /** Every frame of one test scene, for the result screen. Room for 30 s at 240 frames a second; more is not kept. */
@@ -211,9 +361,22 @@ export interface ReportInfo {
   gpu: string;
   version: string;
   date: string;
+  /** Sound on or off and the music chosen, for example "on, music: Matches the land" (sound work is a suspect in stalls). */
+  sound?: string;
 }
 
 const ms1 = (n: number) => n.toFixed(1);
+
+/** Splits text at spaces into lines of at most `w` characters (a longer word stands alone). */
+export function wrap(text: string, w: number): string[] {
+  const out: string[] = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    if (line && line.length + 1 + word.length > w) { out.push(line); line = word; } else line = line ? line + ' ' + word : word;
+  }
+  if (line) out.push(line);
+  return out;
+}
 
 /** One plain sentence, wrapped for the result screen, saying how to read the second table. */
 const HOW_TO_READ = [
@@ -226,11 +389,26 @@ const HOW_TO_READ = [
   'marbles and ran in slow motion.',
 ];
 
+/** One plain sentence, wrapped, saying how to read the stalls table. */
+const HOW_TO_READ_STALLS = [
+  'How to read it: each row is one freeze, when it came (seconds',
+  'into the scene) and how long the picture stood still (ms);',
+  'physics, drawing and other are the game\'s work just before it,',
+  'idle is the rest, and busy is how long the page could not do',
+  'anything else, so "held by" says game when the game\'s own work',
+  'was most of it, page when the page was busy outside the game',
+  '(memory clean-up, sound being prepared), and graphics when the',
+  'page was free and the wait was for the graphics chip; the line',
+  'under a row says what happened just before (new shaders mean a',
+  'look being drawn for the first time).',
+];
+
 /** The result screen's text: one line a scene, a second table of where the time goes, and a few lines about the device. This is also what Copy copies. */
 export function formatReport(scenes: SceneResult[], info: ReportInfo, cancelled = false): string {
   const pad = (s: string, n: number) => (s.length >= n ? s : s + ' '.repeat(n - s.length));
   const lines = [
     `marblemoose test scenes${cancelled ? ' (stopped early)' : ''}`,
+    ...(info.sound ? [`Sound ${info.sound}`] : []),
     `${pad('Scene', 8)}${pad('fps', 6)}${pad('slowest', 10)}${pad('1% low', 8)}${pad('draws', 7)}triangles`,
   ];
   for (const s of scenes) {
@@ -244,8 +422,24 @@ export function formatReport(scenes: SceneResult[], info: ReportInfo, cancelled 
   for (const s of scenes) {
     lines.push(`${pad(s.name, 8)}${pad(ms1(s.physMs), 9)}${pad(s.steps.toFixed(1), 7)}${pad(ms1(s.drawMs), 9)}${pad(ms1(s.otherMs), 7)}${pad(ms1(s.idleMs), 7)}${s.capped}`);
   }
+  lines.push(...HOW_TO_READ, '', 'Stalls (frames over 100 ms)');
+  const stalls = scenes.filter(s => s.stalls?.length);
+  if (!stalls.length) lines.push('None.');
+  else {
+    lines.push(`${pad('Scene', 8)}${pad('at s', 6)}${pad('frame', 7)}${pad('phys', 6)}${pad('draw', 6)}${pad('other', 6)}${pad('idle', 6)}${pad('busy', 6)}held by`);
+    for (const s of stalls) {
+      for (const st of s.stalls!) {
+        lines.push(`${pad(s.name, 8)}${pad(st.at.toFixed(1), 6)}${pad(String(Math.round(st.ms)), 7)}${pad(ms1(st.phys), 6)}${pad(ms1(st.draw), 6)}${pad(ms1(st.other), 6)}${pad(String(Math.round(st.idle)), 6)}${pad(String(Math.round(st.busy)), 6)}${heldBy(st)}`);
+        const note = stallNotes(st);
+        if (note) lines.push(...wrap(note, 66 - 4).map(l => '    ' + l));
+      }
+      if ((s.stallCount ?? 0) > s.stalls!.length) lines.push(`    (${s.name}: ${s.stallCount} in all, the ${s.stalls!.length} longest shown)`);
+    }
+    lines.push(...HOW_TO_READ_STALLS);
+  }
+  const ready = scenes.filter(s => s.readyMs !== undefined);
+  if (ready.length) lines.push(...wrap(`Getting ready (building the scene and preparing its shaders, before it is measured): ${ready.map(s => `${s.name} ${(s.readyMs! / 1000).toFixed(1)} s`).join(', ')}`, 66));
   lines.push(
-    ...HOW_TO_READ,
     '',
     `Load time: ${(info.loadMs / 1000).toFixed(1)} s (page open to first picture)`,
     `Graphics: ${info.graphics}`,

@@ -458,6 +458,7 @@ async function boot() {
   /** Page open to the first picture drawn, ms (performance.now counts from the page starting to load). */
   let loadMs = 0;
   const NAMES_Q: Record<Quality, string> = { simple: 'Simple', nice: 'Nice', best: 'Best' };
+  const tuneName = (id: string) => id === 'off' ? 'off' : id === LAND_SONG ? 'Matches the land' : SONGS.find(t => t.id === id)?.name ?? STUDIO_SONGS.find(t => t.id === id)?.style ?? id;
   function deviceHint(): string {
     const ua = navigator.userAgent, inside = ua.match(/\(([^)]*)\)/)?.[1] ?? '';
     const browser = ua.match(/(CriOS|FxiOS|EdgiOS|Edg|Chrome|Firefox)\/[\d.]+/)?.[0] ?? ua.match(/Version\/[\d.]+.*Safari/)?.[0] ?? '';
@@ -497,6 +498,7 @@ async function boot() {
       return {
         loadMs, pixelRatio: window.devicePixelRatio || 1, drawRatio: view.renderer.getPixelRatio(), canvas: { w: canvas.width, h: canvas.height },
         graphics: `${settings.graphics === 'auto' ? 'Auto' : NAMES_Q[settings.graphics]}, running ${NAMES_Q[view.graphics]}`, device: deviceHint(), gpu, version: GAME_VERSION, date: new Date().toISOString().slice(0, 10),
+        sound: `${settings.sound ? 'on' : 'off'}, music: ${tuneName(settings.music)}`,
       };
     },
   });
@@ -665,6 +667,7 @@ async function boot() {
   const cost = new FrameCost();
   function tick(now: number) {
     const tStart = performance.now();
+    tests.begin();
     const real = (now - last) / 1000 || 0, dt = Math.min(0.05, real); last = now;
     const going = sim.marbles.length > 0 || queue.length > 0;
     $('pause').hidden = $('reset').hidden = !going && !paused;
@@ -714,6 +717,7 @@ async function boot() {
       if (results.length === 1) { sound.fanfare(); say(`${RACERS[m.racer].name} wins!`, 3000); }
     }
     // Sounds for what the mechanisms just did.
+    if (tests.active) for (const e of sim.events) tests.notes.event(e.type);
     for (const e of sim.events) {
       if (e.type === 'drum') sound.drum(e.which ?? 0, e.strength);
       else if (e.type === 'boing') sound.boing(e.which ?? 0, e.strength);
@@ -822,9 +826,10 @@ async function boot() {
     // A busy hamster squeaks now and then.
     if (!paused && sim.machines.some(m => m instanceof Wheel && m.busy && m.spec.look === 'hamster') && Math.random() < dt / 2.5) sound.squeak();
     tests.before();
-    const tDraw = performance.now();
+    const tDraw = performance.now(), ri = view.renderer.info, progs = ri.programs?.length ?? 0, texs = ri.memory.textures, geos = ri.memory.geometries;
     view.render(dt, sim.clock);
     const tEnd = performance.now(), drawMs = tEnd - tDraw;
+    if (tests.active) { const n = tests.notes; n.programs += Math.max(0, (ri.programs?.length ?? 0) - progs); n.textures += Math.max(0, ri.memory.textures - texs); n.geometries += Math.max(0, ri.memory.geometries - geos); }
     if (!loadMs) loadMs = tEnd;
     const drawn = view.renderer.info.render;
     meter.frame(now, drawn.calls, drawn.triangles);
