@@ -1,4 +1,4 @@
-import { PieceGeom, pieceGeom, pieceDef, MeshData, Blob, FinishZone, MachineSpec, Vec } from './pieces';
+import { PieceGeom, pieceGeom, pieceDef, PIECES, MeshData, Blob, FinishZone, MachineSpec, Vec } from './pieces';
 import { PathData, Swept, sweep } from './sweep';
 import { R, WALL, START_HEIGHT, GROUND_CLEAR, MAX_HEIGHT, PAINTS } from './constants';
 import { Line, layTracks } from './rails';
@@ -20,6 +20,14 @@ export const WHY: Record<string, string> = {
   short: 'Lay some rail first.',
   unknown: 'That piece is missing.',
 };
+/** An edit in the middle of a run: the new run, or the first piece that no longer fits (its index in the edited run) and why. */
+export type EditResult = { ok: true; run: Run } | { ok: false; why: Exclude<Verdict, { ok: true }>['why']; at: number; id: string };
+/** What a piece would be, for a refusal that names a later piece: "The loop after it would be too slow." */
+export const WOULD: Record<string, string> = {
+  ended: 'would come after the finish', low: 'would be too low', high: 'would be too high', blocked: 'would have no room',
+  slow: 'would be too slow', rails: 'would be inside a railway', coaster: 'would be inside a coaster', short: 'would need a piece before it', unknown: 'would not fit',
+};
+
 /** "Too slow" on a coaster line: the cure is different. */
 export const WHY_COASTER_SLOW = 'Too slow. Add a drop or a lift hill first.';
 
@@ -171,6 +179,117 @@ export class Run {
     this.sweptCache = null;
     return true;
   }
+
+  /**
+   * A copy of the first `n` pieces, sharing nothing that changes. Placements are shared: nothing changes them once made.
+   * Cheaper than building those pieces again (no rule checks).
+   */
+  private upTo(n: number): Run {
+    const r = Object.create(Run.prototype) as Run;
+    const k = n < this.placements.length ? this.placements[n].from : this.pts.length / 3;
+    const rk = n < this.placements.length ? this.placements[n].railFrom : this.railPiece.length;
+    Object.assign(r, {
+      ids: this.ids.slice(0, n), colors: this.colors.slice(0, n), placements: this.placements.slice(0, n),
+      pts: this.pts.slice(0, 3 * k), tube: this.tube.slice(0, k), flow: this.flow.slice(0, k), pieceIx: this.pieceIx.slice(0, k),
+      brk: this.brk.slice(0, k), roll: this.roll.slice(0, k), qset: this.qset.slice(0, k),
+      blobs: this.blobs.filter(b => b.piece < n),
+      railPts: this.railPts.slice(0, 3 * rk), railPiece: this.railPiece.slice(0, rk), railFlags: this.railFlags.slice(0, rk),
+      sweptCache: null, startHeight: this.startHeight,
+    });
+    return r;
+  }
+
+  /**
+   * The run with `del` pieces from `i` taken out and `put` in their place, and every piece after re-laid by the rules.
+   * Never changes this run. Refused with the first piece that no longer fits. `prefix` is `upTo(i)`, when the caller
+   * tries many edits at the same spot (the swap strip's verdicts).
+   */
+  edit(i: number, del: number, put: { id: string; color: number | null }[], prefix?: Run): EditResult {
+    if (i < 1 || i > this.ids.length || i + del > this.ids.length) return { ok: false, why: 'unknown', at: i, id: this.ids[i] ?? '' };
+    const r = prefix ? prefix.upTo(i) : this.upTo(i);
+    const rest = this.ids.slice(i + del).map((id, k) => ({ id, color: this.colors[i + del + k] }));
+    for (const p of [...put, ...rest]) {
+      const v = r.append(p.id, p.color);
+      if (!v.ok) return { ok: false, why: v.why, at: r.ids.length, id: p.id };
+    }
+    return { ok: true, run: r };
+  }
+
+  /**
+   * Which pieces deleting piece `i` takes away, as [from, to) — or null if it cannot be deleted (the start).
+   * A station at either end of a line takes the whole line with it (to the end of the run if the line is unfinished).
+   */
+  deleteSpan(i: number): [number, number] | null {
+    if (i < 1 || i >= this.ids.length) return null;
+    const def = pieceDef(this.ids[i]);
+    if (def?.role !== 'station' && !def?.ends) return [i, i + 1];
+    const line = this.lines.find(l => l.from === i || l.to === i);
+    if (!line) return [i, i + 1];
+    return [line.from, line.to >= 0 ? line.to + 1 : this.ids.length];
+  }
+  /** Deletes piece `i` (or its whole line, for a station) and re-lays the rest. */
+  removeAt(i: number): EditResult {
+    const span = this.deleteSpan(i);
+    if (!span) return { ok: false, why: 'unknown', at: i, id: this.ids[i] ?? '' };
+    return this.edit(span[0], span[1] - span[0], []);
+  }
+
+  /**
+   * The pieces that may take the place of piece `i`, before checking whether they fit. None for the start or a
+   * station. A piece on a line may only become another piece of that line; any other piece, any other ordinary piece.
+   */
+  swapChoices(i: number): string[] {
+    if (i < 1 || i >= this.ids.length) return [];
+    const def = pieceDef(this.ids[i]);
+    if (!def || def.role === 'start' || def.role === 'station' || def.ends) return [];
+    if (def.role === 'rail') return PIECES.filter(p => p.role === 'rail' && p.line === def.line && !p.ends && p.id !== def.id).map(p => p.id);
+    return PIECES.filter(p => !p.role || p.role === 'finish').map(p => p.id).filter(id => id !== def.id);
+  }
+  /** Puts piece `id` in place of piece `i`, in the same paint, and re-lays the rest. */
+  replaceAt(i: number, id: string, prefix?: Run): EditResult {
+    if (!this.swapChoices(i).includes(id)) return { ok: false, why: 'unknown', at: i, id };
+    return this.edit(i, 1, [{ id, color: this.colors[i] }], prefix);
+  }
+
+  /**
+   * The pieces that may go in straight after piece `i` (not the last), before checking whether they fit. Inside a
+   * line, that line's pieces (not its end); elsewhere, ordinary pieces (not stations, not the finish).
+   */
+  insertChoices(i: number): string[] {
+    if (i < 0 || i >= this.ids.length - 1) return [];
+    const line = this.upTo(i + 1).onLine;
+    if (line) return PIECES.filter(p => p.role === 'rail' && (p.line ?? 'rail') === line && !p.ends).map(p => p.id);
+    return PIECES.filter(p => !p.role).map(p => p.id);
+  }
+  /** Puts piece `id` in after piece `i` and re-lays the rest. */
+  insertAfter(i: number, id: string, color: number | null = null, prefix?: Run): EditResult {
+    if (!this.insertChoices(i).includes(id)) return { ok: false, why: 'unknown', at: i + 1, id };
+    return this.edit(i + 1, 0, [{ id, color }], prefix);
+  }
+  /**
+   * Whether going from pieces `a` to pieces `b` changes something before the end of either: a swap, a delete or an
+   * insert in the middle. Adding to the end or taking pieces off it is not; nothing that stays moves.
+   */
+  static midChange(a: string[], b: string[]): boolean {
+    let k = 0;
+    while (k < a.length && k < b.length && a[k] === b[k]) k++;
+    return k < Math.min(a.length, b.length);
+  }
+
+  /** The middle of piece `ix` (its marble track and its rails, each a line of x, y, z in turn), for highlighting it. */
+  centerOf(ix: number): number[][] {
+    const p = this.placements[ix], out: number[][] = [];
+    if (!p) return out;
+    if (p.to >= p.from) out.push(this.pts.slice(3 * (ix > 0 ? p.from - 1 : 0), 3 * (p.to + 1)));
+    const rail: number[] = [];
+    if (p.railFrom > 0 && this.railPiece[p.railFrom - 1] === ix - 1) rail.push(...this.railPts.slice(3 * (p.railFrom - 1), 3 * p.railFrom));
+    for (let k = p.railFrom; k < this.railPiece.length && this.railPiece[k] === ix; k++) rail.push(this.railPts[3 * k], this.railPts[3 * k + 1], this.railPts[3 * k + 2]);
+    if (rail.length >= 6) out.push(rail);
+    return out;
+  }
+
+  /** A copy of the first `n` pieces, for trying many edits at one spot. */
+  prefix(n: number): Run { return this.upTo(n); }
 
   /** Every line (railways and coasters), finished or not, with its middle in world coordinates. */
   get lines(): Line[] {
