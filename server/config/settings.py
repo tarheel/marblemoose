@@ -79,9 +79,17 @@ TEMPLATES = [
 ]
 
 DATABASES = {"default": dj_database_url.config(default="postgres://postgres:postgres@localhost:5432/marblemoose", conn_max_age=60)}
-# Cloud Run reaches Cloud SQL through a unix socket: DB_SOCKET=/cloudsql/<instance connection name>.
+# On Cloud Run: Cloud SQL through its unix socket, DB_SOCKET=/cloudsql/<instance connection name>,
+# with DB_NAME, DB_USER and DB_PASSWORD (the password comes from Secret Manager).
 if os.environ.get("DB_SOCKET"):
-    DATABASES["default"]["HOST"] = os.environ["DB_SOCKET"]
+    DATABASES["default"] = {
+        "ENGINE": "django.db.backends.postgresql",
+        "HOST": os.environ["DB_SOCKET"],
+        "NAME": os.environ["DB_NAME"],
+        "USER": os.environ["DB_USER"],
+        "PASSWORD": os.environ["DB_PASSWORD"],
+        "CONN_MAX_AGE": 60,
+    }
 
 # Rate limits are kept in a Postgres table; no Redis. `manage.py createcachetable` makes it.
 CACHES = {"default": {"BACKEND": "django.core.cache.backends.db.DatabaseCache", "LOCATION": "cache"}}

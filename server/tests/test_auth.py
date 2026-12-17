@@ -78,3 +78,15 @@ def test_delete_account_needs_fresh_google(family, other, fake_google):
     assert family.api(q, t="good:sub-a@example.com:a@example.com")["deleteAccount"]["error"] is None
     assert not User.objects.filter(email="a@example.com").exists()
     assert other.api("query($id: ID!) { build(id: $id) { plusCount } }", id=b["id"])["build"]["plusCount"] == 0
+
+
+def test_make_owner(db, monkeypatch):
+    from django.core.management import call_command
+
+    from accounts.models import Invite
+
+    monkeypatch.setenv("DJANGO_SUPERUSER_PASSWORD", "long-enough-pw")
+    call_command("make_owner", "Owner@Example.com")
+    u = User.objects.get(email="owner@example.com")
+    assert u.is_superuser and u.check_password("long-enough-pw")
+    assert Invite.objects.filter(email="owner@example.com").exists()
