@@ -296,9 +296,106 @@ function tornadoView(t: Tornado): MachineView {
   };
 }
 
+/**
+ * The volcano's mountain, drawn over the plain cone marbles roll on (which is felt but not drawn): low-poly rock in facets,
+ * charcoal at the top, brown and gray lower down, mossy at the foot. Its crater rim is broken and craggy, standing tall on
+ * the far side round the crater's dead lip and low where the track comes in, and three streams of lava run down its sides.
+ * Away from the rim the rock stays within a few hundredths of the real cone, so a rolling marble never sinks into it.
+ */
+function volcanoMountain(v: Volcano): { mesh: THREE.Group; glow: THREE.MeshStandardMaterial } {
+  const c = v.spec.c, V = VOLCANO, yaw = v.spec.yaw, rim = c.y + V.deep, mesh = new THREE.Group();
+  const hash = (i: number, j: number) => { const x = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return x - Math.floor(x); };
+  const N = 40, RINGS = 8, rs = Array.from({ length: RINGS + 1 }, (_, i) => V.crater + 0.03 + ((V.foot + 0.04 - V.crater - 0.03) * i) / RINGS);
+  const cone = (r: number) => rim - (V.high * (r - V.crater)) / (V.foot - V.crater);
+  // How tall the broken rim stands, by angle in the piece's own frame (0 toward the exit): up to the lip on the far side.
+  const lipAt = (local: number) => { const k = Math.min(1, Math.max(0, (Math.cos(local) - Math.cos(1.4)) / (Math.cos(0.9) - Math.cos(1.4)))); return k * k * (3 - 2 * k) * (V.lip + 0.05); };
+  const height = (i: number, j: number) => {
+    const r = rs[i], local = (j / N) * Math.PI * 2 - Math.PI, near = Math.max(0, 1 - (r - V.crater) / 0.5);
+    const crag = i === 0 ? 0.06 + 0.12 * hash(j, 7) : 0;                    // the rim's teeth
+    const bump = (hash(i, j) - 0.5) * (i === RINGS ? 0 : 0.05);            // facets, kept close to the cone
+    return cone(r) + lipAt(local) * near * near + crag * (Math.abs(local) > 2.4 ? 0.3 : 1) + bump + 0.015;
+  };
+  const top = new THREE.Color(0x3a302c), mid = new THREE.Color(0x6e5646), low = new THREE.Color(0x7a7066), moss = new THREE.Color(0x5f7a3c);
+  const pos: number[] = [], col: number[] = [], P = (i: number, j: number) => {
+    const local = (j / N) * Math.PI * 2 - Math.PI, a = local + yaw, r = rs[i] + (i > 0 && i < RINGS ? (hash(j, i + 3) - 0.5) * 0.06 : 0);
+    return [c.x + Math.cos(a) * r, height(i, j), c.z + Math.sin(a) * r];
+  };
+  const shade = (i: number, j: number) => {
+    const u = i / RINGS, k = hash(i + 11, j) * 0.12, cl = u < 0.35 ? top.clone().lerp(mid, u / 0.35) : u < 0.8 ? mid.clone().lerp(low, (u - 0.35) / 0.45) : low.clone().lerp(moss, (u - 0.8) / 0.2);
+    return cl.multiplyScalar(0.94 + k);
+  };
+  for (let i = 0; i < RINGS; i++) for (let j = 0; j < N; j++) {
+    const a = P(i, j), b = P(i, j + 1), d = P(i + 1, j), e = P(i + 1, j + 1), s1 = shade(i, j), s2 = shade(i, j + 0.5);
+    pos.push(...a, ...d, ...b, ...b, ...d, ...e);
+    for (let k = 0; k < 3; k++) col.push(s1.r, s1.g, s1.b);
+    for (let k = 0; k < 3; k++) col.push(s2.r, s2.g, s2.b);
+  }
+  // The inside of the broken rim, down to the crater's own rim, dark.
+  const inner = new THREE.Color(0x2a211e);
+  for (let j = 0; j < N; j++) {
+    const a0 = (j / N) * Math.PI * 2 - Math.PI + yaw, a1 = ((j + 1) / N) * Math.PI * 2 - Math.PI + yaw, r = V.crater - 0.04, t0 = P(0, j), t1 = P(0, j + 1);
+    const q0 = [c.x + Math.cos(a0) * r, Math.min(t0[1], rim), c.z + Math.sin(a0) * r], q1 = [c.x + Math.cos(a1) * r, Math.min(t1[1], rim), c.z + Math.sin(a1) * r];
+    pos.push(...q0, ...t0, ...q1, ...q1, ...t0, ...t1);
+    for (let k = 0; k < 6; k++) col.push(inner.r, inner.g, inner.b);
+  }
+  // A craggy ring of rocks round the moat, over its plain outer wall (open where the track leaves).
+  const foot = rim - V.high, far = foot - V.below, gate = Math.asin((0.5 + 0.05) / V.out) + 0.03, M = 72;
+  const moat = (local: number) => far - V.drop * (1 - Math.abs(local) / Math.PI) - V.tilt * (V.out - V.foot);
+  const stone = new THREE.Color(0x6a5f58), mossy = new THREE.Color(0x667a45);
+  for (let j = 0; j < M; j++) {
+    const l0 = (j / M) * Math.PI * 2 - Math.PI, l1 = ((j + 1) / M) * Math.PI * 2 - Math.PI;
+    if (Math.abs((l0 + l1) / 2) < gate) continue;
+    const prof = (local: number, k: number) => {
+      const yb = moat(local) - 0.06, yt = yb + V.wall + 0.04 + 0.14 * hash(k, 91), a = local + yaw, jag = (q: number) => 0.12 * (hash(k, q) - 0.5);
+      return [[V.out - 0.01, yb], [V.out - 0.01, yt], [V.out + 0.3 + jag(1), yt - 0.14], [V.out + 0.7 + jag(2), yb - 0.3 + jag(3)], [V.out + 1.1 + jag(4), yb - 0.95]]
+        .map(([r, y]) => [c.x + Math.cos(a) * r, y, c.z + Math.sin(a) * r]);
+    };
+    const A = prof(l0, j), B = prof(l1, (j + 1) % M);
+    for (let q = 0; q < 4; q++) {
+      pos.push(...A[q], ...B[q], ...A[q + 1], ...A[q + 1], ...B[q], ...B[q + 1]);
+      const cl = (q < 2 ? top.clone().lerp(mid, 0.5) : q === 2 ? mid.clone().lerp(stone, 0.5) : stone.clone().lerp(mossy, 0.25)).multiplyScalar(0.85 + 0.25 * hash(j, q + 20));
+      for (let k = 0; k < 6; k++) col.push(cl.r, cl.g, cl.b);
+    }
+  }
+  // The mountain's foot, down the step to the moat's floor.
+  for (let j = 0; j < N; j++) {
+    const t0 = P(RINGS, j), t1 = P(RINGS, j + 1), l0 = (j / N) * Math.PI * 2 - Math.PI, l1 = ((j + 1) / N) * Math.PI * 2 - Math.PI, r = V.foot + 0.05;
+    const q0 = [c.x + Math.cos(l0 + yaw) * r, moat(l0) + V.tilt * (V.out - V.foot) + 0.01, c.z + Math.sin(l0 + yaw) * r], q1 = [c.x + Math.cos(l1 + yaw) * r, moat(l1) + V.tilt * (V.out - V.foot) + 0.01, c.z + Math.sin(l1 + yaw) * r];
+    pos.push(...t0, ...q0, ...t1, ...t1, ...q0, ...q1);
+    const cl = moss.clone().lerp(low, 0.5).multiplyScalar(0.9 + 0.15 * hash(j, 55));
+    for (let k = 0; k < 6; k++) col.push(cl.r, cl.g, cl.b);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
+  const rock = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95, side: THREE.DoubleSide }));
+  rock.castShadow = true; rock.receiveShadow = true; mesh.add(rock);
+  // Lava streams: ribbons from the rim, winding a little on the way down, narrowing and fading to a dull red.
+  const glow = new THREE.MeshStandardMaterial({ color: 0xff6a1a, emissive: 0xff3a00, emissiveIntensity: 0.9, roughness: 0.5, vertexColors: true });
+  const lp: number[] = [], lc: number[] = [], hot = new THREE.Color(0xffd040), cool = new THREE.Color(0x8a1a08);
+  for (const [start, len] of [[0.45, 1], [-1.0, 0.8], [2.0, 0.65]] as [number, number][]) {
+    const STEPS = 14;
+    for (let s = 0; s < STEPS; s++) {
+      const row = (k: number) => {
+        const u = (k / STEPS) * len, r = V.crater + 0.04 + (V.foot - V.crater - 0.1) * u, local = start + 0.18 * Math.sin(u * 7 + start * 3), a = local + yaw;
+        const w = 0.09 * (1 - 0.6 * u), ux = Math.cos(a), uz = Math.sin(a), y = cone(r) + lipAt(local) * Math.max(0, 1 - (r - V.crater) / 0.5) ** 2 + 0.05;
+        return { L: [c.x + ux * r - uz * w, y, c.z + uz * r + ux * w], R: [c.x + ux * r + uz * w, y, c.z + uz * r - ux * w], col: hot.clone().lerp(cool, u / len) };
+      };
+      const p0 = row(s), p1 = row(s + 1);
+      lp.push(...p0.L, ...p1.L, ...p0.R, ...p0.R, ...p1.L, ...p1.R);
+      for (const q of [p0, p1, p0, p0, p1, p1]) lc.push(q.col.r, q.col.g, q.col.b);
+    }
+  }
+  const lg = new THREE.BufferGeometry();
+  lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3)); lg.setAttribute('color', new THREE.Float32BufferAttribute(lc, 3)); lg.computeVertexNormals();
+  mesh.add(new THREE.Mesh(lg, Object.assign(glow, { side: THREE.DoubleSide })));
+  return { mesh, glow };
+}
+
 /** The volcano's fire: lava glowing in the crater, smoke while it rumbles, and a fountain of sparks when it blows. */
 function volcanoView(v: Volcano): MachineView {
   const c = v.spec.c, V = VOLCANO, group = new THREE.Group();
+  const mountain = volcanoMountain(v);
+  group.add(mountain.mesh);
   const lavaMat = mat(0xff5a1f, { emissive: 0xff3300, emissiveIntensity: 0.6, roughness: 0.4 });
   const lava = new THREE.Mesh(new THREE.CircleGeometry(V.crater - 0.02, 28), lavaMat);
   lava.rotation.x = -Math.PI / 2; lava.position.set(c.x, c.y + 0.015, c.z); group.add(lava);
@@ -315,6 +412,8 @@ function volcanoView(v: Volcano): MachineView {
       const heat = Math.max(v.shake, 0.15);
       lavaMat.emissiveIntensity = 0.5 + 1.8 * heat + 0.2 * Math.sin(clock * 9);
       light.intensity = 3 * heat;
+      mountain.glow.emissiveIntensity = 0.7 + 1.3 * heat + 0.15 * Math.sin(clock * 3);
+      mountain.mesh.position.y = v.shake > 0.4 ? 0.012 * Math.sin(clock * 47) : 0;
       lava.position.y = c.y + 0.015 + (v.shake > 0 ? 0.02 * Math.sin(clock * 40) : 0);
       // Smoke: a slow trickle always, thick while it rumbles and blows.
       next -= dt * (v.shake > 0 ? 9 : 0.8);

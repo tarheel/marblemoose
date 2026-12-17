@@ -624,7 +624,7 @@ function volcano(geom: PieceGeom, samples: RawPt[]): number {
   };
   // The cone, from the crater's rim to its foot; the crater's wall, down to below the piston.
   ring([V.crater, (V.crater + V.foot) / 2, V.foot], r => rim - V.high * (r - V.crater) / (V.foot - V.crater), cone, ci);
-  geom.extras.push({ verts: cone, idx: ci, color: 0x7a4a2a, solid: true });
+  geom.extras.push({ verts: cone, idx: ci, color: 0x7a4a2a, solid: true, hidden: true });     // the volcano's view draws a rugged mountain over it
   // The crater: a wall down from the rim and a domed floor (so a marble in the middle is still thrown off to one
   // side), both slick; and round its far side a low, dead lip, so a fast marble that would skip the crater stops
   // in it instead of bouncing back. (A lip leaning in over the crater caught the eruption too.)
@@ -685,7 +685,7 @@ function volcano(geom: PieceGeom, samples: RawPt[]): number {
   }
   for (let i = 0; i < A; i++) for (let j = 0; j < B; j++) { const a = a0 + i * (B + 1) + j, b = a + B + 1; mi.push(a, b, a + 1, a + 1, b, b + 1); }
   for (const side of [-1, 1]) { const m = mv.length / 3; mv.push(x0, y - 0.05, side * w, x1, y - 0.05 - V.fall, side * w, x1, y + V.wall, side * w, x0, y + V.wall, side * w); mi.push(m, m + 1, m + 2, m, m + 2, m + 3); }
-  geom.extras.push({ verts: mv, idx: mi, color: 0xfdfdfd });
+  geom.extras.push({ verts: mv, idx: mi, color: 0x5e524b, solid: true });     // rock, the mountain's foot (it was the piece's paint, and read as a dish)
   // Room: the cone and moat, kept low enough for the track coming in over the back.
   for (let k = 0; k < 12; k++) { const a = (k / 12) * 2 * Math.PI; geom.blobs.push({ x: c.x + Math.cos(a) * 2.2, y: foot - 0.4, z: c.z + Math.sin(a) * 2.2, r: 0.9 }); }
   geom.blobs.push({ x: c.x, y: foot - 1.5, z: c.z, r: V.out + 0.1 }, { x: c.x, y: rim - 1.2, z: c.z, r: 1.3 });
