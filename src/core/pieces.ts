@@ -43,6 +43,8 @@ export type MachineSpec =
   | { kind: 'frog'; c: Vec; gate: Vec; out: number }
   /** A volcano: `c` is the middle of the crater's floor. */
   | { kind: 'volcano'; c: Vec; out: number }
+  /** The wishing well's water: `c` the middle of its surface (radius `r`), `hole` the middle of the funnel's hole. Only a force on the marbles in it. */
+  | { kind: 'well'; c: Vec; hole: Vec; r: number; out: number }
   /**
    * A black hole and its white hole: `c` is the middle of the black hole's drain, where it opens under the funnel; marbles that
    * fall through wait in the closed chamber below it (its floor `deep` under `c`). One at a time, each is taken from the chamber
@@ -463,6 +465,7 @@ function well(geom: PieceGeom, samples: RawPt[]): number {
   geom.blobs.push({ x: c.x, y: yHole - 0.4, z: c.z, r: 0.9 }, { x: c.x + 0.6, y: y0, z: c.z, r: 1.0 });
   geom.blobs.push({ x: c.x, y: yRim - 2.5, z: c.z, r: W.rim + 0.1 });     // under the whole funnel: no support posts through it
   wellWater(geom, c, yAt);
+  geom.machine = { kind: 'well', c: { x: c.x, y: yAt(WELL_WATER_R) + 0.02, z: c.z }, hole: { x: c.x, y: yAt(W.hole), z: c.z }, r: WELL_WATER_R, out };
   wellRoof(geom, c, yRim);
   return y0 - 0.2;
 }

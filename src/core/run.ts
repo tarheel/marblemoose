@@ -381,6 +381,7 @@ export class Run {
       else if (m.kind === 'pegs') out.push({ ...m, ...base, top: w(m.top), pegs: m.pegs.map(w) });
       else if (m.kind === 'pinball') out.push({ ...m, ...base, o: w(m.o) });
       else if (m.kind === 'volcano') out.push({ ...m, ...base, c: w(m.c) });
+      else if (m.kind === 'well') out.push({ ...m, ...base, c: w(m.c), hole: w(m.hole) });
       else if (m.kind === 'hole') out.push({ ...m, ...base, c: w(m.c), exit: w(m.exit), ahead: w(m.ahead) });
       else if (m.kind === 'trebuchet') out.push({ ...m, ...base, pivot: w(m.pivot), funnel: w(m.funnel), gate: w(m.gate), wait: w(m.wait), wall: w(m.wall), floorY: p.at.y + m.floorY });
       else if (m.kind === 'jack') out.push({ ...m, ...base, hat: w(m.hat), gate: w(m.gate), tray: [w(m.tray[0]), w(m.tray[1])] });

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { Machine, Feeder } from './core/machines';
-import { Toilet, Drums, Wheel, Trains, Gumball, Tornado, Susan, Gate, Frog, Volcano, Pileup, Dominoes, Pegs, Coaster, Trebuchet, Gondola, Duck, Jack } from './core/machines';
+import { Well, Toilet, Drums, Wheel, Trains, Gumball, Tornado, Susan, Gate, Frog, Volcano, Pileup, Dominoes, Pegs, Coaster, Trebuchet, Gondola, Duck, Jack } from './core/machines';
 import { Rocket, Claw } from './core/machines';
 import { ROCKET, CLAW } from './core/pieces';
 import { trainsView } from './rails3d';
@@ -1630,6 +1630,7 @@ export function buildMachineView(m: Machine, color: number, ground: Ground = () 
   if (m instanceof Frog) return frogView(m);
   if (m instanceof Pinball) return pinballView(m);
   if (m instanceof Volcano) return volcanoView(m);
+  if (m instanceof Well) return { group: new THREE.Group(), update() {} };      // the water is drawn with the piece (src/water3d.ts)
   if (m instanceof Hole) return holeView(m);
   if (m instanceof Trebuchet) return trebuchetView(m, color, ground);
   if (m instanceof Rocket) return rocketView(m, color);

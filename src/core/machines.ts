@@ -235,6 +235,34 @@ export class Feeder {
   drop(m: Marble) { this.open = true; this.door.setEnabled(false); m.body.wakeUp(); }
 }
 
+/**
+ * The wishing well's water, a force on the marbles in it and nothing else (like the toilet's swirl, which it is modelled on). A
+ * marble under the surface, in the funnel and above its hole, is pulled toward the water's speed: round the funnel the way
+ * the track brought it in, and a little inward toward the hole; and the water holds it up a little (a share of its weight), so
+ * it sinks into the water instead of rolling through. The funnel itself, and the hole, are what they always were.
+ */
+export const WELL_WATER_FORCE = { pull: 3, swirl: 1.6, inward: 0.5, float: 0.4 };
+export class Well implements Machine {
+  readonly kind = 'well';
+  readonly piece: number;
+  constructor(readonly spec: Extract<PlacedMachine, { kind: 'well' }>, _sim: Sim) { this.piece = spec.piece; }
+  step(sim: Sim, dt: number) {
+    const s = this.spec, F = WELL_WATER_FORCE, rate = Math.sqrt(sim.g / G0), pull = Math.min(1, F.pull * dt * rate);
+    for (const m of sim.marbles) {
+      if (m.home) continue;
+      const p = m.body.translation();
+      if (p.y > s.c.y + 0.5 * MR || p.y < s.hole.y - 0.1) continue;
+      let dx = p.x - s.c.x, dz = p.z - s.c.z, d = Math.hypot(dx, dz);
+      if (d >= s.r) continue;
+      if (d < 1e-3) { dx = 1; dz = 0; d = 1; }
+      dx /= d; dz /= d;
+      const v = m.body.linvel(), tx = -dz, tz = dx, vt = v.x * tx + v.z * tz, vr = v.x * dx + v.z * dz;
+      const kt = (F.swirl * rate - vt) * pull / m.heft, kr = (-F.inward * rate - vr) * pull * 0.5 / m.heft;
+      m.body.setLinvel({ x: v.x + tx * kt + dx * kr, y: v.y + F.float * sim.g * dt, z: v.z + tz * kt + dz * kr }, true);
+    }
+  }
+}
+
 /** The plug in the drain of a bowl, and the marbles sitting on it. */
 class Plug {
   open = false;
@@ -3150,6 +3178,7 @@ export function buildMachine(spec: PlacedMachine, sim: Sim): Machine {
     case 'dominoes': return new Dominoes(spec, sim);
     case 'pinball': return new Pinball(spec, sim);
     case 'volcano': return new Volcano(spec, sim);
+    case 'well': return new Well(spec, sim);
     case 'hole': return new Hole(spec, sim);
     case 'trebuchet': return new Trebuchet(spec, sim);
     case 'jack': return new Jack(spec, sim);
