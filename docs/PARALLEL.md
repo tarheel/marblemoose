@@ -8,7 +8,7 @@ Updated 2026-12-16, late afternoon. The main session's machine has two cores and
 
 | Stream | Branch | Who | Notes file |
 |---|---|---|---|
-| Fixes: races through a railway station lose a marble at the loading chute; the volcano's clear screen blocks a loop or corkscrew before it | `stream/fixes` | main session, in progress | docs/HANDOFF.md |
+| Volcano screen takes room (a loop or corkscrew straight into a volcano stranded all ten) | `fix/volcano-screen` | merged 2026-12-16 | docs/HANDOFF.md |
 | Trebuchet and jack-in-the-box | `stream/pieces-a` | main session, in progress | docs/HANDOFF.md |
 | Delete or swap a piece mid-run | `stream/editing` | merged 2026-12-16 | docs/HANDOFF.md |
 | Rocky road; marbles of three weights | `stream/racing` | merged 2026-12-16 | docs/HANDOFF.md |
@@ -44,6 +44,7 @@ If a stream needs a change in a file another stream owns, keep it small and addi
 
 One line per stream, newest first. Update it in the same commit as each merge to `main`.
 
+- 2026-12-16 main session: volcano screen fix merged. Its railway loading fix was NOT merged, because the train-hills stream fixed the same fault on main first (c8bc1de). The alternative is kept on branch `stream/fixes` (879b419) for the train-hills stream to compare if spills come back: it reuses the coaster station's chute, door and gate for railways, makes the door count the load, gives cars a thick floor and slick walls, and measured 640 of 640 races clean at Jupiter's and Earth's gravity on its own wide check (random lines of 1 to 4 rail pieces, about 30 lead-ins, races of ten), against 266 of 320 for main as of 64fe23c on the same check. It has not been compared with c8bc1de. The main session has no streams left in progress.
 - 2026-12-17 terrain: step 3 merged (water). Ponds in Rolling hills' deepest hollows (heights unchanged), one see-through water sheet in the skin's color, "The finish needs dry land.", marbles in water float and drift and are out of the race. `Sim.water` is the water line, one number a flood can raise; `stillComing` (machines.ts, one line) measures from the ground or water. Next: Canyon, Island, Mountain.
 - 2026-12-17 disasters: all six merged (meteor, lightning, earthquake, tornado, flood, hailstorm), with Rebuild. `Sim.breakPieces`, `Sim.rebuild`, and `addFixed` records the piece being built (shared-file changes, additive). The Tornado piece is now named Twister. Two pre-existing fragilities found (railway loading queue, open straight after a corkscrew): docs/handoffs/DISASTERS.md.
 - 2026-12-17 terrain: scenery skins merged. Settings, Scenery: Meadow (today's look, unchanged), Desert, Snow, Moon, Candy; a palette per skin (sky, lights, ground colors) and up to 320 seeded instanced props that hide near anything built. Kept on the device, not in the run. Hooks: `setSkin` and one call in `setRun` in view.ts, a palette argument to `buildGround`, `skin` in settings.ts. Notes in docs/handoffs/SCENERY.md.

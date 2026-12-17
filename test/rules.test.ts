@@ -68,3 +68,16 @@ test('each piece keeps its own paint, through undo and a rebuild', () => {
   expect(run.colors).toEqual([0x0000ff, 0xff0000]);
   expect(new Run(run.ids, undefined, run.colors).colors).toEqual(run.colors);
 });
+
+// The volcano's clear screen stands well above its cone. A loop or corkscrew straight into a volcano used to pass through
+// it, and every marble stopped against it. The screen now takes room (thin blobs: they refuse track, not other pieces' room).
+test('the volcano screen takes room: a loop or corkscrew straight into a volcano is refused, ordinary pieces are not', () => {
+  for (const lead of [['pileup', 'drop', 'corkscrew'], ['chute', 'chute', 'loop']]) {
+    const ids = ['start', ...lead, 'volcano'];
+    expect(new Run(ids, 26).ids.length, ids.join(' ')).toBe(ids.length - 1);
+  }
+  for (const before of ['straight', 'curve-l', 'chute', 'plinko', 'frog', 'pinball']) {
+    const ids = ['start', before, 'volcano', 'straight', 'finish'];
+    expect(new Run(ids, 26).ids, ids.join(' ')).toEqual(ids);
+  }
+});

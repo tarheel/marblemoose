@@ -91,7 +91,11 @@ export type MachineSpec =
    */
   | { kind: 'coaster'; pts: number[]; flags: number[]; finished: boolean; gate: Vec; chute: Vec; queue: [number, number]; out: number };
 
-export interface Blob { x: number; y: number; z: number; r: number }
+/**
+ * Room a piece takes up, for the no-overlap rule. A `thin` blob stands for a thin wall in the air (the volcano's clear screen):
+ * it keeps other pieces' track out, but other pieces' room may reach it (their own walls keep their marbles off it).
+ */
+export interface Blob { x: number; y: number; z: number; r: number; thin?: boolean }
 export interface FinishZone { x: number; y: number; z: number; r: number; rim: number }
 
 export interface PieceDef {
@@ -651,6 +655,13 @@ function volcano(geom: PieceGeom, samples: RawPt[]): number {
     gv.push(...P(r, a0, y0), ...P(r, a1, y1), ...P(r, a1, screen), ...P(r, a0, screen)); gi.push(n, n + 1, n + 2, n, n + 2, n + 3);
   }
   geom.extras.push({ verts: gv, idx: gi, color: 0xcfeaff, clear: true });
+  // Room for the screen. It stands well above the cone, so a piece just before the volcano could pass through it: a loop or a
+  // corkscrew straight into a volcano ran its marbles into the screen, and all of them stopped there. The blobs keep away from
+  // the notch, so the track coming in over the back (straight, or round a curve or a U-turn) still has room.
+  for (let a = -Math.PI + 0.55; a <= Math.PI - 0.55 + 1e-9; a += (Math.PI - 0.55) / 9) {
+    const r = V.out - V.overhang;
+    for (let y = moat(V.out, a) + V.wall + 0.3; y < screen; y += 0.7) geom.blobs.push({ x: c.x + Math.cos(a) * r, y, z: c.z + Math.sin(a) * r, r: 0.15, thin: true });
+  }
   // A short lead-in from the opening to the track. It falls, and its floor curves from flat at the moat into the
   // trough's own shape at the track. It was level and flat: a slow marble beside the middle line stopped on it against
   // the trough's rising edge, with nothing to push it on, and stayed there for good.
