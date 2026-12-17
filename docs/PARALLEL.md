@@ -4,11 +4,23 @@ Several Claude sessions and agents now work on this repo at once (owner's reques
 
 ## Streams
 
-| Stream | Branch prefix | Notes file | What it owns |
+Updated 2026-12-16, late afternoon. The main session's machine has two cores and is full, so it keeps only what it has started. Everything else is open to other sessions or project threads.
+
+| Stream | Branch | Who | Notes file |
 |---|---|---|---|
-| Main session (pieces, racing, trains, delete/swap, leftovers, terrain) | `main` or `stream/<topic>` | docs/HANDOFF.md, docs/COASTER.md | `src/core/pieces.ts`, `machines.ts`, `run.ts`, `sim.ts`, `sweep.ts` |
-| Disasters | `stream/disasters` | docs/handoffs/DISASTERS.md | new files `src/core/disasters.ts`, `src/disasters3d.ts`; a section in the settings panel; small hooks elsewhere |
-| Server and gallery | its own repo for the server; `stream/gallery` here for the client | docs/handoffs/SERVER.md | everything in the server repo; new files `src/cloud.ts`, `src/gallery.ts` here |
+| Trebuchet and jack-in-the-box | `stream/pieces-a` | main session, in progress | docs/HANDOFF.md |
+| Delete or swap a piece mid-run | `stream/editing` | main session, in progress | docs/HANDOFF.md |
+| Rough track; marbles of different weights | `stream/racing` | main session, in progress | docs/HANDOFF.md |
+| Disasters | `stream/disasters` | open | docs/handoffs/DISASTERS.md |
+| Server and gallery | its own repo; `stream/gallery` here | open | docs/handoffs/SERVER.md |
+| New pieces: rubber duck, gondola, claw crane, rocket, black/white hole | `stream/pieces-<name>`, one or two pieces a branch | open | docs/HANDOFF.md pieces section (add a dated note per piece) |
+| Train hills | `stream/train-hills` | open | docs/HANDOFF.md section 6 |
+| Terrain | `stream/terrain` | open; write the design for the owner first | a new docs/handoffs/TERRAIN.md |
+| Small leftovers: Ferris wheel throughput, wishing well roof and bucket, a rounder bullfrog | `stream/leftovers` | open | docs/HANDOFF.md |
+
+To take an open stream, change its "Who" cell in a commit to `main` before starting, so two sessions do not pick the same one. The agreed mechanisms for the new pieces, and the owner's decisions on terrain, are in docs/HANDOFF.md under "Decisions and queue, 2026-12-16". The brief the main session gives its piece-building agents (requirements, wide checks, what "done" means) is at the end of this file: use it.
+
+Shared core files (`src/core/pieces.ts`, `machines.ts`, `run.ts`, `sim.ts`, `sweep.ts`) have no single owner now. Several streams append to them. Keep changes additive and local to your piece.
 
 If a stream needs a change in a file another stream owns, keep it small and additive (a hook, an event, an exported helper), and say so in the commit message.
 
@@ -32,3 +44,15 @@ One line per stream, newest first. Update it in the same commit as each merge to
 - 2026-12-16 main: coaster finished (ride, looks, sounds, polish); settings and music; MIDI song import; branch testing on. Next: racing pieces, train hills, delete/swap, new pieces.
 - 2026-12-16 disasters: not started. Handoff written.
 - 2026-12-16 server: not started. Handoff written. Waiting on the owner for a Google Cloud project and a repo.
+
+## Brief for building a piece
+
+What every new piece must meet (the owner's rule: each piece just works; no trial and error for the player):
+
+- Real physics for marbles: moved only by contact with solid parts, or by air or water acting as a force. No teleporting (the black/white hole is the one agreed exception), no freezing marbles in place. Mechanisms move only their own parts, on timing that scales with the square root of gravity.
+- Each fires for a single marble unless the owner said otherwise. Marbles that arrive while it is busy wait, marked `held`, behind a feeder or gate that never closes on a marble.
+- Use solid convex shapes, not thin meshes, wherever marbles land hard or crowd. Nothing may pinch a marble against a moving part. Funnels need long gentle tapers. A marble leaving a piece hopping needs a short clear tube. Fast arrivals (after a big drop) must be handled, with an air brake on the way in if needed, as the bullfrog does.
+- Tests: the per-piece tests in test/pieces.test.ts pick a new piece up automatically. Add races to test/race.test.ts (`RUNS`, the "a full field gets through" block, the "fast arrivals" block).
+- A wide check before calling it done (tools/dev/checks): at least 300 races of ten after about 25 varied lead-ins at Jupiter's gravity (24.79, what the game plays at) and at Earth's, 100 at the Moon's, plus streams of 1 and 25 marbles. Zero lost, stranded or held forever is the target. Report counts honestly.
+- Look at it in headless Chrome (tools/dev/shots). It should be charming: the player is a young child.
+- Icon, sounds, README Pieces list, and a dated note in docs/HANDOFF.md (mechanism, numbers, lessons, things tried and dropped).
