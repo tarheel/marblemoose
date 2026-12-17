@@ -10,6 +10,7 @@ import { buildRails } from './rails3d';
 import { buildCoaster, COASTER_PAINT } from './coaster3d';
 import { Terrain, FLAT } from './core/terrain';
 import { EYE_CLEAR } from './core/vantage';
+import { buildGround } from './terrain3d';
 
 const LOOK: Record<WorldName, { sky: number; ground: number; hemi: number; bounce: number }> = {
   earth: { sky: 0x8fd0ff, ground: 0x58b973, hemi: 0xffffff, bounce: 0x9fd8ae },
@@ -52,6 +53,10 @@ export class View {
   private machineGroup = new THREE.Group();
   /** The ground the shown run is built on. Supports go down to it, and the camera stays above it. */
   private terrain: Terrain = FLAT;
+  /** The flat ground's plane, its grid square, and the drawn shaped ground (if the run is on a map with shapes). */
+  private plane: THREE.Mesh;
+  private tile: THREE.Texture;
+  private shaped: THREE.Group | null = null;
   /** Angles the camera is easing toward, when it is moving itself to a clearer view. */
   goal: Angles | null = null;
   /** A distance the camera is easing to, or null. */
@@ -97,6 +102,7 @@ export class View {
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), this.groundMat);
     ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
     this.scene.add(ground);
+    this.plane = ground; this.tile = grid;
 
     const sp = new Float32Array(900 * 3);
     for (let i = 0; i < 900; i++) {
@@ -148,7 +154,7 @@ export class View {
     }
     const sw = run.swept;
     this.sw = sw;
-    this.terrain = run.terrain;
+    if (run.terrain !== this.terrain) this.showGround(run.terrain);
     const ground = (x: number, z: number) => run.terrain.height(x, z);
 
     // The trough is see-through so marbles show inside it. Blending only looks right when the far
@@ -247,6 +253,18 @@ export class View {
     this.marker.visible = !run.ended;
     this.marker.position.set(e.x + Math.cos(e.yaw) * 0.7, e.y, e.z + Math.sin(e.yaw) * 0.7);
     this.marker.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(Math.cos(e.yaw), -0.15, Math.sin(e.yaw)).normalize());
+  }
+
+  /** Draws the ground a run is on: the flat plane, or the map's shapes. */
+  private showGround(t: Terrain) {
+    this.terrain = t;
+    if (this.shaped) {
+      this.scene.remove(this.shaped);
+      this.shaped.traverse(o => { const m = o as THREE.Mesh; m.geometry?.dispose(); const mat = m.material as THREE.MeshStandardMaterial | undefined; mat?.map?.dispose(); mat?.dispose(); });
+      this.shaped = null;
+    }
+    this.plane.visible = !t.grid;
+    if (t.grid) { this.shaped = buildGround(t, this.tile); this.scene.add(this.shaped); }
   }
 
   /** Rebuilds the moving parts of the mechanisms. Call after setRun, with the physics world's machines. */

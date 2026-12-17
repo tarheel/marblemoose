@@ -15,10 +15,12 @@ import { loadSettings, saveSettings } from './settings';
 import { SettingsPanel } from './settingsPanel';
 import { CoasterSounds, rideEye, rideEyeBuf } from './coasterRide';
 import { startCloud, Cloud } from './cloud';
+import { Terrain, terrainOf, mapOf, MAPS } from './core/terrain';
+import { landSection } from './landPanel';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const MAX_MARBLES = 60;
-const TAG: Record<string, string> = { low: 'too low', blocked: 'no room', ended: 'done', high: 'too high', slow: 'too slow', rails: '', coaster: '', short: 'too short', unknown: '' };
+const TAG: Record<string, string> = { low: 'too low', blocked: 'no room', ended: 'done', high: 'too high', slow: 'too slow', rails: '', coaster: '', short: 'too short', unknown: '', hill: 'hill' };
 /** How many earlier versions of the run Undo can go back to. */
 const UNDO_STEPS = 50;
 const nameOf = (id: string) => (pieceDef(id)?.name ?? id).toLowerCase();
@@ -44,7 +46,10 @@ function icon(id: string): string {
 async function boot() {
   await RAPIER.init();
   const canvas = $<HTMLCanvasElement>('scene');
-  const view = new View(canvas), sim = new Sim(RAPIER), sound = new Sound();
+  const saved = loadCurrent();
+  /** The ground the run is built on (Settings, Land). Saved with the run. */
+  let terrain: Terrain = terrainOf(saved?.map);
+  const view = new View(canvas), sim = new Sim(RAPIER, terrain), sound = new Sound();
   /** How long the swap strip's verdicts took last time (for checking on a slow device). */
   const stats = { verdictMs: 0, verdicts: 0, slices: 0 };
   if (import.meta.env.DEV) (window as unknown as { marblemoose: unknown }).marblemoose = { view, sim, sound, stats, get run() { return run; } };      // for poking at it while developing; not in the built site
@@ -52,8 +57,7 @@ async function boot() {
   sound.muted = !settings.sound; sound.setVolumes(settings.musicVol, settings.sfxVol); sound.setSong(settings.music);
   // Browsers only allow sound after a touch, so touches switch it on (see Sound.unlock for why so many kinds).
   for (const kind of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) window.addEventListener(kind, () => sound.unlock(), { capture: true, passive: true });
-  const saved = loadCurrent();
-  let run = new Run(saved?.ids?.length ? saved.ids : DEMO_RUN, undefined, saved?.colors);
+  let run = new Run(saved?.ids?.length ? saved.ids : DEMO_RUN, undefined, saved?.colors, terrain);
   let paint: number | null = null;       // the chosen paint pot; null is the rainbow
   let world: WorldName = saved && WORLDS[saved.world] ? saved.world : 'earth';
   let count = Math.min(10, Math.max(1, saved?.count || 5));
@@ -68,7 +72,7 @@ async function boot() {
     clearTimeout(hintTimer);
     if (hold) hintTimer = window.setTimeout(() => { hint.hidden = true; }, hold);
   }
-  const persist = () => saveCurrent({ ids: run.ids, colors: run.colors, world, count });
+  const persist = () => saveCurrent({ ids: run.ids, colors: run.colors, world, count, map: mapOf(terrain) });
 
   /* The piece strip */
   const palette = $('palette'), cards = new Map<string, HTMLButtonElement>();
@@ -290,9 +294,10 @@ async function boot() {
     for (const [, l] of looks) view.removeMarble(l.mesh);
     looks.clear(); sim.clearMarbles(); queue.length = 0; total = 0;
   }
-  function load(ids: string[], w: WorldName, n: number, colors: (number | null)[] = []) {
+  function load(ids: string[], w: WorldName, n: number, colors: (number | null)[] = [], ground = terrain) {
     dropAllMarbles();
-    run = new Run(ids, undefined, colors);
+    if (ground !== terrain) { terrain = ground; sim.setTerrain(ground); past.length = 0; showUndo(); refreshLand(); }   // undo does not cross a change of ground
+    run = new Run(ids, undefined, colors, terrain);
     setWorld(WORLDS[w] ? w : 'earth'); setCount(n);
     rebuilt(false, true);
     select(-1);
@@ -306,7 +311,7 @@ async function boot() {
     const s = past.pop();
     if (!s) return;
     showUndo();
-    commit(new Run(s.ids, undefined, s.colors), { undoing: true });
+    commit(new Run(s.ids, undefined, s.colors, terrain), { undoing: true });
   });
   let clearTimer = 0;
   $('clear').addEventListener('click', () => {
@@ -352,6 +357,10 @@ async function boot() {
   // Choosing a tune starts it at once (the tap has already woken the sound), so it can be tried out.
   panel.choices(tunes, 'Music', [...SONGS.map(t => ({ id: t.id, label: t.name })), { id: 'off', label: 'Off' }], settings.music, id => { settings.music = id; sound.setSong(id); keep(); });
   panel.slider(tunes, 'music-vol', 'Music volume', settings.musicVol, v => { settings.musicVol = v; sound.setVolumes(v, settings.sfxVol); keep(); });
+  // Land: the map the run is built on. Choosing one starts a new run on it (after asking, if anything is built).
+  const refreshLand = landSection(panel, () => terrain, () => run.ids.length > 1, t => {
+    touched = true; load(['start'], world, count, [], t); panel.close(); say('New land! Add a piece.', 0);
+  });
   // Pause stops time: the physics, the marbles waiting to drop, and the sounds of rolling. Reset takes every marble off, ready for GO.
   let paused = false;
   function setPaused(on: boolean) { paused = on; $('pause').setAttribute('aria-pressed', String(on)); $('pause').textContent = on ? 'Resume' : 'Pause'; }
@@ -421,10 +430,10 @@ async function boot() {
       const li = document.createElement('li');
       const name = document.createElement('span'); name.className = 'name';
       name.textContent = s.name;
-      const small = document.createElement('small'); small.textContent = `${s.ids.length - 1} pieces`;
+      const small = document.createElement('small'); small.textContent = `${s.ids.length - 1} pieces` + (s.map ? `, ${MAPS.find(m => m.id === s.map!.id)?.name ?? 'Flat'}` : '');
       name.appendChild(small);
       const open = document.createElement('button'); open.className = 'toy'; open.textContent = 'Open';
-      open.addEventListener('click', () => { touched = true; remember(run.ids.slice(), run.colors.slice()); load(s.ids, s.world, s.count, s.colors); sheet.hidden = true; });
+      open.addEventListener('click', () => { touched = true; remember(run.ids.slice(), run.colors.slice()); load(s.ids, s.world, s.count, s.colors, terrainOf(s.map)); sheet.hidden = true; });
       const del = document.createElement('button'); del.className = 'toy'; del.textContent = 'Delete';
       del.addEventListener('click', () => { removeSlot(s.savedAt); cloud?.removed(s); drawSlots(); });
       li.append(name, open, ...(cloud?.slotButtons(s) ?? []), del); slotList.appendChild(li);
@@ -435,15 +444,15 @@ async function boot() {
   $('saves-close').addEventListener('click', () => { sheet.hidden = true; });
   sheet.addEventListener('click', e => { if (e.target === sheet) sheet.hidden = true; });
   $('save-now').addEventListener('click', () => {
-    const slot = addSlot({ ids: run.ids, colors: run.colors, world, count });
+    const slot = addSlot({ ids: run.ids, colors: run.colors, world, count, map: mapOf(terrain) });
     if (!slot) say('No more room. Delete one first.'); else cloud?.saved(slot);
     drawSlots();
   });
 
   /* The online side (src/cloud): players, cloud saves, sharing, the gallery. Null when no server is configured. */
   const cloud: Cloud | null = startCloud({
-    load: r => { touched = true; load(r.ids, r.world, r.count, r.colors); },
-    current: () => ({ ids: [...run.ids], colors: [...run.colors], world, count }),
+    load: r => { touched = true; load(r.ids, r.world, r.count, r.colors, terrainOf(r.map)); },
+    current: () => ({ ids: [...run.ids], colors: [...run.colors], world, count, map: mapOf(terrain) }),
     say, panel, redrawSaves: () => { if (!sheet.hidden) drawSlots(); },
   });
 
