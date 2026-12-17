@@ -13,6 +13,7 @@ import { blocked, pickVantage, eyeAt } from './core/vantage';
 import { loadCurrent, saveCurrent, listSlots, addSlot, removeSlot } from './save';
 import { Sound } from './audio';
 import { SONGS } from './music';
+import { STUDIO_SONGS } from './studio/songs';
 import { loadSettings, saveSettings } from './settings';
 import { SettingsPanel } from './settingsPanel';
 import { CoasterSounds, rideEye, rideEyeBuf } from './coasterRide';
@@ -403,7 +404,11 @@ async function boot() {
   panel.slider(sounds, 'sfx-vol', 'Sound effects', settings.sfxVol, v => { settings.sfxVol = v; sound.setVolumes(settings.musicVol, v); keep(); });
   const tunes = panel.section('music', 'Music');
   // Choosing a tune starts it at once (the tap has already woken the sound), so it can be tried out.
-  panel.choices(tunes, 'Music', [...SONGS.map(t => ({ id: t.id, label: t.name })), { id: 'off', label: 'Off' }], settings.music, id => { settings.music = id; sound.setSong(id); keep(); });
+  // Two groups that act as one choice: the game's tunes (and Off), and the studio songs in many styles (src/studio).
+  const pickTune = (id: string) => { settings.music = id; sound.setSong(id); keep(); };
+  const markTunes = panel.choices(tunes, 'Music', [...SONGS.map(t => ({ id: t.id, label: t.name })), { id: 'off', label: 'Off' }], settings.music, id => { markStyles(id); pickTune(id); });
+  const stylesHead = document.createElement('p'); stylesHead.className = 'choices-head'; stylesHead.textContent = 'New styles'; tunes.appendChild(stylesHead);
+  const markStyles = panel.choices(tunes, 'Music styles', STUDIO_SONGS.map(t => ({ id: t.id, label: t.style })), settings.music, id => { markTunes(id); pickTune(id); });
   panel.slider(tunes, 'music-vol', 'Music volume', settings.musicVol, v => { settings.musicVol = v; sound.setVolumes(v, settings.sfxVol); keep(); });
   // Land: the map the run is built on. Choosing one starts a new run on it (after asking, if anything is built).
   const refreshLand = landSection(panel, () => terrain, () => run.ids.length > 1, t => {

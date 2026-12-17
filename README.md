@@ -98,6 +98,8 @@ Music plays all the time, quietly under the sound effects, once a first tap has 
 | Starlight | spacey: bell arpeggios, pad, a few long flute notes | D major | 72 | about 53 s |
 | Parade | a toy march: pipe tune, oom-pah, glockenspiel, snare-like tick | C major | 104 | about 37 s |
 
+Under "New styles" are songs in many styles made with the studio engine (`src/studio/`): bossa nova, 80s synth pop, lo-fi, G-funk, acid jazz funk, and Grieg's "In the Hall of the Mountain King". It synthesizes real-sounding instruments (guitars, basses, pianos, electric pianos, mallets, drum kits, analog synths) into sample buffers and mixes them like a record, with stereo, reverb, delay, amp drive and a compressor. How it works and how to add a song: docs/handoffs/MUSIC.md.
+
 While a marble rides a Ferris wheel, its waltz takes over (the chosen tune fades out); afterward the tune fades back in where it left off. The hamster wheel has no music.
 
 Tunes live in `src/music.ts` as note strings with their key, chords and any notes outside the key; `test/music.test.ts` checks every tune by rule (lengths, ranges, key, chords, silences, the loop's last chord, 30 to 60 seconds).
@@ -232,6 +234,7 @@ Marbles ride a coaster train (design and progress notes in [docs/COASTER.md](doc
 | `src/coasterCar.ts` | The coaster's car body, frame, wheel sets, riders and dressed harness, as merged geometries with a color per vertex. |
 | `src/coasterRide.ts` | What the coaster's looks and sounds read from the ride (no drawing, no physics): the rails' frame without allocating, where the thrills and brakes are, the sounds driver, and the ride view's eye. |
 | `src/audio.ts` | Sound, synthesized with Web Audio. No sound files. The music voices (organ pipe, chord, bass, flute, pad, bell, pluck, tick), the white-elephant game's ten instruments and six drums (ported, for songs made from MIDI files), the tune players and their cross-fades, and the coaster's voices (chain, roar, screams, brakes, harness, bell). |
+| `src/studio/` | The studio engine and its songs: `instruments.ts` (synthesized instruments and drum kits, made into sample buffers), `engine.ts` (song format, synth voices, mixing desk, player), `compose.ts` (writing helpers), `songs/` (one file per song). See docs/handoffs/MUSIC.md. |
 | `src/music.ts` | The tunes: the Ferris wheel's waltz and the four ambient tunes, written as note strings in the format the white-elephant game uses (`pitch/length`, lengths in sixteenths, `r` rests, `+` chords), with key and chords for the tests. Also loads the songs made from MIDI files. |
 | `src/songs.imported.json` | Songs made from MIDI files, written by `tools/midi2song.py` and `npm run levels`; not edited by hand. |
 | `tools/midi2song.py`, `tools/levels.mjs`, `src/loudness.ts` | The MIDI converter, and the loudness measurement behind `npm run levels` (`tools/levels.html` is the empty page it measures in). |

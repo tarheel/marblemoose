@@ -5,6 +5,8 @@
 
 import { WALTZ, WEASEL, SONGS, DRUM_SOUNDS, isInstPart, readPart, type Song, type Voice, type Inst, type DrumSound, type Note } from './music';
 export { WALTZ, readPart } from './music';
+import { STUDIO_SONGS } from './studio/songs';
+import { StudioPlayer } from './studio/engine';
 
 /** How loud a tune plays, before the player's music volume: the ambient tunes sit under the sound effects; the Ferris wheel's waltz is a feature. */
 const AMBIENT_LEVEL = 0.6, WALTZ_LEVEL = 0.35;
@@ -309,8 +311,8 @@ export class Sound {
   /** The ambient tune chosen in the settings, by id, or 'off'. */
   songId = 'meadow';
   private rig: Rig | null = null;
-  private ambient: Player | null = null;     // the chosen tune
-  private leaving: Player[] = [];            // tunes fading out after a change of tune
+  private ambient: Player | StudioPlayer | null = null;     // the chosen tune
+  private leaving: (Player | StudioPlayer)[] = [];            // tunes fading out after a change of tune
   private waltz: Player | null = null;       // the Ferris wheel's tune
 
   /**
@@ -361,7 +363,7 @@ export class Sound {
   }
 
   /** Chooses the ambient tune by id ('off' for none). The old one fades out as the new one fades in, from its start. */
-  setSong(id: string) { this.songId = SONGS.some(s => s.id === id) ? id : 'off'; }
+  setSong(id: string) { this.songId = SONGS.some(s => s.id === id) || STUDIO_SONGS.some(s => s.id === id) ? id : 'off'; }
 
   /** level 0..1: how much rolling is going on. */
   private windGain: GainNode | null = null;
@@ -1002,12 +1004,13 @@ export class Sound {
     const ctx = this.ctx, rig = this.rig; if (!ctx || !rig || !this.musicBus) return;
     if (this.ambient?.song.id !== this.songId) {
       if (this.ambient) this.leaving.push(this.ambient);
-      const song = SONGS.find(s => s.id === this.songId);
-      this.ambient = song ? new Player(song, rig, this.musicBus) : null;
+      const song = SONGS.find(s => s.id === this.songId), studio = STUDIO_SONGS.find(s => s.id === this.songId);
+      this.ambient = song ? new Player(song, rig, this.musicBus) : studio ? new StudioPlayer(studio, ctx, this.musicBus) : null;
     }
     this.waltz ??= new Player(WALTZ, rig, this.musicBus);
     this.waltz.update(wheel ? WALTZ_LEVEL : 0, wheel ? 0.15 : 0.5, Math.max(0.75, Math.min(1.3, pace)));
-    if (this.ambient) this.ambient.update(wheel ? 0 : AMBIENT_LEVEL * this.ambient.song.level, wheel ? 0.4 : 0.8);
+    // A studio song carries its own loudness trim (measured to sit with the tunes at the default settings).
+    if (this.ambient) this.ambient.update(wheel ? 0 : this.ambient instanceof StudioPlayer ? 1 : AMBIENT_LEVEL * this.ambient.song.level, wheel ? 0.4 : 0.8);
     for (const p of this.leaving) p.update(0, 0.5);
     this.leaving = this.leaving.filter(p => { if (p.quiet < 3) return true; p.stop(); return false; });
   }

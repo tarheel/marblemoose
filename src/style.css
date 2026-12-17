@@ -168,6 +168,7 @@ button.toy[aria-pressed="true"]{background:var(--sun)}
 .set{border-top:3px dashed #d7d2c4;padding:12px 0 14px}
 .set h3{margin:0 0 10px;font-size:20px}
 .choices{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px}
+.choices-head{margin:14px 0 8px;font-weight:700;opacity:.8}
 button.choice{justify-content:center;min-height:60px;font-size:19px;text-align:center;overflow-wrap:anywhere}
 /* A long tune list (songs made from MIDI files) wraps onto more rows; the sheet scrolls with a finger. */
 button.switch{min-width:120px;justify-content:center}

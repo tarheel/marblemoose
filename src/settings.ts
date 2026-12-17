@@ -1,4 +1,5 @@
 import { SONGS, DEFAULT_SONG } from './music';
+import { STUDIO_SONGS } from './studio/songs';
 import { DEFAULT_SKIN, isSkinId, type SkinId } from './core/scenery';
 
 /**
@@ -9,7 +10,7 @@ export interface Settings {
   v: 1;
   /** Sound on or off altogether. */
   sound: boolean;
-  /** The ambient tune's id (see SONGS in music.ts), or 'off'. */
+  /** The ambient tune's id (see SONGS in music.ts, STUDIO_SONGS in studio/songs), or 'off'. */
   music: string;
   /** Loudness of the music and of the sound effects, 0..1. */
   musicVol: number;
@@ -36,7 +37,7 @@ export function loadSettings(store: Store | null = storage()): Settings {
     const raw = JSON.parse(store.getItem(SETTINGS_KEY) || 'null');
     if (raw && typeof raw === 'object') {
       if (typeof raw.sound === 'boolean') s.sound = raw.sound;
-      if (raw.music === 'off' || SONGS.some(t => t.id === raw.music)) s.music = raw.music;
+      if (raw.music === 'off' || SONGS.some(t => t.id === raw.music) || STUDIO_SONGS.some(t => t.id === raw.music)) s.music = raw.music;
       s.musicVol = unit(raw.musicVol, s.musicVol); s.sfxVol = unit(raw.sfxVol, s.sfxVol);
       if (isSkinId(raw.skin)) s.skin = raw.skin;
     }
