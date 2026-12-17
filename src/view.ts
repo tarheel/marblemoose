@@ -387,6 +387,16 @@ export class View {
     for (const o of this.lineGroups) this.track.add(o);
   }
 
+  /** For disasters: the drawn meshes of a piece (its track and its extras), to copy and topple. */
+  meshesOf(piece: number): THREE.Mesh[] { return this.glass.filter(g => g.piece === piece).map(g => g.mesh); }
+  /** For disasters: a piece's support posts, as the post's middle, its length (posts are the first props). */
+  postsOf(piece: number): { x: number; y: number; z: number; h: number }[] {
+    const p = this.props[0], out: { x: number; y: number; z: number; h: number }[] = [], v = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+    if (!p || !(p.mesh.geometry instanceof THREE.CylinderGeometry)) return out;
+    p.piece.forEach((ix, i) => { if (ix === piece) { p.mats[i].decompose(v, q, sc); out.push({ x: v.x, y: v.y, z: v.z, h: sc.y }); } });
+    return out;
+  }
+
   /** Hides what a disaster broke (see disasters.ts): the pieces' track, covers, extras, posts and rings, and whole lines. Call after setRun. */
   setBroken(broken: Set<number>) {
     const run = this.run, sw = this.sw;

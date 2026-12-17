@@ -12,7 +12,7 @@ import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import type { Run } from './run';
 import type { Sim } from './sim';
 import type { Blob } from './pieces';
-import { G0, MR } from './constants';
+import { G0, MR, R, WALL } from './constants';
 
 export type DisasterKind = 'meteor' | 'lightning' | 'earthquake' | 'tornado' | 'flood' | 'hail';
 
@@ -30,7 +30,7 @@ export const DISASTERS: { id: DisasterKind; name: string; breaks: boolean }[] = 
 export type DisasterEvent =
   | { type: 'fall'; x: number; y: number; z: number }                 // the meteor appears
   | { type: 'impact'; x: number; y: number; z: number; r: number }    // and lands (r: the blast's reach)
-  | { type: 'break'; piece: number }
+  | { type: 'break'; piece: number; wave?: number; toward?: number }  // wave 0: hit; 1 to 3: fell after, that many beats later, toward the broken piece `toward`
   | { type: 'dark'; secs: number }                                     // the sky darkens for `secs`
   | { type: 'strike'; x: number; y: number; z: number }               // a lightning bolt hits here
   | { type: 'far' }                                                    // distant thunder and a flicker in the clouds
@@ -96,14 +96,72 @@ export function withLines(run: Run, hit: Iterable<number>): number[] {
   return [...out].sort((a, b) => a - b);
 }
 
+/**
+ * What holds each piece up, by the rule the drawn posts use (view.ts): one post every 12 samples under open, level-ish
+ * track at least 0.3 above the ground and not over other track. `posts` is how many it has, `high` how far its highest
+ * point is above the ground, `rests` whether some of it lies on the ground (within 0.6).
+ */
+export function supportsOf(run: Run): { posts: number; high: number; rests: boolean }[] {
+  const sw = run.swept, out = run.placements.map(() => ({ posts: 0, high: 0, rests: false }));
+  for (let i = 0; i < sw.n; i++) {
+    const c = 3 * i, s = out[sw.piece[i]];
+    if (!s) continue;
+    const foot = groundAt(run, sw.P[c], sw.P[c + 2]), h = sw.P[c + 1] - (R + WALL);
+    s.high = Math.max(s.high, h - foot);
+    if (h - foot < 0.6) s.rests = true;
+    if (i < 4 || sw.tube[i] || i % 12 !== 4 || Math.abs(sw.T[c + 1]) > 0.5 || sw.roll[i]) continue;
+    if (h - foot >= 0.3 && !run.postBlocked(sw.P[c], sw.P[c + 2], h, i)) s.posts++;
+  }
+  return out;
+}
+
+/**
+ * Which pieces stand. A piece stands by itself if it is the start or the finish, a mechanism (its own tower or base),
+ * lies on the ground, or has two posts (or one, under 4 high). A stretch of pieces that cannot stand by themselves is
+ * held up by standing pieces at its ends: one piece hanging off a standing one, or two between two standing ones.
+ * Longer stretches, and broken pieces, do not stand.
+ */
+export function standing(run: Run, broken: ReadonlySet<number>, sup = supportsOf(run)): boolean[] {
+  const n = run.placements.length;
+  const alone = run.placements.map((p, i) => !broken.has(i) && (p.geom.def.role === 'start' || p.geom.def.role === 'finish' || !!p.geom.def.machine
+    || sup[i].rests || sup[i].posts >= 2 || (sup[i].posts === 1 && sup[i].high < 4)));
+  const out = alone.slice();
+  for (let i = 0; i < n;) {
+    if (alone[i] || broken.has(i)) { i++; continue; }
+    let j = i;
+    while (j + 1 < n && !alone[j + 1] && !broken.has(j + 1)) j++;
+    const left = i > 0 && alone[i - 1], right = j + 1 < n && alone[j + 1], len = j - i + 1;
+    if ((len === 1 && (left || right)) || (len === 2 && left && right)) for (let k = i; k <= j; k++) out[k] = true;
+    i = j + 1;
+  }
+  return out;
+}
+
+/**
+ * The pieces that fall because `fresh` just broke: those that stood before and do not now. Each comes with its wave
+ * (1 for a piece next to a broken one, more further on, at most 3) and the broken piece it tips toward.
+ */
+export function fallsAfter(run: Run, before: ReadonlySet<number>, fresh: number[]): { piece: number; wave: number; toward: number }[] {
+  const sup = supportsOf(run), after = new Set([...before, ...fresh]);
+  const was = standing(run, before, sup), now = standing(run, after, sup), out: { piece: number; wave: number; toward: number }[] = [];
+  for (let i = 0; i < was.length; i++) {
+    if (!was[i] || now[i] || after.has(i)) continue;
+    let best = -1, bd = Infinity;
+    for (const f of fresh) { const d = Math.abs(f - i); if (d < bd) { bd = d; best = f; } }
+    out.push({ piece: i, wave: Math.min(3, Math.max(1, bd)), toward: best });
+  }
+  return out;
+}
+
 /** A disaster in progress. Step it with the physics (after `sim.step`); it is over when `done`. */
 export abstract class Disaster {
   abstract readonly kind: DisasterKind;
   t = 0;
   done = false;
   events: DisasterEvent[] = [];
-  /** Every piece it has broken so far. */
+  /** Every piece it has broken so far, and those that fell because of it (not in `hit`). */
   hit: number[] = [];
+  fell: number[] = [];
   constructor(protected run: Run, readonly random: () => number) {}
   abstract step(sim: Sim, dt: number): void;
   /** Takes out of the world anything it put there (hailstones). Call when it is dropped before it is done. */
@@ -113,8 +171,14 @@ export abstract class Disaster {
   protected breakNow(sim: Sim, pieces: number[]) {
     const fresh = withLines(this.run, pieces).filter(p => !sim.broken.has(p));
     if (!fresh.length) return;
-    sim.breakPieces(fresh);
-    for (const p of fresh) { this.hit.push(p); this.events.push({ type: 'break', piece: p }); }
+    const falls = fallsAfter(this.run, sim.broken, fresh), fell = withLines(this.run, falls.map(f => f.piece)).filter(p => !fresh.includes(p));
+    sim.breakPieces([...fresh, ...fell]);
+    for (const p of fresh) { this.hit.push(p); this.events.push({ type: 'break', piece: p, wave: 0 }); }
+    // What fell with them comes down too, a beat or a few later (the drawing waits; the physics does not).
+    for (const p of fell) {
+      const f = falls.find(q => q.piece === p) ?? { wave: 1, toward: fresh[0] };
+      this.fell.push(p); this.events.push({ type: 'break', piece: p, wave: f.wave, toward: f.toward });
+    }
   }
 }
 
@@ -217,7 +281,7 @@ export class Lightning extends Disaster {
  * force, as gravity is). The ground sways back and forth at `hz` along a direction that turns slowly, swelling in and
  * dying away. About a third of the pieces (at least one) collapse, in `waves` during the shake.
  */
-export const QUAKE = { secs: 4, hz: 3, strength: 0.28, share: 1 / 3, waves: [1, 2, 3] };
+export const QUAKE = { secs: 4, hz: 3, strength: 0.28, share: 1 / 5, waves: [1, 2, 3] };
 
 export class Earthquake extends Disaster {
   readonly kind = 'earthquake';

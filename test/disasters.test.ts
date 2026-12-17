@@ -4,7 +4,7 @@ import { Run } from '../src/core/run';
 import { Sim, STEP } from '../src/core/sim';
 import { Gate } from '../src/core/machines';
 import { WORLDS } from '../src/core/constants';
-import { DisasterKind, Flood, breakable, startDisaster, withLines, pointsOf } from '../src/core/disasters';
+import { DisasterKind, Flood, breakable, startDisaster, withLines, pointsOf, standing, fallsAfter } from '../src/core/disasters';
 
 const G = WORLDS.jupiter.g;
 // Runs with a bit of everything: plain track, loops and lifts, mechanisms, a railway and a coaster. After Rebuild a race
@@ -57,6 +57,20 @@ describe('disasters', () => {
     expect(withLines(run, [0, run.ids.length - 1])).toEqual([]);
   });
 
+  it('a piece held up only by a broken neighbor falls with it, and one with posts of its own stays up', async () => {
+    const { run } = await laid(['start', 'straight', 'frog', 'chute', 'well', 'finish']);
+    const fall = (hit: number) => fallsAfter(run, new Set(), [hit]).map(f => f.piece);
+    const was = standing(run, new Set());
+    for (const hit of breakable(run)) {
+      const out = fall(hit), now = standing(run, new Set([hit, ...out]));
+      for (const p of out) expect(was[p] && !now[p] && p !== hit).toBe(true);
+      was.forEach((s, i) => { if (s && i !== hit && !out.includes(i)) expect(now[i]).toBe(true); });
+    }
+    // The chute and the well have one post each and hang off the frog: break it and they come down.
+    expect(fall(2)).toEqual([3, 4]);
+    expect(fall(1)).toEqual([]);
+  });
+
   for (const kind of KINDS) it(`${kind} always hits something, mid-race, and Rebuild brings all ten home`, async () => {
     for (const [r, ids] of RUNS.entries()) for (const seed of [1, 2]) {
       const { run, sim } = await laid(ids);
@@ -66,6 +80,10 @@ describe('disasters', () => {
       const d = play(sim, kind, run, seed * 7 + r);
       expect(d.hit.length, `${kind} on ${ids.join(' ')} seed ${seed}`).toBeGreaterThan(0);
       expect(d.hit.every(p => breakable(run).includes(p))).toBe(true);
+      expect(d.fell.every(p => breakable(run).includes(p) && !d.hit.includes(p))).toBe(true);
+      // Nothing is left hanging: every piece that stood before the disaster and is not broken still stands.
+      const was = standing(run, new Set()), now = standing(run, sim.broken);
+      was.forEach((s, i) => { if (s && !sim.broken.has(i)) expect(now[i], `piece ${i} (${ids[i]}) left hanging`).toBe(true); });
       expect(JSON.stringify({ ids: run.ids, colors: run.colors })).toBe(saved);
       // A broken piece holds no marble: a few seconds on, nothing is found on its track.
       for (let t = 0; t < 3; t += STEP) { sim.step(); sim.events.length = 0; }
