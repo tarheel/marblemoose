@@ -70,7 +70,16 @@ The run is built on a map, chosen in Settings under Land: **Flat** (the ground a
 - Generation is frozen: `test/terrain.test.ts` pins a checksum of each map's default land. Changing a map's shape means a new map id.
 - Height rule: a piece's lowest point must clear the highest ground under any of its track and the room it takes up by 0.3 (cautious on slopes). The tag says "hill" when that ground is a rise in front of the piece, "too low" otherwise.
 - Supports, piers, lattices and legs reach down to the ground under them. The camera stays 0.6 above the ground and swings round when a hill hides the marble it follows. A marble that falls off lands on the real ground, rolls downhill and is out of the race.
-- Not done yet: water (ponds in the hollows, floating marbles, the finish-on-land rule), the Canyon, Island and Mountain maps, scenery skins, tunnels. Design and progress notes: [docs/handoffs/TERRAIN.md](docs/handoffs/TERRAIN.md).
+- Not done yet: water (ponds in the hollows, floating marbles, the finish-on-land rule), the Canyon, Island and Mountain maps, tunnels. Design and progress notes: [docs/handoffs/TERRAIN.md](docs/handoffs/TERRAIN.md).
+
+## Scenery
+
+A look for the world, chosen in Settings under Scenery: **Meadow** (the usual look: round and pointed trees, bushes, flowers, rocks, hay bales, a few fences), **Desert** (tall and round cacti, red rock stacks, dry bushes, old logs, sandy ground, a warm sky), **Snow** (snowy pines, bare trees, snowmen, ice rocks, drifts, white ground), **Moon** (gray ground, craters, boulders, a lander and antennas, a black sky with stars) and **Candy** (lollipops, gumdrops, candy canes, cotton candy trees, peppermints, pastel ground and sky). It is drawing only: no physics, never in the way of building. The choice is kept on the device with the other settings, not with the run, and changes the look at once without touching the run.
+
+- Each skin is a palette (sky, fog, lights, the flat ground, and the shaped ground's grass, rock, sand, snow and water colors) and a few kinds of low-poly prop (`src/core/scenery.ts`, no rendering). Meadow's palette is the game's look before skins.
+- Props are scattered once per skin and land, from the skin, the map and its seed, so the same land always looks the same: thick near the start, sparse far out, none within 10 of the start, none in water or on slopes too steep for them, each sitting on the ground (things that lie flat, like craters and fences, tilt with it).
+- Props near anything built are hidden: within a margin of the track and the supports under it, of mechanisms and the finish (their room), and of railways and coasters (wider round stations). So is anything tall enough to stand between the usual camera (looking down at about 34 degrees) and the run close by. Only this is worked out again when the run changes.
+- Drawn as one instanced mesh per kind (`src/scenery3d.ts`): at most 320 props and 7 draw calls a skin, about 28,000 to 45,000 triangles with the demo run built; only the taller kinds cast shadows. Notes and counts: [docs/handoffs/SCENERY.md](docs/handoffs/SCENERY.md).
 
 ## Settings and music
 
@@ -225,6 +234,7 @@ Marbles ride a coaster train (design and progress notes in [docs/COASTER.md](doc
 | `src/main.ts` | Controls, piece strip, frame loop. |
 | `src/save.ts` | Local saves. Versioned format (`v: 2`), a run is a list of piece ids, and the land it is built on. |
 | `src/core/terrain.ts`, `src/terrain3d.ts`, `src/landPanel.ts` | The ground: maps generated from a seed onto a height grid, `height(x, z)` (no rendering); drawing shaped ground; the Land section of Settings. |
+| `src/core/scenery.ts`, `src/scenery3d.ts`, `src/sceneryPanel.ts` | Scenery skins: palettes, where props go and which a run hides (no rendering); drawing the props; the Scenery section of Settings. |
 | `public/prototype/` | The first single-file prototype with freehand track drawing, served at `/prototype/`. |
 
 ## Notes on the physics

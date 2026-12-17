@@ -143,6 +143,8 @@ button.switch[aria-pressed="false"]{background:#c9ccd6;color:var(--mute)}
 .land svg{width:56px;height:44px;flex:none}
 .land .ln{fill:none;stroke:#2f8a4a;stroke-width:4;stroke-linecap:round}.land .soil{fill:#7fd08c}.land .die{fill:#fff;stroke:var(--ink);stroke-width:3}.land circle{fill:var(--ink)}
 .land button.ask{background:var(--go);color:#fff}
+.scenery button.choice{flex-direction:column;justify-content:center;gap:4px;min-height:100px;padding:6px 8px;line-height:1.1}
+.scenery svg{width:52px;height:52px;flex:none;border-radius:8px}
 .slide{display:grid;grid-template-columns:150px 1fr;align-items:center;gap:12px;margin:10px 0;font-weight:700}
 .slide input{width:100%;height:44px;margin:0;accent-color:var(--go);-webkit-appearance:none;appearance:none;background:transparent;touch-action:none}
 .slide input::-webkit-slider-runnable-track{height:14px;border-radius:7px;background:#e4dfd0;border:3px solid var(--ink)}

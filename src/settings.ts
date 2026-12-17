@@ -1,4 +1,5 @@
 import { SONGS, DEFAULT_SONG } from './music';
+import { DEFAULT_SKIN, isSkinId, type SkinId } from './core/scenery';
 
 /**
  * The player's settings, kept on the device under their own key, apart from the saved runs.
@@ -13,13 +14,15 @@ export interface Settings {
   /** Loudness of the music and of the sound effects, 0..1. */
   musicVol: number;
   sfxVol: number;
+  /** The scenery skin (see core/scenery.ts): a look for the world, kept on the device, not with the run. */
+  skin: SkinId;
 }
 
 export const SETTINGS_KEY = 'marblemoose.settings';
 /** Before there were settings, the sound switch was kept on its own under this key ('on' or 'off'). */
 const OLD_SOUND_KEY = 'marblemoose.sound';
 
-export const DEFAULT_SETTINGS: Settings = { v: 1, sound: true, music: DEFAULT_SONG, musicVol: 0.5, sfxVol: 1 };
+export const DEFAULT_SETTINGS: Settings = { v: 1, sound: true, music: DEFAULT_SONG, musicVol: 0.5, sfxVol: 1, skin: DEFAULT_SKIN };
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 const storage = (): Store | null => { try { return globalThis.localStorage ?? null; } catch { return null; } };
@@ -35,6 +38,7 @@ export function loadSettings(store: Store | null = storage()): Settings {
       if (typeof raw.sound === 'boolean') s.sound = raw.sound;
       if (raw.music === 'off' || SONGS.some(t => t.id === raw.music)) s.music = raw.music;
       s.musicVol = unit(raw.musicVol, s.musicVol); s.sfxVol = unit(raw.sfxVol, s.sfxVol);
+      if (isSkinId(raw.skin)) s.skin = raw.skin;
     }
   } catch { /* storage may be blocked or hold junk; the defaults do */ }
   return s;

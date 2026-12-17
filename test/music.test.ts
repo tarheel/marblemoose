@@ -193,8 +193,8 @@ describe('settings', () => {
 
   test('settings round-trip, and do not touch the saved runs', () => {
     const store = memory({ 'marblemoose.v2': '{"v":2}' });
-    saveSettings({ v: 1, sound: false, music: 'parade', musicVol: 0.25, sfxVol: 0.7 }, store);
-    expect(loadSettings(store)).toEqual({ v: 1, sound: false, music: 'parade', musicVol: 0.25, sfxVol: 0.7 });
+    saveSettings({ v: 1, sound: false, music: 'parade', musicVol: 0.25, sfxVol: 0.7, skin: 'desert' }, store);
+    expect(loadSettings(store)).toEqual({ v: 1, sound: false, music: 'parade', musicVol: 0.25, sfxVol: 0.7, skin: 'desert' });
     expect(store.m.get('marblemoose.v2')).toBe('{"v":2}');
     expect([...store.m.keys()].sort()).toEqual(['marblemoose.v2', SETTINGS_KEY].sort());
   });
