@@ -23,11 +23,15 @@ export function fixedLook(id: string, k: number, e: MeshData, g: THREE.BufferGeo
   if (id === 'finish' && k === 0 && e.verts.length === 3 * (1 + 36 * 6)) return tub(e, paint ?? e.color);
   // Boards (core/pieces.ts board(): five stretches of floor and two walls each, then the back wall), and plinko's wedges.
   if ((id === 'plinko' || id === 'pileup' || id === 'dominoes') && k === 0 && e.verts.length === 3 * 64) return sheetLook(g, paint, trim, 60);
+  if (id === 'rough' && k === 1 && e.verts.length === 3 * 60) return sheetLook(g, paint ?? 0xdcc79f, trim, 56);      // the narrowing's floor goes with the cobbles
   if (id === 'plinko' && k === 2) return wedges(g);
   // The feeder's fixed floor (feederShell's first part), for the pieces no other stream owns.
-  if (id === 'susan' && k === 0 && e.verts.length === 3 * 8) return feederFloor(g);
+  if ((id === 'susan' || id === 'gumball' || id === 'trebuchet') && k === 0 && e.verts.length === 3 * 8) return feederFloor(g);
   if (id === 'susan' && k === 6) return fence(e, g, trim);
-  if (id === 'susan' && k === 7) return sheetLook(g, paint, trim);
+  // Trays (core/pieces.ts tray(): 7 rows of 5 points, then the back wall's 4 if it has one, then the front's 8; rails
+  // on the long sides only, as the front walls stand either side of the track going on) and the trebuchet's funnel.
+  if ((id === 'susan' && k === 7) || (id === 'gumball' && k === 6)) return sheetLook(g, paint, trim, 35);
+  if (id === 'trebuchet' && k === 6) return sheetLook(g, paint, trim);
   return null;
 }
 
