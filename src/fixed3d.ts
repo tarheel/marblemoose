@@ -21,7 +21,105 @@ export function fixedLook(id: string, k: number, e: MeshData, g: THREE.BufferGeo
   if (id === 'start' && k === 0) return penFloor(g, paint);
   if (id === 'start' && k === 1) return penWalls(e, g, trim);
   if (id === 'finish' && k === 0 && e.verts.length === 3 * (1 + 36 * 6)) return tub(e, paint ?? e.color);
+  // The feeder's fixed floor (feederShell's first part), for the pieces no other stream owns.
+  if (id === 'susan' && k === 0 && e.verts.length === 8) return feederFloor(g);
+  if (id === 'susan' && k === 6) return fence(e, g, trim);
+  if (id === 'susan' && k === 7) return sheetLook(g, paint, trim);
   return null;
+}
+
+/**
+ * A tray, chute, board or funnel drawn as a toy: its floor (the triangles facing up or down more than sideways; marbles
+ * lie on it) in glossy plastic, opaque, with a thickness under it; its walls still clear and lighter, smooth, with a round
+ * rail in the track's color along their tops, outside them. Rails go on top edges only (a wall's edge with the rest of
+ * its triangle below it), and not on the triangles from vertex `noRail` on (a board's back wall, which the track comes in
+ * over). The walls are the returned mesh (for the see-through ordering); floor and rails ride on it.
+ */
+function sheetLook(g: THREE.BufferGeometry, paint: number | undefined, trim: number, noRail = Infinity): THREE.Mesh {
+  const pos = g.getAttribute('position'), idx = g.getIndex()!, floor: number[] = [], wall: number[] = [], railed: boolean[] = [];
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
+  for (let f = 0; f < idx.count; f += 3) {
+    const i = idx.getX(f), j = idx.getX(f + 1), k = idx.getX(f + 2);
+    a.fromBufferAttribute(pos, i); b.fromBufferAttribute(pos, j); c.fromBufferAttribute(pos, k);
+    n.subVectors(b, a).cross(c.clone().sub(a)).normalize();
+    if (Math.abs(n.y) > 0.5) floor.push(i, j, k); else { wall.push(i, j, k); railed.push(i < noRail && j < noRail && k < noRail); }
+  }
+  const sheet = (list: number[]) => { const s = new THREE.BufferGeometry(); s.setAttribute('position', pos.clone()); s.setIndex(list); return s; };
+  const bed = floor.length ? new THREE.Mesh(thicken(sheet(floor), 0.06), plastic(paint ?? CREAM)) : null;
+  if (bed) bed.castShadow = bed.receiveShadow = true;
+  if (!wall.length) return bed!;
+  const walls = new THREE.Mesh(smooth(sheet(wall)), clear(0xe8f6ff, 0.22, true));
+  walls.castShadow = true;
+  if (bed) walls.add(bed);
+  // Rails: each top edge of a wall triangle that no other wall triangle shares, pushed out from the floor's middle.
+  const mid = new THREE.Vector3(), pts = floor.length ? floor : wall;
+  for (const i of pts) mid.add(a.fromBufferAttribute(pos, i));
+  mid.divideScalar(pts.length);
+  const count = new Map<string, number>(), key = (p: THREE.Vector3) => `${Math.round(p.x * 500)},${Math.round(p.y * 500)},${Math.round(p.z * 500)}`;
+  const edgeKey = (p: THREE.Vector3, q: THREE.Vector3) => { const x = key(p), y = key(q); return x < y ? x + '|' + y : y + '|' + x; };
+  const tri = (f: number) => [0, 1, 2].map(m => new THREE.Vector3().fromBufferAttribute(pos, wall[f + m]));
+  for (let f = 0; f < wall.length; f += 3) { const t = tri(f); for (let m = 0; m < 3; m++) { const e = edgeKey(t[m], t[(m + 1) % 3]); count.set(e, (count.get(e) ?? 0) + 1); } }
+  const r = 0.05, rails: THREE.BufferGeometry[] = [];
+  for (let f = 0; f < wall.length; f += 3) {
+    if (!railed[f / 3]) continue;
+    const t = tri(f);
+    for (let m = 0; m < 3; m++) {
+      const p = t[m], q = t[(m + 1) % 3], o = t[(m + 2) % 3], len = p.distanceTo(q);
+      if (count.get(edgeKey(p, q)) !== 1 || len < 1e-3 || o.y > Math.min(p.y, q.y) - 0.05 || Math.abs(p.y - q.y) > 0.6 * len) continue;
+      const dir = q.clone().sub(p).normalize(), side = new THREE.Vector3(-dir.z, 0, dir.x);
+      if (side.lengthSq() < 1e-6) continue;
+      side.normalize();
+      if (side.dot(n.copy(p).add(q).multiplyScalar(0.5).sub(mid).setY(0)) < 0) side.negate();
+      const cap = new THREE.CapsuleGeometry(r, len, 2, 8);
+      cap.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir));
+      cap.translate((p.x + q.x) / 2 + side.x * r, (p.y + q.y) / 2, (p.z + q.z) / 2 + side.z * r);
+      rails.push(cap);
+    }
+  }
+  if (rails.length) {
+    const rail = new THREE.Mesh(mergeGeometries(rails)!, plastic(trim)); rail.castShadow = true;
+    walls.add(rail);
+    for (const x of rails) x.dispose();
+  }
+  return walls;
+}
+const CREAM = 0xf6f1e6;
+
+/** The feeder's fixed floor: the same sloping slab, opaque cream plastic with flat faces, beside the steel trapdoor. */
+function feederFloor(g: THREE.BufferGeometry): THREE.Mesh {
+  const flat = g.toNonIndexed(); flat.computeVertexNormals();
+  return shadowed(new THREE.Mesh(flat, plastic(CREAM)));
+}
+
+/**
+ * The lazy Susan's fence (core/pieces.ts revolve(): 32 columns of a top and a bottom point, a gap facing on along the
+ * track): still clear (marbles ride the table behind it), lighter and smooth, with a round rail in the track's color
+ * along its top, outside it and only where the fence is.
+ */
+function fence(e: MeshData, g: THREE.BufferGeometry, trim: number): THREE.Mesh {
+  const SEG = 32, v = e.verts, P = (i: number) => new THREE.Vector3(v[3 * i], v[3 * i + 1], v[3 * i + 2]);
+  const walls = new THREE.Mesh(smooth(g), clear(0xe8f6ff, 0.22, true));
+  walls.castShadow = true;
+  if (v.length !== 3 * 2 * SEG) return walls;
+  const mid = new THREE.Vector3();
+  for (let k = 0; k < SEG; k++) mid.add(P(2 * k));
+  mid.divideScalar(SEG);
+  const present = new Set<number>();
+  for (let f = 0; f < e.idx.length; f += 6) present.add(Math.floor(e.idx[f] / 2));
+  let k0 = 0;
+  while (k0 < SEG && !(present.has(k0) && !present.has((k0 + SEG - 1) % SEG))) k0++;
+  if (k0 === SEG) k0 = 0;
+  const r = 0.055, parts: THREE.BufferGeometry[] = [], pts: THREE.Vector3[] = [];
+  for (let k = k0; k <= k0 + present.size; k++) {
+    const p = P(2 * (k % SEG)), out = p.clone().sub(mid).setY(0).normalize();
+    pts.push(p.addScaledVector(out, r).setY(p.y - r * 0.3));
+  }
+  parts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 2 * present.size, r, 8));
+  for (const p of [pts[0], pts[pts.length - 1]]) parts.push(new THREE.SphereGeometry(r, 8, 6).translate(p.x, p.y, p.z));
+  const rail = new THREE.Mesh(mergeGeometries(parts)!, plastic(trim)); rail.castShadow = true;
+  walls.add(rail);
+  for (const x of parts) x.dispose();
+  return walls;
 }
 
 /** Smooth shading over a sheet whose quads were listed with their own corners (no creases between them). */

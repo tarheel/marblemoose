@@ -899,19 +899,34 @@ function gateView(g: Gate): MachineView {
   };
 }
 
-/** A lazy Susan: a wooden turntable with dividers in the piece's color and a bowl of fruit in the middle, on a pedestal. */
+/**
+ * A lazy Susan: a turned wooden turntable with dividers in the piece's color and a bowl of fruit in the middle, on a
+ * pedestal. Drawn as a toy (looks.ts): the table's top is a shallow cone just under the pockets' leaning floors (so
+ * marbles sit on it, never in it), its rounded edge banded in the paint; the dividers glossy painted boards with rounded
+ * edges, no thicker or taller than their physics boxes; a turned hub, a porcelain bowl with a rolled rim, and a turned
+ * pedestal on a round foot.
+ */
 function susanView(su: Susan, color: number, ground: Ground): MachineView {
   const s = su.spec, S = SUSAN, group = new THREE.Group(), table = new THREE.Group();
-  const wood = mat(0xb07a4a, { roughness: 0.6 }), dark = mat(0x7a4f2c, { roughness: 0.7 }), paint = mat(color, { roughness: 0.4 });
+  const oak = wood(), dark = wood(0x8a5a32), body = paint(color);
   group.position.set(s.c.x, s.c.y, s.c.z); group.add(table);
-  const top = new THREE.Mesh(new THREE.CylinderGeometry(S.fence - 0.1, S.fence - 0.1, 0.1, 48), wood); top.position.y = -0.17; top.receiveShadow = true; top.castShadow = true; table.add(top);
-  const edge = new THREE.Mesh(new THREE.TorusGeometry(S.fence - 0.1, 0.05, 8, 48), dark); edge.rotation.x = Math.PI / 2; edge.position.y = -0.12; table.add(edge);
-  for (let k = 0; k < S.pockets; k++) {
-    const b = ((k + 0.5) / S.pockets) * Math.PI * 2, mid = (0.72 + S.fence - 0.1) / 2, len = S.fence - 0.1 - 0.72;
-    const d = new THREE.Mesh(new THREE.BoxGeometry(len, 0.36, 0.05), paint); d.position.set(mid * Math.cos(b), 0.06, -mid * Math.sin(b)); d.rotation.y = b; d.castShadow = true; table.add(d);
-  }
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.72, 0.5, 32), wood); hub.position.y = 0.06; hub.castShadow = true; table.add(hub);
-  const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.5, 24, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), mat(0xf4f1e8)); bowl.position.y = 0.72; table.add(bowl);
+  // The top of each pocket's floor (core Susan: a box 0.06 thick, its middle 0.09 down at radius 1.21, leaning outward
+  // by `lean`) is at about -0.06 - 0.182 (r - 1.21). The drawn top follows that line 0.01 below it, out to the edge.
+  const floorAt = (r: number) => -0.07 - Math.tan(S.lean) * (r - (0.72 + S.fence - 0.1) / 2), E = S.fence - 0.1;
+  const top = part(lathe([[0, -0.3], [E - 0.08, -0.3], [E - 0.02, -0.28], [E, -0.24], [E, floorAt(E) - 0.03], [E - 0.02, floorAt(E - 0.02)], [0.72, floorAt(0.72)], [0, floorAt(0.72)]], 48), oak);
+  top.receiveShadow = true; table.add(top);
+  // A painted band round the edge, below the floor's edge (marbles roll off over it at the gap).
+  table.add(part(lathe([[E - 0.01, -0.27], [E + 0.012, -0.265], [E + 0.02, -0.245], [E + 0.02, -0.2], [E + 0.012, -0.185], [E - 0.01, -0.18]], 48), body));
+  // The dividers, as one shape: from inside the table up to the physics box's top (0.32), 0.05 thick as it is.
+  const mid = (0.72 + E) / 2, len = E - 0.72, low = floorAt(E) - 0.01;
+  table.add(part(merged(`susan-dividers:${Math.round(len * 1000)}`, () => Array.from({ length: S.pockets }, (_, k) => {
+    const b = ((k + 0.5) / S.pockets) * Math.PI * 2;
+    return { geo: roundedBox(len, 0.32 - low, 0.05, 0.022, 2), at: [mid * Math.cos(b), (0.32 + low) / 2, -mid * Math.sin(b)] as [number, number, number], turn: [0, b, 0] as [number, number, number] };
+  })), body));
+  // The hub (its physics: a cylinder 0.72 round up to 0.35), turned, its top edge rounded in; the bowl on it.
+  table.add(part(lathe([[0, -0.1], [0.72, -0.1], [0.72, 0.29], [0.705, 0.33], [0.67, 0.35], [0, 0.35]], 40), oak));
+  table.add(part(lathe([[0.4, 0.352], [0.66, 0.352], [0.66, 0.362], [0.4, 0.362], [0.4, 0.352]], 40), body));
+  table.add(part(lathe([[0, 0.35], [0.17, 0.35], [0.21, 0.38], [0.35, 0.46], [0.45, 0.57], [0.5, 0.68], [0.53, 0.72], [0.52, 0.745], [0.49, 0.745], [0.47, 0.7], [0.42, 0.62], [0.3, 0.54], [0, 0.52]], 32), plastic(0xfffaf0)));
   // The bowl of fruit (looks only): an apple, an orange, a pear, a lemon, a bunch of grapes and bananas, each lumpy and glossy like the real thing.
   const stem = mat(0x6b4a2b, { roughness: 0.8 }), leafM = new THREE.MeshStandardMaterial({ color: 0x4f9d2d, roughness: 0.5, side: THREE.DoubleSide });
   const fruitAt = (o: THREE.Object3D, sx: number, sy: number, sz: number, x: number, y: number, z: number, ry = 0, rz = 0) => { o.scale.set(sx, sy, sz); o.position.set(x, y, z); o.rotation.set(0, ry, rz); table.add(o); return o; };
@@ -924,19 +939,24 @@ function susanView(su: Susan, color: number, ground: Ground): MachineView {
   fruitAt(organic(0xb7c93a, 0xe4e08a, 0x8a9a2a, 14, 0.02), 0.11, 0.13, 0.11, 0.0, 0.97, -0.28); bit(new THREE.CylinderGeometry(0.008, 0.01, 0.08, 6), stem, 0.0, 1.1, -0.28);
   const lemon = organic(0xf4d52b, 0xf8e46a, 0xd8b81a, 15, 0.02); fruitAt(lemon, 0.2, 0.14, 0.14, -0.28, 0.8, -0.1, 0.5);      // lemon: pointed ends
   bit(new THREE.SphereGeometry(0.03, 8, 6), mat(0xe0c020), -0.44, 0.82, -0.18); bit(new THREE.SphereGeometry(0.03, 8, 6), mat(0xe0c020), -0.13, 0.78, -0.03);
-  // Bananas: three curved yellow tubes, brown at the ends, joined at a stalk.
-  for (let k = 0; k < 3; k++) {
+  // Bananas: three curved yellow tubes, brown at the ends, joined at a stalk (each kind one shape).
+  const bunch = (tips: boolean) => merged('susan-bananas:' + tips, () => [0, 1, 2].map(k => {
     const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(0.0, 0, 0), new THREE.Vector3(0.18, 0.07, 0.02), new THREE.Vector3(0.36, 0.05, 0.0), new THREE.Vector3(0.5, -0.02, -0.04)]);
-    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.05, 8), mat(0xf6d02f, { roughness: 0.4 })); tube.castShadow = true;
-    const holder = new THREE.Group(); holder.position.set(-0.05, 0.92 + k * 0.05, 0.2 - k * 0.04); holder.rotation.set(0.2 * k, 0.9 + 0.12 * k, 0); holder.add(tube); table.add(holder);
-    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), stem); tip.position.set(0.5, -0.02, -0.04); holder.add(tip);
+    const g = tips ? new THREE.SphereGeometry(0.035, 8, 6).translate(0.5, -0.02, -0.04) : new THREE.TubeGeometry(curve, 16, 0.05, 8);
+    return { geo: g, at: [-0.05, 0.92 + k * 0.05, 0.2 - k * 0.04] as [number, number, number], turn: [0.2 * k, 0.9 + 0.12 * k, 0] as [number, number, number] };
+  }));
+  table.add(part(bunch(false), plastic(0xf6d02f)), part(bunch(true), stem));
+  // Grapes: a cluster of small purple balls hanging over the bowl's rim, as one shape.
+  table.add(part(merged('susan-grapes', () => [[0.38, 0.62, 0.22], [0.44, 0.56, 0.3], [0.34, 0.54, 0.3], [0.4, 0.46, 0.26], [0.46, 0.64, 0.14], [0.34, 0.66, 0.1], [0.4, 0.5, 0.36], [0.3, 0.46, 0.2]]
+    .map(([x, y, z]) => ({ geo: ball(0.07, 12), at: [x, y + 0.12, z] as [number, number, number] }))), plastic(0x5a2a82)));
+  // A turned pedestal down to the ground, which does not turn: a collar under the table, a tapered column, a round foot.
+  const h = s.c.y - 0.3 - ground(s.c.x, s.c.z);
+  if (h > 0.2) {
+    const col = part(kept('susan-column', () => new THREE.CylinderGeometry(0.2, 0.3, 1, 24, 1, true)), dark, 0, -0.3 - h / 2);
+    col.scale.y = h; group.add(col);
+    group.add(part(lathe([[0, 0], [0.2, 0], [0.24, 0.04], [0.38, 0.08], [0.42, 0.13], [0.42, 0.16], [0, 0.16]], 32), dark, 0, -0.3 - 0.16));
+    group.add(part(lathe([[0, 0], [0.62, 0], [0.64, 0.03], [0.6, 0.08], [0.44, 0.14], [0.34, 0.2], [0.3, 0.26], [0, 0.26]], 32), body, 0, -0.3 - h - 0.02));
   }
-  // Grapes: a cluster of small purple balls hanging over the bowl's rim.
-  const grape = mat(0x5a2a82, { roughness: 0.25 });
-  [[0.38, 0.62, 0.22], [0.44, 0.56, 0.3], [0.34, 0.54, 0.3], [0.4, 0.46, 0.26], [0.46, 0.64, 0.14], [0.34, 0.66, 0.1], [0.4, 0.5, 0.36], [0.3, 0.46, 0.2]].forEach(([x, y, z]) => bit(new THREE.SphereGeometry(0.07, 12, 10), grape, x, y + 0.12, z));
-  // A pedestal down to the ground, which does not turn.
-  const h = s.c.y - 0.25 - ground(s.c.x, s.c.z);
-  if (h > 0.2) { const post = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.5, h, 20), dark); post.position.y = -0.25 - h / 2; post.castShadow = true; group.add(post); }
   const feed = feederView(su.feed, s.floorY, color);
   const all = new THREE.Group(); all.add(group, feed.group);
   return { group: all, update(clock) { feed.update(clock); table.rotation.y = -s.yaw + su.angle; } };
