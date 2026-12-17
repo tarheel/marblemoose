@@ -7,7 +7,7 @@ export { HOPPER };
 
 /** A solid shape. `hidden` shapes are felt but not drawn (the view draws something nicer in their place). `bounce` makes a springy, slippery surface. */
 /** `clear`: drawn as thin glass, whatever the piece's paint. `solid`: drawn opaque in its own color. */
-export interface MeshData { verts: number[]; idx: number[]; color: number; hidden?: boolean; bounce?: boolean; slick?: boolean; kick?: boolean; clear?: boolean; solid?: boolean }
+export interface MeshData { verts: number[]; idx: number[]; color: number; hidden?: boolean; bounce?: boolean; slick?: boolean; kick?: boolean; clear?: boolean; solid?: boolean; decor?: boolean }
 export interface Vec { x: number; y: number; z: number }
 
 /** A funnel-shaped bowl whose drain is closed by a plug. `c` is on the bowl's axis at rim height. */
@@ -333,6 +333,45 @@ export const PLINKO = { lid: 0.58, back: -0.3, start: 0.35, rows: 6, first: 1.0,
 export const WELL = { r: 1.9, rim: 2.45, hole: 0.5, k: 0.7, gap: 0.6, wall: 0.55, high: 1.3, lip: 0.3, tube: 0.6, drop: 0.35, tray: 0.35, out: 1.5 };
 const wellDepth = () => WELL.k * (1 / WELL.hole - 1 / WELL.rim);
 
+/** Round post (or rope or handle) between two heights, for looks only. */
+function rod(cx: number, cz: number, r: number, y0: number, y1: number, color: number, sides = 10): MeshData {
+  const verts: number[] = [], idx: number[] = [];
+  for (let j = 0; j < sides; j++) { const a = (j / sides) * Math.PI * 2; verts.push(cx + Math.cos(a) * r, y0, cz + Math.sin(a) * r, cx + Math.cos(a) * r, y1, cz + Math.sin(a) * r); }
+  for (let j = 0; j < sides; j++) { const a = 2 * j, b = 2 * ((j + 1) % sides); idx.push(a, b, a + 1, a + 1, b, b + 1); }
+  return { verts, idx, color, solid: true, decor: true };
+}
+
+/**
+ * The wishing well's roof, bucket and crank, for looks only (`decor`: marbles pass through them). Two posts stand
+ * outside the rim on the sides away from the track, a gabled roof over them, and a bucket hangs from the axle on a rope,
+ * clear above the rim wall so nothing a marble could touch is in the funnel.
+ */
+function wellRoof(geom: PieceGeom, c: { x: number; z: number }, yRim: number) {
+  const W = WELL, px = W.rim + 0.12, top = yRim + W.high + 1.35, beam = top - 0.15;
+  const decor = (m: MeshData) => geom.extras.push({ ...m, solid: true, decor: true });
+  for (const sgn of [-1, 1]) decor(rod(c.x + sgn * px, c.z, 0.1, yRim - 0.05, top, 0x8a5a2b));
+  // The axle between the posts, with the crank handle out past one of them.
+  const axle = box(c.x - px - 0.3, c.x + px + 0.3, beam - 0.07, beam + 0.07, c.z - 0.07, c.z + 0.07, 0x6b4423); decor(axle);
+  decor(box(c.x + px + 0.3, c.x + px + 0.38, beam - 0.45, beam + 0.07, c.z - 0.04, c.z + 0.04, 0x6b4423));
+  decor(box(c.x + px + 0.3, c.x + px + 0.38, beam - 0.5, beam - 0.42, c.z - 0.04, c.z + 0.2, 0xd9a441));
+  // The gabled roof, ridge along the axle: two sloping tiles and a ridge cap.
+  const hw = 1.5, ov = 0.4, rise = 0.95, y0 = top - 0.02, x0 = c.x - px - ov, x1 = c.x + px + ov;
+  const slope = (side: number): MeshData => {
+    const zo = c.z + side * hw, zr = c.z, t = 0.07;
+    const verts = [x0, y0, zo, x1, y0, zo, x1, y0 + rise, zr, x0, y0 + rise, zr, x0, y0 + t, zo, x1, y0 + t, zo, x1, y0 + rise + t, zr, x0, y0 + rise + t, zr];
+    const idx = [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 3, 6, 2, 3, 7, 6, 1, 2, 6, 1, 6, 5, 0, 4, 7, 0, 7, 3];
+    return { verts, idx, color: 0xc4533a, solid: true, decor: true, clear: true };     // see-through, so the spiral can still be watched from above
+  };
+  geom.extras.push(slope(-1), slope(1));
+  decor(box(x0 - 0.03, x1 + 0.03, y0 + rise - 0.05, y0 + rise + 0.14, c.z - 0.12, c.z + 0.12, 0x8f3a28));
+  // The bucket: a rope from the axle, a bail, and a wooden pail with a metal band.
+  const bz = c.z + 0.55, bt = yRim + W.high + 0.55;
+  decor(rod(c.x, bz, 0.025, bt + 0.25, beam, 0xe8d9a8, 6));
+  decor(rod(c.x, bz, 0.26, bt - 0.4, bt, 0xa8743a, 14));
+  decor(rod(c.x, bz, 0.275, bt - 0.2, bt - 0.14, 0x555b66, 14));
+  decor(rod(c.x, bz, 0.275, bt - 0.36, bt - 0.3, 0x555b66, 14));
+}
+
 /** The wishing well's funnel, wall, drain tube and tray. */
 function well(geom: PieceGeom, samples: RawPt[]): number {
   const W = WELL, out = samples.findIndex(s => s.brk), E = samples[out - 1], X = samples[out];
@@ -372,6 +411,7 @@ function well(geom: PieceGeom, samples: RawPt[]): number {
   for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2; geom.blobs.push({ x: c.x + Math.cos(a) * 1.6, y: yRim - 0.75, z: c.z + Math.sin(a) * 1.6, r: 1.1 }); }
   geom.blobs.push({ x: c.x, y: yHole - 0.4, z: c.z, r: 0.9 }, { x: c.x + 0.6, y: y0, z: c.z, r: 1.0 });
   geom.blobs.push({ x: c.x, y: yRim - 2.5, z: c.z, r: W.rim + 0.1 });     // under the whole funnel: no support posts through it
+  wellRoof(geom, c, yRim);
   return y0 - 0.2;
 }
 
