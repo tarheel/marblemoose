@@ -255,7 +255,7 @@ export const KEEP = {
 export interface Built { swept: { n: number; P: Float32Array }; occluders: Blob[]; lines: Line[] }
 
 /** Points that stand for what is built: where, how high, and how much room each needs. */
-function builtPoints(run: Built): { x: number; y: number; z: number; r: number }[] {
+export function builtPoints(run: Built): { x: number; y: number; z: number; r: number }[] {
   const pts: { x: number; y: number; z: number; r: number }[] = [], sw = run.swept, P = sw.P;
   let lx = Infinity, ly = Infinity, lz = Infinity;
   for (let i = 0; i < sw.n; i++) {

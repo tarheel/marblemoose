@@ -14,6 +14,7 @@ import { buildGround } from './terrain3d';
 import { skinOf, DEFAULT_SKIN, type SkinId } from './core/scenery';
 import { SceneryView } from './scenery3d';
 import { SkyView } from './sky3d';
+import { LifeView } from './life3d';
 
 const LOOK: Record<WorldName, { sky: number; ground: number; hemi: number; bounce: number }> = {
   earth: { sky: 0x8fd0ff, ground: 0x58b973, hemi: 0xffffff, bounce: 0x9fd8ae },
@@ -80,6 +81,8 @@ export class View {
   /** The sky: a gradient dome, the sun, and far things in it per skin (sky3d.ts). `sky.setStorm(0..1)` grays it; nothing calls that today. */
   readonly sky = new SkyView();
   private skyLook = new THREE.Vector3();
+  /** Passers-by: animals and figures that wander past, never touching the run (life3d.ts, core/wander.ts). */
+  readonly life = new LifeView();
   private shownRun: Run | null = null;
   /** Angles the camera is easing toward, when it is moving itself to a clearer view. */
   goal: Angles | null = null;
@@ -168,7 +171,7 @@ export class View {
       this.selArrow.visible = false;
     }
     this.scene.add(this.selArrow);
-    this.scene.add(this.track, this.machineGroup, this.marker, this.marks.sel, this.marks.warn, this.scenery.group, this.sky.group, this.sky.world);
+    this.scene.add(this.track, this.machineGroup, this.marker, this.marks.sel, this.marks.warn, this.scenery.group, this.sky.group, this.sky.world, this.life.group);
     this.setWorld('earth');
     this.resize();
   }
@@ -193,7 +196,7 @@ export class View {
     this.skin = id;
     this.setWorld(this.world);
     if (this.terrain.grid) this.showGround(this.terrain, true);
-    if (this.shownRun) this.scenery.update(id, this.shownRun);
+    if (this.shownRun) { this.scenery.update(id, this.shownRun); this.life.update(id, this.shownRun); }
   }
 
   /** Rebuilds the drawn track from a run. */
@@ -207,7 +210,7 @@ export class View {
     const sw = run.swept;
     this.sw = sw; this.run = run; this.props = []; this.lineGroups = [];
     if (run.terrain !== this.runGround) { this.runGround = run.terrain; this.showGround(run.terrain); }
-    this.shownRun = run; this.scenery.update(this.skin, run);
+    this.shownRun = run; this.scenery.update(this.skin, run); this.life.update(this.skin, run);
     const ground = (x: number, z: number) => run.terrain.height(x, z);
 
     // The trough is see-through so marbles show inside it. Blending only looks right when the far
@@ -348,7 +351,7 @@ export class View {
       this.shaped.traverse(o => { const m = o as THREE.Mesh; m.geometry?.dispose(); const mat = m.material as THREE.MeshStandardMaterial | undefined; mat?.map?.dispose(); mat?.dispose(); });
       this.shaped = null;
     }
-    this.plane.visible = !t.grid;
+    this.plane.visible = !t.grid; this.life.ground = t;
     if (t.grid) { this.shaped = buildGround(t, this.tile, skinOf(this.skin).palette); this.scene.add(this.shaped); }
   }
 
@@ -528,10 +531,10 @@ export class View {
     return S.v.lerpVectors(this.target, this.rideEye, b);
   }
 
-  /** Moves the view's own animations (the sky) on by `secs` without drawing: for pictures in tools/dev/shots. */
+  /** Moves the view's own animations (sky, passers-by) on by `secs` without drawing: for pictures in tools/dev/shots. */
   advance(secs: number, step = 1 / 30) {
     this.camera.getWorldDirection(this.skyLook);
-    for (let t = 0; t < secs; t += step) this.sky.update(step, this.camera.position, this.skyLook);
+    for (let t = 0; t < secs; t += step) { this.sky.update(step, this.camera.position, this.skyLook); this.life.tick(step, this.target); }
   }
 
   render(dt: number, simClock = 0) {
@@ -559,6 +562,7 @@ export class View {
     this.sun.target.position.copy(shade);
     this.stars.position.copy(this.camera.position);
     this.sky.update(dt, this.camera.position, this.camera.getWorldDirection(this.skyLook));
+    this.life.tick(dt, this.target);
     if (this.marker.visible) this.marker.scale.setScalar(1 + 0.15 * Math.sin(this.time * 5));
     // The chosen piece pulses gently; a warning blinks, then goes.
     const beat = Math.sin(this.time * 4);

@@ -9,12 +9,12 @@ import type { Terrain } from './core/terrain';
  * worked out again, by rewriting the shown instances' matrices.
  */
 
-type Paint = number | ((c: THREE.Vector3) => number);
-interface Part { geo: THREE.BufferGeometry; paint: Paint }
+export type Paint = number | ((c: THREE.Vector3) => number);
+export interface Part { geo: THREE.BufferGeometry; paint: Paint }
 
 const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler(), tmpV = new THREE.Vector3(), tmpS = new THREE.Vector3();
 /** A part: a geometry moved into place (turned by `rot` (x, y, z), scaled by `s`, moved to `at`), painted one color or per face. */
-function part(geo: THREE.BufferGeometry, paint: Paint, at: [number, number, number] = [0, 0, 0], rot: [number, number, number] = [0, 0, 0], s: [number, number, number] = [1, 1, 1]): Part {
+export function part(geo: THREE.BufferGeometry, paint: Paint, at: [number, number, number] = [0, 0, 0], rot: [number, number, number] = [0, 0, 0], s: [number, number, number] = [1, 1, 1]): Part {
   const g = geo.index ? geo.toNonIndexed() : geo;
   // Paint is worked out in the part's own frame, before it is moved, so stripes follow the part.
   const pos = g.getAttribute('position'), n = pos.count, col = new Float32Array(n * 3), c = new THREE.Color(), mid = new THREE.Vector3();
@@ -33,7 +33,7 @@ function part(geo: THREE.BufferGeometry, paint: Paint, at: [number, number, numb
   if (geo !== g) geo.dispose();
   return { geo: g, paint };
 }
-function merge(parts: Part[]): THREE.BufferGeometry {
+export function merge(parts: Part[]): THREE.BufferGeometry {
   const g = mergeGeometries(parts.map(p => p.geo))!;
   parts.forEach(p => p.geo.dispose());
   g.computeVertexNormals();
