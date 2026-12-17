@@ -30,6 +30,20 @@ button.toy{min-height:52px;padding:0 16px;display:inline-flex;align-items:center
 button.toy:active{transform:translateY(4px);box-shadow:0 1px 0 var(--ink)}
 button.toy[aria-pressed="true"]{background:var(--sun)}
 #clear.ask{background:var(--go);color:#fff}
+#back svg{width:24px;height:24px;fill:none;stroke:var(--ink);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+#back[aria-disabled="true"]{opacity:.45}
+.hud.launch[hidden]{display:none}
+
+/* The bar for a chosen piece. It takes the place of GO and its friends while a piece is chosen. Big targets. */
+.editbar{bottom:calc(var(--strip) + 14px + env(safe-area-inset-bottom));justify-content:center;
+  padding-left:max(76px,env(safe-area-inset-left))}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px 10px;max-width:100%}
+.bar[hidden]{display:none}
+.bar .what{font-family:var(--display);font-size:26px;padding:0 8px;white-space:nowrap}
+.bar button.toy{min-height:64px;padding:0 20px;font-size:21px}
+.bar button.danger{background:var(--go);color:#fff}
+.bar .swatch{width:30px;height:30px;border-radius:50%;border:3px solid var(--ink);display:inline-block}
+.bar .swatch.rainbow{background:conic-gradient(#ff4a3d,#ff8a1f,#ffd23f,#3ddc84,#2ec4ff,#9a6bff,#ff4f9a,#ff4a3d)}
 
 .score{display:flex;align-items:baseline;gap:8px;padding:6px 18px;font-weight:700}
 .score b{font-family:var(--display);font-weight:400;font-size:36px;line-height:1;font-variant-numeric:tabular-nums}
@@ -94,6 +108,10 @@ button.toy[aria-pressed="true"]{background:var(--sun)}
 .piece.no{background:#c9ccd6;color:var(--mute)}
 .piece.no svg{opacity:.4}
 .piece .why{position:absolute;top:-9px;right:-6px;background:var(--ink);color:var(--paper);font-size:11px;padding:1px 6px;border-radius:9px;white-space:nowrap}
+/* Swap and Add after: the strip shows what could go there; a tag that names a later piece may take two lines. */
+.palette.choosing{background:rgba(120,84,10,.9)}
+.palette.choosing .why{white-space:normal;max-width:80px;right:-2px;text-align:center;line-height:1.05;font-size:10.5px}
+.piece.wait{opacity:.7}
 .piece.shake{animation:shake .3s}
 @keyframes shake{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
 
@@ -142,4 +160,5 @@ button.done{min-width:120px;justify-content:center;background:var(--sun)}
   .hint{top:124px;font-size:18px}
   .paints-wrap{top:118px}.pot{width:34px;height:34px}
   .gear{width:46px}.slide{grid-template-columns:110px 1fr}
+  .bar .what{font-size:20px}.bar button.toy{min-height:54px;padding:0 12px;font-size:17px}
 }

@@ -1,10 +1,10 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import './style.css';
-import { Run, DEMO_RUN, WHY, WHY_COASTER_SLOW } from './core/run';
+import { Run, DEMO_RUN, WHY, WHY_COASTER_SLOW, WOULD, EditResult } from './core/run';
 import { Sim, Marble, STEP, along } from './core/sim';
 import { Wheel, Trains, Gumball, Tornado, Gate, Volcano, Coaster } from './core/machines';
-import { PIECES, pieceGeom } from './core/pieces';
+import { PIECES, pieceGeom, pieceDef } from './core/pieces';
 import { WORLDS, WorldName, G0, PAINTS, RACERS } from './core/constants';
 import { View } from './view';
 import { blocked, pickVantage, eyeAt } from './core/vantage';
@@ -18,6 +18,11 @@ import { CoasterSounds, rideEye, rideEyeBuf } from './coasterRide';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const MAX_MARBLES = 60;
 const TAG: Record<string, string> = { low: 'too low', blocked: 'no room', ended: 'done', high: 'too high', slow: 'too slow', rails: '', coaster: '', short: 'too short', unknown: '' };
+/** How many earlier versions of the run Undo can go back to. */
+const UNDO_STEPS = 50;
+const nameOf = (id: string) => (pieceDef(id)?.name ?? id).toLowerCase();
+/** What an edit in the middle tried to do: at piece `i`, take out `del` pieces and put in `add`. */
+interface Tried { i: number; del: number; add: number }
 
 /** A small line drawing of a piece, made from its own centerline. */
 function icon(id: string): string {
@@ -39,7 +44,9 @@ async function boot() {
   await RAPIER.init();
   const canvas = $<HTMLCanvasElement>('scene');
   const view = new View(canvas), sim = new Sim(RAPIER), sound = new Sound();
-  if (import.meta.env.DEV) (window as unknown as { marblemoose: unknown }).marblemoose = { view, sim, sound };      // for poking at it while developing; not in the built site
+  /** How long the swap strip's verdicts took last time (for checking on a slow device). */
+  const stats = { verdictMs: 0, verdicts: 0, slices: 0 };
+  if (import.meta.env.DEV) (window as unknown as { marblemoose: unknown }).marblemoose = { view, sim, sound, stats, get run() { return run; } };      // for poking at it while developing; not in the built site
   const settings = loadSettings();
   sound.muted = !settings.sound; sound.setVolumes(settings.musicVol, settings.sfxVol); sound.setSong(settings.music);
   // Browsers only allow sound after a touch, so touches switch it on (see Sound.unlock for why so many kinds).
@@ -70,18 +77,27 @@ async function boot() {
     b.className = 'piece'; b.type = 'button';
     b.innerHTML = `${icon(p.id)}<span>${p.name}</span>`;
     b.addEventListener('click', () => {
+      if (mode !== 'add' && sel >= 0) { tryEdit(p.id, b); return; }
+      const ids = run.ids.slice(), colors = run.colors.slice();
       const v = run.append(p.id, paint);
       if (!v.ok) {
         say(v.why === 'slow' && run.onLine === 'coaster' ? WHY_COASTER_SLOW : WHY[v.why]);
-        b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake');
+        shake(b);
         return;
       }
-      touched = true; hint.hidden = true;
-      rebuilt(true); persist();
+      hint.hidden = true;
+      commit(run, { ids, colors, look: true });
     });
     palette.appendChild(b); cards.set(p.id, b);
   }
+  const shake = (b: HTMLElement) => { b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); };
+  function tag(b: HTMLElement, text: string) {
+    b.querySelector('.why')?.remove();
+    if (text) { const t = document.createElement('i'); t.className = 'why'; t.textContent = text; b.appendChild(t); }
+  }
   function refreshPalette() {
+    if (mode !== 'add' && sel >= 0) { stripChoices(); return; }
+    palette.classList.remove('choosing');
     // While a line (a railway or the coaster) is unfinished the strip holds that line's pieces only, and the other way round.
     const line = run.onLine;
     for (const [id, b] of cards) {
@@ -89,17 +105,168 @@ async function boot() {
       b.hidden = line ? def.role !== 'rail' || (def.line ?? 'rail') !== line : def.role === 'rail';
       if (b.hidden) continue;
       const v = run.check(id);
-      b.classList.toggle('no', !v.ok);
-      b.querySelector('.why')?.remove();
-      if (!v.ok && TAG[v.why]) { const t = document.createElement('i'); t.className = 'why'; t.textContent = TAG[v.why]; b.appendChild(t); }
+      b.classList.toggle('no', !v.ok); b.classList.remove('wait');
+      tag(b, v.ok ? '' : TAG[v.why]);
       b.setAttribute('aria-disabled', String(!v.ok));
     }
   }
 
+  /*
+   * Changing a piece in the middle. Tap a piece to choose it (it glows); a bar offers Delete, Swap, Add after, Paint
+   * and Done. Swap and Add after turn the strip into the pieces that could go there, each tagged with whether it fits.
+   * The rest of the run is re-laid by the same rules as adding; if a later piece no longer fits, nothing changes and
+   * the hint says which piece and why.
+   */
+  let sel = -1, mode: 'add' | 'swap' | 'insert' = 'add', asking = false;
+  /** Verdicts for the strip in swap or insert mode, worked out a slice at a time so the page stays responsive. */
+  let verdicts = new Map<string, EditResult>(), verdictJob = 0;
+  const bar = $('edit');
+  function choices(): string[] { return mode === 'swap' ? run.swapChoices(sel) : mode === 'insert' ? run.insertChoices(sel) : []; }
+  function attempt(id: string, prefix?: Run): EditResult { return mode === 'swap' ? run.replaceAt(sel, id, prefix) : run.insertAfter(sel, id, paint, prefix); }
+  /** A verdict's tag: the trouble with the piece itself ("too low"), or with a later piece ("loop too slow"). */
+  function verdictTag(r: EditResult): string {
+    if (r.ok || !TAG[r.why]) return r.ok ? '' : 'no';
+    const own = r.at === (mode === 'swap' ? sel : sel + 1);
+    return own ? TAG[r.why] : `${nameOf(r.id)} ${TAG[r.why]}`;
+  }
+  function stripChoices() {
+    palette.classList.add('choosing');
+    const ok = new Set(choices());
+    for (const [id, b] of cards) {
+      b.hidden = !ok.has(id);
+      if (b.hidden) continue;
+      const r = verdicts.get(id);
+      b.classList.toggle('wait', !r);
+      b.classList.toggle('no', !!r && !r.ok);
+      b.setAttribute('aria-disabled', String(!!r && !r.ok));
+      tag(b, r ? verdictTag(r) : '…');
+    }
+  }
+  function startVerdicts() {
+    const job = ++verdictJob, ids = choices(), at = mode === 'swap' ? sel : sel + 1, prefix = run.prefix(at);
+    verdicts = new Map();
+    let k = 0, spent = 0, slices = 0;
+    const slice = () => {
+      if (job !== verdictJob) return;
+      const t0 = performance.now();
+      while (k < ids.length && performance.now() - t0 < 12) {
+        const id = ids[k++], r = attempt(id, prefix);
+        verdicts.set(id, r.ok ? { ok: true, run: prefix } : r);        // keep the answer, not the whole new run
+        const b = cards.get(id);
+        if (b) { b.classList.remove('wait'); b.classList.toggle('no', !r.ok); b.setAttribute('aria-disabled', String(!r.ok)); tag(b, verdictTag(r)); }
+      }
+      spent += performance.now() - t0; slices++;
+      if (k < ids.length) setTimeout(slice, 0);
+      else Object.assign(stats, { verdictMs: Math.round(spent), verdicts: ids.length, slices });
+    };
+    stripChoices();
+    setTimeout(slice, 0);
+  }
+
+  /** The sentence for a refused edit, naming the piece that would no longer fit. */
+  function refusal(r: Exclude<EditResult, { ok: true }>, t: Tried): string {
+    if (r.at < t.i + t.add) return `That ${nameOf(r.id)} ${WOULD[r.why]} here.`;
+    return `The ${nameOf(r.id)} after it ${WOULD[r.why]}.`;
+  }
+  /** Says why an edit was refused, and makes the piece that would not fit blink red. */
+  function refuse(r: EditResult, t: Tried, b?: HTMLElement) {
+    if (r.ok) return;
+    say(refusal(r, t), 3200);
+    if (b) shake(b);
+    const old = r.at < t.i + t.add ? sel : r.at - t.add + t.del;      // where that piece is in the run as it stands
+    view.mark('warn', run.centerOf(old));
+  }
+  function tryEdit(id: string, b?: HTMLElement) {
+    const r = attempt(id), t: Tried = mode === 'swap' ? { i: sel, del: 1, add: 1 } : { i: sel + 1, del: 0, add: 1 };
+    if (!r.ok) { refuse(r, t, b); return; }
+    commit(r.run, { sel: t.i });
+  }
+  function select(ix: number) {
+    sel = ix >= 0 && ix < run.ids.length ? ix : -1; mode = 'add'; asking = false; verdictJob++;
+    view.mark('sel', sel >= 0 ? run.centerOf(sel) : []);
+    drawBar(); refreshPalette();
+  }
+  function setMode(m: typeof mode) { mode = m; asking = false; drawBar(); if (m === 'add') { verdictJob++; refreshPalette(); } else startVerdicts(); palette.scrollLeft = 0; }
+  function deleteSelected() {
+    const span = run.deleteSpan(sel);
+    if (!span) return;
+    const r = run.removeAt(sel), t: Tried = { i: span[0], del: span[1] - span[0], add: 0 };
+    if (!r.ok) { refuse(r, t, $('ed-delete')); asking = false; drawBar(); return; }
+    commit(r.run, { sel: -1 });
+  }
+  function button(id: string, text: string, onClick: () => void, cls = '') {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'toy ' + cls; b.id = id; b.textContent = text;
+    b.addEventListener('click', onClick);
+    return b;
+  }
+  function drawBar() {
+    bar.hidden = sel < 0;
+    $('launch').hidden = sel >= 0;
+    if (sel < 0) return;
+    const id = run.ids[sel], def = pieceDef(id), span = run.deleteSpan(sel);
+    const what = document.createElement('span'); what.className = 'what';
+    const items: HTMLElement[] = [what];
+    if (asking) {
+      what.textContent = `Delete the whole ${def?.line === 'coaster' ? 'coaster' : 'railway'}?`;
+      items.push(button('ed-yes', 'Yes, delete', deleteSelected, 'danger'), button('ed-no', 'No', () => select(sel)));
+    } else if (mode !== 'add') {
+      what.textContent = mode === 'swap' ? `Swap the ${nameOf(id)} for:` : `Add after the ${nameOf(id)}:`;
+      items.push(button('ed-back', 'Back', () => setMode('add'), 'done'));
+    } else {
+      what.textContent = def?.name ?? id;
+      if (span) items.push(button('ed-delete', 'Delete', () => {
+        if (span[1] - span[0] <= 1) { deleteSelected(); return; }
+        // A whole line goes: show all of it, and ask first.
+        asking = true; drawBar();
+        const all: number[][] = [];
+        for (let k = span[0]; k < span[1]; k++) all.push(...run.centerOf(k));
+        view.mark('sel', all);
+      }));
+      if (run.swapChoices(sel).length) items.push(button('ed-swap', 'Swap', () => setMode('swap')));
+      if (run.insertChoices(sel).length) items.push(button('ed-add', 'Add after', () => setMode('insert')));
+      const pb = button('ed-paint', 'Paint', () => paintPiece(sel, paint)), sw = document.createElement('i');
+      sw.className = 'swatch' + (paint === null ? ' rainbow' : ''); if (paint !== null) sw.style.background = hex(paint);
+      pb.prepend(sw); items.push(pb);
+      items.push(button('ed-done', 'Done', () => select(-1), 'done'));
+    }
+    bar.replaceChildren(...items);
+  }
+  function paintPiece(ix: number, color: number | null) {
+    const ids = run.ids.slice(), colors = run.colors.slice();
+    if (run.paint(ix, color)) commit(run, { ids, colors, sel: ix });
+  }
+
+  /* Undo: one step back for any change to the run (adding, deleting, swapping, painting, clearing, opening a save). */
+  const past: { ids: string[]; colors: (number | null)[] }[] = [];
+  function showUndo() { $('back').setAttribute('aria-disabled', String(!past.length)); }
+  function remember(ids: string[], colors: (number | null)[]) {
+    past.push({ ids, colors }); if (past.length > UNDO_STEPS) past.shift();
+    showUndo();
+  }
+  /**
+   * The run changed: from `ids` and `colors` (the run before, if `run` was changed in place) to `next`. Rebuilds the
+   * view and the physics. A change in the middle moves everything after it, so a race under way goes back to the start
+   * (as Reset does) and the mechanisms start afresh. A change at the end keeps marbles and mechanisms going.
+   */
+  function commit(next: Run, o: { ids?: string[]; colors?: (number | null)[]; look?: boolean; sel?: number; undoing?: boolean } = {}) {
+    const ids = o.ids ?? run.ids.slice(), colors = o.colors ?? run.colors.slice();
+    if (!o.undoing) remember(ids, colors);
+    run = next; touched = true;
+    if (Run.midChange(ids, run.ids)) {
+      if (sim.marbles.length || queue.length) { resetRace(); say('Changed! Marbles back to the start.'); }
+      rebuilt(false, true);
+    } else if (ids.length === run.ids.length && ids.every((x, k) => x === run.ids[k])) {
+      view.setRun(run); view.setMachines(sim.machines, run);              // paint only
+    } else rebuilt(!!o.look);
+    persist();
+    select(o.sel ?? -1);
+  }
+
   /** Call after the run changes: redraw it, hand it to the physics, and update what may be added next. */
-  function rebuilt(lookAtEnd: boolean) {
+  function rebuilt(lookAtEnd: boolean, fresh = false) {
     view.setRun(run);
-    sim.setTrack(run.swept, run.extras, run.finish, run.machines);
+    sim.setTrack(run.swept, run.extras, run.finish, run.machines, fresh);
     view.setMachines(sim.machines, run);
     $('ride').hidden = !sim.machines.some(m => m instanceof Coaster);
     refreshPalette();
@@ -126,13 +293,20 @@ async function boot() {
     dropAllMarbles();
     run = new Run(ids, undefined, colors);
     setWorld(WORLDS[w] ? w : 'earth'); setCount(n);
-    rebuilt(false);
+    rebuilt(false, true);
+    select(-1);
     view.frame(run);
     persist();
   }
 
   /* Buttons */
-  $('undo').addEventListener('click', () => { if (run.undo()) { touched = true; rebuilt(true); persist(); } });
+  $('undo').addEventListener('click', () => { const ids = run.ids.slice(), colors = run.colors.slice(); if (run.undo()) commit(run, { ids, colors, look: true }); });
+  $('back').addEventListener('click', () => {
+    const s = past.pop();
+    if (!s) return;
+    showUndo();
+    commit(new Run(s.ids, undefined, s.colors), { undoing: true });
+  });
   let clearTimer = 0;
   $('clear').addEventListener('click', () => {
     const b = $('clear');
@@ -143,6 +317,7 @@ async function boot() {
     }
     clearTimeout(clearTimer); b.classList.remove('ask'); b.textContent = 'Clear';
     touched = true;
+    remember(run.ids.slice(), run.colors.slice());
     load(['start'], world, count);
     say('Add a piece.', 0);
   });
@@ -180,7 +355,8 @@ async function boot() {
   let paused = false;
   function setPaused(on: boolean) { paused = on; $('pause').setAttribute('aria-pressed', String(on)); $('pause').textContent = on ? 'Resume' : 'Pause'; }
   $('pause').addEventListener('click', () => setPaused(!paused));
-  $('reset').addEventListener('click', () => { dropAllMarbles(); sim.home = 0; sim.finished = []; results.length = 0; showResults(); setPaused(false); });
+  function resetRace() { dropAllMarbles(); sim.home = 0; sim.finished = []; results.length = 0; showResults(); setPaused(false); }
+  $('reset').addEventListener('click', resetRace);
   // GO lines the racers up in the start's pen; the light counts them down and the gate lets them go together.
   $('go').addEventListener('click', () => {
     if (run.ids.length < 2) { say('Add a piece first.'); return; }
@@ -226,6 +402,8 @@ async function boot() {
     b.addEventListener('click', () => {
       paint = color;
       pots.querySelectorAll('.pot').forEach(o => o.setAttribute('aria-pressed', String(o === b)));
+      // With a piece chosen, a pot paints it straight away.
+      if (sel >= 0 && mode === 'add') paintPiece(sel, color); else drawBar();
     });
     pots.appendChild(b);
   }
@@ -245,7 +423,7 @@ async function boot() {
       const small = document.createElement('small'); small.textContent = `${s.ids.length - 1} pieces`;
       name.appendChild(small);
       const open = document.createElement('button'); open.className = 'toy'; open.textContent = 'Open';
-      open.addEventListener('click', () => { touched = true; load(s.ids, s.world, s.count, s.colors); sheet.hidden = true; });
+      open.addEventListener('click', () => { touched = true; remember(run.ids.slice(), run.colors.slice()); load(s.ids, s.world, s.count, s.colors); sheet.hidden = true; });
       const del = document.createElement('button'); del.className = 'toy'; del.textContent = 'Delete';
       del.addEventListener('click', () => { removeSlot(s.savedAt); drawSlots(); });
       li.append(name, open, del); slotList.appendChild(li);
@@ -292,10 +470,10 @@ async function boot() {
   });
   const lift = (e: PointerEvent) => { touches.delete(e.pointerId); g0 = null; };
   canvas.addEventListener('pointerup', e => {
-    // A quick touch that did not drag paints the piece under it.
+    // A quick touch that did not drag chooses the piece under it; on empty ground it lets go of the chosen one.
     if (tap && tap.moved < 10 && performance.now() - tap.t < 450) {
       const ix = view.pick(e.clientX, e.clientY);
-      if (ix >= 0 && run.paint(ix, paint)) { touched = true; view.setRun(run); view.setMachines(sim.machines, run); persist(); }
+      if (ix !== sel || mode !== 'add') select(ix);
     }
     tap = null;
   });
