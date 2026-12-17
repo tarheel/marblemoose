@@ -17,6 +17,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The suite is split four ways by test, not by file (test/slice.ts): each job runs every fourth test of each file.
+  # The four together run every test once. Locally, npm test still runs everything.
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: [1, 2, 3, 4]
+    name: test (${{ matrix.slice }} of 4)
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+      - run: npm ci
+      - run: npm test
+        env:
+          TEST_SLICE: ${{ matrix.slice }}/4
+
   build:
     runs-on: ubuntu-latest
     steps:
@@ -26,7 +46,6 @@ jobs:
           node-version: lts/*
           cache: npm
       - run: npm ci
-      - run: npm test
       - run: npm run build
       - if: github.ref == 'refs/heads/main'
         uses: actions/configure-pages@v6
@@ -35,9 +54,18 @@ jobs:
         with:
           path: dist
 
+  # One check that is green only when every slice and the build passed; deploy waits on it.
+  done:
+    if: always()
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    steps:
+      - if: needs.test.result != 'success' || needs.build.result != 'success'
+        run: exit 1
+
   deploy:
     if: github.ref == 'refs/heads/main'
-    needs: build
+    needs: done
     runs-on: ubuntu-latest
     environment:
       name: github-pages

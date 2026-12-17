@@ -35,10 +35,10 @@ If a stream needs a change in a file another stream owns, keep it small and addi
 
 ## Branches, tests, merging
 
-- Work on your stream's branch. Push often: GitHub tests every branch (the workflow "Test, build and deploy" runs on every push; only `main` deploys). Use that instead of running the 9-minute suite locally when you can: `gh run watch` shows the result.
+- Work on your stream's branch. Push often: GitHub tests every branch (the workflow "Test, build and deploy" runs on every push; only `main` deploys). Use that instead of running the 9-minute suite locally when you can: `gh run watch` shows the result. On GitHub the suite runs as four parallel jobs, "test (1 of 4)" to "test (4 of 4)", each taking every fourth test of every file (test/slice.ts); the check "done" is green only when all four and the build pass. To run one slice locally: `TEST_SLICE=2/4 npm test`.
 - The owner's standing go-ahead: merge to `main` whenever the tests pass, without asking. To merge: `git fetch origin main`, rebase your branch onto `origin/main`, push the branch, wait for its tests to pass on GitHub, then push it to `main` (fast-forward). If `main` moved meanwhile, repeat. Never force-push `main`.
 - After a rebase, rerun the tests even if nothing conflicted. Adding a piece changes which layouts the random-run tests build, and a rule change can change which pieces fit, so another stream's merge can break yours without touching your files.
-- Keep the suite fast. It is near 9 minutes; the local command limit is 10. Add few, well-chosen cases. Wide checks (hundreds of races) stay out of the suite: see tools/dev/README.md.
+- Keep the suite fast. It is near 9 minutes in one process (about a quarter of that on GitHub, split four ways); the local command limit is 10. Add few, well-chosen cases. Wide checks (hundreds of races) stay out of the suite: see tools/dev/README.md.
 
 ## Where conflicts come from
 
