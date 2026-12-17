@@ -831,21 +831,33 @@ function frogView(f: Frog): MachineView {
   };
 }
 
-/** The race start: a striped barrier across the pen that swings up out of the way, and a start light on a post beside it: red, red, green. */
+/**
+ * The race start: a striped barrier across the pen that swings up out of the way, and a start light on a post beside it:
+ * red, red, green. Drawn as a toy (looks.ts): a rounded red and white barrier on a chrome hub, a painted post on a round
+ * foot, and a rounded lamp housing with a hood over each lamp.
+ */
 function gateView(g: Gate): MachineView {
   const s = g.spec, group = new THREE.Group();
   group.position.set(s.gate.x, s.gate.y, s.gate.z); group.rotation.y = -s.yaw;
-  // The barrier pivots at one end, like a level crossing's.
+  // The barrier pivots at one end, like a level crossing's. Its stripes, as two shapes: the red ones and the white ones.
   const pivot = new THREE.Group(); pivot.position.set(0, 0.55, -s.halfWide - 0.15); group.add(pivot);
-  const stripes = 6, len = 2 * s.halfWide + 0.2;
-  for (let k = 0; k < stripes; k++) {
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.16, len / stripes), mat(k % 2 ? 0xffffff : 0xe63946)); bar.position.z = (k + 0.5) * (len / stripes); bar.castShadow = true; pivot.add(bar);
-  }
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.9, 12), mat(0x30343f)); post.position.set(0, 0.95, -s.halfWide - 0.3); group.add(post);
-  const box = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.85, 0.3), mat(0x22252b)); box.position.set(0, 1.9, -s.halfWide - 0.3); group.add(box);
+  const stripes = 6, len = 2 * s.halfWide + 0.2, step = len / stripes;
+  const bar = (red: boolean) => merged(`gate-bar:${Math.round(len * 1000)}:${red}`, () => {
+    const out: Piece[] = [];
+    for (let k = 0; k < stripes; k++) if ((k % 2 === 0) === red) out.push({ geo: roundedBox(0.1, 0.16, step - 0.004, 0.04, 2), at: [0, 0, (k + 0.5) * step] });
+    return out;
+  });
+  pivot.add(part(bar(true), plastic(0xe63946)), part(bar(false), plastic(0xffffff)));
+  const hub = part(lathe([[0, -0.09], [0.11, -0.09], [0.12, -0.06], [0.12, 0.06], [0.11, 0.09], [0, 0.09]], 20), chrome()); hub.rotation.z = Math.PI / 2; pivot.add(hub);
+  const z = -s.halfWide - 0.3, dark = plastic(0x22252b);
+  group.add(part(lathe([[0, 0], [0.2, 0], [0.21, 0.03], [0.17, 0.07], [0.09, 0.1], [0.07, 0.14], [0, 0.14]], 20), paint(0x30343f), 0, 0, z));
+  group.add(part(post(0.06, 1.9, 16), paint(0x30343f), 0, 0.95, z));
+  group.add(part(roundedBox(0.22, 0.85, 0.3, 0.07), dark, 0, 1.9, z));
+  // A hood over each lamp, toward the pen, as one shape.
+  group.add(part(merged('gate-hoods', () => [0, 1, 2].map(k => ({ geo: new THREE.CylinderGeometry(0.12, 0.12, 0.12, 16, 1, true, Math.PI, Math.PI), at: [-0.14, 2.15 - k * 0.25 + 0.01, 0] as [number, number, number], turn: [0, 0, Math.PI / 2] as [number, number, number] }))), dark, 0, 0, z));
   const lamps = [0xff3b30, 0xff3b30, 0x2fd36b].map((c, k) => {
     const m = new THREE.MeshStandardMaterial({ color: 0x333333, emissive: c, emissiveIntensity: 0, roughness: 0.3 });
-    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.09, 14, 10), m); lamp.position.set(-0.12, 2.15 - k * 0.25, -s.halfWide - 0.3); group.add(lamp);
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.09, 14, 10), m); lamp.position.set(-0.12, 2.15 - k * 0.25, z); group.add(lamp);
     return { m, c };
   });
   let up = 0;
