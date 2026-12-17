@@ -1,5 +1,5 @@
 import { Turtle, RawPt } from './turtle';
-import { STD_SLOPE, R, MR, WALL, LIFT_RISE, FLOW_RISE, FLOW_SETTLE, FLOW_NONE, FLOW_BRAKE } from './constants';
+import { STD_SLOPE, R, MR, WALL, LIFT_RISE, FLOW_RISE, FLOW_SETTLE, FLOW_NONE, FLOW_BRAKE, OPEN_MAX } from './constants';
 import { sweep } from './sweep';
 import { RAIL, HOPPER, STATION, halfWidth } from './rails';
 import { COASTER, CHUTE, PLATFORM, stationLayout, endLayout } from './coaster';
@@ -55,6 +55,8 @@ export type MachineSpec =
   | ({ kind: 'rocket'; pad: Vec; rise: number; out: number } & Feed)
   /** A claw crane: a feeder drops each marble into a pit, where it settles on the rim of a hole (`hole`); the claw lifts it out and drops it into the funnel `prize` (its throat's top); `top` is the claw head's height while it carries a marble. */
   | ({ kind: 'claw'; hole: Vec; prize: Vec; top: number; out: number } & Feed)
+  /** A jack-in-the-box: `hat` is the middle of the top of the hat's floor at rest (it moves up a line leaning JACK.lean forward); `gate` is on the track in, before its end. */
+  | { kind: 'jack'; hat: Vec; gate: Vec; tray: [Vec, Vec]; out: number }
   /** The pile-up gate: holds everyone in a covered pen until the whole field has caught up. */
   | ({ kind: 'pileup'; out: number } & Hold)
   /**
@@ -738,6 +740,91 @@ function trebuchet(geom: PieceGeom, L: ReturnType<typeof trebuchetLayout>) {
   for (let i = 0; i < L.path.length; i += 40) geom.blobs.push({ x: p.x, y: L.path[i].y, z: L.path[i].z, r: 0.5 });
   geom.blobs.push({ x: c.x, y: c.y - 0.4, z: c.z, r: F.r + 0.2 }, { x: c.x, y: c.y + 1.0, z: c.z + 0.6, r: 1.2 });
   return Math.min(L.rest.y - 0.6, p.y - TREB.cw - 0.5);
+}
+
+/**
+ * The jack-in-the-box. The track comes in through an air brake and a gate, and ends at a slot in the back of the clown's
+ * hat, which stands in the box under the lid. The hat is a kinematic body that moves only along a line leaning `lean`
+ * forward from upright: a floor square to that line and four walls along it, cut level at the top (`rim`, under the
+ * lid). Its floor falls toward the front, so marbles that drop in gather there. The first one starts the tune; when it
+ * ends the gate shuts, the lid flies open and the hat shoots `rise` up the line, faster and faster, and stops dead:
+ * the marbles fly on out of its mouth (the walls run the way they go, so nothing touches them) in an arc forward, and
+ * land in a tall clear catch tray that narrows into the track out. `q`: the throw, as v*v/g. Sizes: `x`, `z` half the
+ * floor along and across; `wall`, `floor` thicknesses; `slot` half the width of the slot in the back wall; the back
+ * wall stands `gap` in front of the track's end; the floor's back edge is `sill` below the slot's bottom. The tray is
+ * placed where marbles have fallen `fall` from the top of their flight, centered `aim` past the forecast landing.
+ */
+export const JACK = {
+  lean: (25 * Math.PI) / 180, x: 0.6, z: 0.6, wall: 0.1, floor: 0.12, slot: 0.55, gap: 0.1, sill: 0.7, lid: 0.3, rise: 4.4, q: 7, flare: (18 * Math.PI) / 180,
+  tray: { fall: 1.6, half: 1.5, back: 2.0, ahead: 2.4, taper: 1.9, wall: 2.6, fall2: 0.35 }, aim: 0, fit: -0.1,
+};
+
+/** Where things are, relative to the end of the track in (its trough's axis): the hat's floor (top, middle) at rest, the throw, and the tray. */
+export function jackLayout() {
+  const J = JACK, sn = Math.sin(J.lean), cs = Math.cos(J.lean), d = { x: sn, y: cs }, t = { x: cs, y: -sn };
+  const slotY = -R - 0.05;                                         // the slot's bottom, just under the trough's bottom
+  const B = { x: J.gap, y: slotY };                                // the back wall's inner face, at the slot's bottom
+  const back = { x: B.x - (J.sill / cs) * sn, y: B.y - J.sill };  // ...and down at the floor's back edge
+  const O = { x: back.x + J.x * t.x, y: back.y + J.x * t.y };      // the floor's middle (its top)
+  const rim = R * Math.cos(OPEN_MAX) + J.lid - 0.05;               // the walls' level tops, just under the lid (which clears the open trough's walls)
+  // The throw: from a little in front of the floor's middle (marbles gather at the front), up the line.
+  const g = 9.81, k = 0.12, v = Math.sqrt(J.q * g), dt = 1 / 600, path: { x: number; y: number }[] = [];
+  let x = O.x + 0.25 * t.x + (MR + 0.1) * d.x + J.rise * d.x, y = O.y + 0.25 * t.y + (MR + 0.1) * d.y + J.rise * d.y, vx = v * d.x, vy = v * d.y, top = -Infinity, land = { x: 0, y: 0 };
+  for (let s = 0; s < 5; s += dt) {
+    path.push({ x, y }); top = Math.max(top, y);
+    if (y < top - J.tray.fall) { land = { x, y }; break; }
+    vy -= g * dt; vx /= 1 + k * dt; vy /= 1 + k * dt; x += vx * dt; y += vy * dt;
+  }
+  const mid = land.x + J.aim + J.fit, floorY = land.y - MR - 0.2;
+  return { d, t, O, rim, slotY, path, land, tray: { x0: mid - J.tray.back, x1: mid + J.tray.ahead + J.tray.taper, y0: floorY, y1: floorY - J.tray.fall2 } };
+}
+
+/**
+ * The hat's solid parts, as point lists for convex hulls, in the piece's own directions (x forward, y up, z right) from the
+ * middle of the top of its floor: the floor, the front wall, the sides, and the back either side of the slot and under it.
+ * Walls rise along the hat's line, cut level `rimUp` above the floor's middle; the front wall (and the sides' front edges)
+ * lean `flare` further forward: in flight, gravity bends the marbles toward the front, and a front wall along the line
+ * dragged them back as they slid out along it (they fell back in). `slotFoot`: the slot's bottom, above the floor's middle.
+ */
+export function jackHat(rimUp: number, slotFoot: number): number[][] {
+  const J = JACK, sn = Math.sin(J.lean), cs = Math.cos(J.lean), W = J.wall, X = J.x, Z = J.z;
+  const d = [sn, cs], d2 = [Math.sin(J.lean + J.flare), Math.cos(J.lean + J.flare)];
+  const P = (u: number, h: number, w: number) => [u * cs + h * sn, -u * sn + h * cs, w];
+  const up = (q: number[], dir: number[], to: number) => { const k = (to - q[1]) / dir[1]; return [q[0] + k * dir[0], to, q[2]]; };
+  const wall = (us: [number, number], ws: [number, number], to: number, front: boolean) => {
+    const pts: number[] = [];
+    for (const u of us) for (const w of ws) { const foot = P(u, -J.floor, w); pts.push(...foot, ...up(foot, front && u === us[1] ? d2 : d, to)); }
+    return pts;
+  };
+  // A skirt hanging below the back of the floor, in the back wall's plane (hidden): as the hat rises it slides past the end
+  // of the track in and keeps the queue there, so nothing rolls off into the empty box while the hat is up, even if the
+  // gate could not come down (a stream pressing on it never leaves it a gap). It slides in its own plane: it pinches nothing.
+  const skirt = () => { const pts: number[] = []; for (const u of [-X - W, -X]) for (const w of [-Z - W, Z + W]) for (const h of [-J.floor, -J.floor - J.rise + J.sill / cs - 0.6]) pts.push(...P(u, h, w)); return pts; };
+  const floor: number[] = [];
+  for (const u of [-X - W, X + W]) for (const w of [-Z - W, Z + W]) for (const h of [0, -J.floor]) floor.push(...P(u, h, w));
+  const front: number[] = [];
+  for (const u of [X, X + W]) for (const w of [-Z - W, Z + W]) { const foot = P(u, -J.floor, w); front.push(...foot, ...up(foot, d2, rimUp)); }
+  return [floor, front, wall([-X - W, X + W], [Z, Z + W], rimUp, true), wall([-X - W, X + W], [-Z - W, -Z], rimUp, true),
+    wall([-X - W, -X], [-Z - W, -J.slot], rimUp, false), wall([-X - W, -X], [J.slot, Z + W], rimUp, false), wall([-X - W, -X], [-J.slot, J.slot], slotFoot, false), skirt()];
+}
+
+function jack(geom: PieceGeom, samples: RawPt[]): number {
+  const J = JACK, out = samples.findIndex(s => s.brk), E = samples[out - 1], X = samples[out], L = jackLayout(), T = L.tray;
+  const at = (p: { x: number; y: number }) => ({ x: E.x + p.x, y: E.y + p.y, z: E.z });
+  // The catch tray: tall clear walls, narrowing into the track out, its floor the V a tray has. The machine adds solid slabs under it where marbles land.
+  geom.extras.push({ ...tray(E.x + T.x0, X.x, E.z, J.tray.half, E.y + T.y0, X.y - R, 0x7fb7d9, true, J.tray.taper, J.tray.wall), clear: true });
+  // A clear plate across the top of the narrows, as on the bullfrog's pond: bouncing marbles flew out over it.
+  geom.extras.push({ ...box(X.x - 0.04, X.x, X.y + 0.6, X.y - R + J.tray.wall, -R - 0.1, R + 0.1, 0xcfe8ff), clear: true });
+  // Room: the box, the hat's way up, the flight and the tray.
+  const O = at(L.O);
+  geom.blobs.push({ x: O.x, y: O.y - 0.2, z: E.z, r: 1.3 }, { x: O.x + 0.3, y: O.y - 1.1, z: E.z, r: 1.1 });
+  for (let s = 1; s <= J.rise + 1.8; s += 0.8) geom.blobs.push({ x: O.x + s * L.d.x, y: O.y + s * L.d.y + 0.6, z: E.z, r: 1.0 });
+  for (let i = 0; i < L.path.length; i += 40) geom.blobs.push({ ...at(L.path[i]), r: 0.6 });
+  for (let x = T.x0 + 0.8; x < T.x1 - J.tray.taper; x += 1.0) for (const z of [-0.8, 0.8]) geom.blobs.push({ x: E.x + x, y: E.y + T.y0 + 0.7, z: E.z + z, r: 1.0 });
+  // Where the tray's floor runs straight (its middle line), for the solid slabs the machine puts under it.
+  const xb = X.x - J.tray.taper, yb = E.y + T.y0 + ((X.y - R - (E.y + T.y0)) * (xb - (E.x + T.x0))) / (X.x - (E.x + T.x0));
+  geom.machine = { kind: 'jack', hat: O, gate: { x: E.x - 0.5, y: E.y - R, z: E.z }, tray: [{ x: E.x + T.x0, y: E.y + T.y0, z: E.z }, { x: xb, y: yb, z: E.z }], out };
+  return Math.min(O.y - 1.6, E.y + T.y1 - 0.4);
 }
 
 /**
@@ -1440,6 +1527,16 @@ export const PIECES: PieceDef[] = [
       geom.machine = { kind: 'trebuchet', wait, wall, floorY, pivot: placed.pivot, funnel: placed.funnel, gate: { x: E.x - TREB.meter, y: E.y - R + TREB.meter * 0.2, z: E.z }, out };
       return low;
     } },
+  { id: 'jack', name: 'Jack-in-the-box', icon: 'side',
+    glyph: '<rect class="line" x="12" y="30" width="30" height="20"/><path class="line" d="M12 30L4 18M27 30v-6"/><circle class="line" cx="27" cy="16" r="7"/><path class="line" d="M42 38h6v6"/><circle class="dot" cx="27" cy="17" r="2.5"/>',
+    draw: t => {
+      // In through an air brake and a clear tube; the last of the track is open, so the lid can close just over it.
+      t.tube = true; t.run(0.1); t.flow = FLOW_BRAKE; t.run(0.7); t.flow = FLOW_NONE; t.run(0.9); t.tube = false; t.run(0.6);
+      // The track out starts at the end of the catch tray, with a short clear tube.
+      const L = jackLayout(), T = L.tray;
+      t.jump(T.x1, T.y1 + R, 0, 0.3); t.tube = true; t.run(0.8); t.tube = false; t.run(0.6);
+    },
+    build: (geom, samples) => jack(geom, samples) },
   { id: 'pinball', name: 'Pinball', icon: 'top',
     glyph: '<path class="line" d="M8 6v30l14 14h12l14-14V6"/><circle class="line" cx="28" cy="14" r="5"/><circle class="line" cx="18" cy="26" r="5"/><circle class="line" cx="38" cy="26" r="5"/><path class="line" d="M28 6v3M24 10l-2-2M32 10l2-2"/>',
     draw: t => {
