@@ -14,6 +14,8 @@ import { SONGS } from './music';
 import { loadSettings, saveSettings } from './settings';
 import { SettingsPanel } from './settingsPanel';
 import { CoasterSounds, rideEye, rideEyeBuf } from './coasterRide';
+import { DISASTERS, Disaster, METEOR, breakable, startDisaster } from './core/disasters';
+import { DisasterView } from './disasters3d';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const MAX_MARBLES = 60;
@@ -39,6 +41,10 @@ async function boot() {
   await RAPIER.init();
   const canvas = $<HTMLCanvasElement>('scene');
   const view = new View(canvas), sim = new Sim(RAPIER), sound = new Sound();
+  // Disasters (core/disasters.ts): the one happening now, if any, and its drawing. Rebuild shows while anything is broken.
+  const fx = new DisasterView(view);
+  let disaster: Disaster | null = null;
+  function endDisaster() { disaster = null; fx.clear(); $('rebuild').hidden = true; }
   if (import.meta.env.DEV) (window as unknown as { marblemoose: unknown }).marblemoose = { view, sim, sound };      // for poking at it while developing; not in the built site
   const settings = loadSettings();
   sound.muted = !settings.sound; sound.setVolumes(settings.musicVol, settings.sfxVol); sound.setSong(settings.music);
@@ -98,6 +104,7 @@ async function boot() {
 
   /** Call after the run changes: redraw it, hand it to the physics, and update what may be added next. */
   function rebuilt(lookAtEnd: boolean) {
+    endDisaster();                                                  // laying the track again mends anything a disaster broke
     view.setRun(run);
     sim.setTrack(run.swept, run.extras, run.finish, run.machines);
     view.setMachines(sim.machines, run);
@@ -166,6 +173,35 @@ async function boot() {
     }
     return best;
   }
+
+  /* Disasters: one button opens the picker; Rebuild lays the track again and takes the marbles off, ready for GO. */
+  const pick = $('disaster-pick'), pickList = $('disaster-list');
+  const pickButtons = DISASTERS.map(d => {
+    const b = document.createElement('button');
+    b.className = 'toy'; b.type = 'button';
+    b.innerHTML = `<span class="big" aria-hidden="true">${{ meteor: '☄️', lightning: '⚡', earthquake: '🫨', tornado: '🌪️', flood: '🌊', hail: '🧊' }[d.id]}</span>${d.name}`;
+    b.addEventListener('click', () => {
+      if (b.getAttribute('aria-disabled') === 'true') { say('Build some track first.'); return; }
+      pick.hidden = true;
+      disaster = startDisaster(d.id, run);
+      $('rebuild').hidden = false;
+      if (disaster.focus) view.zoomTo(Math.max(view.cam.radius, 30));
+    });
+    pickList.appendChild(b);
+    return { b, d };
+  });
+  $('disasters').addEventListener('click', () => {
+    if (disaster && !disaster.done) { say('Wait for this one to finish.'); return; }
+    const nothing = breakable(run).length === 0;
+    for (const { b, d } of pickButtons) b.setAttribute('aria-disabled', String(d.breaks && nothing));
+    pick.hidden = false;
+  });
+  $('disaster-close').addEventListener('click', () => { pick.hidden = true; });
+  pick.addEventListener('click', e => { if (e.target === pick) pick.hidden = true; });
+  $('rebuild').addEventListener('click', () => {
+    dropAllMarbles(); sim.home = 0; sim.finished = []; results.length = 0; showResults(); setPaused(false);
+    rebuilt(false);
+  });
 
   /* Settings: things not needed mid-build or mid-race. Add a section for each new kind of setting. */
   const panel = new SettingsPanel(), keep = () => saveSettings(settings);
@@ -295,7 +331,7 @@ async function boot() {
     // A quick touch that did not drag paints the piece under it.
     if (tap && tap.moved < 10 && performance.now() - tap.t < 450) {
       const ix = view.pick(e.clientX, e.clientY);
-      if (ix >= 0 && run.paint(ix, paint)) { touched = true; view.setRun(run); view.setMachines(sim.machines, run); persist(); }
+      if (ix >= 0 && run.paint(ix, paint)) { touched = true; view.setRun(run); view.setBroken(sim.broken); view.setMachines(sim.machines, run); persist(); }
     }
     tap = null;
   });
@@ -331,7 +367,19 @@ async function boot() {
       looks.set(m, { mesh: view.addMarble(), shrink: 1, vx: v0.x, vy: v0.y, vz: v0.z });
     }
     let steps = 0;
-    while (acc >= STEP && steps < 8) { sim.step(); acc -= STEP; steps++; }
+    while (acc >= STEP && steps < 8) { sim.step(); if (disaster && !disaster.done) disaster.step(sim, STEP); acc -= STEP; steps++; }
+    if (disaster) {
+      let broke = false;
+      for (const e of disaster.events) {
+        fx.handle(e, run);
+        if (e.type === 'fall') sound.whoosh(METEOR.fall);
+        else if (e.type === 'impact') sound.boom();
+        else if (e.type === 'break') broke = true;
+      }
+      disaster.events.length = 0;
+      if (broke) { sound.crumble(); view.setBroken(sim.broken); view.setMachines(sim.machines, run); }
+    }
+    fx.update(paused ? 0 : dt, disaster);
     if (steps === 8) acc = 0;
 
     // The finishing order, as the physics saw them get home.
@@ -384,6 +432,8 @@ async function boot() {
     }
     lead ??= inside;                                                // with nothing left on the track, watch the mechanisms finish
     if (follow && lead) { const p = lead.body.translation(); view.focus.set(p.x, p.y, p.z); }
+    const watch = disaster?.focus;                                  // while a disaster is happening, watch it
+    if (watch) view.focus.set(watch.x, watch.y, watch.z);
     // The ride view, if it is on and the followed marble is riding a coaster; otherwise (or if anything is odd) the usual camera.
     const riding = riddenCoaster(lead);
     if (riding && rideEye(riding, eye)) { rideAt.eye.fromArray(eye.eye); rideAt.look.fromArray(eye.look); rideAt.up.fromArray(eye.up); view.ride = rideAt; }

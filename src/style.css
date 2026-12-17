@@ -143,3 +143,10 @@ button.done{min-width:120px;justify-content:center;background:var(--sun)}
   .paints-wrap{top:118px}.pot{width:34px;height:34px}
   .gear{width:46px}.slide{grid-template-columns:110px 1fr}
 }
+
+/* Disasters: the picker's big tiles, and the Rebuild button standing out when there is something to mend. */
+.disaster-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px}
+.disaster-grid button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:12px 6px;font-weight:700}
+.disaster-grid button .big{font-size:42px;line-height:1}
+.disaster-grid button[aria-disabled="true"]{opacity:.4}
+#rebuild{background:#ffd23f}

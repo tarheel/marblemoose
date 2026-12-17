@@ -454,6 +454,33 @@ export class Sound {
     src.connect(f).connect(g).connect(this.master); src.start(t); src.stop(t + 1.25);
   }
 
+  /** Disasters: a meteor coming in, a roaring whoosh that falls in pitch and swells over `secs` until it lands. */
+  whoosh(secs = 1.4) {
+    const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
+    const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = this.noise; src.loop = true; f.type = 'bandpass'; f.Q.value = 1.2;
+    f.frequency.setValueAtTime(2400, t); f.frequency.exponentialRampToValueAtTime(260, t + secs);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.55, t + secs); g.gain.exponentialRampToValueAtTime(0.001, t + secs + 0.08);
+    src.connect(f).connect(g).connect(this.master); src.start(t); src.stop(t + secs + 0.1);
+    this.tone('sawtooth', 700, 120, 0.05, secs);
+  }
+
+  /** Disasters: a big impact, a deep thud that drops away under a rumble of dirt. */
+  boom() {
+    const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
+    this.tone('sine', 95, 24, 1, 1.6); this.tone('triangle', 60, 30, 0.5, 1.1);
+    const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = this.noise; src.loop = true; f.type = 'lowpass'; f.frequency.setValueAtTime(1800, t); f.frequency.exponentialRampToValueAtTime(90, t + 1.8);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.8, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + 2.2);
+    src.connect(f).connect(g).connect(this.master); src.start(t); src.stop(t + 2.3);
+  }
+
+  /** Disasters: a piece breaking up, a clatter of short knocks. */
+  crumble() {
+    for (let i = 0; i < 6; i++) this.tone('square', 240 + Math.random() * 260, 70, 0.07, 0.09, i * 0.06 + Math.random() * 0.04);
+    this.burst('lowpass', 900, 0.3, 0.5, 0.7);
+  }
+
   /** A pinball bumper: a bright two-note electric ding, pitched by which bumper it was. */
   bumper(which = 0) {
     const f = [880, 988, 1175, 1319, 1047, 1568][which % 6];

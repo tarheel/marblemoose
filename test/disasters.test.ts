@@ -1,0 +1,92 @@
+import { describe, expect, it } from 'vitest';
+import { rapier } from './helpers';
+import { Run } from '../src/core/run';
+import { Sim, STEP } from '../src/core/sim';
+import { Gate } from '../src/core/machines';
+import { WORLDS } from '../src/core/constants';
+import { DisasterKind, breakable, startDisaster, withLines, pointsOf } from '../src/core/disasters';
+
+const G = WORLDS.jupiter.g;
+// Runs with a bit of everything: plain track, loops and lifts, mechanisms, a railway and a coaster. After Rebuild a race
+// of ten must bring all ten home on the runs the race tests certify (all but the railway: a fresh race of ten on this
+// railway, nudged slightly, already loses one at its loading queue now and then, with no disaster involved; see the notes).
+const RUNS: string[][] = [
+  ['start', 'straight', 'curve-l', 'straight', 'finish'],
+  ['start', 'chute', 'drums', 'lift', 'spiral-l', 'finish'],
+  ['start', 'straight', 'frog', 'chute', 'well', 'finish'],
+  ['start', 'chute', 'chute', 'corkscrew', 'finish'],
+  ['start', 'coaster', 'cst-lift', 'cst-drop', 'cst-r', 'cst-end', 'pileup', 'finish'],
+  ['start', 'station', 'rail-l', 'rail', 'rail-r', 'station-end', 'curve-r', 'finish'],
+];
+
+async function laid(ids: string[], start = 16) {
+  const R = await rapier(), run = new Run(ids, start);
+  if (run.ids.length !== ids.length) throw new Error(`Run rejected at ${ids[run.ids.length]}`);
+  const sim = new Sim(R);
+  sim.setGravity(G); sim.setTrack(run.swept, run.extras, run.finish, run.machines);
+  return { run, sim };
+}
+
+const gate = (sim: Sim) => sim.machines.find(m => m instanceof Gate) as Gate;
+
+/** Runs a race of ten to the end (or the time limit); returns how many got home. */
+function raceOn(sim: Sim, seconds = 240) {
+  gate(sim).race(sim, 10);
+  for (let t = 0; t < seconds && sim.home < 10; t += STEP) { sim.step(); sim.events.length = 0; }
+  return sim.home;
+}
+
+/** Runs a disaster to its end alongside the physics. Throws if it never ends. */
+function play(sim: Sim, kind: DisasterKind, run: Run, seed: number) {
+  const d = startDisaster(kind, run, seed);
+  for (let t = 0; !d.done; t += STEP) {
+    if (t > 60) throw new Error(`${kind} never ended`);
+    sim.step(); d.step(sim, STEP); sim.events.length = 0;
+    for (const m of sim.marbles) { const p = m.body.translation(); if (!(p.x === p.x)) throw new Error('a marble went NaN'); }
+  }
+  return d;
+}
+
+const KINDS: DisasterKind[] = ['meteor'];
+
+describe('disasters', () => {
+  it('a hit on one piece of a line breaks the whole line, and never the start or finish', () => {
+    const run = new Run(RUNS[4], 16);
+    const line = run.lines.find(l => l.kind === 'coaster')!;
+    expect(withLines(run, [line.from + 2])).toEqual(Array.from({ length: line.to - line.from + 1 }, (_, k) => line.from + k));
+    expect(withLines(run, [0, run.ids.length - 1])).toEqual([]);
+  });
+
+  for (const kind of KINDS) it(`${kind} always hits something, mid-race, and Rebuild brings all ten home`, async () => {
+    for (const [r, ids] of RUNS.entries()) for (const seed of [1, 2]) {
+      const { run, sim } = await laid(ids);
+      const saved = JSON.stringify({ ids: run.ids, colors: run.colors });
+      gate(sim).race(sim, 10);
+      for (let t = 0; t < 4; t += STEP) { sim.step(); sim.events.length = 0; }        // the race is under way
+      const d = play(sim, kind, run, seed * 7 + r);
+      expect(d.hit.length, `${kind} on ${ids.join(' ')} seed ${seed}`).toBeGreaterThan(0);
+      expect(d.hit.every(p => breakable(run).includes(p))).toBe(true);
+      expect(JSON.stringify({ ids: run.ids, colors: run.colors })).toBe(saved);
+      // A broken piece holds no marble: a few seconds on, nothing is found on its track.
+      for (let t = 0; t < 3; t += STEP) { sim.step(); sim.events.length = 0; }
+      for (const m of sim.marbles) if (m.at >= 0) expect(sim.broken.has(sim.pieceOf(m.at))).toBe(false);
+      sim.rebuild();
+      expect(sim.broken.size).toBe(0);
+      expect(sim.marbles.length).toBe(0);
+      expect(sim.machines.map(m => m.kind)).toEqual(run.machines.map(m => m.kind));
+      if (!ids.includes('station')) expect(raceOn(sim), `race after rebuild on ${ids.join(' ')}`).toBe(10);
+    }
+  }, 600000);
+
+  it('a broken piece drops what is on it; untouched pieces carry on', async () => {
+    const { run, sim } = await laid(['start', 'straight', 'long', 'straight', 'finish']);
+    gate(sim).race(sim, 10);
+    for (let t = 0; t < 4; t += STEP) { sim.step(); sim.events.length = 0; }
+    sim.breakPieces([2]);
+    for (let t = 0; t < 4; t += STEP) { sim.step(); sim.events.length = 0; }
+    const low = pointsOf(run, 2).reduce((a, p) => Math.min(a, p.y), Infinity);
+    // Nobody can be on the long piece any more, and nobody can get past it.
+    for (const m of sim.marbles) expect(m.home || m.body.translation().y < low - 1 || (m.at >= 0 && sim.pieceOf(m.at) < 2)).toBe(true);
+    expect(sim.home).toBe(0);
+  }, 60000);
+});

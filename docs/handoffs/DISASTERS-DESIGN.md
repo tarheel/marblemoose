@@ -66,3 +66,7 @@ Shared files: additive changes to `Sim` (piece recorded per fixed part, `breakPi
 3. **Finish unbreakable: acceptable?**
 4. **The name "Tornado" is taken** by a piece in the strip. Call the disaster "Twister" in the picker, or keep "Tornado" for both? In code it is `twister` either way.
 5. **Rebuild leaves the board empty and waits for GO** (like Reset). Or should Rebuild start a new race itself?
+
+## Owner's answers (2026-12-16)
+
+1. Float is OK. 2. Yes, one hit wrecks a whole line. 3. Finish unbreakable: OK. 4. Rename the existing Tornado piece to Twister; the disaster is Tornado. 5. Rebuild clears marbles and waits for GO.

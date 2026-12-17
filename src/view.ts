@@ -43,6 +43,11 @@ export class View {
   private ray = new THREE.Raycaster();
   private machineViews: MachineView[] = [];
   private machineGroup = new THREE.Group();
+  /** Disasters: how hard the camera shakes now (set every frame by the disasters' drawing), and what setBroken hides. */
+  shake = 0;
+  private props: { mesh: THREE.InstancedMesh; piece: number[]; mats: THREE.Matrix4[] }[] = [];
+  private lineGroups: THREE.Object3D[] = [];
+  private run: Run | null = null;
   /** Angles the camera is easing toward, when it is moving itself to a clearer view. */
   goal: Angles | null = null;
   /** A distance the camera is easing to, or null. */
@@ -130,7 +135,7 @@ export class View {
       (Array.isArray(m.material) ? m.material : [m.material]).forEach(mat => mat?.dispose());
     }
     const sw = run.swept;
-    this.sw = sw;
+    this.sw = sw; this.run = run; this.props = []; this.lineGroups = [];
 
     // The trough is see-through so marbles show inside it. Blending only looks right when the far
     // parts are drawn first, so each piece gets its own mesh and they are ordered every frame.
@@ -182,7 +187,7 @@ export class View {
     }
 
     // Support posts under the open track, skipping any that would spear something lower down.
-    const dummy = new THREE.Object3D(), posts: THREE.Matrix4[] = [], rings: THREE.Matrix4[] = [], ringPiece: number[] = [];
+    const dummy = new THREE.Object3D(), posts: THREE.Matrix4[] = [], rings: THREE.Matrix4[] = [], ringPiece: number[] = [], postPiece: number[] = [];
     const zAxis = new THREE.Vector3(0, 0, 1), dir = new THREE.Vector3();
     let sinceRing = 0;
     for (let i = 4; i < sw.n; i++) {
@@ -202,21 +207,20 @@ export class View {
       const h = sw.P[c + 1] - (R + WALL);
       if (h < 0.3 || run.postBlocked(sw.P[c], sw.P[c + 2], h, i)) continue;
       dummy.position.set(sw.P[c], h / 2, sw.P[c + 2]); dummy.quaternion.identity(); dummy.scale.set(1, h, 1); dummy.updateMatrix();
-      posts.push(dummy.matrix.clone());
+      posts.push(dummy.matrix.clone()); postPiece.push(sw.piece[i]);
     }
-    const instanced = (geo: THREE.BufferGeometry, mat: THREE.Material, list: THREE.Matrix4[], tint?: (i: number) => number) => {
+    const instanced = (geo: THREE.BufferGeometry, mat: THREE.Material, list: THREE.Matrix4[], piece: number[], tint?: (i: number) => number) => {
       if (!list.length) return;
       const im = new THREE.InstancedMesh(geo, mat, list.length);
       list.forEach((m, i) => { im.setMatrixAt(i, m); if (tint) im.setColorAt(i, col.setHex(tint(i))); });
       im.castShadow = true; this.track.add(im);
+      this.props.push({ mesh: im, piece, mats: list });
     };
-    instanced(new THREE.CylinderGeometry(0.06, 0.06, 1, 8), new THREE.MeshStandardMaterial({ color: 0xf4f1e8, roughness: 0.6 }), posts);
-    instanced(new THREE.TorusGeometry(R + WALL + 0.02, 0.05, 8, 28), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 }), rings, i => run.colors[ringPiece[i]] ?? 0x2ec4ff);
+    instanced(new THREE.CylinderGeometry(0.06, 0.06, 1, 8), new THREE.MeshStandardMaterial({ color: 0xf4f1e8, roughness: 0.6 }), posts, postPiece);
+    instanced(new THREE.TorusGeometry(R + WALL + 0.02, 0.05, 8, 28), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 }), rings, ringPiece, i => run.colors[ringPiece[i]] ?? 0x2ec4ff);
 
     // Railways.
-    const rails = buildRails(run, (x, z, below) => run.postBlocked(x, z, below, -100));
-    this.track.add(rails.group);
-    this.track.add(buildCoaster(run, (x, z, below) => run.postBlocked(x, z, below, -100)));
+    this.drawLines(run);
 
     // (The top end of the track opens into the race start's pen, drawn with the pieces' fixed parts.)
 
@@ -225,6 +229,31 @@ export class View {
     this.marker.visible = !run.ended;
     this.marker.position.set(e.x + Math.cos(e.yaw) * 0.7, e.y, e.z + Math.sin(e.yaw) * 0.7);
     this.marker.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(Math.cos(e.yaw), -0.15, Math.sin(e.yaw)).normalize());
+  }
+
+  /** Railways and coasters, all of them or (after a disaster) only `lines`. */
+  private drawLines(run: Run, lines = run.lines) {
+    for (const o of this.lineGroups) { this.track.remove(o); o.traverse(c => { const m = c as THREE.Mesh; m.geometry?.dispose(); }); }
+    // The drawing code reads the run's lines; hand it the same run with only some of them.
+    const only = lines === run.lines ? run : (Object.create(run, { lines: { value: lines } }) as Run);
+    this.lineGroups = [buildRails(only, (x, z, below) => run.postBlocked(x, z, below, -100)).group, buildCoaster(only, (x, z, below) => run.postBlocked(x, z, below, -100))];
+    for (const o of this.lineGroups) this.track.add(o);
+  }
+
+  /** Hides what a disaster broke (see disasters.ts): the pieces' track, covers, extras, posts and rings, and whole lines. Call after setRun. */
+  setBroken(broken: Set<number>) {
+    const run = this.run, sw = this.sw;
+    if (!run || !sw) return;
+    for (const g of this.glass) g.mesh.visible = !broken.has(g.piece);
+    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (const p of this.props) { p.mats.forEach((m, i) => p.mesh.setMatrixAt(i, broken.has(p.piece[i]) ? zero : m)); p.mesh.instanceMatrix.needsUpdate = true; }
+    if (this.cover) {
+      const brk = Uint8Array.from(sw.brk);
+      for (let i = 1; i < sw.n; i++) if (broken.has(sw.piece[i]) || broken.has(sw.piece[i - 1])) brk[i] = 1;
+      const cv = coverMesh({ ...sw, brk });
+      this.cover.geometry.setIndex(new THREE.BufferAttribute(cv.indices, 1));
+    }
+    this.drawLines(run, run.lines.filter(l => !broken.has(l.from)));
   }
 
   /** Rebuilds the moving parts of the mechanisms. Call after setRun, with the physics world's machines. */
@@ -341,6 +370,7 @@ export class View {
     const { theta, phi, radius } = this.cam, sp = Math.sin(phi);
     this.camera.position.set(this.target.x + radius * sp * Math.sin(theta), Math.max(0.6, this.target.y + radius * Math.cos(phi)), this.target.z + radius * sp * Math.cos(theta));
     this.camera.lookAt(this.target);
+    if (this.shake > 0) { const k = this.shake; this.camera.position.x += (Math.random() - 0.5) * k; this.camera.position.y += (Math.random() - 0.5) * k; this.camera.position.z += (Math.random() - 0.5) * k; }
     const shade = this.rideView(dt);
     this.sun.position.set(shade.x + 22, shade.y + 60, shade.z + 26);
     this.sun.target.position.copy(shade);

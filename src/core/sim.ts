@@ -69,6 +69,19 @@ export class Sim {
   events: MachineEvent[] = [];
   clock = 0;
   private track: RAPIER_NS.RigidBody | null = null;
+  /**
+   * Disasters (see disasters.ts). Pieces broken since the track was last laid: physics state only, the run is untouched.
+   * Laying the track again (setTrack, rebuild) mends them. `dead` marks their track samples, which marbles are no longer
+   * found on, so a broken air lift or loop stops acting.
+   */
+  broken = new Set<number>();
+  dead = new Uint8Array(0);
+  /** The track's own collider, and the fixed solids each piece added (its extras, its mechanism's fixed parts), so breaking can take them out. */
+  private trackMesh: RAPIER_NS.Collider | null = null;
+  private partsOf = new Map<number, RAPIER_NS.Collider[]>();
+  private lips: RAPIER_NS.Collider[] = [];
+  private building = -1;
+  private laid: Parameters<Sim['setTrack']> | null = null;
   private swept: Swept | null = null;
   private finish: FinishZone | null = null;
   /** For samples inside a loop: the least rolling energy that still gets a marble over the top. */
@@ -86,7 +99,12 @@ export class Sim {
   emit(e: MachineEvent) { if (this.events.length < 64) this.events.push(e); }
 
   /** Adds a fixed solid that belongs to the current track (and goes when the track is rebuilt). */
-  addFixed(desc: RAPIER_NS.ColliderDesc): RAPIER_NS.Collider { return this.world.createCollider(desc, this.track!); }
+  addFixed(desc: RAPIER_NS.ColliderDesc): RAPIER_NS.Collider { return this.own(this.building, this.world.createCollider(desc, this.track!)); }
+
+  private own(piece: number, c: RAPIER_NS.Collider) {
+    if (piece >= 0) { const l = this.partsOf.get(piece); if (l) l.push(c); else this.partsOf.set(piece, [c]); }
+    return c;
+  }
 
   /** Which piece a track sample belongs to. */
   pieceOf(at: number): number { return this.swept && at >= 0 && at < this.swept.n ? this.swept.piece[at] : -1; }
@@ -100,12 +118,14 @@ export class Sim {
   /** Swaps in a new track. Marbles already rolling keep going. */
   setTrack(swept: Swept, extras: MeshData[], finish: FinishZone | null, machines: PlacedMachine[] = []) {
     const RAPIER = this.RAPIER;
+    this.laid = [swept, extras, finish, machines];
+    this.broken.clear(); this.dead = new Uint8Array(swept.n); this.partsOf.clear(); this.lips = []; this.trackMesh = null;
     if (this.track) this.world.removeRigidBody(this.track);
     this.track = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
     const flags = RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES_TWO_SIDED;
     const mesh = colliderMesh(swept);
-    if (mesh.indices.length) this.world.createCollider(RAPIER.ColliderDesc.trimesh(mesh.vertices, mesh.indices, flags).setFriction(grip(0.6)).setRestitution(0.15), this.track);
-    for (const e of extras) {
+    if (mesh.indices.length) this.trackMesh = this.world.createCollider(RAPIER.ColliderDesc.trimesh(mesh.vertices, mesh.indices, flags).setFriction(grip(0.6)).setRestitution(0.15), this.track);
+    for (const e of extras as (MeshData & { piece?: number })[]) {
       const d = RAPIER.ColliderDesc.trimesh(Float32Array.from(e.verts), Uint32Array.from(e.idx), flags);
       // A drum head: springy, and slippery so a bounce does not turn sideways speed into spin.
       if (e.bounce) d.setRestitution(BOUNCE).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max).setFriction(0).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
@@ -114,7 +134,7 @@ export class Sim {
       else if (e.kick) d.setRestitution(0.7).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max).setFriction(0).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
       else if (e.slick) d.setRestitution(0.55).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max).setFriction(0).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
       else d.setFriction(grip(0.7)).setRestitution(0.2);
-      this.world.createCollider(d, this.track);
+      this.own(e.piece ?? -1, this.world.createCollider(d, this.track));
     }
     this.swept = swept; this.finish = finish;
     this.loopFloor = new Float32Array(swept.n);
@@ -129,10 +149,61 @@ export class Sim {
     const old = this.machines;
     for (const o of old) o.dispose?.(this);
     this.machines = machines.map(spec => {
+      this.building = spec.piece;
       const made = buildMachine(spec, this), was = old.find(o => o.piece === made.piece && o.kind === made.kind);
       if (was && made.adopt) made.adopt(was);
       return made;
     });
+    this.building = -1;
+  }
+
+  /**
+   * Breaks pieces (a disaster hit them): their stretch of track, their solid extras and their mechanism's fixed parts go,
+   * and the mechanism is disposed, so marbles it held fall. The track's collider is laid again without the broken
+   * stretches; where a surviving piece now ends in mid-air, a short solid lip under its floor makes the edge marbles roll
+   * off a solid one, not an open mesh edge (which the engine ignores). Call once for a whole wave of pieces, not every step.
+   */
+  breakPieces(pieces: Iterable<number>) {
+    const sw = this.swept, RAPIER = this.RAPIER;
+    if (!sw || !this.track) return;
+    const fresh = [...pieces].filter(p => !this.broken.has(p));
+    if (!fresh.length) return;
+    for (const p of fresh) {
+      this.broken.add(p);
+      for (const c of this.partsOf.get(p) ?? []) if (c.isValid()) this.world.removeCollider(c, false);
+      this.partsOf.delete(p);
+    }
+    this.machines = this.machines.filter(m => { if (!this.broken.has(m.piece)) return true; m.dispose?.(this); return false; });
+    for (let i = 0; i < sw.n; i++) this.dead[i] = this.broken.has(sw.piece[i]) ? 1 : 0;
+    for (const m of this.marbles) if (m.at >= 0 && this.dead[m.at]) { m.at = -1; m.lost = 1; }
+    // The track again, with every stretch that touches a broken sample left out.
+    const brk = Uint8Array.from(sw.brk);
+    for (let i = 1; i < sw.n; i++) if (this.dead[i] || this.dead[i - 1]) brk[i] = 1;
+    if (this.trackMesh?.isValid()) this.world.removeCollider(this.trackMesh, false);
+    this.trackMesh = null;
+    const mesh = colliderMesh({ ...sw, brk });
+    if (mesh.indices.length) this.trackMesh = this.world.createCollider(RAPIER.ColliderDesc.trimesh(mesh.vertices, mesh.indices, RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES_TWO_SIDED).setFriction(grip(0.6)).setRestitution(0.15), this.track);
+    for (const c of this.lips) if (c.isValid()) this.world.removeCollider(c, false);
+    this.lips = [];
+    for (let i = 0; i < sw.n; i++) {
+      if (this.dead[i]) continue;
+      // The last sample before a gap (marbles head into it) and the first after one (marbles could roll back over it).
+      const before = i + 1 < sw.n && this.dead[i + 1] && !sw.brk[i + 1], after = i > 0 && this.dead[i - 1] && !sw.brk[i];
+      if (!before && !after) continue;
+      const c = 3 * i, back = before ? -1 : 1;
+      const at = { x: sw.P[c] - sw.N[c] * (R + 0.05) + sw.T[c] * back * 0.2, y: sw.P[c + 1] - sw.N[c + 1] * (R + 0.05) + sw.T[c + 1] * back * 0.2, z: sw.P[c + 2] - sw.N[c + 2] * (R + 0.05) + sw.T[c + 2] * back * 0.2 };
+      this.lips.push(this.world.createCollider(RAPIER.ColliderDesc.cuboid(0.25, 0.05, R * 0.6).setTranslation(at.x, at.y, at.z)
+        .setRotation(basis(sw.T, sw.N, sw.S, c)).setFriction(grip(0.6)).setRestitution(0.15), this.track));
+    }
+  }
+
+  /** Lays the track again as it was last laid, with nothing broken and fresh mechanisms, and takes every marble off. */
+  rebuild() {
+    if (!this.laid) return;
+    for (const o of this.machines) o.dispose?.(this);
+    this.machines = [];
+    this.clearMarbles();
+    this.setTrack(...this.laid);
   }
 
   /** Drops a marble into the top of the track with a small push. Not while another is still sitting where it would go (a queue can reach back that far); try again later. */
@@ -184,7 +255,9 @@ export class Sim {
     if (m.at >= 0 && m.lost < 0.25) { lo = Math.max(0, m.at - 12); hi = Math.min(sw.n - 1, m.at + 24); }
     else if (Math.floor(this.clock * 8) === Math.floor((this.clock - STEP) * 8)) return;   // full search 8 times a second
     let best = -1, bd = (R + 0.05) * (R + 0.05);
+    const dead = this.broken.size ? this.dead : null;
     for (let i = lo; i <= hi; i++) {
+      if (dead && dead[i]) continue;
       const dx = p.x - sw.P[3 * i], dy = p.y - sw.P[3 * i + 1], dz = p.z - sw.P[3 * i + 2], d2 = dx * dx + dy * dy + dz * dz;
       if (d2 < bd) { bd = d2; best = i; }
     }
@@ -245,4 +318,16 @@ export class Sim {
       m.rest = !m.held && v.x * v.x + v.y * v.y + v.z * v.z < 0.02 ? m.rest + STEP : 0;
     }
   }
+}
+
+/** The rotation whose x, y and z axes are a frame's T, N and S at offset `c`. */
+function basis(T: Float32Array, N: Float32Array, S: Float32Array, c: number) {
+  const m00 = T[c], m10 = T[c + 1], m20 = T[c + 2], m01 = N[c], m11 = N[c + 1], m21 = N[c + 2], m02 = S[c], m12 = S[c + 1], m22 = S[c + 2];
+  const tr = m00 + m11 + m22;
+  let w: number, x: number, y: number, z: number;
+  if (tr > 0) { const k = 0.5 / Math.sqrt(tr + 1); w = 0.25 / k; x = (m21 - m12) * k; y = (m02 - m20) * k; z = (m10 - m01) * k; }
+  else if (m00 > m11 && m00 > m22) { const k = 2 * Math.sqrt(1 + m00 - m11 - m22); w = (m21 - m12) / k; x = 0.25 * k; y = (m01 + m10) / k; z = (m02 + m20) / k; }
+  else if (m11 > m22) { const k = 2 * Math.sqrt(1 + m11 - m00 - m22); w = (m02 - m20) / k; x = (m01 + m10) / k; y = 0.25 * k; z = (m12 + m21) / k; }
+  else { const k = 2 * Math.sqrt(1 + m22 - m00 - m11); w = (m10 - m01) / k; x = (m02 + m20) / k; y = (m12 + m21) / k; z = 0.25 * k; }
+  return { w, x, y, z };
 }

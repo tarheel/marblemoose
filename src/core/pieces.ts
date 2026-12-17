@@ -1070,7 +1070,7 @@ export const PIECES: PieceDef[] = [
       t.run(0.4); t.tube = true; t.run(0.5).run(0.5, STD_SLOPE, 0.45); t.tube = false;     // queue in a clear tube for the feeder
       t.jump(FEED.ahead + SUSAN.pocket + SUSAN.out, -FEED.floor - SUSAN.drop - 0.3, 0, 0.3).run(1.4);
     } },
-  { id: 'tornado', name: 'Tornado', icon: 'side', machine: 'tornado',
+  { id: 'tornado', name: 'Twister', icon: 'side', machine: 'tornado',
     glyph: '<path class="line" d="M8 8h40M12 16h32M17 24h22M21 32h14M24 40h8M27 48h3"/><circle class="dot" cx="40" cy="20" r="3"/>',
     draw: t => {
       // Into a clear tube, then round and round and up on the air, two whole turns, out at the top heading the way it came in.
