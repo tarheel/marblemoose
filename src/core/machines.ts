@@ -725,15 +725,43 @@ export class Jack implements Machine {
   readonly kind = 'jack';
   readonly piece: number;
   static readonly TUNE = 5.4;        // seconds from the first marble in to the pop (the tune up to "Pop!")
-  static readonly LID = 0.15;        // seconds for the lid to fly open
+  static readonly LID = 0.06;        // seconds for the lid to fly open (the clown bursts it)
   static readonly OPEN = 1.75;       // how far the lid opens, radians
-  static readonly BOB = 1.4;         // seconds the clown bobs at the top
-  static readonly DOWN = 1.0;        // seconds to go back down
+  static readonly BOB = 1.4;         // seconds the clown bobs at the top, on its spring
+  static readonly KICK = 0.5;        // the spring's kick: how far up its line the hat goes to reach BURST of the throw's speed, from rest
+  static readonly BURST = 0.8;       // the share of the throw's speed the kick gives
+  static readonly BOUNCE = 0.55;     // how far the clown dips on its first bounce after the stop (drawn only; see 'bob')
+  static readonly SINK = 0.7;        // going back down: speeds up, then slows, at this share of gravity along the line (see 'down')
   static readonly SHUT = 0.4;        // seconds for the lid to close
+  static readonly PERCH = 2.0;       // seconds the clown waits at the top, at most, for a marble on the hat's rim to roll off it
   static readonly STUBBORN = 1.5;    // seconds it waits for the gate and the slot to clear before it pops anyway
   static readonly CAP = 8;           // the gate shuts early once this many are in the hat (one layer fits nine, and the slot is just above it)
-  /** The pop's time: constant acceleration over the rise, ending at the throw's speed. */
-  static pop(): number { return (2 * JACK.rise) / Math.sqrt(JACK.q * G0); }
+  /** The throw's speed on Earth. The other worlds scale time, so the speed scales with the square root of gravity. */
+  static speed(): number { return Math.sqrt(JACK.q * G0); }
+  /**
+   * The pop on Earth: a hard kick up to BURST of the throw's speed over KICK, then on up the line, still speeding up
+   * (gently, so the pile stays pressed to the floor and settles after the kick), to the throw's speed at the top.
+   * Coasting at the throw's speed after the kick was tried: the pile, jolted by the kick and no longer pressed down,
+   * jostled loose, and marbles that left the hat slower than the rest came down on its front rim and fell outside.
+   */
+  static popTimes(): { kick: number; all: number; a1: number; a2: number } {
+    const v = Jack.speed(), v0 = Jack.BURST * v, a1 = (v0 * v0) / (2 * Jack.KICK), a2 = (v * v - v0 * v0) / (2 * (JACK.rise - Jack.KICK));
+    const kick = v0 / a1;
+    return { kick, all: kick + (v - v0) / a2, a1, a2 };
+  }
+  static pop(): number { return Jack.popTimes().all; }
+  /** How far up its line the hat is, `t` Earth seconds into the pop: a spring let go, not a smooth push. */
+  static popRise(t: number): number {
+    const { kick, a1, a2 } = Jack.popTimes(), v0 = Jack.BURST * Jack.speed();
+    if (t < kick) return 0.5 * a1 * t * t;
+    const u = t - kick;
+    return Math.min(JACK.rise, Jack.KICK + v0 * u + 0.5 * a2 * u * u);
+  }
+  /** The clown's bounce at the top as drawn, `t` Earth seconds after the stop: dips below the stop and back, smaller each time. */
+  static bounce(t: number): number {
+    const k = Math.min(1, t / Jack.BOB);
+    return -Jack.BOUNCE * Math.pow(Math.sin(t * 9), 2) * Math.exp(-t * 3.2) * (1 - k * k);
+  }
   phase: 'wait' | 'tune' | 'close' | 'lid' | 'pop' | 'bob' | 'down' | 'shut' = 'wait';
   /** How far up its line the hat is, how far open the lid is (radians), and seconds since the phase began (Earth time). */
   rise = 0; lid = 0; clock = 0;
@@ -774,7 +802,7 @@ export class Jack implements Machine {
     const long = ahead - back + 0.25, Z = J.z + J.wall;
     this.top = sim.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased());
     sim.world.createCollider(R.ColliderDesc.cuboid(long / 2, 0.04, Z + 0.12).setTranslation(long / 2, 0.04, 0).setFriction(grip(0.5)).setRestitution(0.05), this.top);
-    this.lidLong = long;
+    this.lidLong = long; this.mouth = { back, ahead };
     const g = spec.gate, half = -spec.yaw / 2;
     this.barrier = sim.addFixed(R.ColliderDesc.cuboid(0.04, 0.5, 0.6).setTranslation(g.x, g.y + 0.5, g.z)
       .setRotation({ w: Math.cos(half), x: 0, y: Math.sin(half), z: 0 }).setFriction(grip(0.3)).setRestitution(0.1));
@@ -791,6 +819,8 @@ export class Jack implements Machine {
   }
   /** How long the lid is, from its hinge (for drawing). */
   lidLong = 0;
+  /** The hat's mouth at its rim, along the piece from the middle of its floor. */
+  private mouth = { back: 0, ahead: 0 };
 
   adopt(old: Machine) {
     if (!(old instanceof Jack)) return;
@@ -840,6 +870,17 @@ export class Jack implements Machine {
       return along > 0.05 && along < 1.0 && Math.abs(side) < 0.8 && t.y > g.y - 0.8 && t.y < g.y + 1.2;
     });
   }
+  /**
+   * Anyone lying on the hat's rim or sitting in its mouth just above it (a slow marble that came down short of the tray):
+   * the hat waits for it to roll in, or on, before it goes down, because going down left such a marble outside the hat.
+   */
+  private onRim(sim: Sim): boolean {
+    const o = this.floor(), fx = Math.cos(this.spec.yaw), fz = Math.sin(this.spec.yaw), top = o.y + this.rimUp;
+    return sim.marbles.some(m => {
+      const t = m.body.translation(), dx = t.x - o.x, dz = t.z - o.z, along = dx * fx + dz * fz, side = -dx * fz + dz * fx, v = m.body.linvel();
+      return along > this.mouth.back - MR && along < this.mouth.ahead + MR && Math.abs(side) < JACK.z + JACK.wall + MR && t.y > top - 0.1 && t.y < top + MR + 0.2 && Math.hypot(v.x, v.y, v.z) < 1.5 * Math.sqrt(sim.g / G0);
+    });
+  }
   /** Anyone above the hat's rim, where the lid would come down. */
   private underLid(sim: Sim): boolean {
     const fx = Math.cos(this.spec.yaw), fz = Math.sin(this.spec.yaw), h = this.hinge;
@@ -880,19 +921,22 @@ export class Jack implements Machine {
         break;
       }
       case 'pop': {
-        const u = Math.min(1, this.clock / Jack.pop());
-        this.rise = J.rise * u * u;
+        this.rise = Jack.popRise(this.clock);
         for (const m of hat) m.riding = true;
-        if (u >= 1) { this.rise = J.rise; this.thrown += hat.length; this.phase = 'bob'; this.clock = 0; }
+        if (this.clock >= Jack.pop()) { this.rise = J.rise; this.thrown += hat.length; this.phase = 'bob'; this.clock = 0; }
         break;
       }
       case 'bob':
-        if (this.clock > Jack.BOB) { this.phase = 'down'; this.clock = 0; }
+        // The hat itself stays at the top (the bounce is drawn only): a hat bouncing back up knocked a slow marble from
+        // the top of the pile onto its front rim, and it fell off outside the tray when the hat went down.
+        if (this.clock > Jack.BOB && (!this.onRim(sim) || this.clock > Jack.BOB + Jack.PERCH)) { this.phase = 'down'; this.clock = 0; }
         break;
       case 'down': {
-        const u = Math.min(1, this.clock / Jack.DOWN), e = u * u * (3 - 2 * u);
-        this.rise = J.rise * (1 - e);
-        if (u >= 1) { this.rise = 0; this.phase = 'shut'; this.clock = 0; }
+        // Under gravity along the line, so that a marble still in the hat's mouth sinks in with it. Eased over 1 s it
+        // pulled away faster than a marble falls, and a marble that came down short onto the rim was left outside.
+        const half = Math.sqrt(J.rise / (Jack.SINK * G0)), a = Jack.SINK * G0, t = Math.min(this.clock, 2 * half);
+        this.rise = t < half ? J.rise - 0.5 * a * t * t : 0.5 * a * (2 * half - t) * (2 * half - t);
+        if (t >= 2 * half) { this.rise = 0; this.phase = 'shut'; this.clock = 0; }
         break;
       }
       case 'shut': {

@@ -586,11 +586,13 @@ function jackView(j: Jack, color: number, ground: Ground): MachineView {
   return {
     group,
     update(clock) {
-      const bob = j.phase === 'bob' ? 0.14 * Math.sin(j.clock * 13) * Math.exp(-j.clock * 2.2) : 0;
-      const up = j.rise + bob;
+      // The clown bounces on its spring (drawn only), the head wobbles side to side and the lid shudders as it slams open.
+      const up = j.rise + (j.phase === 'bob' ? Jack.bounce(j.clock) : 0);
       clown.position.set(up * sn, up * cs, 0);
-      head.rotation.x = j.phase === 'bob' ? 0.12 * Math.sin(j.clock * 9) * Math.exp(-j.clock * 1.5) : 0;
-      lid.rotation.z = j.lid;
+      const boing = j.phase === 'bob' ? Math.exp(-j.clock * 2.4) : 0;
+      head.rotation.x = 0.28 * Math.sin(j.clock * 11) * boing;
+      head.scale.set(1, 1 + 0.12 * Math.sin(j.clock * 18) * boing, 1);
+      lid.rotation.z = j.lid + (j.phase === 'pop' || j.phase === 'bob' ? -0.18 * Math.sin((j.phase === 'pop' ? j.clock : j.clock + Jack.pop()) * 30) * Math.exp(-(j.phase === 'pop' ? j.clock : j.clock + Jack.pop()) * 7) : 0);
       crank.rotation.z = j.phase === 'tune' ? -j.clock * 5 : crank.rotation.z;
       // The coil runs from its base on the box's floor to under the ruff.
       neck.set(clown.position.x - 0.55 * sn - 0.6 * sn - J.floor * sn, clown.position.y - J.floor - 0.55 * cs - 0.6 * cs, 0);
