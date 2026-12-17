@@ -251,6 +251,9 @@ const SHADOW_FROM = 1.2;
 /** Shinier materials for some skins. */
 const ROUGH: Partial<Record<SkinId, number>> = { candy: 0.45, snow: 0.6 };
 
+/** Where realistic models come from (the realistic Meadow, meadow3d.ts): a kind's shared geometry and material, or null to draw today's. */
+export interface RealProps { prop(kind: string): { geo: THREE.BufferGeometry; mat: THREE.Material; tint?: (x: number, z: number) => number } | null }
+
 /** The props of one skin on one land, and which of them the current run hides. */
 export class SceneryView {
   readonly group = new THREE.Group();
@@ -260,7 +263,9 @@ export class SceneryView {
   /** Which props the run hides (from hiddenBy), and which a disaster took or hid (by id). */
   private hidden: Uint8Array = new Uint8Array(0);
   private gone = new Set<number>();
-  private meshes: { mesh: THREE.InstancedMesh; list: number[] }[] = [];
+  private meshes: { mesh: THREE.InstancedMesh; list: number[]; tint?: (x: number, z: number) => number }[] = [];
+  /** Realistic models in place of the faceted ones, while the realistic Meadow is on (null: today's). */
+  private real: RealProps | null = null;
   /** How many instances, draw calls (not counting shadows) and triangles are shown now. */
   stats = { props: 0, shown: 0, draws: 0, triangles: 0 };
 
@@ -292,7 +297,9 @@ export class SceneryView {
       geo.applyMatrix4(rs.clone().invert().multiply(shear).multiply(rs));
     }
     const src = entry.mesh.material as THREE.MeshStandardMaterial, mat = src.clone();
-    mat.color.setHex(this.tint(id));
+    // A realistic material's shader changes are not copied by clone().
+    mat.onBeforeCompile = src.onBeforeCompile; mat.customProgramCacheKey = src.customProgramCacheKey; mat.userData = {};
+    mat.color.copy(src.color).multiply(new THREE.Color(this.tint(id, entry.tint)));
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(p.x, p.y, p.z); mesh.quaternion.copy(q); mesh.scale.setScalar(p.size);
     mesh.castShadow = k.h >= SHADOW_FROM;
@@ -313,13 +320,20 @@ export class SceneryView {
     this.gone.clear(); this.draw();
   }
 
+  /** Draws realistic models (`real`) or today's (null) from now on: the same props, places and what is hidden or taken. */
+  setReal(real: RealProps | null) {
+    if (real === this.real) return;
+    this.real = real;
+    if (this.skin) { this.build(); this.draw(); }
+  }
+
   private shows(id: number) { return Number.isInteger(id) && id >= 0 && id < this.placed.length && !this.hidden[id] && !this.gone.has(id); }
 
   /** Writes the shown instances' matrices: every prop not hidden by the run and not gone. */
   private draw() {
     const hidden = this.hidden, m = new THREE.Matrix4(), shear = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color();
     let shown = 0, tris = 0;
-    for (const { mesh, list } of this.meshes) {
+    for (const { mesh, list, tint } of this.meshes) {
       let n = 0;
       for (const i of list) {
         if (hidden[i] || this.gone.has(i)) continue;
@@ -328,43 +342,62 @@ export class SceneryView {
         // A prop that lies along the ground is sheared onto its slope (uprights stay upright), then moved into place.
         shear.set(1, 0, 0, p.x, p.gx, 1, p.gz, p.y, 0, 0, 1, p.z, 0, 0, 0, 1);
         mesh.setMatrixAt(n, m.premultiply(shear));
-        if (mesh.instanceColor) mesh.setColorAt(n, c.setHex(this.tint(i)));
+        if (mesh.instanceColor) mesh.setColorAt(n, c.setHex(this.tint(i, tint)));
         n++;
       }
       mesh.count = n; mesh.visible = n > 0;
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       mesh.computeBoundingSphere();
-      shown += n; tris += n * (mesh.geometry.getAttribute('position').count / 3);
+      const g = mesh.geometry;
+      shown += n; tris += n * ((g.index ? g.index.count : g.getAttribute('position').count) / 3);
     }
     this.stats = { props: this.placed.length, shown, draws: this.meshes.filter(x => x.mesh.visible).length, triangles: tris };
   }
 
-  private tint(i: number) {
+  private tint(i: number, real?: (x: number, z: number) => number) {
     const p = this.placed[i], id = skinOf(this.skin!).kinds[p.kind].id, list = TINTS[id];
+    if (real) return real(p.x, p.z);
     return list ? list[(Math.floor(p.x * 7.3 + p.z * 3.1) % list.length + list.length) % list.length] : 0xffffff;
   }
 
   private place(skinId: SkinId, terrain: Terrain) {
     this.clear();
     this.skin = skinId; this.terrain = terrain;
-    const skin = skinOf(skinId);
     this.placed = placeProps(skinId, terrain);
+    this.build();
+  }
+
+  /** One InstancedMesh per kind with props on this land: today's model, or the realistic one (shared, kept) if there is one. */
+  private build() {
+    this.dropMeshes();
+    const skinId = this.skin!, skin = skinOf(skinId);
     skin.kinds.forEach((k, ki) => {
       const list = this.placed.map((p, i) => (p.kind === ki ? i : -1)).filter(i => i >= 0);
       if (!list.length) return;
-      const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: ROUGH[skinId] ?? 0.85 });
-      const mesh = new THREE.InstancedMesh(MODELS[k.id](), mat, list.length);
-      if (TINTS[k.id]) mesh.setColorAt(0, new THREE.Color(0xffffff));
+      const real = skinId === 'meadow' ? this.real?.prop(k.id) ?? null : null;   // the realistic models are Meadow's only
+      const mat = real ? real.mat : new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: ROUGH[skinId] ?? 0.85 });
+      const mesh = new THREE.InstancedMesh(real ? real.geo : MODELS[k.id](), mat, list.length);
+      if (TINTS[k.id] || real?.tint) mesh.setColorAt(0, new THREE.Color(0xffffff));
       mesh.castShadow = k.h >= SHADOW_FROM;
       this.group.add(mesh);
-      this.meshes.push({ mesh, list });
+      this.meshes.push({ mesh, list, tint: real?.tint });
     });
   }
 
+  private dropMeshes() {
+    for (const { mesh } of this.meshes) {
+      this.group.remove(mesh);
+      if (!mesh.geometry.userData.keep) mesh.geometry.dispose();
+      if (!(mesh.material as THREE.Material).userData.keep) (mesh.material as THREE.Material).dispose();
+      mesh.dispose();
+    }
+    this.meshes = [];
+  }
+
   private clear() {
-    for (const { mesh } of this.meshes) { this.group.remove(mesh); mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose(); mesh.dispose(); }
-    this.meshes = []; this.placed = []; this.hidden = new Uint8Array(0); this.gone.clear();
+    this.dropMeshes();
+    this.placed = []; this.hidden = new Uint8Array(0); this.gone.clear();
   }
 }
 

@@ -248,3 +248,100 @@ describe('skies', () => {
     expect(SKY_LOOKS.snow.snow && SKY_LOOKS.candy.rainbow).toBe(true);
   });
 });
+
+describe('the realistic Meadow', () => {
+  /** A WebP file's size in pixels, from its header (lossy VP8, lossless VP8L or extended VP8X). */
+  const webpSize = (b: Uint8Array): [number, number] => {
+    const d = new DataView(b.buffer, b.byteOffset, b.byteLength), tag = (at: number) => String.fromCharCode(...b.subarray(at, at + 4));
+    const u24 = (at: number) => b[at] | (b[at + 1] << 8) | (b[at + 2] << 16);
+    expect(tag(0)).toBe('RIFF'); expect(tag(8)).toBe('WEBP');
+    const kind = tag(12);
+    if (kind === 'VP8 ') return [d.getUint16(26, true) & 0x3fff, d.getUint16(28, true) & 0x3fff];
+    if (kind === 'VP8L') { const v = d.getUint32(21, true); return [(v & 0x3fff) + 1, ((v >> 14) & 0x3fff) + 1]; }
+    expect(kind).toBe('VP8X');
+    return [u24(24) + 1, u24(27) + 1];
+  };
+
+  test('its files are all there, as listed, and within the budget: sky at most 1k, ground photos 512 to 1k', async () => {
+    const fs = await import('node:fs');
+    const { MEADOW_FILES, MEADOW_DIR, MEADOW_BUDGET } = await import('../src/meadowAssets');
+    const dir = 'public/' + MEADOW_DIR;
+    let total = 0;
+    for (const [name, f] of Object.entries(MEADOW_FILES)) {
+      const b = fs.readFileSync(dir + f.file);
+      expect(b.length, name).toBe(f.bytes);
+      expect(webpSize(b), name).toEqual([f.w, f.h]);
+      total += b.length;
+      if (name === 'sky') expect(Math.max(f.w, f.h)).toBeLessThanOrEqual(1024);
+      else if (name !== 'props') { expect(f.w, name).toBeGreaterThanOrEqual(512); expect(f.w, name).toBeLessThanOrEqual(1024); expect(f.h).toBe(f.w); }
+    }
+    expect(total).toBeLessThanOrEqual(MEADOW_BUDGET);
+    // Nothing in the folder that the game does not list (and so never fetches).
+    expect(fs.readdirSync(dir).sort()).toEqual(Object.values(MEADOW_FILES).map(f => f.file).sort());
+  });
+
+  test('only Meadow at Nice and Best wants it; Simple fetches nothing; Best adds only its normal maps', async () => {
+    const { wantsReal, filesFor, MEADOW_FILES } = await import('../src/meadowAssets');
+    for (const s of SKINS) for (const q of ['simple', 'nice', 'best'] as const) expect(wantsReal(s.id, q), `${s.id} ${q}`).toBe(s.id === 'meadow' && q !== 'simple');
+    expect(filesFor('simple')).toEqual([]);
+    const nice = filesFor('nice'), best = filesFor('best');
+    for (const n of nice) expect(MEADOW_FILES[n].from).toBe('nice');
+    expect(best.filter(n => !nice.includes(n)).sort()).toEqual(['grassN', 'rockN']);
+    expect(nice).toContain('sky'); expect(nice).toContain('grass'); expect(nice).toContain('props');
+  });
+
+  test('its props stay under 150k triangles on every land, one geometry per kind', async () => {
+    const { PLANTS } = await import('../src/plants3d');
+    const meadow = skinOf('meadow'), tris: Record<string, number> = {};
+    for (const k of meadow.kinds) {
+      expect(PLANTS[k.id], k.id).toBeDefined();
+      const g = PLANTS[k.id]();
+      tris[k.id] = (g.index ? g.index.count : g.getAttribute('position').count) / 3;
+      expect(g.getAttribute('uv') && g.getAttribute('normal') && g.getAttribute('color')).toBeTruthy();
+      g.dispose();
+    }
+    for (const land of ['flat', 'hills', 'canyon', 'island', 'mountain'] as const) {
+      const t = land === 'flat' ? FLAT : makeTerrain(land, 0);
+      const sum = placeProps('meadow', t).reduce((a, p) => a + tris[meadow.kinds[p.kind].id], 0);
+      expect(sum, land).toBeLessThan(150_000);
+    }
+  });
+
+  test('realistic models swap in and out keeping the books: props, take, hide and restore; shared models are never disposed', async () => {
+    const THREE = await import('three');
+    const { SceneryView } = await import('../src/scenery3d');
+    const run = new Run(DEMO_RUN, undefined, [], HILLS), v = new SceneryView();
+    let disposed = 0;
+    const shared = new Map<string, { geo: THREE_T.BufferGeometry; mat: THREE_T.Material; tint?: (x: number, z: number) => number }>();
+    for (const k of skinOf('meadow').kinds) {
+      const geo = new THREE.BoxGeometry(1, 1, 1), mat = new THREE.MeshStandardMaterial({ color: 0xffcc66 });
+      geo.userData.keep = true; mat.userData.keep = true;
+      geo.addEventListener('dispose', () => disposed++); mat.addEventListener('dispose', () => disposed++);
+      shared.set(k.id, { geo, mat, tint: k.id === 'tree' ? () => 0x808080 : undefined });
+    }
+    const real = { prop: (kind: string) => shared.get(kind) ?? null };
+    v.update('meadow', run);
+    const all = v.props(), stats = { ...v.stats };
+    const bush = all.find(p => p.kind === 'bush')!, tree = all.find(p => p.kind === 'tree')!, hay = all.find(p => p.kind === 'hay');
+    v.hide(bush.id);
+    v.setReal(real);
+    expect(v.props()).toEqual(all.filter(p => p.id !== bush.id));
+    expect(v.stats.shown).toBe(stats.shown - 1);
+    expect(v.stats.draws).toBe(stats.draws);
+    for (const m of v.group.children as THREE_T.InstancedMesh[]) expect([...shared.values()].some(s => s.geo === m.geometry && s.mat === m.material)).toBe(true);
+    // A taken prop is a mesh of its own (its own geometry and material), in the realistic look with its tint.
+    const t = v.take(tree.id)!;
+    expect(t.geometry).not.toBe(shared.get('tree')!.geo); expect(t.material).not.toBe(shared.get('tree')!.mat);
+    expect((t.material as THREE_T.MeshStandardMaterial).color.getHex()).toBe(new THREE.Color(0xffcc66).multiply(new THREE.Color(0x808080)).getHex());
+    if (hay) { const h = v.take(hay.id)!; expect((h.material as THREE_T.MeshStandardMaterial).color.getHex()).toBe(0xffcc66); h.geometry.dispose(); }
+    // Back to today's models: the same props, still taken and hidden; the shared models are left alone.
+    v.setReal(null);
+    expect(v.props().map(p => p.id)).not.toContain(tree.id);
+    expect(v.props().map(p => p.id)).not.toContain(bush.id);
+    v.setReal(real); v.restore();
+    expect(v.props()).toEqual(all);
+    v.update('desert', run); v.update('meadow', run);
+    expect(disposed).toBe(0);
+    t.geometry.dispose();
+  });
+});
