@@ -13,7 +13,8 @@ Updated 2026-12-16, late afternoon. The main session's machine has two cores and
 | Rough track; marbles of different weights | `stream/racing` | main session, in progress | docs/HANDOFF.md |
 | Disasters | `stream/disasters` | project thread "Build disasters", design first | docs/handoffs/DISASTERS.md |
 | Server and gallery | its own repo; `stream/gallery` here | project thread "Build the gallery and server", in progress | docs/handoffs/SERVER.md |
-| New pieces: rubber duck, gondola, black/white hole | `stream/pieces-<name>`, one or two pieces a branch | open |
+| New pieces: rubber duck, gondola | `stream/pieces-<name>`, one or two pieces a branch | open |
+| Black/white hole | `stream/pieces-hole` | project thread "Add black and white hole piece", in progress | docs/HANDOFF.md pieces section (add a dated note per piece) |
 | Claw crane and rocket | `stream/pieces-crane-rocket` | project thread "Add claw crane and rocket pieces", in progress | docs/HANDOFF.md pieces section (add a dated note per piece) | docs/HANDOFF.md pieces section (add a dated note per piece) |
 | Train hills | `stream/train-hills` | project thread "Build train hills", in progress | docs/HANDOFF.md section 6 |
 | Terrain | `stream/terrain` | project thread "Design terrain for approval", design first, awaiting the owner's approval before building | a new docs/handoffs/TERRAIN.md |
