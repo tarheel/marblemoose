@@ -2,7 +2,9 @@ name: Test, build and deploy
 
 on:
   # Every branch is tested; only main is deployed (see the `if:` lines below).
+  # Changes only under server/ have their own workflow (server.yml) and skip this one.
   push:
+    paths-ignore: ["server/**", ".github/workflows/server.yml"]
   workflow_dispatch:
 
 permissions:

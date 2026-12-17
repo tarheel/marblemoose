@@ -1,8 +1,20 @@
 # Design: server and gallery
 
-Written 2026-12-17 for the owner to approve before any code. The brief is [SERVER.md](SERVER.md). The word lists are in [words.json](words.json).
+Written 2026-12-17 for the owner to approve before any code. The brief is [SERVER.md](SERVER.md). The word lists are in [server/gallery/words.json](../../server/gallery/words.json).
 
 Everything here is **(proposed)** until approved. Statements about today's code are facts, checked against the repo on this date. **(speculation)** marks things believed but not checked. Section 15 lists what was not verified.
+
+## 0. The owner's answers (2026-12-16)
+
+Approved, with these answers to section 17 and the asks in SERVER.md:
+
+- **Monorepo.** The server lives in `server/` in this repo, not in a repo of its own. Server CI runs only on changes under `server/`; the game's workflow ignores them. Wherever this document says "the server repo", read `server/`. The template (section 13) is extracted from `server/` when the next app starts.
+- Stay on `tarheel.github.io` with bearer tokens. No custom domain for now.
+- Google sign-in only in the first version.
+- COPPA: the owner will look at it later. Invite-only sign-in until then.
+- Rocket, Pink and the other words left out stay out.
+- The multiplication gate is enough for the Grown-ups screen.
+- Region us-central1. The Google Cloud project exists with billing on; its ID is still to come.
 
 ## 1. Decisions to approve
 

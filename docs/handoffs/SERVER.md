@@ -49,4 +49,5 @@ He prefers a written design agreed before code for anything this size. Cover at 
 
 
 
-- 2026-12-17: stream claimed by the project thread "Build the gallery and server". Design written for the owner to approve: [SERVER-DESIGN.md](SERVER-DESIGN.md), word lists in [words.json](words.json). Waiting on the owner for the design, a Google Cloud project and region, and the server repo. No code yet.
+- 2026-12-17: stream claimed by the project thread "Build the gallery and server". Design written for the owner to approve: [SERVER-DESIGN.md](SERVER-DESIGN.md), word lists in [server/gallery/words.json](../../server/gallery/words.json). Waiting on the owner for the design, a Google Cloud project and region, and the server repo. No code yet.
+- 2026-12-16 (owner's evening): design approved with answers (section 0 of the design). The server is in `server/` in this repo (owner's choice: monorepo), with its own workflow (`.github/workflows/server.yml`) that runs only on server changes; the game's workflow now skips server-only pushes. Server built: models, the whole API in the design, admin, 39 pytest tests against Postgres, Dockerfile. Not deployed: waiting on the Google Cloud project ID. Next: the game's side (account, cloud saves, share, gallery).
