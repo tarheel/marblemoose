@@ -20,6 +20,8 @@ const RUNS: string[][] = [
   ['start', 'chute', 'pinball', 'finish'],
   ['start', 'straight', 'volcano', 'straight', 'finish'],
   ['start', 'chute', 'volcano', 'finish'],
+  ['start', 'straight', 'trebuchet', 'straight', 'finish'],
+  ['start', 'drop', 'trebuchet', 'finish'],
   ['start', 'straight', 'pinball', 'straight', 'finish'],
   ['start', 'straight', 'lanes', 'straight', 'well', 'finish'],
   ['start', 'chute', 'chute', 'dominoes', 'finish'],
@@ -63,7 +65,7 @@ describe('a full field gets through, whatever came before', () => {
   // The corkscrew is not here: the rules only allow it after fast lead-ins, so too few of these apply.
   // A coaster line counts as one piece here: a Coaster station, a lift hill, a drop, a right turn and an End station.
   const COASTER_LINE = ['coaster', 'cst-lift', 'cst-drop', 'cst-r', 'cst-end'];
-  for (const id of ['plinko', 'pinball', 'pileup', 'dominoes', 'tornado', 'drop', 'camelback', 'helix-l', 'helix-r', 'frog', 'toilet', 'well', 'hole', 'coaster line']) for (const w of [WORLDS.jupiter, WORLDS.earth]) {
+  for (const id of ['plinko', 'pinball', 'pileup', 'dominoes', 'tornado', 'drop', 'camelback', 'helix-l', 'helix-r', 'frog', 'toilet', 'well', 'hole', 'trebuchet', 'coaster line']) for (const w of [WORLDS.jupiter, WORLDS.earth]) {
     it(`${id} on ${w.label}`, async () => {
       let tried = 0;
       for (const lead of leads) {
@@ -82,7 +84,7 @@ describe('a full field gets through, whatever came before', () => {
 // wishing well: knocked over the frog's queue or jaw, thrown up out of the toilet's bowl, knocked off the well's way in.
 describe('fast arrivals', () => {
   const leads = [['drop'], ['drop', 'drop'], ['chute', 'chute'], ['chute', 'chute', 'chute'], ['chute', 'drop']];
-  for (const id of ['frog', 'toilet', 'well', 'hole']) for (const w of [WORLDS.jupiter, WORLDS.earth]) {
+  for (const id of ['frog', 'toilet', 'well', 'hole', 'trebuchet']) for (const w of [WORLDS.jupiter, WORLDS.earth]) {
     it(`${id} on ${w.label}`, async () => {
       for (const lead of leads) {
         const ids = ['start', ...lead, id, 'straight', 'finish'];

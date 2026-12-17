@@ -669,7 +669,7 @@ function blackHole(geom: PieceGeom, samples: RawPt[]): number {
  */
 export const TREB = {
   arm: 3.0, rest: (250 * Math.PI) / 180, stop: (150 * Math.PI) / 180, q: 8.5, drop: 1.1, side: 0.1,
-  funnel: { fall: 2.0, r: 1.6, deep: 1.1, throat: 0.5, aim: 0.6, screen: 2.0, low: 0.5 },
+  funnel: { fall: 2.0, r: 1.6, deep: 1.1, throat: 0.5, aim: 0.75, screen: 2.0, low: 0.5 },
   fit: { z: 0.15, y: 0 }, cw: 1.1,
 };
 
