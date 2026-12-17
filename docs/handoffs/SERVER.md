@@ -47,4 +47,6 @@ He prefers a written design agreed before code for anything this size. Cover at 
 
 ## Progress
 
-(nothing yet)
+
+
+- 2026-12-17: stream claimed by the project thread "Build the gallery and server". Design written for the owner to approve: [SERVER-DESIGN.md](SERVER-DESIGN.md), word lists in [words.json](words.json). Waiting on the owner for the design, a Google Cloud project and region, and the server repo. No code yet.

@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "usernameAdjectives": [
+    "Happy", "Jolly", "Merry", "Cheery", "Giggly", "Bouncy", "Zippy", "Quick", "Swift", "Zoomy",
+    "Brave", "Bold", "Clever", "Bright", "Wise", "Kind", "Gentle", "Friendly", "Helpful", "Curious",
+    "Careful", "Calm", "Snuggly", "Fluffy", "Fuzzy", "Sparkly", "Shiny", "Glittery", "Twinkly", "Sunny",
+    "Breezy", "Lucky", "Jazzy", "Groovy", "Peppy", "Playful", "Cuddly", "Bubbly", "Chirpy", "Chipper",
+    "Nifty", "Snazzy", "Magical", "Cosmic", "Starry", "Dreamy", "Sleepy", "Snoozy", "Humming", "Singing",
+    "Dancing", "Skipping", "Hopping", "Jumping", "Zooming", "Gliding", "Sailing", "Daring", "Loyal", "Polite"
+  ],
+  "usernameAnimals": [
+    "Otter", "Panda", "Koala", "Bunny", "Kitten", "Puppy", "Pony", "Lamb", "Goat", "Llama",
+    "Alpaca", "Zebra", "Giraffe", "Hedgehog", "Squirrel", "Chipmunk", "Badger", "Moose", "Deer", "Fawn",
+    "Owl", "Finch", "Sparrow", "Parrot", "Toucan", "Pelican", "Flamingo", "Swan", "Falcon", "Eagle",
+    "Turtle", "Tortoise", "Tadpole", "Newt", "Gecko", "Lizard", "Dolphin", "Whale", "Walrus", "Seal",
+    "Narwhal", "Lobster", "Snail", "Ladybug", "Beetle", "Cricket", "Firefly", "Bee", "Lemur", "Meerkat",
+    "Wombat", "Kangaroo", "Hamster", "Mouse", "Tiger", "Lion", "Bear", "Elephant", "Penguin", "Puffin"
+  ],
+  "buildName1": [
+    "Wobbly", "Bouncy", "Zippy", "Twisty", "Loopy", "Swirly", "Whirly", "Zoomy", "Dizzy", "Wiggly",
+    "Jolly", "Happy", "Merry", "Cheery", "Giggly", "Silly", "Funny", "Lucky", "Sparkly", "Shiny",
+    "Glittery", "Twinkly", "Glowing", "Dazzling", "Fluffy", "Fuzzy", "Cozy", "Gentle", "Quiet", "Sleepy",
+    "Dreamy", "Breezy", "Windy", "Giant", "Tiny", "Little", "Tall", "Curly", "Squiggly", "Spinning",
+    "Twirling", "Zooming", "Racing", "Flying", "Floating", "Dancing", "Singing", "Humming", "Jumping", "Hopping",
+    "Gliding", "Sailing", "Secret", "Hidden", "Magical", "Cosmic", "Fancy", "Grand", "Swift", "Friendly"
+  ],
+  "buildName2": [
+    "Red", "Orange", "Yellow", "Green", "Blue", "Purple", "Violet", "Indigo", "Teal", "Lime",
+    "Mint", "Lemon", "Coral", "Amber", "Ruby", "Emerald", "Jade", "Pearl", "Ivory", "Scarlet",
+    "Magenta", "Lavender", "Lilac", "Aqua", "Gray", "Rosy", "Golden", "Silver", "Copper", "Bronze",
+    "Iron", "Steel", "Wooden", "Diamond", "Paper", "Velvet", "Marble", "Stone", "Brick", "Clay",
+    "Sandy", "Icy", "Snowy", "Sunny", "Cloudy", "Starry", "Rainbow", "Spotted", "Checkered", "Neon",
+    "Candy", "Sugar", "Bubble", "Jelly", "Maple", "Clover", "Bamboo", "Pumpkin", "Blueberry", "Strawberry"
+  ],
+  "buildName3": [
+    "Spaceship", "Comet", "Planet", "Star", "Moon", "Galaxy", "Meteor", "Castle", "Tower", "Bridge",
+    "Tunnel", "Canyon", "Mountain", "Hill", "Valley", "Island", "Jungle", "Forest", "Garden", "Meadow",
+    "Maze", "Slide", "Swing", "Spiral", "Loop", "Coaster", "Track", "Trail", "Path", "Highway",
+    "Railway", "Train", "Engine", "Wagon", "Tractor", "Balloon", "Kite", "Glider", "Plane", "Boat",
+    "Sailboat", "Raft", "Canoe", "Lighthouse", "Windmill", "Carousel", "Circus", "Playground", "Treehouse", "Igloo",
+    "Tent", "Cabin", "Barn", "Village", "City", "Station", "Factory", "Robot", "Machine", "Dragon"
+  ]
+}
