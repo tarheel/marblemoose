@@ -43,6 +43,12 @@ export type MachineSpec =
   | { kind: 'frog'; c: Vec; gate: Vec; out: number }
   /** A volcano: `c` is the middle of the crater's floor. */
   | { kind: 'volcano'; c: Vec; out: number }
+  /**
+   * A black hole and its white hole: `c` is the middle of the black hole's drain, where it opens under the funnel; marbles that
+   * fall through wait in the closed chamber below it (its floor `deep` under `c`). One at a time, each is taken from the chamber
+   * and put down at `exit`, in the white hole, rolling gently toward `ahead`. The one piece allowed to move a marble (agreed).
+   */
+  | { kind: 'hole'; c: Vec; deep: number; exit: Vec; ahead: Vec; out: number }
   /** The pile-up gate: holds everyone in a covered pen until the whole field has caught up. */
   | ({ kind: 'pileup'; out: number } & Hold)
   /**
@@ -597,6 +603,57 @@ function volcano(geom: PieceGeom, samples: RawPt[]): number {
 }
 
 /**
+ * Black hole and white hole. The track ends over the rim of a dark funnel, as the wishing well's does (same shape, which is
+ * well proven for every lead-in): marbles spiral in and drop through a hole two marbles wide into a closed chamber. From there
+ * the machine (`Hole` in hole.ts) moves them, one at a time, to the white hole further on, where each appears in a glowing ring
+ * and rolls off down a tray into the track. `ahead`: from the funnel's outer edge to the white hole; `deep`: how far under the
+ * hole the chamber's floor is; `below`: from the funnel's edge down to the white hole's tray; `fall`: how far the tray falls.
+ */
+export const HOLE = { r: 1.9, rim: 2.45, hole: 0.5, k: 0.7, gap: 0.6, wall: 0.55, high: 1.3, lip: 0.3, deep: 0.85, ahead: 2.0, below: 0.25, back: 0.6, run: 1.8, fall: 0.45, halfWide: 0.6 };
+/** Where the track starts again, from the end of the track in: along, down, and across. */
+const holeJump = () => { const H = HOLE; return { x: 0.15 + H.rim + H.ahead + H.run, y: -(H.gap + H.below + H.fall), z: H.r }; };
+
+function blackHole(geom: PieceGeom, samples: RawPt[]): number {
+  const H = HOLE, out = samples.findIndex(s => s.brk), E = samples[out - 1], X = samples[out];
+  const c = { x: E.x + 0.15, z: X.z }, yRim = E.y - R - H.gap, yAt = (r: number) => yRim - H.k * (1 / r - 1 / H.rim);
+  const N = 48, rings: number[] = [];
+  for (let i = 0; i <= 16; i++) rings.push(H.hole * Math.pow(H.rim / H.hole, i / 16));
+  const verts: number[] = [], idx: number[] = [];
+  for (const r of rings) for (let j = 0; j < N; j++) { const a = (j / N) * Math.PI * 2; verts.push(c.x + Math.cos(a) * r, yAt(r), c.z + Math.sin(a) * r); }
+  for (let i = 0; i + 1 < rings.length; i++) for (let j = 0; j < N; j++) {
+    const a = i * N + j, b = i * N + ((j + 1) % N), d = a + N, e = b + N;
+    idx.push(a, d, b, b, d, e);
+  }
+  geom.extras.push({ verts, idx, color: 0x2a1d4a, solid: true });
+  // The wall round the rim: low where the track comes in over it, tall with a lip elsewhere (as the well's).
+  const low = (a: number) => { const d = Math.atan2(Math.sin(a), Math.cos(a)) * 180 / Math.PI; return d > -152 && d < -84; };
+  const wv: number[] = [], wi: number[] = [];
+  for (let j = 0; j < N; j++) {
+    const a = (j / N) * Math.PI * 2, h = low(a) ? H.wall : H.high, cx = Math.cos(a), sz = Math.sin(a);
+    wv.push(c.x + cx * H.rim, yRim - 0.05, c.z + sz * H.rim, c.x + cx * H.rim, yRim + h, c.z + sz * H.rim, c.x + cx * (H.rim - (low(a) ? 0 : H.lip)), yRim + h, c.z + sz * (H.rim - (low(a) ? 0 : H.lip)));
+  }
+  for (let j = 0; j < N; j++) { const a = 3 * j, b = 3 * ((j + 1) % N); wi.push(a, b, a + 1, a + 1, b, b + 1, a + 1, b + 1, a + 2, a + 2, b + 1, b + 2); }
+  geom.extras.push({ verts: wv, idx: wi, color: 0x3b2c66, solid: true });
+  // The chamber under the hole: an open cylinder down to the floor the machine adds (a solid body, so a crowd cannot push through it).
+  const yHole = yAt(H.hole), floor = yHole - H.deep, cv: number[] = [], ci: number[] = [];
+  for (let j = 0; j < N; j++) { const a = (j / N) * Math.PI * 2; cv.push(c.x + Math.cos(a) * H.hole, floor - 0.2, c.z + Math.sin(a) * H.hole, c.x + Math.cos(a) * H.hole, yHole + 0.02, c.z + Math.sin(a) * H.hole); }
+  for (let j = 0; j < N; j++) { const a = 2 * j, b = 2 * ((j + 1) % N); ci.push(a, b, a + 1, a + 1, b, b + 1); }
+  geom.extras.push({ verts: cv, idx: ci, color: 0x0c0818, solid: true });
+  // The white hole's tray: from just behind the ring to where the track starts again, narrowing into it.
+  const sx = c.x + H.rim + H.ahead, x0 = sx - H.back, y0 = X.y - R + H.fall, y1 = X.y - R;
+  geom.extras.push(tray(x0, X.x, c.z, H.halfWide, y0, y1, 0xfdfdfd, true, 0.8));
+  // A marble sits in the tray's V with its middle this far over the V's bottom.
+  const sit = MR * Math.hypot(H.halfWide, 0.32) / H.halfWide + 0.02, floorAt = (x: number) => y0 + ((y1 - y0) * (x - x0)) / (X.x - x0);
+  // Room: the funnel (low enough that the track coming in over the rim clears it), the chamber, the white hole and its tray.
+  for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2; geom.blobs.push({ x: c.x + Math.cos(a) * 1.6, y: yRim - 0.75, z: c.z + Math.sin(a) * 1.6, r: 1.1 }); }
+  geom.blobs.push({ x: c.x, y: yHole - 0.4, z: c.z, r: 0.9 }, { x: c.x, y: floor, z: c.z, r: 0.8 });
+  geom.blobs.push({ x: c.x, y: yRim - 2.5, z: c.z, r: H.rim + 0.1 });     // under the whole funnel: no support posts through it
+  geom.blobs.push({ x: sx, y: y0 + 0.5, z: c.z, r: 0.9 }, { x: (sx + X.x) / 2 + 0.3, y: y0, z: c.z, r: 1.0 });
+  geom.machine = { kind: 'hole', c: { x: c.x, y: yHole, z: c.z }, deep: H.deep, exit: { x: sx, y: floorAt(sx) + sit, z: c.z }, ahead: { x: sx + 1, y: floorAt(sx + 1) + sit, z: c.z }, out };
+  return floor - 0.3;
+}
+
+/**
  * Pinball: a covered board with round bumpers that kick marbles off at speed (restitution near 1, no friction),
  * set out so every gap, bumper to bumper and bumper to wall, is wider than a marble.
  * `at`: bumpers as [along from where the slope starts, across]. The first is off the middle line, which every marble arrives on, so even a fast one glances off it rather than bouncing straight back up the track.
@@ -1047,6 +1104,16 @@ export const PIECES: PieceDef[] = [
       t.run(0.3).jump(V.crater + V.out + V.exit, -volcanoDrop(), 0, 0.3).run(1.4);
     },
     build: (geom, samples) => volcano(geom, samples) },
+  { id: 'hole', name: 'Black hole', icon: 'top',
+    glyph: '<circle class="dot" cx="16" cy="32" r="7"/><path class="line" d="M16 18c9 0 14 7 14 14s-6 13-14 13S3 39 4 31"/><circle class="line" cx="43" cy="20" r="6"/><path class="line" d="M43 8v4M43 28v4M31 20h4M51 20h4M35 12l3 3M48 25l3 3M51 12l-3 3M35 28l3-3"/>',
+    draw: t => {
+      // Over the black hole's rim, tangent to the marbles' first lap (as the wishing well); the track starts again past the
+      // white hole, carrying on the same way. The way in is a short clear tube, for the well's reason.
+      const J = holeJump();
+      t.tube = true; t.run(0.3); t.tube = false;
+      t.jump(J.x, J.y, J.z, 0.3).run(1.4);
+    },
+    build: (geom, samples) => blackHole(geom, samples) },
   { id: 'pinball', name: 'Pinball', icon: 'top',
     glyph: '<path class="line" d="M8 6v30l14 14h12l14-14V6"/><circle class="line" cx="28" cy="14" r="5"/><circle class="line" cx="18" cy="26" r="5"/><circle class="line" cx="38" cy="26" r="5"/><path class="line" d="M28 6v3M24 10l-2-2M32 10l2-2"/>',
     draw: t => {

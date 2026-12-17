@@ -42,6 +42,11 @@ export class View {
   private sw: Swept | null = null;
   private ray = new THREE.Raycaster();
   private machineViews: MachineView[] = [];
+  /** Railway and coaster middles, sampled, with the piece of each sample: rails have no glass to pick, so taps test these. */
+  private railHits: { at: THREE.Vector3; piece: number }[] = [];
+  /** The glow over the chosen piece, and a red one over a piece that would no longer fit. */
+  private marks = { sel: new THREE.Group(), warn: new THREE.Group() };
+  private warnUntil = 0;
   private machineGroup = new THREE.Group();
   /** Disasters: how hard the camera shakes now (set every frame by the disasters' drawing), and what setBroken hides. */
   shake = 0;
@@ -112,7 +117,7 @@ export class View {
     this.marbleMats = MARBLE_COLORS.map(color => new THREE.MeshStandardMaterial({ color, map: swirl, roughness: 0.2, metalness: 0.05 }));
 
     this.marker = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.9, 20), new THREE.MeshStandardMaterial({ color: INK, roughness: 0.5 }));
-    this.scene.add(this.track, this.machineGroup, this.marker);
+    this.scene.add(this.track, this.machineGroup, this.marker, this.marks.sel, this.marks.warn);
     this.setWorld('earth');
     this.resize();
   }
@@ -219,6 +224,9 @@ export class View {
     instanced(new THREE.CylinderGeometry(0.06, 0.06, 1, 8), new THREE.MeshStandardMaterial({ color: 0xf4f1e8, roughness: 0.6 }), posts, postPiece);
     instanced(new THREE.TorusGeometry(R + WALL + 0.02, 0.05, 8, 28), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 }), rings, ringPiece, i => run.colors[ringPiece[i]] ?? 0x2ec4ff);
 
+    this.railHits = [];
+    for (const line of run.lines) for (let k = 0; k < line.piece.length; k += 2) this.railHits.push({ at: new THREE.Vector3(line.center[3 * k], line.center[3 * k + 1], line.center[3 * k + 2]), piece: line.piece[k] });
+
     // Railways.
     this.drawLines(run);
 
@@ -276,6 +284,16 @@ export class View {
     this.ray.setFromCamera(new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1), this.camera);
     const hit = this.ray.intersectObjects(this.glass.map(g => g.mesh), false)[0];
     const lid = this.cover ? this.ray.intersectObject(this.cover, false)[0] : undefined;
+    // Rails: the nearest sample within reach of the ray (a railway is wide; a finger is not precise).
+    let rail = -1, rd = Infinity;
+    const o = this.ray.ray.origin, dir = this.ray.ray.direction, v = new THREE.Vector3();
+    for (const h of this.railHits) {
+      const t = v.subVectors(h.at, o).dot(dir);
+      if (t <= 0 || t >= rd) continue;
+      if (v.addScaledVector(dir, -t).lengthSq() < 1.6 * 1.6) { rd = t; rail = h.piece; }
+    }
+    const near = Math.min(hit?.distance ?? Infinity, lid?.distance ?? Infinity);
+    if (rail >= 0 && rd < near) return rail;
     if (hit && (!lid || hit.distance <= lid.distance)) return this.glass.find(g => g.mesh === hit.object)?.piece ?? -1;
     if (!lid || !this.sw) return -1;
     // A clear tube or cover: find the nearest point of the run and take its piece.
@@ -285,6 +303,27 @@ export class View {
       if (d < bd) { bd = d; best = i; }
     }
     return best < 0 ? -1 : this.sw.piece[best];
+  }
+
+  /**
+   * Glows over a piece: 'sel' for the chosen piece (until changed), 'warn' (red, for a moment) for a piece that would no
+   * longer fit. `lines` are its middle from Run.centerOf; empty clears it.
+   */
+  mark(kind: 'sel' | 'warn', lines: number[][]) {
+    const g = this.marks[kind];
+    for (const o of [...g.children]) { const m = o as THREE.Mesh; m.geometry.dispose(); (m.material as THREE.Material).dispose(); g.remove(m); }
+    for (const pts of lines) {
+      const n = pts.length / 3;
+      if (n < 2) continue;
+      const step = Math.max(1, Math.floor(n / 160)), vs: THREE.Vector3[] = [];
+      for (let i = 0; i < n; i += step) vs.push(new THREE.Vector3(pts[3 * i], pts[3 * i + 1], pts[3 * i + 2]));
+      if ((n - 1) % step) vs.push(new THREE.Vector3(pts[3 * n - 3], pts[3 * n - 2], pts[3 * n - 1]));
+      const geo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(vs), Math.min(400, vs.length * 3), R + WALL + 0.18, 12, false);
+      const mat = new THREE.MeshBasicMaterial({ color: kind === 'sel' ? 0xffd23f : 0xff4d2e, transparent: true, opacity: 0.5, depthWrite: false, depthTest: false });
+      const mesh = new THREE.Mesh(geo, mat); mesh.renderOrder = 10000;
+      g.add(mesh);
+    }
+    if (kind === 'warn') this.warnUntil = this.time + 2.2;
   }
 
   /** A marble to draw: racer k's color, or any color. */
@@ -376,6 +415,10 @@ export class View {
     this.sun.target.position.copy(shade);
     this.stars.position.copy(this.camera.position);
     if (this.marker.visible) this.marker.scale.setScalar(1 + 0.15 * Math.sin(this.time * 5));
+    // The chosen piece pulses gently; a warning blinks, then goes.
+    for (const o of this.marks.sel.children) ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.32 + 0.16 * Math.sin(this.time * 4);
+    if (this.marks.warn.children.length && this.time > this.warnUntil) this.mark('warn', []);
+    for (const o of this.marks.warn.children) ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = Math.sin(this.time * 9) > 0 ? 0.6 : 0.25;
     this.glass.sort((a, b) => b.at.distanceToSquared(this.camera.position) - a.at.distanceToSquared(this.camera.position));
     this.glass.forEach((g, i) => { g.mesh.renderOrder = i + 1; });
     if (this.cover) this.cover.renderOrder = this.glass.length + 2;

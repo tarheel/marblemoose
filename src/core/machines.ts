@@ -8,10 +8,11 @@ import { MR, G0, R as TROUGH_R, WALL } from './constants';
 import { Loop, HOPPER, RAIL } from './rails';
 import { COASTER, CHUTE, CoasterTrack, PITCH, coasterTrack } from './coaster';
 import { SUSAN, FROG, VOLCANO, DOMINO, Hold } from './pieces';
+import { Hole } from './hole';
 
 /** Something a mechanism did that the game may want to make a noise or a picture for. */
 /** `chuff` and `whistle` come from train `which`; a chuff's `strength` is how fast it is going (0..1). */
-export interface MachineEvent { type: 'plop' | 'flush' | 'drum' | 'boing' | 'feed' | 'load' | 'chuff' | 'whistle' | 'coin' | 'crank' | 'beep' | 'start' | 'croak' | 'spit' | 'bumper' | 'rumble' | 'erupt' | 'domino' | 'release'; piece: number; which?: number; strength?: number }
+export interface MachineEvent { type: 'plop' | 'flush' | 'drum' | 'boing' | 'feed' | 'load' | 'chuff' | 'whistle' | 'coin' | 'crank' | 'beep' | 'start' | 'croak' | 'spit' | 'bumper' | 'rumble' | 'erupt' | 'domino' | 'release' | 'warp'; piece: number; which?: number; strength?: number }
 
 /**
  * A mechanism only ever moves its own parts: a plug, a trapdoor, a drum, a bucket. Marbles are never
@@ -1933,6 +1934,7 @@ export function buildMachine(spec: PlacedMachine, sim: Sim): Machine {
     case 'dominoes': return new Dominoes(spec, sim);
     case 'bumpers': return new Bumpers(spec);
     case 'volcano': return new Volcano(spec, sim);
+    case 'hole': return new Hole(spec, sim);
     case 'susan': return new Susan(spec, sim);
     case 'gate': return new Gate(spec, sim);
     case 'wheel': return new Wheel(spec, sim);

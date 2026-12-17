@@ -12,11 +12,13 @@ Updated 2026-12-16, late afternoon. The main session's machine has two cores and
 | Delete or swap a piece mid-run | `stream/editing` | main session, in progress | docs/HANDOFF.md |
 | Rough track; marbles of different weights | `stream/racing` | main session, in progress | docs/HANDOFF.md |
 | Disasters | `stream/disasters` | project thread "Build disasters", design first | docs/handoffs/DISASTERS.md |
-| Server and gallery | its own repo; `stream/gallery` here | open | docs/handoffs/SERVER.md |
-| New pieces: rubber duck, gondola, claw crane, rocket, black/white hole | `stream/pieces-<name>`, one or two pieces a branch | open | docs/HANDOFF.md pieces section (add a dated note per piece) |
-| Train hills | `stream/train-hills` | open | docs/HANDOFF.md section 6 |
-| Terrain | `stream/terrain` | open; write the design for the owner first | a new docs/handoffs/TERRAIN.md |
-| Small leftovers: Ferris wheel throughput, wishing well roof and bucket, a rounder bullfrog | `stream/leftovers` | open | docs/HANDOFF.md |
+| Server and gallery | its own repo; `stream/gallery` here | project thread "Build the gallery and server", in progress | docs/handoffs/SERVER.md |
+| Rubber duck and gondola | `stream/pieces-duck-gondola` | project thread "Add rubber duck and gondola pieces", in progress | docs/handoffs/DUCK_GONDOLA.md |
+| Black/white hole | `stream/pieces-hole` | project thread "Add black and white hole piece", done (merged 2026-12-17) | docs/HANDOFF.md pieces section (add a dated note per piece) |
+| Claw crane and rocket | `stream/pieces-crane-rocket` | project thread "Add claw crane and rocket pieces", in progress | docs/HANDOFF.md pieces section (add a dated note per piece) | docs/HANDOFF.md pieces section (add a dated note per piece) |
+| Train hills | `stream/train-hills` | project thread "Build train hills", in progress | docs/HANDOFF.md section 6 |
+| Terrain | `stream/terrain` | project thread "Design terrain for approval", design first, awaiting the owner's approval before building | a new docs/handoffs/TERRAIN.md |
+| Small leftovers: Ferris wheel throughput, wishing well roof and bucket, a rounder bullfrog | `stream/leftovers` | project thread "Finish the small leftovers" | docs/HANDOFF.md |
 
 To take an open stream, change its "Who" cell in a commit to `main` before starting, so two sessions do not pick the same one. The agreed mechanisms for the new pieces, and the owner's decisions on terrain, are in docs/HANDOFF.md under "Decisions and queue, 2026-12-16". The brief the main session gives its piece-building agents (requirements, wide checks, what "done" means) is at the end of this file: use it.
 
@@ -41,6 +43,7 @@ If a stream needs a change in a file another stream owns, keep it small and addi
 
 One line per stream, newest first. Update it in the same commit as each merge to `main`.
 
+- 2026-12-17 black/white hole: merged. Piece "Black hole" (id `hole`): a dark funnel; marbles come out one at a time from a white hole further on. Wide check clean (700 races, 100 streams). Notes in docs/HANDOFF.md, pieces section.
 - 2026-12-16 main: coaster finished (ride, looks, sounds, polish); settings and music; MIDI song import; branch testing on. Next: racing pieces, train hills, delete/swap, new pieces.
 - 2026-12-16 disasters: not started. Handoff written.
 - 2026-12-16 server: not started. Handoff written. Waiting on the owner for a Google Cloud project and a repo.

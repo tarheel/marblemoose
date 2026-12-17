@@ -115,8 +115,11 @@ export class Sim {
     for (const m of this.marbles) { m.body.setLinearDamping(LIN_DAMP * this.scale); m.body.setAngularDamping(ANG_DAMP * this.scale); m.body.wakeUp(); }
   }
 
-  /** Swaps in a new track. Marbles already rolling keep going. */
-  setTrack(swept: Swept, extras: MeshData[], finish: FinishZone | null, machines: PlacedMachine[] = []) {
+  /**
+   * Swaps in a new track. Marbles already rolling keep going. Mechanisms carry their state over to the new one on the
+   * same piece, unless `fresh` (after a change in the middle of the run, when piece numbers no longer line up).
+   */
+  setTrack(swept: Swept, extras: MeshData[], finish: FinishZone | null, machines: PlacedMachine[] = [], fresh = false) {
     const RAPIER = this.RAPIER;
     this.laid = [swept, extras, finish, machines];
     this.broken.clear(); this.dead = new Uint8Array(swept.n); this.partsOf.clear(); this.lips = []; this.trackMesh = null;
@@ -150,7 +153,7 @@ export class Sim {
     for (const o of old) o.dispose?.(this);
     this.machines = machines.map(spec => {
       this.building = spec.piece;
-      const made = buildMachine(spec, this), was = old.find(o => o.piece === made.piece && o.kind === made.kind);
+      const made = buildMachine(spec, this), was = fresh ? undefined : old.find(o => o.piece === made.piece && o.kind === made.kind);
       if (was && made.adopt) made.adopt(was);
       return made;
     });

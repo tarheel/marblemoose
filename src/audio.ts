@@ -481,6 +481,17 @@ export class Sound {
     this.burst('lowpass', 900, 0.3, 0.5, 0.7);
   }
 
+  /** A marble through the black hole and out of the white one: a falling whoosh in, then a twinkle of rising bells out. */
+  warp() {
+    const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
+    this.tone('sine', 520, 70, 0.4, 0.3);
+    const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = this.noise; f.type = 'bandpass'; f.frequency.setValueAtTime(1800, t); f.frequency.exponentialRampToValueAtTime(200, t + 0.3); f.Q.value = 2;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.04); g.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
+    src.connect(f).connect(g).connect(this.master); src.start(t); src.stop(t + 0.34);
+    [1319, 1760, 2637].forEach((fr, k) => this.tone('sine', fr, fr, 0.14, 0.3, 0.26 + k * 0.06));
+  }
+
   /** A pinball bumper: a bright two-note electric ding, pitched by which bumper it was. */
   bumper(which = 0) {
     const f = [880, 988, 1175, 1319, 1047, 1568][which % 6];
