@@ -32,7 +32,8 @@ export function holeView(h: Hole): MachineView {
     }
     bands.push({ o, w: 1.6 * Math.pow(H.rim / ((r0 + r1) / 2), 1.5) });
   }
-  const purple = new THREE.PointLight(0xa070ff, 1.5, 5); purple.position.set(c.x, yRim + 0.6, c.z); group.add(purple);
+  // Glows are additive halos, not lights: adding a light makes every material recompile its shaders (a freeze).
+  const purpleMat = new THREE.MeshBasicMaterial({ color: 0xa070ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }), purple = new THREE.Mesh(new THREE.SphereGeometry(1.3, 16, 12), purpleMat); purple.scale.y = 0.45; purple.position.set(c.x, yRim + 0.3, c.z); group.add(purple);
   // The white hole: a ring standing across the tray, a pale disc of light inside it, and rays round it.
   const e = s.exit, dx = s.ahead.x - e.x, dz = s.ahead.z - e.z, ring = new THREE.Group();
   ring.position.set(e.x - 0.12 * dx / Math.hypot(dx, dz), e.y + 0.05, e.z - 0.12 * dz / Math.hypot(dx, dz)); ring.rotation.y = Math.atan2(dx, dz); group.add(ring);
@@ -45,7 +46,7 @@ export function holeView(h: Hole): MachineView {
     const ray = new THREE.Mesh(new THREE.BoxGeometry(0.035, k % 2 ? 0.16 : 0.26, 0.02), glow(0xffe58a)), a = (k / 10) * Math.PI * 2, r = 0.52 + (k % 2 ? 0.08 : 0.13);
     ray.position.set(Math.cos(a) * r, Math.sin(a) * r, 0); ray.rotation.z = a - Math.PI / 2; rays.add(ray);
   }
-  const white = new THREE.PointLight(0xfff2d0, 1.2, 4); ring.add(white);
+  const whiteMat = new THREE.MeshBasicMaterial({ color: 0xfff2d0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }), white = new THREE.Mesh(new THREE.SphereGeometry(0.75, 16, 12), whiteMat); ring.add(white);
   // Sparkles thrown out of the ring when a marble comes through.
   const sparkMat = glow(0xffffff, { emissiveIntensity: 1.6 });
   const sparks = Array.from({ length: 16 }, (_, k) => {
@@ -61,12 +62,12 @@ export function holeView(h: Hole): MachineView {
       flash = Math.max(0, flash - dt * 2.2); gulp = Math.max(0, gulp - dt * 1.5);
       spin += dt;
       for (const b of bands) b.o.rotation.y = -spin * b.w * (1 + 2 * gulp) * 0.6;
-      purple.intensity = 1.5 + 2.5 * gulp + 0.3 * Math.sin(clock * 3);
+      purpleMat.opacity = 0.08 * (1.5 + 2.5 * gulp + 0.3 * Math.sin(clock * 3));
       const pulse = 1 + 0.06 * Math.sin(clock * 4) + 0.35 * flash;
       torus.scale.setScalar(pulse); disc.scale.setScalar(pulse);
       (disc.material as THREE.MeshBasicMaterial).opacity = 0.3 + 0.6 * flash;
       rays.rotation.z = clock * 0.6; rays.scale.setScalar(1 + 0.5 * flash);
-      white.intensity = 1.2 + 5 * flash;
+      whiteMat.opacity = 0.12 + 0.45 * flash;
       const t = (1 - flash) / 2.2 * 1.6;           // seconds since the flash, roughly, for the sparkles' flight
       for (const sp of sparks) {
         sp.m.visible = flash > 0.05;

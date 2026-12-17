@@ -400,7 +400,8 @@ function volcanoView(v: Volcano): MachineView {
   const lavaMat = mat(0xff5a1f, { emissive: 0xff3300, emissiveIntensity: 0.6, roughness: 0.4 });
   const lava = new THREE.Mesh(new THREE.CircleGeometry(V.crater - 0.02, 28), lavaMat);
   lava.rotation.x = -Math.PI / 2; lava.position.set(c.x, c.y + 0.015, c.z); group.add(lava);
-  const light = new THREE.PointLight(0xff5a1f, 0, 6); light.position.set(c.x, c.y + 0.8, c.z); group.add(light);
+  // The crater's glow: an additive halo, not a light (adding a light makes every material recompile its shaders, a freeze).
+  const lightMat = new THREE.MeshBasicMaterial({ color: 0xff5a1f, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }), light = new THREE.Mesh(new THREE.SphereGeometry(1.1, 16, 12), lightMat); light.scale.y = 0.6; light.position.set(c.x, c.y + 0.5, c.z); group.add(light);
   const smokeMat = new THREE.MeshStandardMaterial({ color: 0x8a8a8a, transparent: true, opacity: 0.5, depthWrite: false, roughness: 1 });
   const sparkMat = mat(0xffb020, { emissive: 0xff6a00, emissiveIntensity: 1.5 });
   const puffs = Array.from({ length: 14 }, () => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), smokeMat.clone()); m.visible = false; group.add(m); return { m, t: 99, x: 0, z: 0 }; });
@@ -412,7 +413,7 @@ function volcanoView(v: Volcano): MachineView {
       const dt = Math.min(0.1, Math.max(0, clock - last)); last = clock;
       const heat = Math.max(v.shake, 0.15);
       lavaMat.emissiveIntensity = 0.5 + 1.8 * heat + 0.2 * Math.sin(clock * 9);
-      light.intensity = 3 * heat;
+      lightMat.opacity = 0.3 * heat;
       mountain.glow.emissiveIntensity = 0.7 + 1.3 * heat + 0.15 * Math.sin(clock * 3);
       mountain.mesh.position.y = v.shake > 0.4 ? 0.012 * Math.sin(clock * 47) : 0;
       lava.position.y = c.y + 0.015 + (v.shake > 0 ? 0.02 * Math.sin(clock * 40) : 0);
