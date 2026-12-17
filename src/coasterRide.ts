@@ -214,21 +214,30 @@ export class CoasterSounds {
 export interface RideEye { eye: [number, number, number]; look: [number, number, number]; up: [number, number, number] }
 export const rideEyeBuf = (): RideEye => ({ eye: [0, 0, 0], look: [0, 0, 0], up: [0, 1, 0] });
 /**
- * The ride view: this far above the rails, this far behind the front car's middle (over the rear car's riders); it
- * looks between the track `ahead` of the front car's middle (at `aim` above the rails) and straight along the car (`straight` of that); it rolls
- * with the car's banking only this much.
+ * The ride view, from the front seat: `above` the rails over the front car's tub, `behind` its middle (just behind the
+ * front riders, so their heads, raised arms and the car's nose are at the bottom of the picture and the rest is track
+ * ahead); it looks between the track `ahead` of the front car's middle (at `aim` above the rails) and straight along
+ * the car (`straight` of that); it rolls with the car's banking only this much. At the End station it rises by `lift`
+ * while the train stops, so the tipping tub and its harness swing past under it.
  */
-export const RIDE = { above: 2.15, behind: 1.4, ahead: 2.5, aim: 0.9, straight: 0.8, roll: 0.3 };
+export const RIDE = { above: 2.0, behind: -0.15, ahead: 3.2, aim: 1.2, straight: 0.8, roll: 0.3, lift: 1.3 };
 const RF = frame(), RA = frame();
+/** How far the eye has risen at the End station: eased up while the train stands, held while it tips. */
+export function rideLift(m: Coaster): number {
+  if (m.phase === 'tip') return RIDE.lift;
+  if (m.phase !== 'stop') return 0;
+  const u = Math.min(1, Math.max(0, m.t / COASTER.stop));
+  return RIDE.lift * u * u * (3 - 2 * u);
+}
 /**
- * The ride view for coaster `m`: just behind and above its front car, looking forward along the track. It goes round
+ * The ride view for coaster `m`: in the front car's seat, looking forward along the track. It goes round
  * a loop with the car, but rolls with the banking in turns only a little. False if it cannot be worked out.
  */
 export function rideEye(m: Coaster, o: RideEye): boolean {
-  const tr = m.ride, s = carS(m.s(), 0);
-  // The eye is placed from the track where it is (not from the front car), so in a loop it stays inside the loop and clear of the rear car.
+  const tr = m.ride, s = carS(m.s(), 0), up = RIDE.above + rideLift(m);
+  // The eye is placed from the track where it is (not from the car), so in a loop it stays inside the loop, clear of the car.
   railFrame(tr, s - RIDE.behind, RF); railFrame(tr, s + RIDE.ahead, RA);
-  o.eye[0] = RF.x + RF.ux * RIDE.above; o.eye[1] = RF.y + RF.uy * RIDE.above; o.eye[2] = RF.z + RF.uz * RIDE.above;
+  o.eye[0] = RF.x + RF.ux * up; o.eye[1] = RF.y + RF.uy * up; o.eye[2] = RF.z + RF.uz * up;
   // Look partly at the track ahead and partly straight ahead along the car (so a loop or a tight turn does not swing the view right round).
   let ax = RA.x + RA.ux * RIDE.aim - o.eye[0], ay = RA.y + RA.uy * RIDE.aim - o.eye[1], az = RA.z + RA.uz * RIDE.aim - o.eye[2];
   const al = Math.hypot(ax, ay, az) || 1;

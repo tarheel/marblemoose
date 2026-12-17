@@ -8,7 +8,8 @@ import { describe, expect, test } from 'vitest';
 import { Run } from '../src/core/run';
 import { coasterTrack, PITCH, COASTER, type CoasterTrack } from '../src/core/coaster';
 import type { Coaster } from '../src/core/machines';
-import { railFrame, frame, RideNotes, CoasterSounds, rideEye, rideEyeBuf, type CoasterVoice } from '../src/coasterRide';
+import { railFrame, frame, RideNotes, CoasterSounds, rideEye, rideEyeBuf, RIDE, type CoasterVoice } from '../src/coasterRide';
+import { Coaster as CoasterMachine } from '../src/core/machines';
 import { FLAG_LOOP } from '../src/core/coaster';
 
 const line = (ids: string[]): CoasterTrack => {
@@ -103,4 +104,45 @@ describe('coaster looks', () => {
     rideEye({ ride: l, s: () => top * l.ds - PITCH / 2 } as unknown as Coaster, b);
     expect(b.up[1]).toBeLessThan(-0.5);
   });
+
+  test('the ride view sits in the front seat: over the front car, clear of its walls and the loop, rising clear of the tip at the End station', () => {
+    const b = rideEyeBuf(), C = COASTER.car, w = C.tub.halfWide + C.thick;
+    for (const ids of [LOOP, TURNS]) {
+      const tr = line(ids);
+      let nearLoop = Infinity;
+      for (let s = tr.s0; s <= tr.s1; s += 0.1) {
+        expect(rideEye({ ride: tr, s: () => s, phase: 'out', t: 0 } as unknown as Coaster, b)).toBe(true);
+        // In the front car's frame: over its tub, behind its riders' heads, well above the end walls' tops.
+        const p = tr.carPose(s + PITCH / 2), f = p.fwd, u = p.up, r = { x: f.y * u.z - f.z * u.y, y: f.z * u.x - f.x * u.z, z: f.x * u.y - f.y * u.x };
+        const d = [b.eye[0] - p.x, b.eye[1] - p.y, b.eye[2] - p.z], lx = d[0] * f.x + d[1] * f.y + d[2] * f.z, ly = d[0] * u.x + d[1] * u.y + d[2] * u.z, lz = d[0] * r.x + d[1] * r.y + d[2] * r.z;
+        expect(lx).toBeGreaterThan(C.tub.x0); expect(lx).toBeLessThan(0.6);
+        expect(Math.abs(lz)).toBeLessThan(0.35);
+        expect(ly).toBeGreaterThan(C.floor + C.wall + C.ends + 0.25);
+        // Never near the rails anywhere else (a loop's far side, the track below or beside).
+        for (let v = s - 12; v <= s + 12; v += 0.2) {
+          if (Math.abs(v - s - PITCH / 2) < 2) continue;
+          const q = tr.railAt(v); nearLoop = Math.min(nearLoop, Math.hypot(b.eye[0] - q.x, b.eye[1] - q.y, b.eye[2] - q.z));
+        }
+      }
+      expect(nearLoop).toBeGreaterThan(1.4);
+    }
+    // At the End station the eye rises while the train stops, and stays clear of everything the tipping car sweeps (its open
+    // harness flap reaches furthest from the hinge, about 2.9 with its padding).
+    const tr = line(LOOP), s = tr.s1, fake = { ride: tr, s: () => s, phase: 'stop', t: 0 } as { ride: CoasterTrack; s: () => number; phase: string; t: number };
+    rideEye(fake as unknown as Coaster, b); const low = b.eye[1];
+    fake.t = COASTER.stop; rideEye(fake as unknown as Coaster, b);
+    expect(b.eye[1] - low).toBeCloseTo(RIDE.lift, 5);
+    fake.phase = 'tip';
+    const H = CoasterMachine.barHinge, open = COASTER.bar.open, tipTip = { y: H.y + CoasterMachine.barLen * Math.sin(open), z: -(H.z + CoasterMachine.barLen * Math.cos(Math.PI - open)) };
+    const hinge = { y: C.floor - C.thick - 0.01, z: w + 0.01 }, sweep = Math.hypot(tipTip.y - hinge.y, tipTip.z - hinge.z) + COASTER.bar.thick + 0.07;
+    for (fake.t = 0; fake.t < 4; fake.t += 0.25) {
+      rideEye(fake as unknown as Coaster, b);
+      for (const k of [0, 1]) {
+        const p = tr.carPose(s + (k === 0 ? PITCH / 2 : -PITCH / 2)), u = p.up, f = p.fwd, r = { x: f.y * u.z - f.z * u.y, y: f.z * u.x - f.x * u.z, z: f.x * u.y - f.y * u.x };
+        const d = [b.eye[0] - p.x, b.eye[1] - p.y, b.eye[2] - p.z], ly = d[0] * u.x + d[1] * u.y + d[2] * u.z, lz = d[0] * r.x + d[1] * r.y + d[2] * r.z;
+        expect(Math.hypot(ly - hinge.y, lz - hinge.z), `car ${k}`).toBeGreaterThan(sweep);
+      }
+    }
+  });
 });
+

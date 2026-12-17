@@ -2,7 +2,7 @@ import { Turtle, RawPt } from './turtle';
 import { STD_SLOPE, R, MR, WALL, LIFT_RISE, FLOW_RISE, FLOW_SETTLE, FLOW_NONE, FLOW_BRAKE } from './constants';
 import { sweep } from './sweep';
 import { RAIL, HOPPER, STATION, halfWidth } from './rails';
-import { COASTER, CHUTE, stationLayout, endLayout } from './coaster';
+import { COASTER, CHUTE, PLATFORM, stationLayout, endLayout } from './coaster';
 export { HOPPER };
 
 /** A solid shape. `hidden` shapes are felt but not drawn (the view draws something nicer in their place). `bounce` makes a springy, slippery surface. */
@@ -876,6 +876,31 @@ function coasterHill(t: Turtle) {
   draw(t, Math.max(0, (H.rise - top) / Math.sin(H.pitch) * Math.cos(H.pitch)));
 }
 
+/**
+ * Room for a station's platform, as drawn in coaster3d.ts (`PLATFORM`): the deck and the bench on it, the posts along its
+ * back, the roof, and the Coaster station's sign. The rails here run straight and level along +X from `rail`; the train
+ * stands with its middle at `mid` along them. The legs under the deck take no room: like every support in the game
+ * they are left out wherever something built is in the way. None of this reaches the train's own space or the
+ * station's own tracks, and the next piece along the line is not checked against it (two coaster pieces in a row may
+ * touch), so only other things built nearby can clash with it.
+ */
+function stationRoom(geom: PieceGeom, rail: Vec, mid: number, first: boolean) {
+  const P = PLATFORM, [a, b] = P.span(first), x0 = rail.x + mid + a, x1 = rail.x + mid + b, y = rail.y, z = rail.z;
+  const row = (from: number, to: number, step: number, at: (x: number) => Blob) => {
+    const n = Math.max(1, Math.ceil((to - from) / step));
+    for (let k = 0; k <= n; k++) geom.blobs.push(at(from + ((to - from) * k) / n));
+  };
+  // Two rows of small blobs each, so their room hugs the thin deck (and the bench on it) and the roof without reaching past them.
+  for (const across of [P.inner + 0.4, P.outer - 0.4]) row(x0 + 0.25, x1 - 0.25, 0.5, x => ({ x, y: y + P.top, z: z - across, r: 0.42 }));   // deck and bench
+  for (const across of [P.eave + 0.35, P.back - 0.38]) {
+    const up = P.roof + (P.pitch * (across - P.eave)) / (P.back - P.eave);
+    row(x0 - 0.05, x1 + 0.05, 0.5, x => ({ x, y: y + up, z: z - across, r: 0.4 }));                                            // roof
+  }
+  const half = (x1 - x0) / 2;
+  for (const u of [-1, 0, 1]) for (let h = P.top + 0.05; h < P.roof; h += 0.25) geom.blobs.push({ x: (x0 + x1) / 2 + u * (half - 0.2), y: y + h, z: z - (P.back - 0.12), r: 0.06 });   // posts
+  if (first) for (const u of [-1, 0, 1]) geom.blobs.push({ x: (x0 + x1) / 2 + u * 0.9, y: y + P.roof + P.sign.up, z: z - P.sign.out, r: 0.55 }); // sign
+}
+
 /** Fixed parts and room for a coaster piece. Returns the lowest point it built. */
 function coasterBuild(def: PieceDef, geom: PieceGeom, samples: RawPt[]): number {
   const C = COASTER, rails = samples.filter(s => s.rail);
@@ -908,6 +933,7 @@ function coasterBuild(def: PieceDef, geom: PieceGeom, samples: RawPt[]): number 
     for (const sz of [-1, 1]) geom.extras.push({ verts: [E.x - 0.3, rim - 0.1, sz * tz, wx, rim - 0.1, sz * wz, wx, top, sz * wz, E.x - 0.3, top, sz * tz], idx: [0, 1, 2, 0, 2, 3], color: 0xcfeaff, clear: true });
     geom.coasterGate = { x: E.x, y: E.y, z: 0, chute: { x: cx, y: rim, z: 0 } };
     geom.blobs.push({ x: cx, y: rim - 0.4, z: 0, r: 0.8 });
+    stationRoom(geom, rails[0], stationLayout().sDispatch, true);
   }
   if (def.ends) {
     // The tray beside the stopping place, on the right, reaching in under the cars to catch anything that falls between or
@@ -920,6 +946,7 @@ function coasterBuild(def: PieceDef, geom: PieceGeom, samples: RawPt[]): number 
     const zf = E.aside + C.end.trayHalf, yb = (x: number) => y0 + ((X.y - R - y0) * (x - E.tray0)) / (X.x - E.tray0) + 0.6, x1 = X.x - 0.3;
     geom.extras.push({ verts: [E.tray0, yb(E.tray0), zf, x1, yb(x1), zf, x1, yb(x1) + C.end.screen, zf, E.tray0, yb(E.tray0) + C.end.screen, zf], idx: [0, 1, 2, 0, 2, 3], color: 0xcfeaff, clear: true });
     for (let x = E.tray0 + 0.6; x < X.x; x += 1.1) geom.blobs.push({ x, y: y0 + 0.1, z: E.aside + 0.6, r: 1.0 });
+    stationRoom(geom, rails[0], E.stop - rails[0].x, false);
   }
   return low;
 }

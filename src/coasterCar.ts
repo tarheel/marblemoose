@@ -70,18 +70,43 @@ export const vertexMat = (extra: THREE.MeshStandardMaterialParameters = {}) => n
 export const SEAT = { x: 0.85, y: 0.78, z: [-0.3, 0.3] };
 
 /**
- * One car's body: the tub (the physics' walls, inside dark like a padded seat well for the marbles), side panels
- * with a stripe, an open seat for two in front of the tub's front wall (the physics' cowl there is solid; nothing
- * but riders is drawn in it), a rounded nose on the front car, bumpers, and a padded rim.
+ * The part of the solid around `pts` on one side of the level plane at height `y` (`below` true: under it). A corner of
+ * the cut solid is either a corner of the solid on that side or where an edge crosses the plane, and every edge joins
+ * two of the points, so the cut solid is the hull of those points and of where each pair's segment crosses.
+ */
+export function clipAt(pts: number[][], y: number, below: boolean): number[][] {
+  const keep = (p: number[]) => (below ? p[1] <= y : p[1] >= y), out = pts.filter(keep);
+  for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) {
+    const a = pts[i], b = pts[j];
+    if ((a[1] - y) * (b[1] - y) >= 0) continue;
+    const u = (y - a[1]) / (b[1] - a[1]);
+    out.push([a[0] + (b[0] - a[0]) * u, y, a[2] + (b[2] - a[2]) * u]);
+  }
+  return out;
+}
+
+/**
+ * Where the painted body stops: the tub's walls are the physics' and stand 1.3 (sides) and 1.6 (ends) above the rails,
+ * but are painted only up to `paint`, finished with a rounded shoulder of radius `shoulder`; above it they are drawn as
+ * clear screens with a slim frame along their top edges (`carScreen`), so the car reads low and the marbles show.
+ */
+export const BODY = { paint: 1.02, shoulder: 0.065 };
+
+/** The physics' four tub walls as lists of points. */
+const wallPoints = () => Coaster.walls().slice(0, 4).map(pts => { const v: number[][] = []; for (let i = 0; i < pts.length; i += 3) v.push([pts[i], pts[i + 1], pts[i + 2]]); return v; });
+
+/**
+ * One car's body: the tub (the physics' walls up to the shoulder line, inside dark like a padded seat well for the
+ * marbles), side panels with a stripe, an open seat for two in front of the tub's front wall (the physics' cowl there is
+ * solid; nothing but riders is drawn in it), a rounded nose on the front car, a shaped tail on the rear one, and bumpers.
  */
 export function carBody(color: number, front: boolean): THREE.BufferGeometry {
   const C = COASTER.car, T = C.tub, th = C.thick, y0 = C.floor, w = T.halfWide + th, h = T.halfWide;
   const inside = shade(color, 0.42), seatCol = CUSHION, stripe = contrast(color), rim = shade(color, 1.35), p = new Parts();
-  // The tub's walls: the physics' solids, colored by which way each face looks.
-  Coaster.walls().slice(0, 4).forEach(pts => {
-    const v: number[][] = [];
-    for (let i = 0; i < pts.length; i += 3) v.push([pts[i], pts[i + 1], pts[i + 2]]);
-    p.hull(v, (cx, _cy, cz, nx, ny, nz) => {
+  const yp = BODY.paint, sh = BODY.shoulder;
+  // The tub's walls: the physics' solids up to the shoulder line, colored by which way each face looks.
+  wallPoints().forEach(v => {
+    p.hull(clipAt(v, yp, true), (cx, _cy, cz, nx, ny, nz) => {
       const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
       if (ny > 0.6) return rim;                                   // the padded rim along the top
       if (cx < 0 && nx > 0.5) return inside;                      // the back wall's inner face
@@ -91,6 +116,24 @@ export function carBody(color: number, front: boolean): THREE.BufferGeometry {
       return color;
     });
   });
+  // Rounded shoulders along the painted body's top edge, all the way round the tub, and the clear screens' slim frame
+  // above them (along the walls' top edges and up the end walls' outer corners), so the screens' edges show.
+  const top = y0 + C.wall, end = top + C.ends, xb = T.x0 - th + sh, xf = T.x1 + 0.1, zr = w - sh, ys = yp - sh * 0.35;
+  const rod = (a: number[], b: number[], r: number, col: number) => {
+    const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), len = d.length();
+    const g = new THREE.CylinderGeometry(r, r, len, 10, 1); g.translate(0, len / 2, 0);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())); g.translate(a[0], a[1], a[2]);
+    p.add(g, col);
+  };
+  for (const z of [zr, -zr]) rod([xb, ys, z], [xf, ys, z], sh, color);                                      // along the sides
+  for (const x of [xb, T.x1 + th - sh]) rod([x, ys, -zr], [x, ys, zr], sh, color);                       // across the ends
+  for (const x of [xb, T.x1 + th - sh]) for (const z of [zr, -zr]) p.add(new THREE.SphereGeometry(sh, 10, 6), color, at(x, ys, z));
+  const edge = 0x9fb3c8, er = 0.022, xm = [T.x0 - C.rim / 2, T.x1 + C.rim / 2], zs = 0.2;
+  for (const z of [h + C.rim / 2, -(h + C.rim / 2)]) rod([T.x0, top, z], [T.x1, top, z], er, edge);     // side walls' tops
+  for (const x of xm) {
+    rod([x, end, -w + er], [x, end, zs], er, edge); rod([x, end, zs], [x, top, w - er], er, edge);       // end walls' tops (stepping down to the right)
+    rod([x, yp, -w + er], [x, end, -w + er], er, edge); rod([x, yp, w - er], [x, top, w - er], er, edge); // their outer corners
+  }
   // The floor: a slab under everything, rounded along its bottom edges, and the tub's padded floor on top.
   p.box(T.x0 - th, C.seat.x1, y0 - th, y0 - 0.005, -w + 0.1, w - 0.1, color);
   for (const z of [w - 0.1, -(w - 0.1)]) p.add(new THREE.CylinderGeometry(0.1, 0.1, C.seat.x1 - T.x0 + th, 12), color, at((C.seat.x1 + T.x0 - th) / 2, y0 - 0.1, z, 0, 0, Math.PI / 2));
@@ -98,7 +141,7 @@ export function carBody(color: number, front: boolean): THREE.BufferGeometry {
   for (const [a, b, c] of [[T.x0, T.x0 + 0.02, inside], [T.x0 + 0.02, -0.02, shade(color, 0.55)], [-0.02, 0.02, inside], [0.02, T.x1 - 0.02, shade(color, 0.55)], [T.x1 - 0.02, T.x1, inside]] as const) p.box(a, b, y0 - 0.005, y0, -h, h, c);
   // The seat for two: sides up to the cowl's line, a seat, a front panel, and a padded lap bar for the riders.
   // The physics' cowl is solid up to the tub's top and above; it is drawn lower, so the riders show from the chest up.
-  const x0 = T.x1 + 0.1, x1 = C.seat.x1, cowl = (x: number) => 1.1 + (0.1 * (x - x0)) / (x1 - x0);
+  const x0 = T.x1 + 0.1, x1 = C.seat.x1, cowl = (x: number) => yp + 0.02 + (0.12 * (x - x0)) / (x1 - x0);
   for (const s of [1, -1]) p.hull([[x0, y0, s * (h + 0.02)], [x0, y0, s * w], [x1, y0, s * (h + 0.02)], [x1, y0, s * w], [x0, cowl(x0), s * (h + 0.02)], [x0, cowl(x0), s * w], [x1, cowl(x1), s * (h + 0.02)], [x1, cowl(x1), s * w]], color);
   p.hull([[x1 - 0.1, y0, -w], [x1 - 0.1, y0, w], [x1, y0, -w], [x1, y0, w], [x1 - 0.1, cowl(x1 - 0.1), -w], [x1 - 0.1, cowl(x1 - 0.1), w], [x1, cowl(x1), -w], [x1, cowl(x1), w]], color);
   p.box(T.x1 + 0.02, x1 - 0.1, y0, SEAT.y, -h - 0.02, h + 0.02, seatCol);
@@ -106,18 +149,37 @@ export function carBody(color: number, front: boolean): THREE.BufferGeometry {
   for (const s of [1, -1]) p.add(new THREE.CylinderGeometry(0.06, 0.06, 0.04, 14), rim, at(x1 - 0.15, 1.08, s * (h + 0.02), Math.PI / 2));
   // Stripes: along the end walls' sides, the tapering tub sides, and the seat's sides.
   for (const s of [1, -1]) {
-    const ya = 0.86, yb = 0.97, out = (y: number) => w - ((w - h - C.rim) * (y - y0)) / C.wall;
+    const ya = 0.68, yb = 0.78, out = (y: number) => w - ((w - h - C.rim) * (y - y0)) / C.wall;
     p.box(T.x0 - th, T.x0, ya, yb, s > 0 ? w : -w - 0.012, s > 0 ? w + 0.012 : -w, stripe);
     p.box(T.x1, x1, ya, yb, s > 0 ? w : -w - 0.012, s > 0 ? w + 0.012 : -w, stripe);
     p.hull([[T.x0, ya, s * out(ya)], [T.x1, ya, s * out(ya)], [T.x0, yb, s * out(yb)], [T.x1, yb, s * out(yb)], [T.x0, ya, s * (out(ya) + 0.012)], [T.x1, ya, s * (out(ya) + 0.012)], [T.x0, yb, s * (out(yb) + 0.012)], [T.x1, yb, s * (out(yb) + 0.012)]], stripe);
   }
-  // Bumpers, front and back; a rounded nose and a lamp on the front car.
-  p.box(T.x0 - th - 0.04, T.x0 - th, y0 - 0.16, y0 - 0.02, -0.55, 0.55, DARK);
+  // Bumpers, front and back; a rounded nose and a lamp on the front car; a shaped tail with two red lamps on the rear one.
+  if (front) p.box(T.x0 - th - 0.04, T.x0 - th, y0 - 0.16, y0 - 0.02, -0.55, 0.55, DARK);
+  else {
+    // The tail tapers back from the end wall to a smaller rounded back face, low under the shoulder line.
+    const xa = T.x0 - th + 0.02, tail: number[][] = [];
+    for (const [x, z, ya, yb] of [[xa, w - 0.02, y0 - th + 0.03, yp - 0.04], [xa - 0.13, w - 0.08, y0 - th + 0.06, yp - 0.12], [xa - 0.22, w - 0.25, y0 - th + 0.14, yp - 0.26]])
+      for (const sz of [1, -1]) tail.push([x, ya, sz * z], [x, yb, sz * z]);
+    p.hull(tail, color);
+    for (const z of [-0.46, 0.46]) {
+      p.add(new THREE.CylinderGeometry(0.065, 0.065, 0.03, 12), 0xe0301e, at(xa - 0.225, 0.56, z, 0, 0, Math.PI / 2));
+      p.add(new THREE.TorusGeometry(0.068, 0.012, 4, 12), STEEL, at(xa - 0.235, 0.56, z, 0, Math.PI / 2));
+    }
+    p.box(xa - 0.27, xa - 0.2, y0 - 0.16, y0 - 0.06, -0.5, 0.5, DARK);                    // the back bumper
+  }
   if (front) {
     p.add(new THREE.SphereGeometry(1, 16, 10, Math.PI / 2, Math.PI), color, at(x1, 0.74, 0, 0, 0, 0, 0.34, 0.46, w));
     p.add(new THREE.SphereGeometry(0.075, 8, 6), GLOW, at(x1 + 0.33, 0.76, 0));
     p.add(new THREE.TorusGeometry(0.08, 0.018, 4, 10), STEEL, at(x1 + 0.325, 0.76, 0, 0, Math.PI / 2));
   } else p.box(x1, x1 + 0.04, y0 - 0.16, y0 - 0.02, -0.55, 0.55, DARK);
+  return p.geometry();
+}
+
+/** The clear screens: the physics' tub walls above the painted shoulder line (`BODY.paint`). Same for every car. */
+export function carScreen(): THREE.BufferGeometry {
+  const p = new Parts();
+  wallPoints().forEach(v => p.hull(clipAt(v, BODY.paint, false), 0xffffff));
   return p.geometry();
 }
 

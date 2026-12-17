@@ -1,9 +1,8 @@
 name: Test, build and deploy
 
 on:
+  # Every branch is tested; only main is deployed (see the `if:` lines below).
   push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:

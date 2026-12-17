@@ -88,6 +88,18 @@ export const CHUTE = { r: 0.5, ahead: 0.45, long: 0.9, stop: 1.4, below: 0.05 };
 export const PITCH = COASTER.car.len + COASTER.gap;
 export const HALF_TRAIN = PITCH / 2 + Math.max(COASTER.car.seat.x1, COASTER.car.thick - COASTER.car.tub.x0);
 
+/**
+ * Each station's platform, on the left of the track (lengths across from the middle of the rails, heights above the
+ * rails): its deck from `inner` to `outer` out, `top` high, on legs to the ground; a roof on posts along the back
+ * (`back` out), sloping from `roof` at the `eave` up 0.35 to the back; the Coaster station has a sign on its roof.
+ * `span(first)` is how far the platform reaches behind and ahead of where the train's middle stands (the Coaster station's
+ * dispatch place, or the End station's stop). Drawn in coaster3d.ts; `stationRoom` in pieces.ts gives it room.
+ */
+export const PLATFORM = {
+  inner: 1.0, outer: 2.5, top: 0.28, roof: 2.95, eave: 1.5, back: 2.7, pitch: 0.35, sign: { up: 0.97, out: 2.2, wide: 2.6, high: 0.65 },
+  span: (first: boolean): [number, number] => (first ? [-PITCH - HALF_TRAIN - 0.25, HALF_TRAIN + 0.25] : [-HALF_TRAIN - 0.3, HALF_TRAIN + 0.3]),
+};
+
 /** The station, worked out in its own frame (+X along the line, entry at the origin). */
 export function stationLayout() {
   const S = COASTER.station, C = COASTER.car, H = CHUTE;

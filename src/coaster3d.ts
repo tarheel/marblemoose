@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { Run } from './core/run';
-import { COASTER, CHUTE, PITCH, HALF_TRAIN, FLAG_CHAIN, coasterTrack, CoasterTrack } from './core/coaster';
+import { COASTER, CHUTE, PLATFORM, FLAG_CHAIN, coasterTrack, CoasterTrack } from './core/coaster';
 import { Coaster } from './core/machines';
-import { carBody, chassis, bogie, link, riders, flap, shade, vertexMat, SEAT, ARMS, HAIR } from './coasterCar';
+import { carBody, carScreen, chassis, bogie, link, riders, flap, shade, vertexMat, SEAT, ARMS, HAIR } from './coasterCar';
 import { railFrame, frame, RideNotes, carS, type Frame } from './coasterRide';
 
 /*
@@ -231,10 +231,10 @@ function catwalks(b: Beams, tr: CoasterTrack, P: Float64Array, U: Float64Array, 
  * in are over the middle at the Coaster station), with a roof on posts and legs down to the ground. The Coaster station
  * has a sign on its roof. All clear of the train, its open harnesses, the chute and the tray.
  */
-const PLATFORM = { inner: 1.0, outer: 2.5, top: 0.28, roof: 2.95, eave: 1.5, back: 2.7 };
 function stations(b: Beams, group: THREE.Group, tr: CoasterTrack, postBlocked: (x: number, z: number, below: number) => boolean) {
-  const where: [number, number, boolean][] = [[tr.s0 - PITCH - HALF_TRAIN - 0.25, tr.s0 + HALF_TRAIN + 0.25, true]];
-  if (tr.finished) where.push([tr.s1 - HALF_TRAIN - 0.3, tr.s1 + HALF_TRAIN + 0.3, false]);
+  const first = PLATFORM.span(true), last = PLATFORM.span(false);
+  const where: [number, number, boolean][] = [[tr.s0 + first[0], tr.s0 + first[1], true]];
+  if (tr.finished) where.push([tr.s1 + last[0], tr.s1 + last[1], false]);
   const F = frame();
   for (const [a, z, first] of where) {
     const mid = (a + z) / 2, half = (z - a) / 2;
@@ -256,13 +256,13 @@ function stations(b: Beams, group: THREE.Group, tr: CoasterTrack, postBlocked: (
       b.beam(px, y + PLATFORM.top, pz, px, hy + 0.25, pz, 0.1, LATTICE);
     }
     const corner = (s: number, along: number, up: number) => [F.x + rx * s + fx * along * (half + 0.2), up, F.z + rz * s + fz * along * (half + 0.2)];
-    const hiY = hy + 0.35, loY = hy;
+    const hiY = hy + PLATFORM.pitch, loY = hy;
     b.panel(corner(back, -1, hiY), corner(back, 1, hiY), corner(eave, 1, loY), corner(eave, -1, loY), roofColor);
     b.panel(corner(back, -1, hiY + 0.06), corner(back, 1, hiY + 0.06), corner(eave, 1, loY + 0.06), corner(eave, -1, loY + 0.06), roofColor);
     b.panel(corner(eave, -1, loY - 0.12), corner(eave, 1, loY - 0.12), corner(eave, 1, loY + 0.06), corner(eave, -1, loY + 0.06), 0xffffff);
     // A bench on the platform.
     b.slab(cx + rx * 0.35, y + PLATFORM.top + 0.22, cz + rz * 0.35, fx, fz, Math.min(1.2, half * 0.5), 0.14, 0.03, 0x9b6b43);
-    if (first) group.add(sign(F.x + rx * (back + 0.5), hiY + 0.62, F.z + rz * (back + 0.5), fx, fz));
+    if (first) group.add(sign(F.x - rx * PLATFORM.sign.out, y + PLATFORM.roof + PLATFORM.sign.up, F.z - rz * PLATFORM.sign.out, fx, fz));
   }
 }
 
@@ -278,7 +278,7 @@ function sign(x: number, y: number, z: number, fx: number, fz: number): THREE.Me
   let px = 256 - w / 2;
   for (let k = 0; k < word.length; k++) { const cw = g.measureText(word[k]).width; g.fillStyle = colors[k]; g.fillText(word[k], px + cw / 2, 68); px += cw + 4; }
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-  const front = new THREE.PlaneGeometry(2.6, 0.65), backFace = new THREE.PlaneGeometry(2.6, 0.65); backFace.rotateY(Math.PI);
+  const front = new THREE.PlaneGeometry(PLATFORM.sign.wide, PLATFORM.sign.high), backFace = new THREE.PlaneGeometry(PLATFORM.sign.wide, PLATFORM.sign.high); backFace.rotateY(Math.PI);
   const geo = new THREE.BufferGeometry();
   for (const name of ['position', 'normal', 'uv'] as const) {
     const a = front.getAttribute(name), bb = backFace.getAttribute(name), arr = new Float32Array(a.array.length * 2);
@@ -303,9 +303,10 @@ const CLEAR = () => new THREE.MeshStandardMaterial({ color: 0xcfeaff, transparen
  */
 export function coasterView(m: Coaster, color: number): { group: THREE.Group; update(clock?: number): void } {
   const group = new THREE.Group(), bodyMat = vertexMat({ roughness: 0.38, metalness: 0.15 }), steel = vertexMat({ roughness: 0.4, metalness: 0.45 }), people = vertexMat({ roughness: 0.75, metalness: 0 });
-  const chassisGeo = chassis(), bogieGeo = bogie(shade(color, 0.55)), linkGeo = link(), clear = CLEAR();
+  const chassisGeo = chassis(), bogieGeo = bogie(shade(color, 0.55)), linkGeo = link(), clear = CLEAR(), screenGeo = carScreen(), screen = CLEAR();
   const cars = [0, 1].map(k => {
     const body = new THREE.Mesh(carBody(color, k === 0), bodyMat); body.castShadow = true; body.receiveShadow = true;
+    body.add(new THREE.Mesh(screenGeo, screen));                 // the tall walls' upper part, clear
     const r = riders(k), seat = new THREE.Group(); seat.position.set(SEAT.x, SEAT.y, 0); body.add(seat);
     const folk = new THREE.Mesh(r.body, people), arms = new THREE.Mesh(r.arms, people), hair = new THREE.Mesh(r.hair, people);
     arms.position.y = ARMS.y; hair.position.set(HAIR.x, HAIR.y, 0);

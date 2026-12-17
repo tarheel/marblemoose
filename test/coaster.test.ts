@@ -2,10 +2,10 @@ import { expect, test } from 'vitest';
 import { Run } from '../src/core/run';
 import { Sim, STEP, along } from '../src/core/sim';
 import { Coaster, CoasterPhase, Gate, Pileup } from '../src/core/machines';
-import { COASTER, PITCH, FLAG_LOOP, coasterTrack } from '../src/core/coaster';
+import { COASTER, PITCH, PLATFORM, FLAG_LOOP, coasterTrack, type CoasterTrack } from '../src/core/coaster';
 import { PIECES, pieceGeom } from '../src/core/pieces';
 import { rapier, race, play, clean, CLEAN } from './helpers';
-import { WORLDS, G0, MR } from '../src/core/constants';
+import { WORLDS, G0, MR, R, WALL } from '../src/core/constants';
 
 /*
  * The ridden coaster (docs/COASTER.md). Build step 2: the line, its pieces and rules, the speed forecast, and an empty
@@ -119,6 +119,110 @@ test('the room a line takes covers everywhere the train goes, the loop included'
       }
     }
     expect(worst, `${label}: a corner of a car is this far outside the line's room`).toBeLessThan(0.15);
+  }
+});
+
+/**
+ * A station's platform as drawn (coaster3d.ts): boxes in the station's own frame (along the track from where the train's
+ * middle stands, across to the right, up from the rails). The deck with its bench, the roof, its three posts, the sign.
+ */
+function platformBoxes(first: boolean): [number, number, number, number, number, number][] {
+  const P = PLATFORM, [a, b] = P.span(first), half = (b - a) / 2, mid = (a + b) / 2, postX = -(P.back - 0.12), out: [number, number, number, number, number, number][] = [
+    [a, b, -P.outer, -P.inner, P.top - 0.06, P.top + 0.25],
+  ];
+  // The roof slopes up from the eave (with a fascia 0.12 deep there) to the back: four strips across, each as high as the roof is there.
+  for (let k = 0; k < 4; k++) {
+    const o0 = P.eave + ((P.back - P.eave) * k) / 4, o1 = P.eave + ((P.back - P.eave) * (k + 1)) / 4, h = (o: number) => P.roof + (P.pitch * (o - P.eave)) / (P.back - P.eave);
+    out.push([a - 0.2, b + 0.2, -o1, -o0, h(o0) - (k === 0 ? 0.12 : 0), h(o1) + 0.06]);
+  }
+  for (const u of [-1, 0, 1]) { const x = mid + u * (half - 0.2); out.push([x - 0.05, x + 0.05, postX - 0.05, postX + 0.05, P.top, P.roof + 0.25]); }
+  if (first) out.push([mid - P.sign.wide / 2, mid + P.sign.wide / 2, -P.sign.out - 0.02, -P.sign.out + 0.02, P.roof + P.sign.up - P.sign.high / 2, P.roof + P.sign.up + P.sign.high / 2]);
+  return out;
+}
+/** A point in a station's frame: `s` is where the train's middle stands there (the line's s0 or s1). */
+function stationFrame(tr: CoasterTrack, s: number) {
+  const o = tr.railAt(s), f = tr.carPose(s).fwd, l = Math.hypot(f.x, f.z), fx = f.x / l, fz = f.z / l;
+  return (x: number, y: number, z: number) => { const dx = x - o.x, dz = z - o.z; return [dx * fx + dz * fz, dx * -fz + dz * fx, y - o.y]; };
+}
+/** The same run with the stations' platform room taken out again (blobs left of the rails at a Coaster or End station). */
+function withoutPlatforms(run: Run): Run {
+  const r = new Run(run.ids, run.startHeight) as unknown as { blobs: { x: number; z: number; piece: number }[]; placements: Run['placements']; ids: string[] };
+  r.blobs = r.blobs.filter(b => {
+    if (!['coaster', 'cst-end'].includes(r.ids[b.piece])) return true;
+    const at = r.placements[b.piece].at, dx = b.x - at.x, dz = b.z - at.z;
+    return -dx * Math.sin(at.yaw) + dz * Math.cos(at.yaw) > -0.9;
+  });
+  return r as unknown as Run;
+}
+const boxGap = (p: number[], b: number[]) => Math.hypot(Math.max(b[0] - p[0], 0, p[0] - b[1]), Math.max(b[2] - p[1], 0, p[1] - b[3]), Math.max(b[4] - p[2], 0, p[2] - b[5]));
+
+test('station platforms and roofs take room: a piece that would pass through one is refused, the usual next pieces are not', () => {
+  // Found by search: each was allowed before the platforms took room, and its track really passes through the drawn platform.
+  const crossing: [string, number, string[], string, boolean][] = [
+    ['the Coaster station\'s roof', 11, ['start', 'straight', 'coaster', 'cst-r', 'cst-end', 'uturn-r', 'lift'], 'long', true],
+    ['the End station\'s deck', 12, ['start', 'lift', 'coaster', 'cst-track', 'cst-end', 'straight', 'helix-l', 'lift'], 'curve-r', false],
+    ['the End station\'s roof', 17, ['start', 'straight', 'coaster', 'cst-r', 'cst-end', 'lift', 'uturn-l', 'long'], 's-l', false],
+  ];
+  for (const [label, h, ids, next, first] of crossing) {
+    const run = new Run(ids, h);
+    expect(run.ids, label).toEqual(ids);
+    expect(run.check(next), label).toEqual({ ok: false, why: 'blocked' });
+    expect(withoutPlatforms(run).check(next), label).toEqual({ ok: true });
+    // How close the piece's track comes to the platform as drawn: inside the trough's width means it passes through.
+    const tr = trackOf(run), to = stationFrame(tr, first ? tr.s0 : tr.s1), at = run.end, c = Math.cos(at.yaw), sn = Math.sin(at.yaw);
+    let near = Infinity;
+    for (const smp of pieceGeom(next).samples) {
+      const p = to(at.x + smp.x * c - smp.z * sn, at.y + smp.y, at.z + smp.x * sn + smp.z * c);
+      for (const b of platformBoxes(first)) near = Math.min(near, boxGap(p, b));
+    }
+    expect(near, label).toBeLessThan(R + WALL);
+  }
+  // The usual next pieces: the line's first piece after a Coaster station (after any lead-in), the marble track into the
+  // station, and every ordinary piece after an End station, painted or not.
+  const leads = [[], ['straight'], ['chute'], ['curve-l'], ['curve-r'], ['uturn-l'], ['uturn-r'], ['s-l'], ['spiral-l'], ['helix-r'], ['drop'], ['straight', 'lift'], ['plinko'], ['well']];
+  for (const lead of leads) {
+    const run = new Run(['start', ...lead], 22);
+    expect(run.check('coaster'), lead.join(' ')).toEqual({ ok: true });
+    run.append('coaster', 0xff0000);
+    for (const id of ['cst-track', 'cst-lift', 'cst-l', 'cst-r']) expect(run.check(id), `${lead.join(' ')} coaster ${id}`).toEqual({ ok: true });
+  }
+  const ordinary = PIECES.filter(p => !p.role).map(p => p.id);
+  for (const [label, ids] of Object.entries(LINES)) for (const paint of [false, true]) {
+    const k = ids.indexOf('cst-end'), run = new Run(['start'], HEIGHT);
+    for (const id of ids.slice(1, k + 1)) expect(run.append(id, paint ? 0x33aa55 : null).ok, `${label} ${id}`).toBe(true);
+    // Anything refused here for room is refused without the platforms too (the End station's own track out, say).
+    const bare = withoutPlatforms(run);
+    for (const id of ordinary) expect(run.check(id), `${label}: ${id} after the End station`).toEqual(bare.check(id));
+    for (const first of ['straight', 'curve-l', 'curve-r', 'uturn-l', 'uturn-r']) {
+      const two = new Run([...run.ids, first], HEIGHT), bare2 = withoutPlatforms(two);
+      expect(two.ids.length, `${label} ${first}`).toBe(run.ids.length + 1);
+      for (const id of ordinary) expect(two.check(id), `${label}: ${first}, ${id} after the End station`).toEqual(bare2.check(id));
+    }
+  }
+  // The room covers the platform as drawn, and keeps clear of the train's own space at both stations (open harness flaps included).
+  for (const [label, ids] of Object.entries(LINES)) {
+    const run = new Run(ids, HEIGHT), tr = trackOf(run), line = run.lines[0];
+    for (const [ix, first] of [[line.from, true], [line.to, false]] as [number, boolean][]) {
+      const pl = run.placements[ix], c = Math.cos(pl.at.yaw), sn = Math.sin(pl.at.yaw);
+      const room = pieceGeom(pl.geom.def.id).blobs.filter(b => b.z < -0.9).map(b => ({ x: pl.at.x + b.x * c - b.z * sn, y: pl.at.y + b.y, z: pl.at.z + b.x * sn + b.z * c, r: b.r }));
+      expect(room.length, label).toBeGreaterThan(20);
+      const at = first ? tr.s0 : tr.s1, to = stationFrame(tr, at), local = room.map(b => [...to(b.x, b.y, b.z), b.r]);
+      // Every drawn box's corners and middle are in the room (within the slack every marble track blob has, 0.18).
+      for (const b of platformBoxes(first)) for (const x of [b[0], (b[0] + b[1]) / 2, b[1]]) for (const y of [b[2], b[3]]) for (const z of [b[4], b[5]]) {
+        let best = Infinity;
+        for (const q of local) best = Math.min(best, Math.hypot(x - q[0], y - q[1], z - q[2]) - q[3]);
+        expect(best, `${label}: platform point ${[x, y, z].map(v => v.toFixed(2))} is outside the room`).toBeLessThan(0.12);
+      }
+      // No room blob reaches the train standing there (loading: from one car pitch back; at the End station, as it stops).
+      const C = COASTER.car, w = C.tub.halfWide + C.thick, top = C.floor + C.wall;
+      for (let s = at - (first ? PITCH : 1.5); s <= at + 0.01; s += 0.25) {
+        const p = tr.carPose(s), u = p.up, f = p.fwd, r = { x: f.y * u.z - f.z * u.y, y: f.z * u.x - f.x * u.z, z: f.x * u.y - f.y * u.x };
+        for (const [a, b, cc] of [[C.tub.x0 - C.thick, 0, -w], [C.seat.x1, 0, -w], [C.tub.x0 - C.thick, top + C.ends, -w], [C.seat.x1, top + C.cowl, -w], [0, Coaster.barHinge.y + Coaster.barLen + 0.1, -(w + 0.1)]]) {
+          const x = p.x + f.x * a + u.x * b + r.x * cc, y = p.y + f.y * a + u.y * b + r.y * cc, z = p.z + f.z * a + u.z * b + r.z * cc;
+          for (const q of room) expect(Math.hypot(x - q.x, y - q.y, z - q.z), `${label}: station room touches the train`).toBeGreaterThan(q.r);
+        }
+      }
+    }
   }
 });
 
