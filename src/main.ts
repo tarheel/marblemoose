@@ -25,7 +25,7 @@ import { scenerySection } from './sceneryPanel';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const MAX_MARBLES = 60;
-const TAG: Record<string, string> = { low: 'too low', blocked: 'no room', ended: 'done', high: 'too high', slow: 'too slow', rails: '', coaster: '', short: 'too short', unknown: '', hill: 'hill', wet: 'water' };
+const TAG: Record<string, string> = { low: 'too low', blocked: 'no room', ended: 'has finish', high: 'too high', slow: 'too slow', rails: '', coaster: '', short: 'too short', unknown: '', hill: 'hill', wet: 'water' };
 /** How many earlier versions of the run Undo can go back to. */
 const UNDO_STEPS = 50;
 const nameOf = (id: string) => (pieceDef(id)?.name ?? id).toLowerCase();
@@ -93,7 +93,7 @@ async function boot() {
     const ids = run.ids.slice(), colors = run.colors.slice();
     const v = run.append(id, paint);
     if (!v.ok) {
-      say(v.why === 'slow' && run.onLine === 'coaster' ? WHY_COASTER_SLOW : early(id, v.why) ? STATION_FIRST[pieceDef(id)?.line ?? 'rail'] : WHY[v.why]);
+      say(v.why === 'slow' && run.onLine === 'coaster' ? WHY_COASTER_SLOW : early(id, v.why) ? STATION_FIRST[pieceDef(id)?.line ?? 'rail'] : WHY[v.why], v.why === 'ended' ? 4200 : undefined);
       shake(b);
       return;
     }
