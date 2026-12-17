@@ -82,6 +82,7 @@ describe('a full field gets through, whatever came before', () => {
 
 // Marbles arriving fast (after big drops and chutes, from higher up) were lost at the bullfrog, the toilet and the
 // wishing well: knocked over the frog's queue or jaw, thrown up out of the toilet's bowl, knocked off the well's way in.
+// The trebuchet's feeder has the frog's air brake on its way in.
 describe('fast arrivals', () => {
   const leads = [['drop'], ['drop', 'drop'], ['chute', 'chute'], ['chute', 'chute', 'chute'], ['chute', 'drop']];
   for (const id of ['frog', 'toilet', 'well', 'hole', 'trebuchet']) for (const w of [WORLDS.jupiter, WORLDS.earth]) {
@@ -155,6 +156,9 @@ describe('rare faults', () => {
     [['start', 'dominoes', 'pileup', 'frog', 'frog', 'finish'], 32, 'jupiter'],
     [['start', 'straight', 'toilet', 'frog', 'toilet', 'finish'], 26, 'jupiter'],
     [['start', 'drop', 'drop', 'camelback', 'straight', 'finish'], 26, 'earth'],
+    // Volcano, found with the trebuchet after it: a marble thrown onto the flat top of the solid block behind the crater's
+    // lip stayed there for good. That top now slopes away outward.
+    [['start', 'volcano', 'trebuchet', 'pileup', 'finish'], 22, 'earth'],
   ];
   for (const [ids, start, world] of cases) {
     it(`${ids.join(' → ')} from ${start} on ${WORLDS[world].label}`, async () => {

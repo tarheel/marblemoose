@@ -114,7 +114,7 @@ export class Feeder {
    */
   update(sim: Sim, dt: number): Marble | null {
     const s = this.s, F = FEED, slow = Math.sqrt(G0 / sim.g), lean = this.phase - this.rest, cl = Math.cos(lean), sl = Math.sin(lean);
-    let seated = false, caught = false, below = false, far: Marble | null = null, ready: Marble | null = null, next = NaN, nearest = 1.05;
+    let seated = false, caught = false, below = false, far: Marble | null = null, ready: Marble | null = null, next = NaN, nearest = 1.3;
     for (const m of sim.marbles) {
       const p = m.body.translation(), ex = p.x - this.cx, ez = p.z - this.cz, dy = p.y - s.wait.y;
       const a = ex * this.ux + ez * this.uz, c = -ex * this.uz + ez * this.ux;
@@ -129,7 +129,9 @@ export class Feeder {
       } else if (low && Math.abs(c * cl - a * sl) < 0.07 && -(a * cl + c * sl) < F.drumR + 0.05 && -(a * cl + c * sl) > 0) {
         caught = true;                                                           // in the mouth of the slot, but not all the way in
       } else if (a < -0.3) {
-        // Waiting on the queue side. The one nearest the drum is next; note which way it lies.
+        // Waiting on the queue side. The one nearest the drum is next; note which way it lies. (Counted out to 1.3: two
+        // side by side at the end of the tube sit high on its walls, and at 1.05 neither counted, so the drum stood still
+        // with its slot between them for good; found with the trebuchet right after the start, at Jupiter's gravity.)
         const d = Math.hypot(a, c) + Math.max(0, dy - 0.1);                      // one riding high on its neighbors is further from getting in
         if (d < nearest) { nearest = d; next = Math.max(-Feeder.LEAN, Math.min(Feeder.LEAN, Math.atan2(-c, -a))); }
       }
@@ -431,10 +433,18 @@ export class Volcano implements Machine {
     const R = sim.RAPIER, k = 20, ring = V.crater + 0.12, half = (ring * Math.PI) / k * 1.15;
     for (let j = 0; j < k; j++) {
       const a = (j / k) * Math.PI * 2, local = a - this.spec.yaw, lip = Math.abs(Math.atan2(Math.sin(local), Math.cos(local))) < 1.2;
-      const top = c.y + V.deep + (lip ? V.lip : 0), bottom = c.y - 0.5, h = (top - bottom) / 2;
+      const top = c.y + V.deep, bottom = c.y - 0.5, h = (top - bottom) / 2, at = { x: c.x + Math.cos(a) * ring, z: c.z + Math.sin(a) * ring };
       // Rotation about y taking +x to (cos a, sin a): angle -a.
-      sim.addFixed(R.ColliderDesc.cuboid(0.12, h, half).setTranslation(c.x + Math.cos(a) * ring, bottom + h, c.z + Math.sin(a) * ring)
-        .setRotation({ w: Math.cos(-a / 2), x: 0, y: Math.sin(-a / 2), z: 0 }).setFriction(0).setRestitution(0.1));
+      const turn = { w: Math.cos(-a / 2), x: 0, y: Math.sin(-a / 2), z: 0 };
+      sim.addFixed(R.ColliderDesc.cuboid(0.12, h, half).setTranslation(at.x, bottom + h, at.z).setRotation(turn).setFriction(0).setRestitution(0.1));
+      // Behind the lip, a wedge from the rim up to the lip's top, its top falling away outward. It was a flat-topped block
+      // 0.24 wide, and a marble thrown onto it after an eruption came to rest there for good (with a slow piece after
+      // the volcano, whose queue backed up into the moat).
+      if (lip) {
+        const w = [-0.12, top, -half, -0.12, top + V.lip, -half, 0.12, top + V.lip - 0.35, -half, 0.12, top, -half];
+        const hull = R.ColliderDesc.convexHull(Float32Array.from([...w, ...w.map((q, i) => (i % 3 === 2 ? half : q))]));
+        if (hull) sim.addFixed(hull.setTranslation(at.x, 0, at.z).setRotation(turn).setFriction(0).setRestitution(0.1));
+      }
     }
     sim.addFixed(sim.RAPIER.ColliderDesc.convexHull(Float32Array.from(v))!.setTranslation(c.x, c.y, c.z).setFriction(0).setFrictionCombineRule(sim.RAPIER.CoefficientCombineRule.Min).setRestitution(0.2));
     // Solid posts either side of the moat's way out, from just inside the moat to the track, as tall as the moat's wall.
