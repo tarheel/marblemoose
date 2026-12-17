@@ -1,0 +1,49 @@
+# Handoff: disasters
+
+For a separate session. Read README.md, docs/HANDOFF.md (how the owner wants work done; the physics rules and lessons) and docs/PARALLEL.md (how streams share the repo) first. Work on branch `stream/disasters`. Write progress at the end of this file.
+
+## What the owner agreed (2026-12-16)
+
+- Disasters are triggered by the player, at any time, including mid-race. They may wreck the run. That is fine provided the player can reset afterward: a Rebuild button puts the run back exactly as built and returns marbles to the start. The saved build is never changed by a disaster.
+- A hit piece breaks: it stops being solid, its model falls apart into tumbling chunks, and marbles on it drop. A race in progress carries on for whoever survives; marbles on the ground do not finish.
+- Targets are random to start with, but the randomness must make sure something gets hit (his words). No aiming by tap in the first version.
+- The list:
+
+| Disaster | What it does | Pieces |
+|---|---|---|
+| Earthquake | The ground shakes; a share of pieces crack and collapse at random; marbles are jolted | Some break |
+| Tornado | A funnel crosses the board on a path that passes through the run, lifting marbles with real wind and tearing out pieces it crosses | Those in its path break |
+| Meteor | Falls from the sky onto a piece, destroys it and its neighbors, leaves a crater mark | Break |
+| Lightning | Strikes a high piece and shatters it | One breaks |
+| Hailstorm | Giant hailstones fall as real balls and knock marbles off open track | Survive |
+| Flood | Water rises; marbles below the line float and drift; low pieces wash out; then it drains | Low ones break |
+
+- Themes that suit the audience: weather and space. Sound for each (synthesized, in the style of src/audio.ts).
+- The owner does not need to be told that nobody has listened to sounds. He does want honest counts and plain statements of what was and was not checked.
+
+## Constraints
+
+- Real physics for marbles, as everywhere else: wind, water and shaking act as forces or moving solids; nothing teleports. (Existing examples of forces on marbles: the air lift and tornado piece's flow in `sim.ts`, the toilet's swirl, the volcano's steam in `machines.ts`.)
+- A disaster must never corrupt the run: `Run` (the list of pieces) is the source of truth and is not touched. Breaking is sim and view state only. Rebuild is "lay the track again from the run, send marbles home".
+- Mechanism pieces (frog, wheel, coaster, trains and so on) are `Machine`s with bodies and state. Decide and document what "breaks" means for each kind: simplest is that the machine is disposed and its fixed parts removed, with marbles it held released as free bodies. Do not leave a kinematic body moving through debris.
+- The track's collider is built from the whole run's sweep (`Sim.setTrack`). Find out how to remove one piece's stretch without rebuilding everything every frame, and without leaving open mesh edges that marbles cross (a known engine behavior: see the lessons in HANDOFF.md and COASTER.md about open edges and thin meshes). Capping the broken ends with solid shapes is the pattern used elsewhere.
+- Debris is for show. Keep it cheap on an iPad: a few chunks per piece, instanced, short-lived, not colliding with marbles unless that proves both cheap and fun.
+- Terrain is not built yet (a later main-session item). Until it is, the ground is flat at height 0: the flood's water line and the meteor's crater are relative to that. Keep the ground level behind one function so terrain can replace it.
+- UI: a Disasters button on the main screen that opens a small picker, and Rebuild, which appears after any disaster. The settings panel (`src/settingsPanel.ts`) has sections if a setting is needed. The screen is crowded; add one button, not six.
+
+## Suggested shape (the session may change it; say why)
+
+- `src/core/disasters.ts`: pure logic, testable without three.js. Picks targets from the run with a seeded random source so tests are repeatable; guarantees at least one piece is hit when the run has any piece besides the start; schedules the disaster's phases; applies forces each step; marks pieces broken.
+- A small API on `Sim`: `breakPiece(index)`, `rebuild()`, `broken: Set<number>`, and events (`sim.emit`) for the view and sounds.
+- `src/disasters3d.ts`: the funnel, meteor, bolt, hail, water, shake and debris.
+- Tests (`test/disasters.test.ts`): each disaster always hits something on a variety of runs and seeds; a broken piece no longer holds a marble; rebuild restores colliders, machines and marbles so that a race after rebuild brings all ten home (compare with a fresh sim); the run's saved form is byte-identical before and after; disasters mid-race do not throw or hang; hail leaves all pieces intact; flood only breaks pieces below its line.
+
+## Order
+
+1. Write the design back to the owner (short: what breaking means per piece kind, the UI, anything this file got wrong) and wait for his answer before building. He prefers a written design agreed first for anything this size.
+2. Breaking and Rebuild with one disaster (meteor).
+3. The rest, one at a time. Merge each when tests pass.
+
+## Progress
+
+(nothing yet)

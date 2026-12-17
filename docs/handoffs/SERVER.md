@@ -1,0 +1,50 @@
+# Handoff: server and gallery
+
+For a separate session. Read README.md, docs/HANDOFF.md (how the owner wants work done) and docs/PARALLEL.md first. The server lives in its own repo; the game's client side of it goes on branch `stream/gallery` here. Write progress at the end of this file.
+
+## What the owner wants (2026-12-16)
+
+- A social side to the game: share your creations with the world; other people try them and +1 them. It also gives a more reliable way to save work than the browser's local storage.
+- None of it may block anyone from building and playing. Sign-in is only for sharing, voting and cloud saves.
+- No free text anywhere a stranger can see it.
+  - Usernames are chosen from word lists (for example an adjective, an animal and two digits, with a reroll).
+  - Each shared run is named by a sequence of three words, each chosen from a long list: not overwhelming, but enough that finding a unique name is quick. About 60 words a slot gives about 216,000 names. The server refuses a name already taken.
+- Sign-in: little kids cannot do sign-in themselves. A parent signs in and creates one or more child profiles. He would like both Google sign-in and email with password; starting with Google alone is fine if that is easiest. After that the device stays linked, so a child picks a profile and never types a credential.
+
+## Stack and hosting (agreed)
+
+- Django, Postgres, and Strawberry GraphQL, matching his work stack. Any admin or web UI on the server side in React if needed; the game itself stays the static site in this repo.
+- He has other apps coming to the same platform, including two old Java/JSP sites to rewrite in Django, Postgres and React. He wants one hosting approach for all of them, with each app in its own GitHub repo.
+- Agreed shape: one repo, one Django project and one Cloud Run service per app, each with a minimum of one instance so nobody waits on a cold start; one shared Cloud SQL Postgres instance with a database per app; a small shared template (Dockerfile, settings pattern, GitHub Actions deploy) copied into each repo. Not expecting heavy traffic on any of them.
+- Prices found 2026-12-16 (check again before quoting): Cloud Run idle time on a minimum instance is listed at $0.0000025 per vCPU-second and per GiB-second under request-based billing, which works out to roughly $10 a month for a warm 1 vCPU, 512 MB instance; Google's pricing examples list a shared-core Postgres test instance with 10 GB at $9.37 a month in us-central1.
+
+## Needed from the owner before code can deploy
+
+- A Google Cloud project with billing; its ID and region.
+- A repo for the server (sessions cannot create repos). Suggested name: `marblemoose-server`.
+- A Google OAuth client for sign-in, once the service has a URL.
+- Whether the game should move to a custom domain (cookies and CORS are simpler when the game and the API share a site).
+
+## Design questions this session should settle in a written design first
+
+He prefers a written design agreed before code for anything this size. Cover at least:
+
+- Data model: parent account, child profile, build (the run as saved today: see `src/save.ts`, key `marblemoose.v2`: piece ids, colors, marble count; plus later the terrain map id and seed), name, published flag, +1s (one per profile per build), play counts, created and updated times.
+- The save format's future: pieces get added and occasionally reshaped, so a shared build can stop fitting (the rules may refuse a piece that used to fit). Store the game version with each build and decide what the gallery does with one that no longer builds (the game already truncates a run at the first piece the rules refuse).
+- API (Strawberry): sign in; list, create and switch child profiles; save, load, list and delete my builds; publish and unpublish; browse the gallery (newest, most +1s, random); +1 and undo; report a build.
+- What a parent sees and controls: profiles, what each has published, delete a profile and its data.
+- Abuse: rate limits; one +1 per profile; a hidden flag the owner can set in Django admin. With no free text, the content of a build is only pieces, so the risk is low but not zero (shapes drawn with track).
+- Privacy: the parent account holds an email (from Google); child profiles hold no personal information. Children's privacy law (COPPA in the United States) may apply to a game aimed at young children once it is public. This needs the owner's attention before a public launch; say so plainly and do not give legal advice.
+- Client: a Gallery screen and a Share flow in the game; cloud saves merged with local ones (local stays the default and works offline); the settings panel has sections ready for an account section.
+- Tests and deploy: pytest for the API; GitHub Actions builds the image and deploys to Cloud Run on `main`; migrations run as a release step.
+- The template: what gets copied into the next app's repo, and how.
+
+## Not decided
+
+- Email and password sign-in in the first version, or Google only.
+- Word lists for usernames and build names (write them; keep them friendly and impossible to combine into anything rude; have the owner skim them).
+- Whether the gallery shows a picture of each build (a thumbnail rendered in the browser when publishing would need image upload and storage) or a live preview.
+
+## Progress
+
+(nothing yet)

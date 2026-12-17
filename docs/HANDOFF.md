@@ -221,6 +221,8 @@ Done 2026-12-14 from his feedback: sound starts from more kinds of tap (Safari o
 - Ferris wheel throughput is capped by bucket spacing; more buckets or a faster wheel would raise it.
 - Educational content, if a natural place for it turns up.
 
+**Several sessions now work in parallel: read [PARALLEL.md](PARALLEL.md). Handoffs for separate sessions: [disasters](handoffs/DISASTERS.md), [server and gallery](handoffs/SERVER.md).** Server decisions (Django, Strawberry, Cloud Run with a warm instance per app, shared Postgres, parent sign-in with child profiles, names from word lists) are in the server handoff.
+
 ### Decisions and queue, 2026-12-16
 
 He wants rapid progress and everything discussed built. Work one item at a time, merging each when tests pass. The session's server can stop while idle, so stay in an active turn while an agent works, and have agents keep a running log in /tmp.
