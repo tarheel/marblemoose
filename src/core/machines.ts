@@ -1744,20 +1744,21 @@ export const TRAIN = {
   speed: 2,          // units a second between stations
   ramp: 2.5,         // seconds to get up to speed, and to slow down again: the push is gentle and has no jolt
   /** Seconds stopped at each station: long enough at the first for the hopper to empty, at the far one for the car to tip and come back. */
-  dwell: [2.8, 3.4],
+  dwell: [2.8, 4.0],
   clear: 2,          // the closest one train comes to the back of the one in front
   pairPer: 60,       // one pair of trains for each this much loop
   engine: 1.3, car: 2.0, gap: 0.2,          // lengths, and the space between engine and car
   wheelbase: 0.3,                           // the ends of each vehicle sit this far in from its ends, on the track
   /**
    * The car's inside: half its length, half its width, its side walls' height, its end walls' height, and its floor above the rails.
-   * Single file, four marbles on the floor; more nest on top between them, below the end walls, which are taller than the sides
-   * so a marble landing on a full car rolls along the row and stops, rather than off an end.
+   * Two abreast and four long, so eight marbles sit on its floor: the gate cannot shut in the middle of a touching stream of
+   * marbles, so a car often gets more than `load`, and every one of them must still sit low and safe. 0.96 across also takes two
+   * marbles side by side from the chute, which is as wide (a narrower chute let two wedge in it together).
    */
-  hold: { halfLen: 0.9, halfWide: 0.42, wall: 0.5, end: 0.7, floor: 0.32 },
-  load: 4,           // the gate lets at most this many marbles into one car: what fits on its floor
+  hold: { halfLen: 0.9, halfWide: 0.48, wall: 0.75, end: 0.75, floor: 0.32 },
+  load: 4,           // the gate starts to shut once this many have gone past it for one car; a few more may follow while it waits for a gap
   /** At the far station: when the car starts to tip and is back down (seconds into the stop), and how far it goes. */
-  tip: { from: 0.3, up: 1.0, hold: 1.0, down: 0.8, angle: 2.0 },
+  tip: { from: 0.3, up: 1.6, hold: 1.0, down: 0.8, angle: 2.0 },
   /** At the first station: when the loading gate opens and shuts (seconds into the stop). */
   gate: { open: 0.2, shut: 1.6 },
   linger: 4,         // seconds the engines keep steaming after the last marble got off
@@ -1878,6 +1879,15 @@ export class Trains implements Machine {
     const l = spec.loader, half = -l.yaw / 2;
     this.gate = sim.addFixed(R.ColliderDesc.cuboid(0.05, 0.55, 0.6).setTranslation(l.gate.x + Math.cos(l.yaw) * 0.05, l.gate.y + 0.05, l.gate.z + Math.sin(l.yaw) * 0.05)
       .setRotation({ w: Math.cos(half), x: 0, y: Math.sin(half), z: 0 }).setFriction(grip(0.3)).setRestitution(0.05));
+    // Solid blocks behind the chute's thin wall, all round it (and up to the backstop's top except at the back, where marbles come in):
+    // two marbles squeezed in the chute together could be pushed through the thin wall alone, most often on the Moon.
+    const HP = HOPPER, out = l.c.y - HP.long, K = 12;
+    for (let k = 0; k < K; k++) {
+      const a = (2 * Math.PI * k) / K, top = Math.abs(a - Math.PI) < 1.2 ? l.c.y : l.c.y + HP.stop, phi = l.yaw + a, rc = HP.r + 0.05;
+      sim.addFixed(R.ColliderDesc.cuboid(0.05, (top - out) / 2, (HP.r + 0.1) * Math.tan(Math.PI / K) + 0.01)
+        .setTranslation(l.c.x + Math.cos(phi) * rc, (top + out) / 2, l.c.z + Math.sin(phi) * rc)
+        .setRotation({ w: Math.cos(-phi / 2), x: 0, y: Math.sin(-phi / 2), z: 0 }).setFriction(grip(0.3)).setRestitution(0.05));
+    }
     this.place(true);
   }
 
@@ -1991,7 +2001,9 @@ export class Trains implements Machine {
       if (!m.home && Math.hypot(p.x - B.x, p.z - B.z) < RAIL.turn + RAIL.exitAhead + 0.5 && p.y < B.y + 1.5 && p.y > B.y - RAIL.dropB - 1) busy = true;   // at the far station, getting off
       const along = (p.x - l.gate.x) * ux + (p.z - l.gate.z) * uz, dx = p.x - l.c.x, dz = p.z - l.c.z;
       if (Math.abs(along - 0.05) < MR + 0.06 && p.y > l.gate.y - TROUGH_R - MR + 0.02 && p.y < l.gate.y + 0.8) onGate = true;   // in the gate's way right now (the gate stands on the track's floor, so a marble already dropping off the end is not)
-      if (dx * dx + dz * dz < l.rimR * l.rimR && p.y < l.c.y + 0.3 && p.y > l.c.y - HOPPER.long - 0.3) { m.held = true; if (this.loading >= 0 && !this.through.has(m)) { this.through.add(m); this.loaded++; } }
+      // A marble counts toward the car's load as soon as its middle is past the gate (counting it later, in the chute, let several more through meanwhile).
+      if (this.gateOpen && this.loading >= 0 && !this.through.has(m) && along > 0.1 && along < 1 && Math.abs(p.y - l.gate.y) < 1.2) { this.through.add(m); this.loaded++; }
+      if (dx * dx + dz * dz < l.rimR * l.rimR && p.y < l.c.y + 0.3 && p.y > l.c.y - HOPPER.long - 0.3) m.held = true;
     }
     for (const b of this.bodies) {
       const c = b.car.translation(), r = b.car.rotation();

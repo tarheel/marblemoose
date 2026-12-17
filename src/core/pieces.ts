@@ -269,7 +269,7 @@ function taperedTray(x0: number, x1: number, zc: number, halfW: number, y0: numb
 }
 
 /** Half the width of the far station's tray. The car is 1.4 long. */
-const TRAIN_TRAY = 1.25;
+const TRAIN_TRAY = 1.25, TRAIN_TRAY_BACK = 1.1;   // half its width, and how far its back is below the rails
 
 /* The toilet's bowl, whose drain is closed by a plug, and the tank behind it (sizes from the bowl's rim). */
 export const TANK = { deep: 1.0, half: 1.0, top: 1.9 };
@@ -1892,7 +1892,7 @@ export function pieceGeom(id: string): PieceGeom {
     // The tray beyond the loop's apex. A car tips over its outside edge into it; it leads into the track again.
     const X = samples[samples.findIndex(s => s.brk)], C = rails[rails.length - 1], apex = C.x + RAIL.turn;
     // Its back wall stays below the lowest the tipping car's edge goes, so nothing is ever caught between them.
-    geom.extras.push(tray(apex + 0.6, X.x, 0, TRAIN_TRAY, C.y - 0.8, X.y - R, 0xfdfdfd, true, 1.0));      // wider than the car is long, so marbles pouring from its ends land well inside
+    geom.extras.push(tray(apex + 0.6, X.x, 0, TRAIN_TRAY, C.y - TRAIN_TRAY_BACK, X.y - R, 0xfdfdfd, true, 0.7));      // wider than the car is long, so marbles pouring from its ends land well inside
     geom.blobs.push({ x: (apex + X.x) / 2 + 0.3, y: C.y - 0.8, z: 0, r: 1.1 });
   }
   if ((def.role === 'station' && def.line === 'rail') || def.id === 'station-end') {

@@ -143,6 +143,15 @@ Each fix below answered a failure seen in a traced race, not a guess:
 
 The owner's brief: a train station is a piece; the player then builds a rail line from rail pieces until it ends at another station; a steam engine is waiting to carry the marble; the destination station connects back to ordinary pieces.
 
+
+### Progress (2026-12-17, evening): no more spills
+
+He asked for the remaining spills fixed. Traced cause: the gate cannot shut in the middle of a touching stream (marbles touch, often two abreast), so a car got 7 or 8 for a load of 4, stacked above the rim and spilled. Counting marbles at the gate (not in the chute) and a steeper last stretch before the gate did not open gaps; both dropped except the counting. What worked is a car that holds the overflow, and a chute that takes two at once:
+- **Car** 0.96 by 1.8 inside (two abreast, four long: eight on the floor), walls 0.75 all round (`TRAIN.hold`). **Chute** as wide (`HOPPER.r` 0.48, 0.7 deep), backed by twelve solid blocks (`Trains` constructor): in a 0.5-wide chute two marbles dropping in together wedged for good, or on the Moon were pushed through the thin mesh wall and lost.
+- **Far station:** the tray's back is 1.1 below the rails (`TRAIN_TRAY_BACK`, was 0.8) for the deeper car's sweep; the car tips more slowly (`TRAIN.tip.up` 1.6, was 1.0; far stop `TRAIN.dwell[1]` 4.0), since a fast tip flung marbles off the tray; the tray's taper is 0.7.
+- **Measured** (`tools/dev/checks/train_lines.test.ts`): 60 flat lines each on Jupiter, Earth, Moon: 58, 59, 60 clean (before tonight 56, 57, about 40). 80 more flat lines on Jupiter and 80 hilly lines on each world: 320 of 320 clean. The three left: two far-station, one first-station, not traced.
+- Test: "big fields after fast lead-ins" in test/trains.test.ts (fails on the old code).
+- Not looked at in a browser: the car is wider and deeper and the chute wider; the drawing follows the same numbers.
 ### Decisions he has made
 
 | Question | Decision |
