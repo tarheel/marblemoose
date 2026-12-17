@@ -18,6 +18,7 @@ import { CoasterSounds, rideEye, rideEyeBuf } from './coasterRide';
 import { startCloud, Cloud } from './cloud';
 import { Terrain, terrainOf, mapOf, MAPS } from './core/terrain';
 import { landSection } from './landPanel';
+import { scenerySection } from './sceneryPanel';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const MAX_MARBLES = 60;
@@ -362,6 +363,9 @@ async function boot() {
   const refreshLand = landSection(panel, () => terrain, () => run.ids.length > 1, t => {
     touched = true; load(['start'], world, count, [], t); panel.close(); say('New land! Add a piece.', 0);
   });
+  // Scenery: a look for the world (sky, ground colors, props), kept on the device. It never touches the run.
+  view.setSkin(settings.skin);
+  scenerySection(panel, settings.skin, id => { settings.skin = id; view.setSkin(id); keep(); });
   // Pause stops time: the physics, the marbles waiting to drop, and the sounds of rolling. Reset takes every marble off, ready for GO.
   let paused = false;
   function setPaused(on: boolean) { paused = on; $('pause').setAttribute('aria-pressed', String(on)); $('pause').textContent = on ? 'Resume' : 'Pause'; }

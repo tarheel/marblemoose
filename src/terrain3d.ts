@@ -1,17 +1,19 @@
 import * as THREE from 'three';
 import type { Terrain } from './core/terrain';
 import { HILLS } from './core/terrain';
+import type { Palette } from './core/scenery';
 
 /**
  * Drawing shaped ground: one mesh over the terrain's grid, cut into triangles exactly as `height()` and the physics cut
  * it, colored per vertex (grass that is lighter on the tops and deeper in the hollows, rock on steep slopes), with the
  * game's usual faint grid on it; and the level ground beyond the grid as a frame round it. No textures besides the grid.
+ * The colors come from the scenery skin's palette (src/core/scenery.ts): Meadow's are the ground's first colors.
  */
 
-const GRASS_LOW = new THREE.Color(0x2e8f64), GRASS = new THREE.Color(0x5cbf70), GRASS_HIGH = new THREE.Color(0xb4dc66);
-const ROCK = new THREE.Color(0xaaa59a);
 /** Slopes (rise over run) where grass gives way to rock. */
 const ROCK_FROM = 0.4, ROCK_FULL = 0.65;
+/** Sand by the water's edge (up to this far above it), snow up high (from this height above the start, full 3 higher). */
+const SAND_UP = 0.8, SNOW_FROM = 12;
 /** Grid squares are this wide, as on the flat ground. */
 const TILE = 5;
 
@@ -19,7 +21,9 @@ const smooth = (a: number, b: number, x: number) => { const t = x <= a ? 0 : x >
 /** A small fixed speckle per grid point, so the grass is not one flat color. */
 const speckle = (i: number, j: number) => { let h = Math.imul(i * 374761393 + j * 668265263, 1274126177); h ^= h >>> 13; return ((h >>> 0) % 1000) / 1000 - 0.5; };
 
-export function buildGround(terrain: Terrain, tile: THREE.Texture): THREE.Group {
+export function buildGround(terrain: Terrain, tile: THREE.Texture, palette: Palette): THREE.Group {
+  const GRASS = new THREE.Color(palette.grass), GRASS_LOW = new THREE.Color(palette.grassLow), GRASS_HIGH = new THREE.Color(palette.grassHigh);
+  const ROCK = new THREE.Color(palette.rock), SAND = new THREE.Color(palette.sand), SNOW = new THREE.Color(palette.snow);
   const group = new THREE.Group(), g = terrain.grid!;
   const n = g.n, h = g.h, pos = new Float32Array(n * n * 3), col = new Float32Array(n * n * 3), uv = new Float32Array(n * n * 2);
   const c = new THREE.Color();
@@ -36,6 +40,8 @@ export function buildGround(terrain: Terrain, tile: THREE.Texture): THREE.Group 
     if (up > 0) c.lerp(GRASS_HIGH, up);
     if (down > 0) c.lerp(GRASS_LOW, down);
     c.lerp(ROCK, smooth(ROCK_FROM, ROCK_FULL, slope));
+    if (y < terrain.water + SAND_UP) c.lerp(SAND, 1 - smooth(terrain.water + SAND_UP * 0.4, terrain.water + SAND_UP, y));
+    if (y > SNOW_FROM) c.lerp(SNOW, smooth(SNOW_FROM, SNOW_FROM + 3, y) * (1 - smooth(ROCK_FULL, ROCK_FULL + 0.4, slope)));
     c.multiplyScalar(1 + speckle(i, j) * 0.08);
     col[3 * k] = c.r; col[3 * k + 1] = c.g; col[3 * k + 2] = c.b;
   }

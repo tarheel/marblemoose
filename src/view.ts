@@ -11,6 +11,8 @@ import { buildCoaster, COASTER_PAINT } from './coaster3d';
 import { Terrain, FLAT } from './core/terrain';
 import { EYE_CLEAR } from './core/vantage';
 import { buildGround } from './terrain3d';
+import { skinOf, DEFAULT_SKIN, type SkinId } from './core/scenery';
+import { SceneryView } from './scenery3d';
 
 const LOOK: Record<WorldName, { sky: number; ground: number; hemi: number; bounce: number }> = {
   earth: { sky: 0x8fd0ff, ground: 0x58b973, hemi: 0xffffff, bounce: 0x9fd8ae },
@@ -57,6 +59,11 @@ export class View {
   private plane: THREE.Mesh;
   private tile: THREE.Texture;
   private shaped: THREE.Group | null = null;
+  /** The scenery skin (a look: palette and props, see core/scenery.ts), the world look it goes with, its props, and the run they make way for. */
+  private skin: SkinId = DEFAULT_SKIN;
+  private world: WorldName = 'earth';
+  readonly scenery = new SceneryView();
+  private shownRun: Run | null = null;
   /** Angles the camera is easing toward, when it is moving itself to a clearer view. */
   goal: Angles | null = null;
   /** A distance the camera is easing to, or null. */
@@ -130,18 +137,30 @@ export class View {
         : new THREE.MeshStandardMaterial({ color, map: swirl, roughness: 0.2, metalness: 0.05 }));
 
     this.marker = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.9, 20), new THREE.MeshStandardMaterial({ color: INK, roughness: 0.5 }));
-    this.scene.add(this.track, this.machineGroup, this.marker, this.marks.sel, this.marks.warn);
+    this.scene.add(this.track, this.machineGroup, this.marker, this.marks.sel, this.marks.warn, this.scenery.group);
     this.setWorld('earth');
     this.resize();
   }
 
   setWorld(name: WorldName) {
-    const w = LOOK[name];
-    this.scene.background = new THREE.Color(w.sky);
-    (this.scene.fog as THREE.Fog).color.setHex(w.sky);
-    this.groundMat.color.setHex(w.ground);
-    this.hemi.color.setHex(w.hemi); this.hemi.groundColor.setHex(w.bounce);
-    this.stars.visible = name === 'moon';
+    this.world = name;
+    // Meadow is the world's own look (today's); any other skin brings its own sky, ground and light.
+    const p = skinOf(this.skin).palette, meadow = this.skin === DEFAULT_SKIN, w = LOOK[name];
+    this.scene.background = new THREE.Color(meadow ? w.sky : p.sky);
+    (this.scene.fog as THREE.Fog).color.setHex(meadow ? w.sky : p.fog);
+    this.groundMat.color.setHex(meadow ? w.ground : p.flat);
+    this.hemi.color.setHex(meadow ? w.hemi : p.hemi); this.hemi.groundColor.setHex(meadow ? w.bounce : p.bounce);
+    this.sun.color.setHex(p.sun);
+    this.stars.visible = meadow ? name === 'moon' : p.stars;
+  }
+
+  /** Changes the scenery skin: sky, lights, the ground's colors and the props. The run is not touched. */
+  setSkin(id: SkinId) {
+    if (id === this.skin) return;
+    this.skin = id;
+    this.setWorld(this.world);
+    if (this.terrain.grid) this.showGround(this.terrain, true);
+    if (this.shownRun) this.scenery.update(id, this.shownRun);
   }
 
   /** Rebuilds the drawn track from a run. */
@@ -155,6 +174,7 @@ export class View {
     const sw = run.swept;
     this.sw = sw;
     if (run.terrain !== this.terrain) this.showGround(run.terrain);
+    this.shownRun = run; this.scenery.update(this.skin, run);
     const ground = (x: number, z: number) => run.terrain.height(x, z);
 
     // The trough is see-through so marbles show inside it. Blending only looks right when the far
@@ -256,7 +276,8 @@ export class View {
   }
 
   /** Draws the ground a run is on: the flat plane, or the map's shapes. */
-  private showGround(t: Terrain) {
+  private showGround(t: Terrain, again = false) {
+    if (t === this.terrain && !again) return;
     this.terrain = t;
     if (this.shaped) {
       this.scene.remove(this.shaped);
@@ -264,7 +285,7 @@ export class View {
       this.shaped = null;
     }
     this.plane.visible = !t.grid;
-    if (t.grid) { this.shaped = buildGround(t, this.tile); this.scene.add(this.shaped); }
+    if (t.grid) { this.shaped = buildGround(t, this.tile, skinOf(this.skin).palette); this.scene.add(this.shaped); }
   }
 
   /** Rebuilds the moving parts of the mechanisms. Call after setRun, with the physics world's machines. */

@@ -1,0 +1,319 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { skinOf, placeProps, hiddenBy, type Prop, type Built, type SkinId } from './core/scenery';
+import type { Terrain } from './core/terrain';
+
+/**
+ * Drawing a skin's props: one InstancedMesh per kind, each a small merged low-poly model with a color per vertex. The
+ * props are placed once per skin and land (src/core/scenery.ts); when the run changes only which instances show is
+ * worked out again, by rewriting the shown instances' matrices.
+ */
+
+type Paint = number | ((c: THREE.Vector3) => number);
+interface Part { geo: THREE.BufferGeometry; paint: Paint }
+
+const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler(), tmpV = new THREE.Vector3(), tmpS = new THREE.Vector3();
+/** A part: a geometry moved into place (turned by `rot` (x, y, z), scaled by `s`, moved to `at`), painted one color or per face. */
+function part(geo: THREE.BufferGeometry, paint: Paint, at: [number, number, number] = [0, 0, 0], rot: [number, number, number] = [0, 0, 0], s: [number, number, number] = [1, 1, 1]): Part {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  // Paint is worked out in the part's own frame, before it is moved, so stripes follow the part.
+  const pos = g.getAttribute('position'), n = pos.count, col = new Float32Array(n * 3), c = new THREE.Color(), mid = new THREE.Vector3();
+  for (let i = 0; i < n; i += 3) {
+    if (typeof paint === 'number') c.setHex(paint);
+    else {
+      mid.set(0, 0, 0);
+      for (let k = 0; k < 3; k++) mid.x += pos.getX(i + k) / 3, mid.y += pos.getY(i + k) / 3, mid.z += pos.getZ(i + k) / 3;
+      c.setHex(paint(mid));
+    }
+    for (let k = 0; k < 3; k++) { col[3 * (i + k)] = c.r; col[3 * (i + k) + 1] = c.g; col[3 * (i + k) + 2] = c.b; }
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.applyMatrix4(tmpM.compose(tmpV.set(...at), tmpQ.setFromEuler(tmpE.set(...rot)), tmpS.set(...s)));
+  for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'color') g.deleteAttribute(name);
+  if (geo !== g) geo.dispose();
+  return { geo: g, paint };
+}
+function merge(parts: Part[]): THREE.BufferGeometry {
+  const g = mergeGeometries(parts.map(p => p.geo))!;
+  parts.forEach(p => p.geo.dispose());
+  g.computeVertexNormals();
+  return g;
+}
+
+const cyl = (r0: number, r1: number, h: number, seg = 7, open = false) => new THREE.CylinderGeometry(r1, r0, h, seg, 1, open);
+const cone = (r: number, h: number, seg = 8) => new THREE.ConeGeometry(r, h, seg, 1);
+const blob = (r: number, detail = 0) => new THREE.IcosahedronGeometry(r, detail);
+const rock = (r: number) => new THREE.DodecahedronGeometry(r, 0);
+const ball = (r: number, w = 10, h = 7) => new THREE.SphereGeometry(r, w, h);
+const box = (x: number, y: number, z: number) => new THREE.BoxGeometry(x, y, z);
+/** Stripes: alternate two colors in bands `width` wide along `along(c)`. */
+const stripes = (a: number, b: number, width: number, along: (c: THREE.Vector3) => number) => (c: THREE.Vector3) => (Math.floor(along(c) / width) % 2 === 0 ? a : b);
+
+/* ---------- Models. Base at y = 0, standing on the ground, about as tall and wide as the kind says. ---------- */
+
+const MODELS: Record<string, () => THREE.BufferGeometry> = {
+  /* Meadow */
+  tree: () => merge([
+    part(cyl(0.26, 0.17, 1.6), 0x8a5a3b, [0, 0.8, 0]),
+    part(blob(1.1, 1), 0x4cae4f, [0, 2.35, 0], [0, 0, 0], [1, 0.9, 1]),
+    part(blob(0.75, 0), 0x5fc35a, [0.55, 2.85, 0.25]),
+    part(blob(0.68, 0), 0x3f9d48, [-0.5, 2.65, -0.35]),
+  ]),
+  pine: () => merge([
+    part(cyl(0.2, 0.14, 0.9), 0x7a4e33, [0, 0.45, 0]),
+    part(cone(1.1, 1.9), 0x2f8a4a, [0, 1.5, 0]),
+    part(cone(0.85, 1.6), 0x37995a, [0, 2.55, 0]),
+    part(cone(0.58, 1.4), 0x41a865, [0, 3.6, 0]),
+  ]),
+  bush: () => merge([
+    part(blob(0.55, 0), 0x3f9e4a, [0, 0.42, 0]),
+    part(blob(0.42, 0), 0x4fb354, [0.45, 0.33, 0.15]),
+    part(blob(0.38, 0), 0x378f42, [-0.35, 0.3, -0.3]),
+  ]),
+  flowers: () => {
+    const parts: Part[] = [part(blob(0.5, 0), 0x46a84d, [0, 0.02, 0], [0, 0, 0], [1.3, 0.28, 1.1])];
+    const heads = [0xff5a6e, 0xffd23f, 0xffffff, 0xb070ff, 0xff9ad0, 0xffa53f];
+    [[0.5, 0.1], [-0.4, 0.35], [0.1, -0.55], [-0.55, -0.3], [0.25, 0.5], [0.65, -0.35]].forEach(([x, z], k) => {
+      const h = 0.3 + 0.06 * (k % 3);
+      parts.push(part(cyl(0.025, 0.025, h, 3, true), 0x3a8f3f, [x, h / 2, z]));
+      parts.push(part(new THREE.OctahedronGeometry(0.13), heads[k], [x, h + 0.04, z], [0, k, 0], [1, 0.6, 1]));
+    });
+    return merge(parts);
+  },
+  rock: () => merge([
+    part(rock(0.6), 0x9c9a94, [0, 0.28, 0], [0.3, 0.5, 0], [1.1, 0.75, 0.95]),
+    part(rock(0.3), 0xaeaba4, [0.6, 0.14, 0.25], [0.6, 0, 0.2], [1, 0.8, 1]),
+  ]),
+  hay: () => merge([
+    part(cyl(0.5, 0.5, 1.15, 12), (c) => (Math.abs(c.y) > 0.55 ? 0xf2d77a : 0xe2bb52), [0, 0.5, 0], [0, 0, Math.PI / 2]),
+    part(cyl(0.51, 0.51, 0.06, 12), 0xb98d34, [-0.3, 0.5, 0], [0, 0, Math.PI / 2]),
+    part(cyl(0.51, 0.51, 0.06, 12), 0xb98d34, [0.3, 0.5, 0], [0, 0, Math.PI / 2]),
+  ]),
+  fence: () => merge([
+    ...[-2, 0, 2].map(x => part(box(0.14, 0.95, 0.14), 0xb07a4f, [x, 0.42, 0])),
+    part(box(4.3, 0.11, 0.07), 0xc58d5c, [0, 0.42, 0.06]),
+    part(box(4.3, 0.11, 0.07), 0xc58d5c, [0, 0.75, 0.06]),
+  ]),
+
+  /* Desert */
+  saguaro: () => {
+    const g = 0x4f9a52, top = (r: number) => ball(r, 7, 3);
+    return merge([
+      part(cyl(0.32, 0.3, 3, 8, true), g, [0, 1.5, 0]), part(top(0.3), g, [0, 3, 0]),
+      part(cyl(0.18, 0.18, 0.6, 6, true), g, [0.45, 1.3, 0], [0, 0, Math.PI / 2]), part(cyl(0.18, 0.17, 0.9, 6, true), g, [0.72, 1.72, 0]), part(top(0.17), g, [0.72, 2.17, 0]),
+      part(cyl(0.16, 0.16, 0.5, 6, true), g, [-0.4, 1.85, 0], [0, 0, Math.PI / 2]), part(cyl(0.16, 0.15, 0.65, 6, true), g, [-0.62, 2.15, 0]), part(top(0.15), g, [-0.62, 2.48, 0]),
+    ]);
+  },
+  barrel: () => merge([
+    part(ball(0.45, 9, 6), stripes(0x5aa35a, 0x4a8f4c, 0.7, c => Math.atan2(c.z, c.x) + 4), [0, 0.36, 0], [0, 0, 0], [1, 0.85, 1]),
+    part(blob(0.1, 0), 0xff6fa0, [0, 0.74, 0]),
+    part(blob(0.08, 0), 0xffd23f, [0.12, 0.71, 0.05]),
+  ]),
+  mesa: () => merge([
+    part(cyl(1.6, 1.35, 1.6, 7), 0xb8553a, [0, 0.8, 0]),
+    part(cyl(1.15, 1.0, 1.4, 7), 0xcc6c42, [0.1, 2.3, 0.05], [0, 0.4, 0]),
+    part(cyl(0.75, 0.62, 0.8, 7), 0xb04c35, [0.05, 3.4, 0], [0, 0.9, 0]),
+    part(cyl(1.0, 1.05, 0.45, 7), 0x9f4430, [0.05, 4.0, 0], [0, 0.2, 0]),
+  ]),
+  drybush: () => merge([
+    part(blob(0.42, 1), 0xa88f58, [0, 0.36, 0], [0, 0, 0], [1, 0.8, 1]),
+    part(blob(0.3, 0), 0x8f7a46, [0.35, 0.25, 0.1]),
+    part(blob(0.26, 0), 0xb59e68, [-0.3, 0.22, -0.15]),
+  ]),
+  log: () => merge([
+    part(cyl(0.23, 0.2, 2.9, 8), 0xe6dac2, [0, 0.2, 0], [0, 0, Math.PI / 2]),
+    part(cyl(0.2, 0.2, 0.02, 8), 0xc4ab83, [1.45, 0.2, 0], [0, 0, Math.PI / 2]),
+    part(cyl(0.1, 0.06, 0.6, 5), 0xddd0b6, [0.4, 0.45, 0.1], [0.3, 0, -0.7]),
+  ]),
+  redrock: () => merge([
+    part(rock(0.6), 0xc0643f, [0, 0.3, 0], [0.4, 0.2, 0], [1.1, 0.8, 0.9]),
+    part(rock(0.32), 0xd17a4e, [0.55, 0.15, -0.3], [0, 0.5, 0.3]),
+  ]),
+
+  /* Snow */
+  snowpine: () => {
+    const parts: Part[] = [part(cyl(0.2, 0.15, 0.9), 0x6b4a35, [0, 0.45, 0])];
+    [[1.2, 1.9, 1.45], [0.92, 1.65, 2.55], [0.62, 1.45, 3.6]].forEach(([r, h, y]) => {
+      parts.push(part(cone(r, h), 0x2a6b4a, [0, y, 0]));
+      // A cap of snow on each tier: a whiter cone over its top half.
+      parts.push(part(cone(r * 0.6, h * 0.55, 8), 0xffffff, [0, y + h * 0.24, 0]));
+    });
+    return merge(parts);
+  },
+  snowman: () => merge([
+    part(ball(0.58, 10, 6), 0xffffff, [0, 0.5, 0]),
+    part(ball(0.42, 9, 6), 0xfbfdff, [0, 1.25, 0]),
+    part(ball(0.3, 8, 5), 0xffffff, [0, 1.78, 0]),
+    part(cone(0.06, 0.32, 6), 0xff8a2a, [0, 1.78, 0.42], [Math.PI / 2, 0, 0]),
+    part(blob(0.045, 0), 0x22252c, [0.1, 1.88, 0.26]), part(blob(0.045, 0), 0x22252c, [-0.1, 1.88, 0.26]),
+    ...[0.2, 0.0, -0.2].map(y => part(blob(0.05, 0), 0x22252c, [0, 1.25 + y, 0.41])),
+    part(cyl(0.035, 0.025, 0.8, 4), 0x6b4a35, [0.62, 1.42, 0], [0, 0, -0.9]),
+    part(cyl(0.035, 0.025, 0.8, 4), 0x6b4a35, [-0.62, 1.42, 0], [0, 0, 0.9]),
+    part(cyl(0.3, 0.3, 0.04, 10), 0xd8363a, [0, 2.02, 0]),
+    part(cyl(0.2, 0.2, 0.26, 10), 0xd8363a, [0, 2.16, 0]),
+  ]),
+  icerock: () => merge([
+    part(blob(0.7, 0), 0xbfe6ff, [0, 0.4, 0], [0.3, 0.4, 0], [1, 0.85, 0.9]),
+    part(blob(0.38, 0), 0xd8f2ff, [0.55, 0.2, 0.3], [0, 0.8, 0.4]),
+  ]),
+  drift: () => merge([
+    part(ball(1, 10, 5), 0xf8fbff, [0, -0.05, 0], [0, 0, 0], [1.25, 0.5, 0.9]),
+    part(ball(0.6, 8, 4), 0xffffff, [0.8, -0.05, 0.4], [0, 0, 0], [1, 0.55, 1]),
+  ]),
+  bare: () => merge([
+    part(cyl(0.2, 0.12, 2.4, 6), 0x5a4636, [0, 1.2, 0]),
+    part(cyl(0.08, 0.04, 1.3, 5), 0x5a4636, [0.45, 2.1, 0], [0, 0, -0.7]),
+    part(cyl(0.07, 0.04, 1.1, 5), 0x5a4636, [-0.35, 2.3, 0.1], [0.2, 0, 0.7]),
+    part(cyl(0.07, 0.04, 1.0, 5), 0x5a4636, [0, 2.2, -0.35], [-0.7, 0, 0]),
+    part(cyl(0.06, 0.03, 0.9, 5), 0x5a4636, [0.05, 2.5, 0.35], [0.6, 0, 0]),
+    part(ball(0.2, 6, 3), 0xffffff, [0, 2.4, 0], [0, 0, 0], [1, 0.4, 1]),
+  ]),
+
+  /* Moon */
+  crater: () => merge([
+    // A low ring of thrown-up ground round a darker, shallow floor: one lathe per band, each a single color, so the bands meet in clean circles.
+    ...([[[3.0, -0.12], [2.5, 0.1]], [[2.5, 0.1], [2.0, 0.28], [1.75, 0.26]], [[1.75, 0.26], [1.3, 0.08]], [[1.3, 0.08], [0, 0.08]]] as [number, number][][]).map((band, k) =>
+      part(new THREE.LatheGeometry(band.map(([x, y]) => new THREE.Vector2(x, y)), 18), [0x969aa6, 0xa9acb4, 0x8f939b, 0x858992][k])),
+  ]),
+  boulder: () => merge([
+    part(rock(0.8), 0x8a8d95, [0, 0.5, 0], [0.5, 0.3, 0.2], [1.1, 0.8, 1]),
+    part(rock(0.4), 0x9da0a8, [0.75, 0.22, 0.4], [0.2, 0.9, 0]),
+  ]),
+  pebbles: () => merge([[0, 0, 0.3], [0.5, 0.2, 0.2], [-0.4, 0.35, 0.22], [0.15, -0.5, 0.18]].map(([x, z, r], k) =>
+    part(blob(r, 0), k % 2 ? 0x9a9da5 : 0x7f828a, [x, r * 0.5, z], [k, k * 0.7, 0], [1, 0.7, 1]))),
+  lander: () => {
+    const parts: Part[] = [
+      part(cyl(0.7, 0.7, 0.7, 8), 0xe0b040, [0, 1.25, 0]),
+      part(box(0.8, 0.55, 0.8), 0xeceef4, [0, 1.87, 0]),
+      part(cyl(0.12, 0.12, 0.35, 6), 0x9aa0aa, [0, 2.3, 0]),
+      part(cone(0.32, 0.2, 10), 0xf4f4f8, [0, 2.55, 0], [Math.PI, 0, 0]),
+      part(cone(0.35, 0.45, 8), 0x55585f, [0, 0.72, 0], [Math.PI, 0, 0]),
+    ];
+    for (let k = 0; k < 4; k++) {
+      const a = k * Math.PI / 2 + Math.PI / 4, cx = Math.cos(a), cz = Math.sin(a);
+      parts.push(part(cyl(0.05, 0.05, 1.45, 5), 0xb8bcc4, [cx * 0.95, 0.65, cz * 0.95], [cz * 0.6, 0, -cx * 0.6]));
+      parts.push(part(cyl(0.22, 0.22, 0.06, 8), 0xb8bcc4, [cx * 1.35, 0.03, cz * 1.35]));
+    }
+    return merge(parts);
+  },
+  antenna: () => merge([
+    part(box(0.7, 0.3, 0.7), 0x9aa0aa, [0, 0.15, 0]),
+    part(cyl(0.07, 0.05, 2.3, 6), 0xd8dbe2, [0, 1.45, 0]),
+    part(new THREE.SphereGeometry(0.8, 12, 4, 0, Math.PI * 2, 0, 0.9), 0xf4f5f8, [0, 2.9, 0.15], [-2.4, 0, 0]),
+    part(cyl(0.03, 0.03, 0.5, 4), 0xc0c4cc, [0, 2.75, 0.45], [-0.75, 0, 0]),
+    part(blob(0.08, 0), 0xff4a4a, [0, 2.62, 0]),
+  ]),
+
+  /* Candy */
+  lollipop: () => {
+    // A flat swirl: color by angle plus distance from the middle, so the bands wind round.
+    const swirl = (c: THREE.Vector3) => (Math.floor((Math.atan2(c.y, c.x) / (Math.PI * 2) + Math.hypot(c.x, c.y) * 1.3) * 4 + 8) % 2 ? 0xff5fa2 : 0xffffff);
+    return merge([
+      part(cyl(0.07, 0.07, 2.4, 6), 0xfaf6ef, [0, 1.2, 0]),
+      part(new THREE.RingGeometry(0.04, 0.95, 14, 3), swirl, [0, 2.6, 0.13]),
+      part(new THREE.RingGeometry(0.04, 0.95, 14, 3), swirl, [0, 2.6, -0.13], [0, Math.PI, 0]),
+      part(new THREE.CylinderGeometry(0.95, 0.95, 0.26, 14, 1, true), 0xff7fb5, [0, 2.6, 0], [Math.PI / 2, 0, 0]),
+    ]);
+  },
+  gumdrop: () => merge([
+    part(new THREE.LatheGeometry([[0, 0], [0.5, 0], [0.52, 0.12], [0.46, 0.42], [0.3, 0.68], [0, 0.78]].map(([x, y]) => new THREE.Vector2(x, y)), 10), 0xffffff),
+  ]),
+  cane: () => {
+    const red = 0xe8343c, white = 0xfffaf4;
+    return merge([
+      part(cyl(0.13, 0.13, 2.1, 8, ), stripes(red, white, 0.22, c => c.y * 1 + Math.atan2(c.z, c.x) * 0.06 + 2), [0, 1.05, 0]),
+      part(new THREE.TorusGeometry(0.42, 0.13, 6, 12, Math.PI), stripes(red, white, 0.4, c => Math.atan2(c.y, c.x) * 1.6 + 4), [-0.42, 2.1, 0]),
+    ]);
+  },
+  cotton: () => merge([
+    part(cyl(0.1, 0.08, 1.9, 6), 0xffffff, [0, 0.95, 0]),
+    part(blob(0.95, 1), 0xffffff, [0, 2.45, 0], [0, 0, 0], [1, 0.85, 1]),
+    part(blob(0.6, 0), 0xffffff, [0.6, 2.75, 0.2]),
+    part(blob(0.55, 0), 0xffffff, [-0.55, 2.6, -0.3]),
+  ]),
+  sweets: () => {
+    const mint = (c: THREE.Vector3) => (Math.floor((Math.atan2(c.z, c.x) / Math.PI) * 4 + 8) % 2 ? 0xff4a5a : 0xffffff);
+    return merge([
+      part(cyl(0.3, 0.3, 0.14, 12), mint, [0, 0.07, 0]),
+      part(cyl(0.26, 0.26, 0.12, 12), mint, [0.55, 0.06, 0.2], [0, 0.4, 0]),
+      part(cyl(0.28, 0.28, 0.13, 12), mint, [-0.2, 0.3, 0.45], [1.3, 0, 0]),
+    ]);
+  },
+};
+
+/** Kinds tinted per prop (their model is white where the tint shows), and the tints. */
+const TINTS: Record<string, number[]> = {
+  gumdrop: [0xff5a6e, 0xffb43f, 0xffe45a, 0x6fdc7a, 0xb07cff, 0x5ab8ff],
+  cotton: [0xffb3dc, 0xb8dcff, 0xe2c4ff, 0xfff0a8],
+};
+/** Only kinds at least this tall cast shadows (low ones would hardly show one, and each costs a draw in the shadow pass). */
+const SHADOW_FROM = 1.2;
+/** Shinier materials for some skins. */
+const ROUGH: Partial<Record<SkinId, number>> = { candy: 0.45, snow: 0.6 };
+
+/** The props of one skin on one land, and which of them the current run hides. */
+export class SceneryView {
+  readonly group = new THREE.Group();
+  private skin: SkinId | null = null;
+  private terrain: Terrain | null = null;
+  private props: Prop[] = [];
+  private meshes: { mesh: THREE.InstancedMesh; list: number[] }[] = [];
+  /** How many instances, draw calls (not counting shadows) and triangles are shown now. */
+  stats = { props: 0, shown: 0, draws: 0, triangles: 0 };
+
+  /** Shows `skin`'s props on this run's land, hiding those the run is in the way of. Places them again only when the skin or the land changed. */
+  update(skin: SkinId, run: Built & { terrain: Terrain }) {
+    if (skin !== this.skin || run.terrain !== this.terrain) this.place(skin, run.terrain);
+    const hidden = hiddenBy(this.props, skin, run), m = new THREE.Matrix4(), shear = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), s = new THREE.Vector3();
+    let shown = 0, tris = 0;
+    for (const { mesh, list } of this.meshes) {
+      let n = 0;
+      for (const i of list) {
+        if (hidden[i]) continue;
+        const p = this.props[i];
+        m.compose(v.set(0, 0, 0), q.setFromAxisAngle(up, p.turn), s.setScalar(p.size));
+        // A prop that lies along the ground is sheared onto its slope (uprights stay upright), then moved into place.
+        shear.set(1, 0, 0, p.x, p.gx, 1, p.gz, p.y, 0, 0, 1, p.z, 0, 0, 0, 1);
+        mesh.setMatrixAt(n, m.premultiply(shear));
+        if (mesh.instanceColor) mesh.setColorAt(n, new THREE.Color(this.tint(i)));
+        n++;
+      }
+      mesh.count = n; mesh.visible = n > 0;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      mesh.computeBoundingSphere();
+      shown += n; tris += n * (mesh.geometry.getAttribute('position').count / 3);
+    }
+    this.stats = { props: this.props.length, shown, draws: this.meshes.filter(x => x.mesh.visible).length, triangles: tris };
+  }
+
+  private tint(i: number) {
+    const p = this.props[i], id = skinOf(this.skin!).kinds[p.kind].id, list = TINTS[id];
+    return list ? list[(Math.floor(p.x * 7.3 + p.z * 3.1) % list.length + list.length) % list.length] : 0xffffff;
+  }
+
+  private place(skinId: SkinId, terrain: Terrain) {
+    this.clear();
+    this.skin = skinId; this.terrain = terrain;
+    const skin = skinOf(skinId);
+    this.props = placeProps(skinId, terrain);
+    skin.kinds.forEach((k, ki) => {
+      const list = this.props.map((p, i) => (p.kind === ki ? i : -1)).filter(i => i >= 0);
+      if (!list.length) return;
+      const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: ROUGH[skinId] ?? 0.85 });
+      const mesh = new THREE.InstancedMesh(MODELS[k.id](), mat, list.length);
+      if (TINTS[k.id]) mesh.setColorAt(0, new THREE.Color(0xffffff));
+      mesh.castShadow = k.h >= SHADOW_FROM;
+      this.group.add(mesh);
+      this.meshes.push({ mesh, list });
+    });
+  }
+
+  private clear() {
+    for (const { mesh } of this.meshes) { this.group.remove(mesh); mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose(); mesh.dispose(); }
+    this.meshes = []; this.props = [];
+  }
+}
+
+/** Every model, built once, with its triangle count (for the notes and tests in the browser). */
+export const modelTriangles = () => Object.fromEntries(Object.entries(MODELS).map(([id, f]) => { const g = f(), n = g.getAttribute('position').count / 3; g.dispose(); return [id, n]; }));
