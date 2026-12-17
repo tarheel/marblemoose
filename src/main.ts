@@ -615,6 +615,9 @@ async function boot() {
       else if (e.type === 'grab') sound.grab();
       else if (e.type === 'prize') sound.prize();
       else if (e.type === 'slip') sound.slip();
+      else if (e.type === 'jingle') sound.jingle(Math.sqrt(sim.g / G0));
+      else if (e.type === 'pop') sound.pop();
+      else if (e.type === 'lid') sound.clunk();
       else if (e.type === 'domino') sound.domino(e.strength);
       else if (e.type === 'release') sound.release();
       else if (e.type === 'beep') sound.beep(false);
