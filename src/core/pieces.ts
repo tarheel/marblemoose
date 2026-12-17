@@ -7,7 +7,7 @@ export { HOPPER };
 
 /** A solid shape. `hidden` shapes are felt but not drawn (the view draws something nicer in their place). `bounce` makes a springy, slippery surface. */
 /** `clear`: drawn as thin glass, whatever the piece's paint. `solid`: drawn opaque in its own color. */
-export interface MeshData { verts: number[]; idx: number[]; color: number; hidden?: boolean; bounce?: boolean; slick?: boolean; kick?: boolean; clear?: boolean; solid?: boolean; decor?: boolean }
+export interface MeshData { verts: number[]; idx: number[]; color: number; hidden?: boolean; bounce?: boolean; slick?: boolean; kick?: boolean; clear?: boolean; solid?: boolean; decor?: boolean; water?: boolean }
 export interface Vec { x: number; y: number; z: number }
 
 /** A funnel-shaped bowl whose drain is closed by a plug. `c` is on the bowl's axis at rim height. */
@@ -371,6 +371,19 @@ export const PLINKO = { lid: 0.58, back: -0.3, start: 0.35, rows: 6, first: 1.0,
 export const WELL = { r: 1.9, rim: 2.45, hole: 0.5, k: 0.7, gap: 0.6, wall: 0.55, high: 1.3, lip: 0.3, tube: 0.6, drop: 0.35, tray: 0.35, out: 1.5 };
 const wellDepth = () => WELL.k * (1 / WELL.hole - 1 / WELL.rim);
 
+/**
+ * Water in the wishing well, for looks only (`decor` and `water`: marbles pass through it, and the view draws a rippling surface and
+ * splashes where a marble goes under). Its surface meets the funnel at the radius `WELL_WATER_R`, so the marbles circling the rim
+ * run dry and sink into it as they near the hole. The first vertex is its middle, which the view reads for the pool.
+ */
+export const WELL_WATER_R = 1.6;
+function wellWater(geom: PieceGeom, c: { x: number; z: number }, yAt: (r: number) => number) {
+  const N = 48, y = yAt(WELL_WATER_R) + 0.02, verts = [c.x, y, c.z], idx: number[] = [];
+  for (let j = 0; j < N; j++) { const a = (j / N) * Math.PI * 2; verts.push(c.x + Math.cos(a) * (WELL_WATER_R + 0.01), y, c.z + Math.sin(a) * (WELL_WATER_R + 0.01)); }
+  for (let j = 0; j < N; j++) idx.push(0, 1 + j, 1 + ((j + 1) % N));
+  geom.extras.push({ verts, idx, color: 0x3fa8e0, decor: true, water: true });
+}
+
 /** Round post (or rope or handle) between two heights, for looks only. */
 function rod(cx: number, cz: number, r: number, y0: number, y1: number, color: number, sides = 10): MeshData {
   const verts: number[] = [], idx: number[] = [];
@@ -449,6 +462,7 @@ function well(geom: PieceGeom, samples: RawPt[]): number {
   for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2; geom.blobs.push({ x: c.x + Math.cos(a) * 1.6, y: yRim - 0.75, z: c.z + Math.sin(a) * 1.6, r: 1.1 }); }
   geom.blobs.push({ x: c.x, y: yHole - 0.4, z: c.z, r: 0.9 }, { x: c.x + 0.6, y: y0, z: c.z, r: 1.0 });
   geom.blobs.push({ x: c.x, y: yRim - 2.5, z: c.z, r: W.rim + 0.1 });     // under the whole funnel: no support posts through it
+  wellWater(geom, c, yAt);
   wellRoof(geom, c, yRim);
   return y0 - 0.2;
 }

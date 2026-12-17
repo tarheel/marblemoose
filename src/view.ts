@@ -6,6 +6,7 @@ import { R, WALL, MR, WorldName, RACERS } from './core/constants';
 import type { Angles } from './core/vantage';
 import { Coaster, type Machine } from './core/machines';
 import { buildMachineView, MachineView } from './machines3d';
+import { WaterEffects } from './water3d';
 import { buildRails } from './rails3d';
 import { buildCoaster, COASTER_PAINT } from './coaster3d';
 import { Terrain, FLAT, REACH, surface } from './core/terrain';
@@ -43,6 +44,7 @@ export class View {
   private marbleGeo = new THREE.SphereGeometry(MR, 28, 20);
   private marbleMats: THREE.MeshStandardMaterial[];
   private time = 0;
+  readonly water = new WaterEffects();
   /** See-through parts and where each one is, for drawing them far to near. */
   private glass: { mesh: THREE.Mesh; at: THREE.Vector3; piece: number }[] = [];
   private cover: THREE.Mesh | null = null;
@@ -138,7 +140,7 @@ export class View {
     }
     const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(sp, 3));
     this.stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 2.2, sizeAttenuation: false, fog: false }));
-    this.stars.visible = false; this.scene.add(this.stars);
+    this.stars.visible = false; this.scene.add(this.stars, this.water.group);
 
     const mt = document.createElement('canvas'); mt.width = 128; mt.height = 64;
     const x = mt.getContext('2d')!;
@@ -215,7 +217,7 @@ export class View {
 
     // The trough is see-through so marbles show inside it. Blending only looks right when the far
     // parts are drawn first, so each piece gets its own mesh and they are ordered every frame.
-    this.glass = []; this.cover = null;
+    this.glass = []; this.cover = null; this.water.clear();
     const t = troughMesh(sw), colors = new Float32Array(t.positions.length), col = new THREE.Color();
     for (let i = 0; i < t.pieceOf.length; i++) {
       col.setHex(run.colorOf(t.pieceOf[i]));
@@ -253,7 +255,12 @@ export class View {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(e.verts, 3));
       g.setIndex(e.idx); g.computeVertexNormals();
-      const m = new THREE.Mesh(g, e.decor ? new THREE.MeshStandardMaterial({ color: e.color, roughness: 0.7, side: THREE.DoubleSide, transparent: !!e.clear, opacity: e.clear ? 0.45 : 1, depthWrite: !e.clear }) : e.solid ? new THREE.MeshStandardMaterial({ color: e.color, roughness: 0.35, metalness: 0.3, side: THREE.DoubleSide })
+      if (e.water) {                                  // the wishing well's water: a rippling surface, with splashes
+        const c = e.verts, r = Math.hypot(c[3] - c[0], c[5] - c[2]);
+        this.track.add(this.water.surface(g, { x: c[0], y: c[1], z: c[2], r }));
+        continue;
+      }
+      const m = new THREE.Mesh(g, e.decor ? new THREE.MeshStandardMaterial({ color: e.color, roughness: 0.7, side: THREE.DoubleSide, transparent: !!e.clear, opacity: e.clear ? 0.32 : 1, depthWrite: !e.clear }) : e.solid ? new THREE.MeshStandardMaterial({ color: e.color, roughness: 0.35, metalness: 0.3, side: THREE.DoubleSide })
         : e.clear ? new THREE.MeshStandardMaterial({ color: e.color, roughness: 0.08, side: THREE.DoubleSide, transparent: true, opacity: 0.18, depthWrite: false })
         : new THREE.MeshStandardMaterial({ color: run.colors[e.piece] ?? e.color, roughness: 0.5, side: THREE.DoubleSide, transparent: true, opacity: 0.55, depthWrite: false }));
       m.castShadow = true;
@@ -439,12 +446,13 @@ export class View {
   }
 
   /** A marble to draw: racer k's color, or any color. */
+  private marbleMeshes = new Set<THREE.Mesh>();
   addMarble(racer = -1): THREE.Mesh {
     const m = new THREE.Mesh(this.marbleGeo, this.marbleMats[racer >= 0 ? racer % this.marbleMats.length : Math.floor(Math.random() * this.marbleMats.length)]);
-    m.castShadow = true; this.scene.add(m);
+    m.castShadow = true; this.scene.add(m); this.marbleMeshes.add(m);
     return m;
   }
-  removeMarble(m: THREE.Mesh) { this.scene.remove(m); }
+  removeMarble(m: THREE.Mesh) { this.scene.remove(m); this.marbleMeshes.delete(m); }
 
   resize() {
     const w = this.canvas.clientWidth || window.innerWidth, h = this.canvas.clientHeight || window.innerHeight;
@@ -540,6 +548,7 @@ export class View {
   render(dt: number, simClock = 0) {
     this.time += dt;
     for (const v of this.machineViews) v.update(simClock);
+    this.water.update(dt, simClock, this.marbleMeshes);
     this.target.lerp(this.focus, 1 - Math.exp(-dt * 4));
     if (this.radiusGoal !== null) {
       this.cam.radius += (this.radiusGoal - this.cam.radius) * (1 - Math.exp(-dt * 2));
