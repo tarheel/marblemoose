@@ -1,5 +1,5 @@
 import { SettingsPanel } from './settingsPanel';
-import { MAPS, MapId, Terrain, makeTerrain, defaultSeed } from './core/terrain';
+import { MAPS, MapId, Terrain, makeTerrain, defaultSeed, roll } from './core/terrain';
 
 /** A small drawing for each map's button. */
 const ICON: Record<MapId, string> = {
@@ -50,7 +50,7 @@ export function landSection(panel: SettingsPanel, now: () => Terrain, built: () 
   dice.addEventListener('click', () => {
     const t = now();
     if (!t.grid) return;
-    confirm(dice, () => { let seed = t.seed; while (seed === t.seed) seed = Math.floor(Math.random() * 1e6); choose(makeTerrain(t.id, seed)); });
+    confirm(dice, () => choose(roll(t.id, t.seed)));   // only roomy lands: see roomy() in terrain.ts
   });
   /** Marks the current map, and shows the dice only for a map with shapes. */
   const refresh = () => {
