@@ -694,36 +694,41 @@ function pileupView(p: Pileup): MachineView {
   return { group, update(clock) { gate.update(clock); lamps.forEach((l, k) => { const on = k ? p.gate.open : p.waiting; l.m.color.setHex(on ? l.c : 0x333333); l.m.emissiveIntensity = on ? 1.2 : 0; }); } };
 }
 
-/** The dominoes on their glass deck, the flap that starts them, and the button the last one lands on. */
+/**
+ * The dominoes on their glass deck, the flap that starts them, and the button the last one lands on. Drawn as a toy
+ * (looks.ts): glossy dominoes with rounded edges (inside their physics boxes), varnished wood rails, steel legs, a
+ * yellow plastic flap with rounded edges on a painted frame, and a round red button in a chrome cup.
+ */
 function dominoesView(d: Dominoes): MachineView {
   const s = d.spec, D = DOMINO, n = s.tiles.length, group = new THREE.Group(), gate = penGateView(s, () => d.gate.open), fixed = new THREE.Group();
   group.add(gate.group, fixed);
   fixed.position.set(s.deck.x, s.deck.y, s.deck.z); fixed.rotation.y = -s.yaw;
-  const long = D.hinge.back + D.turn + D.lane + 0.3, half = D.lane + 0.35, dark = mat(INK);
+  const long = D.hinge.back + D.turn + D.lane + 0.3, half = D.lane + 0.35, dark = paint(0x2a3045), iron = steel(), V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
   const deck = new THREE.Mesh(new THREE.BoxGeometry(long, 0.08, 2 * half), glass()); deck.position.set(long / 2, -0.04, 0); fixed.add(deck);
-  for (const side of [-1, 1]) { const rail = new THREE.Mesh(new THREE.BoxGeometry(long, 0.1, 0.06), mat(0x8d5a2b)); rail.position.set(long / 2, -0.04, side * (half + 0.03)); rail.castShadow = true; fixed.add(rail); }
+  for (const side of [-1, 1]) fixed.add(part(roundedBox(long, 0.1, 0.06, 0.025), wood(), long / 2, -0.04, side * (half + 0.03)));
   // Legs, down to the pen's walls and floor.
-  for (const x of [0.75, long - 0.1]) for (const side of [-1, 1]) fixed.add(strut(new THREE.Vector3(x, -0.05, side * (half + 0.16)), new THREE.Vector3(x, -1.3, side * (half + 0.16)), 0.045, dark));
+  for (const x of [0.75, long - 0.1]) for (const side of [-1, 1]) fixed.add(kitRod(V(x, -0.05, side * (half + 0.16)), V(x, -1.3, side * (half + 0.16)), 0.045, iron));
   // The button at the end of the row. It goes down when the last domino lands on it.
   const last = D.hinge.back - 0.05 + D.last - 0.38;
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.06, 20), dark); base.position.set(last, 0.03, D.lane); fixed.add(base);
-  const button = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.08, 20), mat(0xff3b30, { emissive: 0xff3b30, emissiveIntensity: 0.2 })); button.position.set(last, 0.08, D.lane); fixed.add(button);
+  fixed.add(part(lathe([[0, 0], [0.22, 0], [0.22, 0.03], [0.2, 0.06], [0.16, 0.065], [0.16, 0.04], [0, 0.04]], 24), chrome(), last, 0, D.lane));
+  const button = part(lathe([[0, -0.04], [0.15, -0.04], [0.15, 0.0], [0.13, 0.025], [0.07, 0.038], [0, 0.04]], 24), mat(0xff3b30, { emissive: 0xff3b30, emissiveIntensity: 0.2, roughness: 0.26 }), last, 0.08, D.lane);
+  fixed.add(button);
   // A red rod along the rail, from the button to the gate.
-  fixed.add(strut(new THREE.Vector3(last, 0.06, half + 0.1), new THREE.Vector3(D.hinge.back - 0.05 + HOLD.gate, 0.06, half + 0.1), 0.03, mat(0xff3b30)));
+  fixed.add(kitRod(V(last, 0.06, half + 0.1), V(D.hinge.back - 0.05 + HOLD.gate, 0.06, half + 0.1), 0.03, plastic(0xff3b30)));
   // The flap: a frame across the track, a crossbar that reaches over to the first domino, and a paddle in the track.
   const hinge = new THREE.Group(), flap = new THREE.Group(), up = D.hinge.up, paddle = up + D.deck + 0.05;
   hinge.position.set(s.hinge.x, s.hinge.y, s.hinge.z); hinge.rotation.y = -s.yaw; hinge.add(flap); group.add(hinge);
   const z0 = -D.lane - D.wide / 2, z1 = 0.62;
-  hinge.add(strut(new THREE.Vector3(0, 0, z0 - 0.15), new THREE.Vector3(0, 0, z1), 0.04, dark));
-  for (const z of [z0 - 0.15, z1]) hinge.add(strut(new THREE.Vector3(0, 0, z), new THREE.Vector3(0, -paddle - 0.35, z), 0.05, dark));
-  const paint = mat(0xffd23f);
-  const part = (x: number, y: number, z: number, w: number, h: number) => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.06, h, w), paint); m.position.set(x, y, z); m.castShadow = true; flap.add(m); };
-  part(0, -(up - D.high + 0.05) / 2, 0, 0.09, up - D.high + 0.05);
-  part(0, -up + D.high - 0.05, (-D.lane - D.wide / 2 + 0.05) / 2, D.lane + D.wide / 2 + 0.05, 0.1);       // the crossbar
-  part(0, -(up - D.high + paddle) / 2, 0, 0.09, paddle - up + D.high);
-  part(0, -paddle + 0.12, 0, 0.42, 0.24);                                                                  // the paddle
+  hinge.add(kitRod(V(0, 0, z0 - 0.15), V(0, 0, z1), 0.04, dark));
+  for (const z of [z0 - 0.15, z1]) hinge.add(kitRod(V(0, 0, z), V(0, -paddle - 0.35, z), 0.05, dark));
+  const yellow = plastic(0xffd23f);
+  const bit = (x: number, y: number, z: number, w: number, h: number) => flap.add(part(roundedBox(0.06, h, w, 0.025), yellow, x, y, z));
+  bit(0, -(up - D.high + 0.05) / 2, 0, 0.09, up - D.high + 0.05);
+  bit(0, -up + D.high - 0.05, (-D.lane - D.wide / 2 + 0.05) / 2, D.lane + D.wide / 2 + 0.05, 0.1);       // the crossbar
+  bit(0, -(up - D.high + paddle) / 2, 0, 0.09, paddle - up + D.high);
+  bit(0, -paddle + 0.12, 0, 0.42, 0.24);                                                                  // the paddle
   // Dominoes, all in one draw each for bodies and pips.
-  const bodies = new THREE.InstancedMesh(new THREE.BoxGeometry(D.thick, D.high, D.wide), mat(0xffffff, { roughness: 0.35 }), n);
+  const bodies = new THREE.InstancedMesh(roundedBox(D.thick, D.high, D.wide, 0.025, 2), plastic(0xffffff), n);
   const spots: number[] = [], faces: number[] = [];
   const dot = (y: number, z: number, r: number, side: number) => {
     const at = spots.length / 3, K = 10; spots.push(side * (D.thick / 2 + 0.003), y, z);
@@ -731,6 +736,12 @@ function dominoesView(d: Dominoes): MachineView {
     for (let k = 0; k < K; k++) side > 0 ? faces.push(at, at + 1 + ((k + 1) % K), at + 1 + k) : faces.push(at, at + 1 + k, at + 1 + ((k + 1) % K));
   };
   for (const side of [-1, 1]) { for (const [y, z] of [[0.2, -0.12], [0.14, 0], [0.08, 0.12], [-0.08, -0.12], [-0.08, 0.12], [-0.2, -0.12], [-0.2, 0.12]]) dot(y, z, 0.035, side); }
+  // The line across each face between its two halves, as real dominoes have.
+  for (const side of [-1, 1]) {
+    const at = spots.length / 3, x = side * (D.thick / 2 + 0.003), w = D.wide / 2 - 0.05;
+    spots.push(x, -0.012, -w, x, -0.012, w, x, 0.012, w, x, 0.012, -w);
+    side > 0 ? faces.push(at, at + 1, at + 2, at, at + 2, at + 3) : faces.push(at, at + 2, at + 1, at, at + 3, at + 2);
+  }
   const pipGeo = new THREE.BufferGeometry(); pipGeo.setAttribute('position', new THREE.Float32BufferAttribute(spots, 3)); pipGeo.setIndex(faces); pipGeo.computeVertexNormals();
   const pips = new THREE.InstancedMesh(pipGeo, mat(0x1b2238, { side: THREE.DoubleSide }), n);
   const c = new THREE.Color();
