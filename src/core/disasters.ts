@@ -107,7 +107,7 @@ export abstract class Disaster {
  * the target, the pieces either side, and anything with a point within `blast` of where it lands, and the blast pushes
  * nearby marbles outward and up (an impulse, falling off with distance).
  */
-export const METEOR = { fall: 2, high: 45, slant: 22, blast: 3, push: 5.5, shove: 9, after: 2 };
+export const METEOR = { fall: 2, high: 26, slant: 16, blast: 3, push: 5.5, shove: 9, after: 2 };
 
 export class Meteor extends Disaster {
   readonly kind = 'meteor';
