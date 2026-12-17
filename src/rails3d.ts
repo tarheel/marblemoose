@@ -177,8 +177,9 @@ function wagon(tint: number): THREE.Group {
   const part = (hx: number, hy: number, hz: number, x: number, y: number, z: number, m: THREE.Material) => { const o = new THREE.Mesh(new THREE.BoxGeometry(2 * hx, 2 * hy, 2 * hz), m); o.position.set(x, y, z); o.castShadow = true; g.add(o); };
   const wy = H.floor + H.wall / 2;
   part(H.halfLen + 0.05, 0.03, H.halfWide + 0.05, 0, H.floor - 0.03, 0, wood);
-  part(0.03, H.wall / 2, H.halfWide + 0.05, H.halfLen + 0.03, wy, 0, wood);
-  part(0.03, H.wall / 2, H.halfWide + 0.05, -H.halfLen - 0.03, wy, 0, wood);
+  const ey = H.floor + H.end / 2;
+  part(0.03, H.end / 2, H.halfWide + 0.05, H.halfLen + 0.03, ey, 0, wood);
+  part(0.03, H.end / 2, H.halfWide + 0.05, -H.halfLen - 0.03, ey, 0, wood);
   part(H.halfLen + 0.05, H.wall / 2, 0.03, 0, wy, H.halfWide + 0.03, wood);
   part(H.halfLen + 0.05, H.wall / 2, 0.03, 0, wy, -H.halfWide - 0.03, wood);
   for (const k of [1, 2]) for (const z of [1, -1]) part(H.halfLen + 0.06, 0.008, 0.005, 0, H.floor + (k * H.wall) / 3, z * (H.halfWide + 0.065), plank);   // plank lines

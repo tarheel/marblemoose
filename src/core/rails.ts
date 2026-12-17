@@ -19,7 +19,8 @@ export const RAIL = {
   curve: 2.8,      // radius of the middle of the line on a rail curve (the inside track is then 2.0)
   base: 0.35,      // from the tops of the rails down to the bottom of the ties
   dropA: 2.75,     // the first station's rails run this far below the marble track coming in: room for an engine under the chute
-  hopper: 1.9,     // from the start of the first station to the spot under its chute (its loop's apex): HOPPER.run + HOPPER.ahead
+  hopper: 1.75,    // from the start of the first station to its loop's apex: HOPPER.run + HOPPER.ahead (where the chute is), less 0.15, because a
+                   // stopped car sits on the chord between its wheels, 0.15 inside the loop's curve, and must be centered under the chute
   dropB: 1.3,      // the marble track leaves the far station this far below its rails
   exitAhead: 2.4,  // and starts again this far beyond the far station's apex: a long, gentle tray, so marbles poured in arrive calmly
   /**
@@ -40,7 +41,7 @@ export const RAIL = {
  * `long` deep, with a backstop `stop` high on its far side): too narrow for two marbles side by
  * side and with no sloping sides, so nothing can wedge in it.
  */
-export const HOPPER = { run: 1.6, tube: 1.3, ahead: 0.3, r: 0.3, long: 0.9, stop: 0.6, below: 0.05 };
+export const HOPPER = { run: 1.6, tube: 1.3, ahead: 0.3, r: 0.25, long: 0.8, stop: 0.6, below: 0.05 };
 
 /**
  * A station's buildings, beside its turnaround loop on the left: a platform along the loop and a
