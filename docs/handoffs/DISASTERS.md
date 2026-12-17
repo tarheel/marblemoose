@@ -46,4 +46,4 @@ For a separate session. Read README.md, docs/HANDOFF.md (how the owner wants wor
 
 ## Progress
 
-(nothing yet)
+- 2026-12-17: stream claimed by a project thread. Design written for the owner in docs/handoffs/DISASTERS-DESIGN.md, waiting on his answers (five questions at its end). Nothing built yet.
