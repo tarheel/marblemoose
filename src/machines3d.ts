@@ -832,8 +832,28 @@ function susanView(su: Susan, color: number, ground: Ground): MachineView {
   }
   const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.72, 0.5, 32), wood); hub.position.y = 0.06; hub.castShadow = true; table.add(hub);
   const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.5, 24, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), mat(0xf4f1e8)); bowl.position.y = 0.72; table.add(bowl);
-  const fruit = [0xff9f1c, 0xe63946, 0xffd23f, 0x7bc043];
-  for (let k = 0; k < 6; k++) { const a = k * 1.1, f = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 10), mat(fruit[k % 4])); f.position.set(Math.cos(a) * 0.22, 0.62 + (k % 2) * 0.12, Math.sin(a) * 0.22); table.add(f); }
+  // The bowl of fruit (looks only): an apple, an orange, a pear, a lemon, a bunch of grapes and bananas, each lumpy and glossy like the real thing.
+  const stem = mat(0x6b4a2b, { roughness: 0.8 }), leafM = new THREE.MeshStandardMaterial({ color: 0x4f9d2d, roughness: 0.5, side: THREE.DoubleSide });
+  const fruitAt = (o: THREE.Object3D, sx: number, sy: number, sz: number, x: number, y: number, z: number, ry = 0, rz = 0) => { o.scale.set(sx, sy, sz); o.position.set(x, y, z); o.rotation.set(0, ry, rz); table.add(o); return o; };
+  const bit = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, rx = 0, rz = 0, parent: THREE.Object3D = table) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, 0, rz); o.castShadow = true; parent.add(o); return o; };
+  fruitAt(organic(0xd22b2f, 0xe9c34a, 0x8f1519, 11, 0.02), 0.19, 0.17, 0.19, -0.14, 0.86, 0.1);                       // apple, with a stem and a leaf
+  bit(new THREE.CylinderGeometry(0.01, 0.012, 0.09, 6), stem, -0.14, 1.04, 0.1, 0.1, 0); bit(new THREE.SphereGeometry(0.06, 10, 6), leafM, -0.09, 1.04, 0.13, 0, -0.4).scale.set(1, 0.12, 0.5);
+  fruitAt(organic(0xf28a1a, 0xf6ab45, 0xd9700f, 12, 0.035), 0.18, 0.17, 0.18, 0.2, 0.82, -0.12);                      // orange, with a navel
+  bit(new THREE.SphereGeometry(0.02, 8, 6), mat(0xb35a0e), 0.2, 0.98, -0.12);
+  const pear = organic(0xb7c93a, 0xe4e08a, 0x8a9a2a, 13, 0.025); fruitAt(pear, 0.17, 0.15, 0.17, 0.0, 0.82, -0.28);   // pear: a fat bottom and a narrower top
+  fruitAt(organic(0xb7c93a, 0xe4e08a, 0x8a9a2a, 14, 0.02), 0.11, 0.13, 0.11, 0.0, 0.97, -0.28); bit(new THREE.CylinderGeometry(0.008, 0.01, 0.08, 6), stem, 0.0, 1.1, -0.28);
+  const lemon = organic(0xf4d52b, 0xf8e46a, 0xd8b81a, 15, 0.02); fruitAt(lemon, 0.2, 0.14, 0.14, -0.28, 0.8, -0.1, 0.5);      // lemon: pointed ends
+  bit(new THREE.SphereGeometry(0.03, 8, 6), mat(0xe0c020), -0.44, 0.82, -0.18); bit(new THREE.SphereGeometry(0.03, 8, 6), mat(0xe0c020), -0.13, 0.78, -0.03);
+  // Bananas: three curved yellow tubes, brown at the ends, joined at a stalk.
+  for (let k = 0; k < 3; k++) {
+    const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(0.0, 0, 0), new THREE.Vector3(0.18, 0.07, 0.02), new THREE.Vector3(0.36, 0.05, 0.0), new THREE.Vector3(0.5, -0.02, -0.04)]);
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.05, 8), mat(0xf6d02f, { roughness: 0.4 })); tube.castShadow = true;
+    const holder = new THREE.Group(); holder.position.set(-0.05, 0.92 + k * 0.05, 0.2 - k * 0.04); holder.rotation.set(0.2 * k, 0.9 + 0.12 * k, 0); holder.add(tube); table.add(holder);
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), stem); tip.position.set(0.5, -0.02, -0.04); holder.add(tip);
+  }
+  // Grapes: a cluster of small purple balls hanging over the bowl's rim.
+  const grape = mat(0x5a2a82, { roughness: 0.25 });
+  [[0.38, 0.62, 0.22], [0.44, 0.56, 0.3], [0.34, 0.54, 0.3], [0.4, 0.46, 0.26], [0.46, 0.64, 0.14], [0.34, 0.66, 0.1], [0.4, 0.5, 0.36], [0.3, 0.46, 0.2]].forEach(([x, y, z]) => bit(new THREE.SphereGeometry(0.07, 12, 10), grape, x, y + 0.12, z));
   // A pedestal down to the ground, which does not turn.
   const h = s.c.y - 0.25 - ground(s.c.x, s.c.z);
   if (h > 0.2) { const post = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.5, h, 20), dark); post.position.y = -0.25 - h / 2; post.castShadow = true; group.add(post); }
