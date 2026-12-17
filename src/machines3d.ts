@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { Machine, Feeder } from './core/machines';
 import { Toilet, Drums, Wheel, Trains, Gumball, Tornado, Susan, Gate, Frog, Volcano, Pileup, Dominoes, Pegs, Coaster, Trebuchet, Gondola, Duck, Jack } from './core/machines';
 import { Rocket, Claw } from './core/machines';
@@ -1203,46 +1204,121 @@ function rod(radius: number, material: THREE.Material): { mesh: THREE.Mesh; set(
 }
 
 /**
- * The gondola: a cable loop over two bullwheels, a pylon halfway up, roofs over both stations, and the cabins. The
- * cable runs inside the cabins' path, so the hangers (out sideways, then up) stay clear of the feeder at the bottom.
+ * One ski-resort gondola cabin, drawn round the bucket the marbles ride in (pivot at the origin, the inner side at -z):
+ * a rounded belly in its paint, tall windows with corner posts, a roof with a big hatch in it (marbles drop in through
+ * it at the bottom station and pour out past its rim at the top), a door on the outer side, and skis in racks on both
+ * ends. Returns the group and where the hanger meets the roof.
+ */
+function skiCabin(tint: number): THREE.Group {
+  const B = BUCKET, g = new THREE.Group(), paint = mat(tint, { roughness: 0.35 }), white = mat(0xfafafa, { roughness: 0.4 }), dark = mat(INK, { roughness: 0.5 });
+  const hx = B.halfLen + 0.04, hz = B.halfWide + 0.04, bot = -B.floor - 0.12, belt = -B.floor + 0.14, top = B.wall - B.floor;
+  const add = (o: THREE.Mesh) => { o.castShadow = true; g.add(o); return o; };
+  // The belly: a rounded box under the floor and up to the belt line.
+  const belly = add(new THREE.Mesh(new RoundedBoxGeometry(2 * hx + 0.04, belt - bot, 2 * hz + 0.04, 3, 0.07), paint));
+  belly.position.y = (bot + belt) / 2;
+  // Windows: tinted glass all round, from the belt line to the roof.
+  const glassMat = mat(0xbfe6ff, { transparent: true, opacity: 0.28, roughness: 0.05, depthWrite: false, side: THREE.DoubleSide });
+  const pane = (w: number, x: number, z: number, ry: number) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, top - belt), glassMat); m.position.set(x, (belt + top) / 2, z); m.rotation.y = ry; m.renderOrder = 2; g.add(m); };
+  pane(2 * hx, 0, hz, 0); pane(2 * hx, 0, -hz, 0); pane(2 * hz, hx, 0, Math.PI / 2); pane(2 * hz, -hx, 0, Math.PI / 2);
+  // Corner posts and a post in the middle of each long side (the outer one is the door's edge).
+  for (const [x, z] of [[hx, hz], [hx, -hz], [-hx, hz], [-hx, -hz], [0, hz], [0, -hz]]) {
+    const post = add(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, top - belt + 0.02, 8), x === 0 ? white : paint)); post.position.set(x, (belt + top) / 2, z);
+  }
+  // A white stripe along the belt line.
+  const stripe = add(new THREE.Mesh(new RoundedBoxGeometry(2 * hx + 0.06, 0.035, 2 * hz + 0.06, 2, 0.015), white)); stripe.position.y = belt - 0.02;
+  // The roof: a rounded frame round a hatch big enough for a marble, with a little dome over the hanger's mount.
+  const shape = new THREE.Shape(), hole = new THREE.Path(), rr = (path: THREE.Path | THREE.Shape, w: number, d: number, r: number) => {
+    path.moveTo(-w + r, -d); path.lineTo(w - r, -d); path.quadraticCurveTo(w, -d, w, -d + r); path.lineTo(w, d - r); path.quadraticCurveTo(w, d, w - r, d);
+    path.lineTo(-w + r, d); path.quadraticCurveTo(-w, d, -w, d - r); path.lineTo(-w, -d + r); path.quadraticCurveTo(-w, -d, -w + r, -d);
+  };
+  rr(shape, hx + 0.03, hz + 0.03, 0.12); rr(hole, 0.34, 0.27, 0.1); shape.holes.push(hole);
+  const roofGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.04, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.025, bevelSegments: 2, curveSegments: 6 });
+  const roof = add(new THREE.Mesh(roofGeo, paint)); roof.rotation.x = -Math.PI / 2; roof.position.y = top + 0.01;
+  const dome = add(new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), white)); dome.scale.set(1.4, 0.7, 0.7); dome.position.set(0, top + 0.07, -hz + 0.02);
+  // A dark door line on the outer side, and skis standing in racks on both ends.
+  const door = add(new THREE.Mesh(new THREE.BoxGeometry(0.02, top - bot - 0.1, 0.01), dark)); door.position.set(0.25, (bot + top) / 2, hz + 0.035);
+  const skis = [0xff4f9a, 0x2ec4ff, 0xffd23f, 0x3ddc84];
+  for (const side of [-1, 1]) {
+    const rack = add(new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.5), dark)); rack.position.set(side * (hx + 0.06), belt - 0.05, 0);
+    for (const [k, z] of [[0, -0.15], [1, -0.08], [2, 0.08], [3, 0.15]] as const) {
+      const ski = add(new THREE.Mesh(new RoundedBoxGeometry(0.025, 0.62, 0.05, 2, 0.012), mat(skis[(k + (side > 0 ? 1 : 0)) % 4], { roughness: 0.4 })));
+      ski.position.set(side * (hx + 0.09), belt + 0.13, z); ski.rotation.z = side * 0.06;
+    }
+  }
+  return g;
+}
+
+/**
+ * The gondola, drawn as a ski-resort gondola: a haul rope round two bullwheels, each under a terminal's roof, a steel
+ * tower with wheel trains halfway up, and enclosed cabins on curved hangers. The rope runs inside the cabins' path, so
+ * the hangers (up from the roof's inner edge, then curving in to the grip) stay clear of the feeder at the bottom.
  */
 function gondolaView(g: Gondola, color: number, ground: Ground): MachineView {
-  const s = g.spec, G = GONDOLA, group = new THREE.Group(), paint = mat(color), steel = mat(0xe4e7ec, { metalness: 0.4, roughness: 0.3 }), dark = mat(INK);
+  const s = g.spec, G = GONDOLA, group = new THREE.Group(), paint = mat(color, { roughness: 0.4 }), steel = mat(0x9aa4b1, { metalness: 0.5, roughness: 0.35 }), dark = mat(INK);
+  const white = mat(0xfafafa, { roughness: 0.45 }), snow = mat(0xffffff, { roughness: 0.9 });
   const IN = 0.95, c = Math.cos(s.yaw), sn = Math.sin(s.yaw);
   const world = (x: number, y: number, z: number) => new THREE.Vector3(s.o.x + x * c - z * sn, s.o.y + y, s.o.z + x * sn + z * c);
+  const local = (o: THREE.Object3D, x: number, y: number, z: number) => { o.position.copy(world(x, y, z)); o.rotation.y = -s.yaw; group.add(o); return o; };
   const cableAt = (u: number) => { const p = gondolaPath(u); return world(p.x + Math.sin(p.yaw) * IN, p.y + G.cable, p.z - Math.cos(p.yaw) * IN); };
   const pts: THREE.Vector3[] = [];
   for (let u = 0; u < g.length; u += 0.25) pts.push(cableAt(u));
-  const cable = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), pts.length * 2, 0.035, 6, true), dark);
-  group.add(cable);
-  // Bullwheels, each on a post down to the ground, under a roof in the piece's paint.
+  group.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), pts.length * 2, 0.035, 6, true), dark));
+  // Terminals: each bullwheel on a steel column, under a housing in the piece's paint with a snowy roof.
   const rc = G.r - IN, tx = G.foot + G.climb + G.top;
   for (const [x, y] of [[0, 0], [tx, G.rise]]) {
-    const hub = world(x, y + G.cable, 0), wheel = new THREE.Mesh(new THREE.CylinderGeometry(rc + 0.06, rc + 0.06, 0.1, 28), steel);
+    const hub = world(x, y + G.cable, 0), wheel = new THREE.Mesh(new THREE.CylinderGeometry(rc + 0.06, rc + 0.06, 0.12, 32), steel);
     wheel.position.copy(hub); wheel.castShadow = true; group.add(wheel);
-    group.add(strut(world(x, y + G.cable + (x ? 0.55 : 0.1), 0), new THREE.Vector3(hub.x, ground(hub.x, hub.z), hub.z), 0.09, paint));
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 8), dark); cap.position.set(hub.x, hub.y + 0.08, hub.z); group.add(cap);
+    for (let k = 0; k < 3; k++) { const spoke = local(new THREE.Mesh(new THREE.BoxGeometry(2 * rc, 0.05, 0.06), steel), x, y + G.cable + 0.07, 0); spoke.rotation.y = -s.yaw + (k * Math.PI) / 3; }
+    group.add(strut(world(x, y + G.cable + 0.2, 0), new THREE.Vector3(hub.x, ground(hub.x, hub.z), hub.z), 0.14, steel));
+    // The housing over the wheel, and its roof: a low gable with snow on it.
+    const w = 2 * rc + 0.5, hy = y + G.cable + 0.3;
+    local(new THREE.Mesh(new RoundedBoxGeometry(w, 0.34, w, 3, 0.06), paint), x, hy, 0).castShadow = true;
+    local(new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.05, w + 0.04), white), x, hy - 0.16, 0);
+    const cap = new THREE.Group();
+    for (const side of [-1, 1]) {
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(w + 0.3, 0.07, (w / 2 + 0.15) / Math.cos(0.5)), dark); slab.position.set(0, 0.13, side * (w / 4 + 0.07)); slab.rotation.x = side * 0.5; slab.castShadow = true; cap.add(slab);
+      const lay = new THREE.Mesh(new THREE.BoxGeometry(w + 0.24, 0.05, (w / 2 + 0.08) / Math.cos(0.5)), snow); lay.position.set(0, 0.18, side * (w / 4 + 0.05)); lay.rotation.x = side * 0.5; cap.add(lay);
+    }
+    local(cap, x, hy + 0.17, 0);
   }
-  // The top station's roof: a little gable in the piece's paint, over the bullwheel and where the cabins tip.
-  const roof = new THREE.Group(), long = G.top + G.r + 0.4, wide = G.r + 0.5;
+  // The top terminal's canopy: a wide snowy roof over where the cabins tip, on the column, so riders stay dry.
+  const long = G.top + 0.6, wide = 2 * G.r + 1.2, canopy = new THREE.Group();
   for (const side of [-1, 1]) {
-    const slope = new THREE.Mesh(new THREE.BoxGeometry(long, 0.08, wide / Math.cos(0.45)), paint);
-    slope.position.set(0, 0.5 * wide * Math.tan(0.45), side * wide / 2); slope.rotation.x = side * 0.45; slope.castShadow = true; roof.add(slope);
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(long, 0.08, wide / 2 / Math.cos(0.3)), paint); slab.position.set(0, 0.5 * (wide / 2) * Math.tan(0.3), side * wide / 4); slab.rotation.x = side * 0.3; slab.castShadow = true; canopy.add(slab);
+    const lay = new THREE.Mesh(new THREE.BoxGeometry(long - 0.1, 0.06, wide / 2 / Math.cos(0.3) - 0.1), snow); lay.position.set(0, 0.5 * (wide / 2) * Math.tan(0.3) + 0.06, side * wide / 4); lay.rotation.x = side * 0.3; canopy.add(lay);
   }
-  roof.position.copy(world(tx - G.top / 2 + G.r / 2, G.rise + G.cable + 0.6, 0)); roof.rotation.y = -s.yaw; group.add(roof);
-  // A pylon halfway up, holding both cables on a cross arm.
-  const mx = G.foot + G.climb / 2, my = G.rise / 2 + G.cable + 0.15, arm = world(mx, my, 0);
-  group.add(strut(new THREE.Vector3(arm.x, ground(arm.x, arm.z), arm.z), arm, 0.1, paint));
-  group.add(strut(world(mx, my, -rc - 0.1), world(mx, my, rc + 0.1), 0.06, paint));
-  // Cabins, each in its own paint, on a hanger: out from the cabin's inner side, then up to its grip on the cable.
-  const cabins: { box: THREE.Group; low: ReturnType<typeof rod>; high: ReturnType<typeof rod>; grip: THREE.Mesh }[] = [];
+  local(canopy, tx - G.top / 2 + 0.2, G.rise + G.cable + 0.95, 0);
+  group.add(strut(world(tx - G.top / 2 + 0.2, G.rise + G.cable + 0.95, 0), world(tx, G.rise + G.cable + 0.6, 0), 0.06, steel));
+  // A steel tower halfway up: a tapered column, a cross arm in the piece's paint, and a train of small wheels under each rope.
+  const mx = G.foot + G.climb / 2, my = G.rise / 2 + G.cable, foot = world(mx, 0, 0), slope = Math.atan2(G.rise, G.climb);
+  const colH = my - 0.25 - (ground(foot.x, foot.z) - s.o.y);
+  const column = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.16, colH, 12), steel); column.castShadow = true;
+  column.position.copy(world(mx, my - 0.25 - colH / 2, 0)); group.add(column);
+  local(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 2 * rc + 0.5), paint), mx, my - 0.25, 0).castShadow = true;
+  for (const side of [-1, 1]) {
+    const train = new THREE.Group();
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.06, 0.05), steel); beam.position.y = -0.13; train.add(beam);
+    for (let k = 0; k < 4; k++) {
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.04, 14), dark); wheel.rotation.x = Math.PI / 2; wheel.position.set(-0.33 + k * 0.22, -0.08, 0); train.add(wheel);
+    }
+    train.rotation.z = slope;
+    const t = local(train, mx, my, side * rc); t.rotation.set(0, -s.yaw, 0); t.rotateZ(slope);
+    group.add(strut(world(mx, my - 0.25, side * rc), world(mx, my - 0.14, side * rc), 0.03, steel));
+  }
+  // A little ladder up the column.
+  for (let y = 0.6; y < colH - 0.4; y += 0.3) local(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.02, 0.02), steel), mx + 0.16, ground(foot.x, foot.z) - s.o.y + y, 0);
+  // Cabins, each in its own paint, on a curved hanger from the roof's inner edge up and over to its grip on the rope.
+  const ARM = 6, top = BUCKET.wall - BUCKET.floor + 0.06;
+  const cabins: { box: THREE.Group; arm: ReturnType<typeof rod>[]; grip: THREE.Mesh }[] = [];
   for (let k = 0; k < g.cabins; k++) {
-    const box = bucketMesh(BUCKET, PAINTS[k % PAINTS.length]), low = rod(0.03, steel), high = rod(0.03, steel);
-    const grip = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), dark);
-    group.add(box, low.mesh, high.mesh, grip);
-    cabins.push({ box, low, high, grip });
+    const box = skiCabin(PAINTS[k % PAINTS.length]), arm = Array.from({ length: ARM }, () => rod(0.032, steel));
+    const grip = new THREE.Mesh(new RoundedBoxGeometry(0.3, 0.13, 0.12, 2, 0.04), dark);
+    group.add(box, grip, ...arm.map(a => a.mesh));
+    cabins.push({ box, arm, grip });
   }
-  const feed = feederView(g.feed, s.floorY, color), qy = new THREE.Quaternion(), qx = new THREE.Quaternion(), edge = new THREE.Vector3(), elbow = new THREE.Vector3(), top = new THREE.Vector3();
+  const feed = feederView(g.feed, s.floorY, color), qy = new THREE.Quaternion(), qx = new THREE.Quaternion();
+  const mount = new THREE.Vector3(), bend = new THREE.Vector3(), grip = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3();
+  const bez = (t: number, out: THREE.Vector3) => out.set(0, 0, 0).addScaledVector(mount, (1 - t) * (1 - t)).addScaledVector(bend, 2 * t * (1 - t)).addScaledVector(grip, t * t);
   group.add(feed.group);
   return {
     group,
@@ -1252,10 +1328,11 @@ function gondolaView(g: Gondola, color: number, ground: Ground): MachineView {
         const at = g.cabin(k), inX = Math.sin(at.yaw), inZ = -Math.cos(at.yaw);
         cab.box.position.set(at.x, at.y, at.z);
         cab.box.quaternion.copy(qy.setFromAxisAngle(UP, -at.yaw)).multiply(qx.setFromAxisAngle(X, at.tip));
-        edge.set(0, BUCKET.wall - BUCKET.floor, -BUCKET.halfWide - 0.05).applyQuaternion(cab.box.quaternion).add(cab.box.position);
-        elbow.set(at.x + inX * IN, at.y + 0.25, at.z + inZ * IN);
-        top.set(elbow.x, at.y + G.cable, elbow.z);
-        cab.low.set(edge, elbow); cab.high.set(elbow, top); cab.grip.position.copy(top);
+        mount.set(0, top + 0.04, -BUCKET.halfWide - 0.02).applyQuaternion(cab.box.quaternion).add(cab.box.position);
+        grip.set(at.x + inX * IN, at.y + G.cable, at.z + inZ * IN);
+        bend.set(mount.x, grip.y - 0.1, mount.z);
+        for (let i = 0; i < ARM; i++) cab.arm[i].set(bez(i / ARM, a), bez((i + 1) / ARM, b));
+        cab.grip.position.set(grip.x, grip.y - 0.02, grip.z); cab.grip.rotation.set(0, -at.yaw, 0);
       });
     },
   };
