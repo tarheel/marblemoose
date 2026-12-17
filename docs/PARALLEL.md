@@ -45,6 +45,7 @@ If a stream needs a change in a file another stream owns, keep it small and addi
 
 One line per stream, newest first. Update it in the same commit as each merge to `main`.
 
+- 2026-12-17 selection (same thread): a tapped piece gets a stronger pulsing glow with a soft halo and a big bobbing arrow over it (sized to read at any zoom), and the camera eases to it and zooms to fit (`View.showSelected`); tapping a piece stops following a marble.
 - 2026-12-17 zoom fix (project thread "Fix zooming back in after zooming out"): pinch and wheel now zoom toward the ground under the fingers or pointer (`groundHit`, `zoomAbout` in vantage.ts; `View.zoom` takes a screen point), not the middle of the view, unless the camera is following a marble or watching a disaster. Before, a pinch's small drift panned far when zoomed out, so zooming back in went toward empty ground away from the run.
 - 2026-12-17 terrain: the dice (Settings, Land, "Another") only offer roomy lands: no water and no rise over 2.5 in the half disc ahead of the start out to 40 (`roomy()`, `roll()` in terrain.ts). Default lands unchanged. Numbers and what they do and do not show in docs/handoffs/TERRAIN.md.
 - 2026-12-17 terrain: Mountain merged: the start on a ledge, a snowy summit 20 above and behind, the ground falling about 30 ahead to a valley with a lake. All five maps of the design are in. Next: a dice that only offers roomy lands.

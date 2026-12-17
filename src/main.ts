@@ -536,6 +536,8 @@ async function boot() {
     if (tap && tap.moved < 10 && performance.now() - tap.t < 450) {
       const ix = view.pick(e.clientX, e.clientY);
       if (ix !== sel || mode !== 'add') select(ix);
+      // Move the camera to a newly chosen piece (and stop following a marble, which would pull it away again).
+      if (ix >= 0) { if (follow) setFollow(false); view.showSelected(); }
     }
     tap = null;
   });
