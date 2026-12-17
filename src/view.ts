@@ -7,6 +7,8 @@ import { Coaster, type Machine } from './core/machines';
 import { buildMachineView, MachineView } from './machines3d';
 import { buildRails } from './rails3d';
 import { buildCoaster, COASTER_PAINT } from './coaster3d';
+import { Terrain, FLAT } from './core/terrain';
+import { EYE_CLEAR } from './core/vantage';
 
 const LOOK: Record<WorldName, { sky: number; ground: number; hemi: number; bounce: number }> = {
   earth: { sky: 0x8fd0ff, ground: 0x58b973, hemi: 0xffffff, bounce: 0x9fd8ae },
@@ -56,6 +58,8 @@ export class View {
   private props: { mesh: THREE.InstancedMesh; piece: number[]; mats: THREE.Matrix4[] }[] = [];
   private lineGroups: THREE.Object3D[] = [];
   private run: Run | null = null;
+  /** The ground the shown run is built on. Supports go down to it, and the camera stays above it. */
+  private terrain: Terrain = FLAT;
   /** Angles the camera is easing toward, when it is moving itself to a clearer view. */
   goal: Angles | null = null;
   /** A distance the camera is easing to, or null. */
@@ -144,6 +148,8 @@ export class View {
     }
     const sw = run.swept;
     this.sw = sw; this.run = run; this.props = []; this.lineGroups = [];
+    this.terrain = run.terrain;
+    const ground = (x: number, z: number) => run.terrain.height(x, z);
 
     // The trough is see-through so marbles show inside it. Blending only looks right when the far
     // parts are drawn first, so each piece gets its own mesh and they are ordered every frame.
@@ -212,9 +218,9 @@ export class View {
         continue;
       }
       if (i % 12 !== 4 || Math.abs(sw.T[c + 1]) > 0.5 || sw.roll[i]) continue;
-      const h = sw.P[c + 1] - (R + WALL);
-      if (h < 0.3 || run.postBlocked(sw.P[c], sw.P[c + 2], h, i)) continue;
-      dummy.position.set(sw.P[c], h / 2, sw.P[c + 2]); dummy.quaternion.identity(); dummy.scale.set(1, h, 1); dummy.updateMatrix();
+      const h = sw.P[c + 1] - (R + WALL), foot = ground(sw.P[c], sw.P[c + 2]);
+      if (h - foot < 0.3 || run.postBlocked(sw.P[c], sw.P[c + 2], h, i)) continue;
+      dummy.position.set(sw.P[c], (h + foot) / 2, sw.P[c + 2]); dummy.quaternion.identity(); dummy.scale.set(1, h - foot, 1); dummy.updateMatrix();
       posts.push(dummy.matrix.clone()); postPiece.push(sw.piece[i]);
     }
     const instanced = (geo: THREE.BufferGeometry, mat: THREE.Material, list: THREE.Matrix4[], piece: number[], tint?: (i: number) => number) => {
@@ -231,7 +237,7 @@ export class View {
     for (const line of run.lines) for (let k = 0; k < line.piece.length; k += 2) this.railHits.push({ at: new THREE.Vector3(line.center[3 * k], line.center[3 * k + 1], line.center[3 * k + 2]), piece: line.piece[k] });
 
     // Railways.
-    this.drawLines(run);
+    this.drawLines(run, run.lines, ground);
 
     // (The top end of the track opens into the race start's pen, drawn with the pieces' fixed parts.)
 
@@ -243,11 +249,11 @@ export class View {
   }
 
   /** Railways and coasters, all of them or (after a disaster) only `lines`. */
-  private drawLines(run: Run, lines = run.lines) {
+  private drawLines(run: Run, lines = run.lines, ground = (x: number, z: number) => run.terrain.height(x, z)) {
     for (const o of this.lineGroups) { this.track.remove(o); o.traverse(c => { const m = c as THREE.Mesh; m.geometry?.dispose(); }); }
     // The drawing code reads the run's lines; hand it the same run with only some of them.
     const only = lines === run.lines ? run : (Object.create(run, { lines: { value: lines } }) as Run);
-    this.lineGroups = [buildRails(only, (x, z, below) => run.postBlocked(x, z, below, -100)).group, buildCoaster(only, (x, z, below) => run.postBlocked(x, z, below, -100))];
+    this.lineGroups = [buildRails(only, (x, z, below) => run.postBlocked(x, z, below, -100), ground).group, buildCoaster(only, (x, z, below) => run.postBlocked(x, z, below, -100), ground)];
     for (const o of this.lineGroups) this.track.add(o);
   }
 
@@ -277,7 +283,8 @@ export class View {
     });
     this.machineGroup.clear();
     // Coaster cars take the station's paint if it has one, and a strong blue if not (the rainbow's white or yellow looks washed out on them).
-    this.machineViews = machines.map(m => buildMachineView(m, m instanceof Coaster ? run.colors[m.piece] ?? COASTER_PAINT.cars : run.colorOf(m.piece)));
+    const ground = (x: number, z: number) => run.terrain.height(x, z);
+    this.machineViews = machines.map(m => buildMachineView(m, m instanceof Coaster ? run.colors[m.piece] ?? COASTER_PAINT.cars : run.colorOf(m.piece), ground));
     for (const v of this.machineViews) this.machineGroup.add(v.group);
   }
 
@@ -409,8 +416,8 @@ export class View {
       this.cam.theta += dth * k; this.cam.phi += dph * k;
       if (Math.abs(dth) < 0.01 && Math.abs(dph) < 0.01) this.goal = null;
     }
-    const { theta, phi, radius } = this.cam, sp = Math.sin(phi);
-    this.camera.position.set(this.target.x + radius * sp * Math.sin(theta), Math.max(0.6, this.target.y + radius * Math.cos(phi)), this.target.z + radius * sp * Math.cos(theta));
+    const { theta, phi, radius } = this.cam, sp = Math.sin(phi), ex = this.target.x + radius * sp * Math.sin(theta), ez = this.target.z + radius * sp * Math.cos(theta);
+    this.camera.position.set(ex, Math.max(this.terrain.height(ex, ez) + EYE_CLEAR, this.target.y + radius * Math.cos(phi)), ez);
     this.camera.lookAt(this.target);
     this.hemi.intensity = 1.9 * (1 - 0.65 * this.dark) + 3 * this.flash;
     this.sun.intensity = 2.3 * (1 - 0.8 * this.dark) + 2 * this.flash;

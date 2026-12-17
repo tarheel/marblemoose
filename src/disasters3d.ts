@@ -87,16 +87,18 @@ export class DisasterView {
   }
 
   /** Reacts to what the disaster just did. */
+  private run: Run | null = null;
   handle(e: DisasterEvent, run: Run) {
+    this.run = run;
     if (e.type === 'break') this.debris(run, e.piece);
     else if (e.type === 'dark') { this.darkFor = e.secs; this.darkT = 0; }
     else if (e.type === 'strike') { this.strike(e.x, e.y, e.z); this.flashK = 1; this.shake = Math.max(this.shake, 0.4); this.flash.position.set(e.x, e.y + 3, e.z); this.flash.intensity = 300; }
     else if (e.type === 'impact') {
-      const y = groundAt(e.x, e.z);
+      const y = groundAt(run, e.x, e.z);
       this.flash.position.set(e.x, e.y + 2, e.z); this.flash.intensity = 400;
       this.ring.position.set(e.x, Math.max(y + 0.05, e.y - 0.5), e.z); this.ringT = 0; this.ring.visible = true;
       this.shake = 1.2;
-      this.crater(e.x, e.z, e.r + 0.8);
+      this.crater(run, e.x, e.z, e.r + 0.8);
       for (let i = 0; i < 10; i++) {
         const a = (i / 10) * 2 * Math.PI, mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshStandardMaterial({ color: 0x8a817a, transparent: true, opacity: 0.7, depthWrite: false, roughness: 1 }));
         mesh.position.set(e.x, e.y, e.z); mesh.scale.setScalar(0.8);
@@ -150,8 +152,8 @@ export class DisasterView {
     this.bolt = null;
   }
 
-  private crater(x: number, z: number, r: number) {
-    const y = groundAt(x, z), g = new THREE.Group();
+  private crater(run: Run, x: number, z: number, r: number) {
+    const y = groundAt(run, x, z), g = new THREE.Group();
     const pit = new THREE.Mesh(new THREE.CircleGeometry(r, 40).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x3a2b22, roughness: 1 }));
     const rim = new THREE.Mesh(new THREE.RingGeometry(r, r * 1.35, 40).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x6b5644, roughness: 1, transparent: true, opacity: 0.85 }));
     const glow = new THREE.Mesh(new THREE.CircleGeometry(r * 0.45, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff6a20, transparent: true, opacity: 0.8 }));
@@ -205,7 +207,7 @@ export class DisasterView {
     let k = 0;
     for (const c of this.chunks) {
       c.life -= dt;
-      const floor = groundAt(c.p.x, c.p.z) + c.size * 0.6;
+      const floor = (this.run ? groundAt(this.run, c.p.x, c.p.z) : 0) + c.size * 0.6;
       if (!c.landed) {
         c.v.y -= FALL * dt; c.p.addScaledVector(c.v, dt); c.angle += c.spin * dt;
         if (c.p.y < floor) { c.p.y = floor; if (c.v.y < -3) { c.v.y *= -0.3; c.v.x *= 0.5; c.v.z *= 0.5; c.spin *= 0.5; } else c.landed = true; }
@@ -238,9 +240,9 @@ export class DisasterView {
     } else this.funnel.visible = false;
 
     // The flood's water, a wide disc over the run that rises, ripples a little, and drains.
-    if (d instanceof Flood && d.level > 0.01) {
+    if (d instanceof Flood && d.rise > 0.002) {
       this.water.visible = true;
-      this.water.position.set(d.centre.x, groundAt(d.centre.x, d.centre.z) + d.level + 0.03 * Math.sin(d.t * 2), d.centre.z);
+      this.water.position.set(d.centre.x, d.surface + 0.03 * Math.sin(d.t * 2), d.centre.z);
       this.water.scale.setScalar(d.extent);
     } else this.water.visible = false;
     // Hailstones, where the physics has them; a melting one shrinks.

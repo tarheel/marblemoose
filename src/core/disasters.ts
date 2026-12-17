@@ -38,8 +38,8 @@ export type DisasterEvent =
   | { type: 'flood'; secs: number }                                    // water starts to rise
   | { type: 'hailstone'; strength: number };                           // a hailstone hit something
 
-/** Height of the ground at a point. Flat for now; terrain will replace this. */
-export function groundAt(_x: number, _z: number): number { return 0; }
+/** Height of the ground under a run at a point. */
+export function groundAt(run: Run, x: number, z: number): number { return run.terrain ? run.terrain.height(x, z) : 0; }
 
 /** A small seeded random source (mulberry32), so tests repeat. */
 export function rng(seed: number): () => number {
@@ -281,7 +281,7 @@ export class TornadoStorm extends Disaster {
   /** Where the funnel touches the ground now. */
   get base(): P3 {
     const s = (this.t - TORNADO_STORM.secs / 2) * this.speed, x = this.mid.x + this.dir.x * s, z = this.mid.z + this.dir.z * s;
-    return { x, y: groundAt(x, z), z };
+    return { x, y: groundAt(this.run, x, z), z };
   }
   /** How strong it is now, 0 to 1: it forms, crosses, and lifts away. */
   get level() { const t = this.t, T = TORNADO_STORM.secs; return t >= T ? 0 : Math.min(1, t / 0.8, (T - t) / 0.8); }
@@ -321,7 +321,9 @@ export const FLOOD = { rise: 3, hold: 4, drain: 3, over: 0.6, float: 1.25, curre
 export class Flood extends Disaster {
   readonly kind = 'flood';
   readonly target: number;
+  /** The water's surface when it is highest (a height, not a depth), and the ground it rises from (under the target). */
   readonly line: number;
+  readonly ground: number;
   readonly flow: { x: number; z: number };
   readonly centre: P3;
   readonly extent: number;
@@ -329,10 +331,12 @@ export class Flood extends Disaster {
   constructor(run: Run, random: () => number) {
     super(run, random);
     const pool = breakable(run);
-    for (const i of pool) this.lows.set(i, Math.min(...pointsOf(run, i).map(q => q.y - groundAt(q.x, q.z))));
+    for (const i of pool) this.lows.set(i, Math.min(...pointsOf(run, i).map(q => q.y)));
     const low3 = [...pool].sort((a, b) => this.lows.get(a)! - this.lows.get(b)!).slice(0, 3);
     this.target = low3.length ? low3[Math.floor(random() * low3.length)] : -1;
-    this.line = Math.max(1, this.target >= 0 ? this.lows.get(this.target)! + FLOOD.over : 1);
+    const at = this.target >= 0 ? pointsOf(run, this.target).reduce((a, q) => (q.y < a.y ? q : a)) : { x: run.end.x, y: 0, z: run.end.z };
+    this.ground = groundAt(run, at.x, at.z);
+    this.line = Math.max(this.ground + 1, this.target >= 0 ? this.lows.get(this.target)! + FLOOD.over : this.ground + 1);
     const a = random() * 2 * Math.PI;
     this.flow = { x: Math.cos(a), z: Math.sin(a) };
     const all = run.placements.flatMap((_, i) => pointsOf(run, i));
@@ -340,24 +344,26 @@ export class Flood extends Disaster {
     this.extent = Math.max(15, ...all.map(q => Math.hypot(q.x - this.centre.x, q.z - this.centre.z))) + 12;
     this.events.push({ type: 'flood', secs: FLOOD.rise + FLOOD.hold + FLOOD.drain });
   }
-  /** How high the water stands above the ground now. */
-  get level() {
+  /** The height of the water's surface now. */
+  get surface() { return this.ground + (this.line - this.ground) * this.rise; }
+  /** How far the water has risen, 0 to 1. */
+  get rise() {
     const F = FLOOD, t = this.t, ease = (x: number) => { const k = Math.min(1, Math.max(0, x)); return k * k * (3 - 2 * k); };
-    return this.line * (t < F.rise ? ease(t / F.rise) : t < F.rise + F.hold ? 1 : 1 - ease((t - F.rise - F.hold) / F.drain));
+    return (t < F.rise ? ease(t / F.rise) : t < F.rise + F.hold ? 1 : 1 - ease((t - F.rise - F.hold) / F.drain));
   }
   step(sim: Sim, dt: number) {
     this.t += dt;
-    const F = FLOOD, level = this.level;
+    const F = FLOOD, level = this.surface;
     if (this.t <= F.rise + F.hold) {
       const hit: number[] = [];
       for (const [i, low] of this.lows) if (!sim.broken.has(i) && low < level) hit.push(i);
       if (hit.length) this.breakNow(sim, hit);
     }
-    if (level > 0) {
+    if (this.rise > 0) {
       const k = F.drag * sim.scale, f = 1 - Math.exp(-k * dt);
       for (const m of sim.marbles) {
         if (m.home) continue;
-        const p = m.body.translation(), wet = Math.min(1, Math.max(0, (groundAt(p.x, p.z) + level - p.y) / (2 * MR) + 0.5));
+        const p = m.body.translation(), wet = Math.min(1, Math.max(0, (level - p.y) / (2 * MR) + 0.5));
         if (wet <= 0) continue;
         // Buoyancy (the share of the marble under water times a little more than its weight), and drag toward the current.
         const v = m.body.linvel(), cx = this.flow.x * F.current, cz = this.flow.z * F.current;

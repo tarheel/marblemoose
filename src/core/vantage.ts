@@ -1,14 +1,32 @@
 import { Swept } from './sweep';
 import { Blob } from './pieces';
 import { R, WALL } from './constants';
+import { Terrain, FLAT } from './terrain';
 
 export interface Vec { x: number; y: number; z: number }
 export interface Angles { theta: number; phi: number }
 
+/** The lowest the camera may be above the ground under it. */
+export const EYE_CLEAR = 0.6;
+
 /** Where the camera sits for the given angles: on a sphere of `radius` around `target`, never underground. */
-export function eyeAt(target: Vec, a: Angles, radius: number): Vec {
-  const sp = Math.sin(a.phi);
-  return { x: target.x + radius * sp * Math.sin(a.theta), y: Math.max(0.6, target.y + radius * Math.cos(a.phi)), z: target.z + radius * sp * Math.cos(a.theta) };
+export function eyeAt(target: Vec, a: Angles, radius: number, terrain: Terrain = FLAT): Vec {
+  const sp = Math.sin(a.phi), x = target.x + radius * sp * Math.sin(a.theta), z = target.z + radius * sp * Math.cos(a.theta);
+  return { x, y: Math.max(terrain.height(x, z) + EYE_CLEAR, target.y + radius * Math.cos(a.phi)), z };
+}
+
+/** Does the ground (a hill) stand in the way of the straight line from the camera to a marble? Never on Flat. */
+export function hillBlocks(terrain: Terrain, eye: Vec, at: Vec): boolean {
+  if (!terrain.grid) return false;
+  const len = Math.hypot(at.x - eye.x, at.z - eye.z), steps = Math.ceil(len / 1);
+  // The last stretch near the marble does not count: a marble low over the ground is still in view.
+  for (let k = 1; k < steps; k++) {
+    const t = k / steps;
+    if (t * len > len - 1.5) break;
+    const x = eye.x + (at.x - eye.x) * t, y = eye.y + (at.y - eye.y) * t, z = eye.z + (at.z - eye.z) * t;
+    if (y < terrain.height(x, z) + 0.2) return true;
+  }
+  return false;
 }
 
 function hits(eye: Vec, at: Vec, cx: number, cy: number, cz: number, r: number): boolean {
@@ -23,7 +41,8 @@ function hits(eye: Vec, at: Vec, cx: number, cy: number, cz: number, r: number):
  * Is the straight line from the camera to a marble blocked by track or a tub?
  * `near` is the marble's own track sample: the stretch it is rolling in does not count.
  */
-export function blocked(sw: Swept, blobs: Blob[], eye: Vec, at: Vec, near: number): boolean {
+export function blocked(sw: Swept, blobs: Blob[], eye: Vec, at: Vec, near: number, terrain: Terrain = FLAT): boolean {
+  if (hillBlocks(terrain, eye, at)) return true;
   const r = R + WALL + 0.05;
   for (let i = 0; i < sw.n; i += 2) {
     if (Math.abs(i - near) < 14) continue;
@@ -38,7 +57,7 @@ export function blocked(sw: Swept, blobs: Blob[], eye: Vec, at: Vec, near: numbe
  * A view that is also clear of the spot the marble is heading for is preferred, so the camera
  * does not have to move again a moment later. Returns null if no angle is clear.
  */
-export function pickVantage(sw: Swept, blobs: Blob[], at: Vec, near: number, now: Angles, radius: number): Angles | null {
+export function pickVantage(sw: Swept, blobs: Blob[], at: Vec, near: number, now: Angles, radius: number, terrain: Terrain = FLAT): Angles | null {
   const ahead = Math.min(sw.n - 1, near + 20);
   const next: Vec = { x: sw.P[3 * ahead], y: sw.P[3 * ahead + 1] - R * 0.5, z: sw.P[3 * ahead + 2] };
   let best: Angles | null = null, bestCost = Infinity;
@@ -46,9 +65,9 @@ export function pickVantage(sw: Swept, blobs: Blob[], at: Vec, near: number, now
     if (phi > now.phi + 1e-6) continue;                   // only ever look from higher up, not lower
     for (let k = 0; k <= 9; k++) for (const sign of k === 0 ? [1] : [1, -1]) {
       const a = { theta: now.theta + sign * k * 0.35, phi };
-      const eye = eyeAt(at, a, radius);
-      if (blocked(sw, blobs, eye, at, near)) continue;
-      const cost = k * 0.35 + (now.phi - phi) * 1.5 + (blocked(sw, blobs, eye, next, ahead) ? 1.2 : 0);
+      const eye = eyeAt(at, a, radius, terrain);
+      if (blocked(sw, blobs, eye, at, near, terrain)) continue;
+      const cost = k * 0.35 + (now.phi - phi) * 1.5 + (blocked(sw, blobs, eye, next, ahead, terrain) ? 1.2 : 0);
       if (cost < bestCost) { bestCost = cost; best = a; }
     }
   }

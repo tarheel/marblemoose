@@ -17,6 +17,9 @@ const mat = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) =>
 const glass = () => mat(0xdff3ff, { transparent: true, opacity: 0.22, roughness: 0.1, side: THREE.DoubleSide, depthWrite: false });
 
 /** A rod from a to b. */
+/** The ground's height at a spot (see terrain.ts): legs and stands reach down to it. */
+type Ground = (x: number, z: number) => number;
+
 function strut(a: THREE.Vector3, b: THREE.Vector3, radius: number, material: THREE.Material): THREE.Mesh {
   const len = a.distanceTo(b), m = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, len, 10), material);
   m.position.copy(a).add(b).multiplyScalar(0.5);
@@ -162,7 +165,7 @@ const KIT: ({ kind: 'drum'; shell: number; wrap: 'wood' | 'chrome' | 'paint' | '
 ];
 
 /** Trampolines: black mats on round frames with a padded rim in the piece's color, springs all round, and a stand. The mat dips when a marble lands. */
-function trampolineView(d: Drums, color: number): MachineView {
+function trampolineView(d: Drums, color: number, ground: Ground): MachineView {
   const s = d.spec, group = new THREE.Group(), mats: THREE.Mesh[] = [];
   const steel = mat(0xdfe3ea, { metalness: 0.3, roughness: 0.3 }), pad = mat(color, { roughness: 0.5 }), black = mat(0x1d1f26, { roughness: 0.8 });
   s.pads.forEach(p => {
@@ -179,7 +182,8 @@ function trampolineView(d: Drums, color: number): MachineView {
     // Legs: four splayed ones down to the ground.
     for (let k = 0; k < 4; k++) {
       const a = (k / 4) * Math.PI * 2 + Math.PI / 4, top = new THREE.Vector3(p.x + Math.cos(a) * p.r * 0.8, p.y - 0.06, p.z + Math.sin(a) * p.r * 0.8);
-      group.add(strut(new THREE.Vector3(p.x + Math.cos(a) * (p.r + 0.3), 0, p.z + Math.sin(a) * (p.r + 0.3)), top, 0.04, steel));
+      const fx = p.x + Math.cos(a) * (p.r + 0.3), fz = p.z + Math.sin(a) * (p.r + 0.3);
+      group.add(strut(new THREE.Vector3(fx, ground(fx, fz), fz), top, 0.04, steel));
     }
   });
   const feed = feederView(d.feed, s.floorY, color);
@@ -538,7 +542,7 @@ function gateView(g: Gate): MachineView {
 }
 
 /** A lazy Susan: a wooden turntable with dividers in the piece's color and a bowl of fruit in the middle, on a pedestal. */
-function susanView(su: Susan, color: number): MachineView {
+function susanView(su: Susan, color: number, ground: Ground): MachineView {
   const s = su.spec, S = SUSAN, group = new THREE.Group(), table = new THREE.Group();
   const wood = mat(0xb07a4a, { roughness: 0.6 }), dark = mat(0x7a4f2c, { roughness: 0.7 }), paint = mat(color, { roughness: 0.4 });
   group.position.set(s.c.x, s.c.y, s.c.z); group.add(table);
@@ -553,15 +557,15 @@ function susanView(su: Susan, color: number): MachineView {
   const fruit = [0xff9f1c, 0xe63946, 0xffd23f, 0x7bc043];
   for (let k = 0; k < 6; k++) { const a = k * 1.1, f = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 10), mat(fruit[k % 4])); f.position.set(Math.cos(a) * 0.22, 0.62 + (k % 2) * 0.12, Math.sin(a) * 0.22); table.add(f); }
   // A pedestal down to the ground, which does not turn.
-  const h = s.c.y - 0.25;
+  const h = s.c.y - 0.25 - ground(s.c.x, s.c.z);
   if (h > 0.2) { const post = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.5, h, 20), dark); post.position.y = -0.25 - h / 2; post.castShadow = true; group.add(post); }
   const feed = feederView(su.feed, s.floorY, color);
   const all = new THREE.Group(); all.add(group, feed.group);
   return { group: all, update(clock) { feed.update(clock); table.rotation.y = -s.yaw + su.angle; } };
 }
 
-function drumsView(d: Drums, color: number): MachineView {
-  if (d.spec.look === 'trampoline') return trampolineView(d, color);
+function drumsView(d: Drums, color: number, ground: Ground): MachineView {
+  if (d.spec.look === 'trampoline') return trampolineView(d, color, ground);
   const s = d.spec, group = new THREE.Group(), heads: THREE.Object3D[] = [];
   const steel = mat(0xdfe3ea, { metalness: 0.3, roughness: 0.3 }), brass = mat(0xe8c14a, { metalness: 0.45, roughness: 0.3 });
   const finish = { wood: mat(0xa0582c, { roughness: 0.45 }), chrome: mat(0xe9edf3, { metalness: 0.35, roughness: 0.15 }), paint: mat(color, { roughness: 0.25 }), pearl: mat(0xf7f2e6, { roughness: 0.2 }) };
@@ -600,11 +604,11 @@ function drumsView(d: Drums, color: number): MachineView {
     }
     stand.add(part); group.add(stand); heads.push(part);
     // A stand down to the ground: tripod legs for the hi-hat and crash, a single post for the drums.
-    const foot = new THREE.Vector3(p.x, 0, p.z), under = new THREE.Vector3(p.x, p.y - bottom, p.z);
+    const g0 = ground(p.x, p.z), foot = new THREE.Vector3(p.x, g0, p.z), under = new THREE.Vector3(p.x, p.y - bottom, p.z);
     group.add(strut(foot, under, kit.kind === 'drum' ? 0.07 : 0.04, steel));
     if (kit.kind !== 'drum') for (let k = 0; k < 3; k++) {
-      const a = (k / 3) * Math.PI * 2 + 0.4, out = new THREE.Vector3(p.x + Math.cos(a) * 0.45, 0, p.z + Math.sin(a) * 0.45);
-      group.add(strut(out, new THREE.Vector3(p.x, Math.min(0.9, p.y * 0.3), p.z), 0.03, steel));
+      const a = (k / 3) * Math.PI * 2 + 0.4, ox = p.x + Math.cos(a) * 0.45, oz = p.z + Math.sin(a) * 0.45, out = new THREE.Vector3(ox, ground(ox, oz), oz);
+      group.add(strut(out, new THREE.Vector3(p.x, g0 + Math.min(0.9, (p.y - g0) * 0.3), p.z), 0.03, steel));
     }
   });
   const feed = feederView(d.feed, s.floorY, color);
@@ -623,7 +627,7 @@ function drumsView(d: Drums, color: number): MachineView {
   };
 }
 
-function wheelView(w: Wheel, color: number): MachineView {
+function wheelView(w: Wheel, color: number, ground: Ground): MachineView {
   const s = w.spec, group = new THREE.Group(), R = s.radius, B = BUCKET;
   const frame = new THREE.Group();
   frame.position.set(s.c.x, s.c.y, s.c.z); frame.rotation.y = -s.yaw;      // local X runs along the wheel, local Z is the axle
@@ -649,8 +653,12 @@ function wheelView(w: Wheel, color: number): MachineView {
   }
   const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 2 * wide + 0.3, 20), mat(INK)); hub.rotation.x = Math.PI / 2; hub.castShadow = true;
   spinner.add(hub);
-  const ground = -s.c.y;
-  for (const z of [-wide - 0.25, wide + 0.25]) for (const x of [-R * 0.5, R * 0.5]) frame.add(strut(new THREE.Vector3(0, 0, z), new THREE.Vector3(x, ground, z * 1.6), 0.1, paint));
+  // Four legs from the axle down to the ground under each foot (the frame is turned by -yaw, as pieces are placed).
+  const cy = Math.cos(s.yaw), sy = Math.sin(s.yaw);
+  for (const z of [-wide - 0.25, wide + 0.25]) for (const x of [-R * 0.5, R * 0.5]) {
+    const fz = z * 1.6, foot = ground(s.c.x + x * cy - fz * sy, s.c.z + x * sy + fz * cy) - s.c.y;
+    frame.add(strut(new THREE.Vector3(0, 0, z), new THREE.Vector3(x, foot, fz), 0.1, paint));
+  }
   frame.add(spinner);
   // Buckets hang level, and tip over sideways at the top. They are the same boxes the marbles ride in.
   const buckets: THREE.Group[] = [], qy = new THREE.Quaternion().setFromAxisAngle(UP, -s.yaw), tipQ = new THREE.Quaternion();
@@ -708,14 +716,14 @@ function wheelView(w: Wheel, color: number): MachineView {
   };
 }
 
-export function buildMachineView(m: Machine, color: number): MachineView {
+export function buildMachineView(m: Machine, color: number, ground: Ground = () => 0): MachineView {
   if (m instanceof Toilet) return toiletView(m, color);
-  if (m instanceof Drums) return drumsView(m, color);
+  if (m instanceof Drums) return drumsView(m, color, ground);
   if (m instanceof Trains) return trainsView(m);
   if (m instanceof Coaster) return coasterView(m, color);
   if (m instanceof Gumball) return gumballView(m, color);
   if (m instanceof Tornado) return tornadoView(m);
-  if (m instanceof Susan) return susanView(m, color);
+  if (m instanceof Susan) return susanView(m, color, ground);
   if (m instanceof Gate) return gateView(m);
   if (m instanceof Pegs) return pegsView(m);
   if (m instanceof Pileup) return pileupView(m);
@@ -724,5 +732,5 @@ export function buildMachineView(m: Machine, color: number): MachineView {
   if (m instanceof Bumpers) return bumpersView(m);
   if (m instanceof Volcano) return volcanoView(m);
   if (m instanceof Hole) return holeView(m);
-  return wheelView(m as Wheel, color);
+  return wheelView(m as Wheel, color, ground);
 }

@@ -3,6 +3,7 @@ import { Swept, colliderMesh } from './sweep';
 import { MeshData, FinishZone } from './pieces';
 import type { PlacedMachine } from './run';
 import { Machine, MachineEvent, buildMachine } from './machines';
+import { Terrain, FLAT } from './terrain';
 import { R, MR, G0, LIN_DAMP, ANG_DAMP, SPAWN_SPEED, FLOW_RISE, FLOW_BRAKE, BLOWER_SPEED, BLOWER_GRIP, BRAKE_Q, BRAKE_GRIP, ROLL_LOSS } from './constants';
 
 type Rapier = typeof RAPIER_NS;
@@ -43,10 +44,11 @@ export interface Marble {
  * or, off the track in a mechanism (riding a train, in a bucket, in the air), just past the furthest
  * it got, so it ranks ahead of marbles still waiting to go in. -Infinity for marbles home or on the ground.
  */
-export function along(m: Marble): number {
+export function along(m: Marble, terrain: Terrain = FLAT): number {
   if (m.home) return -Infinity;
   if (m.at >= 0) return m.at;
-  return m.reach >= 0 && m.body.translation().y > 0.6 ? m.reach + 0.5 : -Infinity;
+  const p = m.body.translation();
+  return m.reach >= 0 && p.y > terrain.height(p.x, p.z) + 0.6 ? m.reach + 0.5 : -Infinity;
 }
 
 export const STEP = 1 / 120;
@@ -86,12 +88,36 @@ export class Sim {
   private finish: FinishZone | null = null;
   /** For samples inside a loop: the least rolling energy that still gets a marble over the top. */
   private loopFloor = new Float32Array(0);
+  private ground: RAPIER_NS.RigidBody | null = null;
+  /** The ground (see terrain.ts). Change it with setTerrain. */
+  terrain: Terrain = FLAT;
 
-  constructor(readonly RAPIER: Rapier) {
+  constructor(readonly RAPIER: Rapier, terrain: Terrain = FLAT) {
     this.world = new RAPIER.World({ x: 0, y: -G0, z: 0 });
     this.world.timestep = STEP;
-    const ground = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, -1, 0));
-    this.world.createCollider(RAPIER.ColliderDesc.cuboid(5000, 1, 5000).setFriction(grip(0.9)).setRestitution(0.3), ground);
+    this.setTerrain(terrain);
+  }
+
+  /** Lays the ground: on Flat one huge box with its top at height 0. */
+  setTerrain(terrain: Terrain) {
+    const RAPIER = this.RAPIER;
+    if (this.ground) this.world.removeRigidBody(this.ground);
+    this.terrain = terrain;
+    const ground = this.ground = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, terrain.outer - 1, 0));
+    const solid = (d: RAPIER_NS.ColliderDesc) => this.world.createCollider(d.setFriction(grip(0.9)).setRestitution(0.3), ground);
+    const g = terrain.grid;
+    if (!g) { solid(RAPIER.ColliderDesc.cuboid(5000, 1, 5000)); return; }
+    // Shaped ground: a heightfield over the grid (heights column by column, rows along z), and the level ground beyond
+    // it as four boxes round it, so the boxes do not fill the hollows.
+    const cells = g.n - 1, span = cells * g.cell, hf = new Float32Array(g.n * g.n);
+    for (let iz = 0; iz < g.n; iz++) for (let ix = 0; ix < g.n; ix++) hf[iz + ix * g.n] = g.h[iz * g.n + ix] - (terrain.outer - 1);
+    solid(RAPIER.ColliderDesc.heightfield(cells, cells, hf, { x: span, y: 1, z: span }, RAPIER.HeightFieldFlags.FIX_INTERNAL_EDGES)
+      .setTranslation(g.x0 + span / 2, 0, g.z0 + span / 2));
+    const far = 5000, mid = (g.x0 + span / 2), half = span / 2;
+    solid(RAPIER.ColliderDesc.cuboid(far, 1, (far - half) / 2).setTranslation(mid, 0, mid - half - (far - half) / 2));
+    solid(RAPIER.ColliderDesc.cuboid(far, 1, (far - half) / 2).setTranslation(mid, 0, mid + half + (far - half) / 2));
+    solid(RAPIER.ColliderDesc.cuboid((far - half) / 2, 1, half).setTranslation(mid - half - (far - half) / 2, 0, mid));
+    solid(RAPIER.ColliderDesc.cuboid((far - half) / 2, 1, half).setTranslation(mid + half + (far - half) / 2, 0, mid));
   }
 
   get scale() { return Math.sqrt(this.g / G0); }
