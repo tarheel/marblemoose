@@ -12,5 +12,5 @@ export default defineConfig({
   define: { __GAME_VERSION__: JSON.stringify(gameVersion()) },
   build: { target: 'es2022', chunkSizeWarningLimit: 4000 },
   // Each test file runs the physics on one core; use them all (vitest's default leaves one free, which on a two-core machine runs the files one at a time).
-  test: { environment: 'node', testTimeout: 240_000, include: ['test/**/*.test.ts'], maxWorkers: '100%' },
+  test: { environment: 'node', testTimeout: 240_000, include: ['test/**/*.test.ts'], setupFiles: ['test/slice.ts'], maxWorkers: '100%' },
 });
