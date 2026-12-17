@@ -11,7 +11,7 @@ Updated 2026-12-16, late afternoon. The main session's machine has two cores and
 | Trebuchet and jack-in-the-box | `stream/pieces-a` | main session, in progress | docs/HANDOFF.md |
 | Delete or swap a piece mid-run | `stream/editing` | main session, in progress | docs/HANDOFF.md |
 | Rough track; marbles of different weights | `stream/racing` | main session, in progress | docs/HANDOFF.md |
-| Disasters | `stream/disasters` | open | docs/handoffs/DISASTERS.md |
+| Disasters | `stream/disasters` | project thread "Build disasters", design first | docs/handoffs/DISASTERS.md |
 | Server and gallery | its own repo; `stream/gallery` here | open | docs/handoffs/SERVER.md |
 | New pieces: rubber duck, gondola, claw crane, rocket, black/white hole | `stream/pieces-<name>`, one or two pieces a branch | open | docs/HANDOFF.md pieces section (add a dated note per piece) |
 | Train hills | `stream/train-hills` | open | docs/HANDOFF.md section 6 |
