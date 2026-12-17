@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import type * as THREE_T from 'three';
 import { SKINS, SCATTER, KEEP, placeProps, hiddenBy, skinOf, isSkinId, type Prop, type Skin } from '../src/core/scenery';
 import { FLAT, REACH, CELL, makeTerrain, gridTerrain, type Terrain } from '../src/core/terrain';
 import { Run, DEMO_RUN } from '../src/core/run';
@@ -155,5 +156,95 @@ describe('skins', () => {
     expect(loadSettings(memory({ [SETTINGS_KEY]: '{"skin":"candy"}' })).skin).toBe('candy');
     expect(loadSettings(memory({ [SETTINGS_KEY]: '{"skin":"lava"}' })).skin).toBe('meadow');
     expect(isSkinId('moon') && !isSkinId('lava')).toBe(true);
+  });
+});
+
+describe('hooks for disasters', () => {
+  test('props() lists the shown props with stable ids; take, hide and restore keep the books, and a redraw of the run does not restore', async () => {
+    const { SceneryView } = await import('../src/scenery3d');
+    const { PROP_GROUP } = await import('../src/core/scenery');
+    const run = new Run(DEMO_RUN, undefined, [], HILLS), v = new SceneryView();
+    v.update('meadow', run);
+    const all = v.props(), placed = placeProps('meadow', HILLS), hidden = hiddenBy(placed, 'meadow', run);
+    expect(all.length).toBe(placed.length - hidden.reduce((a, b) => a + b, 0));
+    expect(v.stats.shown).toBe(all.length);
+    for (const p of all) {
+      const q = placed[p.id], k = skinOf('meadow').kinds[q.kind];
+      expect(hidden[p.id]).toBe(0);
+      expect([p.kind, p.x, p.y, p.z]).toEqual([k.id, q.x, q.y, q.z]);
+      expect(p.h).toBeCloseTo(k.h * q.size); expect(p.r).toBeCloseTo(k.r * q.size);
+      expect(p.group).toBe(PROP_GROUP[k.id]);
+    }
+    // Every kind of every skin has a group.
+    for (const s of SKINS) for (const k of s.kinds) expect(PROP_GROUP[k.id], k.id).toBeDefined();
+    // Another view of the same skin and land gives the same ids.
+    const w = new SceneryView(); w.update('meadow', run);
+    expect(w.props()).toEqual(all);
+
+    const tree = all.find(p => p.group === 'tree')!, flowers = all.find(p => p.kind === 'flowers')!, bush = all.find(p => p.kind === 'bush')!;
+    const mesh = v.take(tree.id)!;
+    expect(mesh).toBeTruthy();
+    expect([mesh.position.x, mesh.position.y, mesh.position.z]).toEqual([tree.x, tree.y, tree.z]);
+    expect(mesh.geometry.getAttribute('position').count).toBeGreaterThan(0);
+    expect(v.take(tree.id)).toBeNull();                         // already taken
+    expect(v.take(-1)).toBeNull(); expect(v.take(1e6)).toBeNull();
+    expect(v.take(hidden.indexOf(1))).toBeNull();               // hidden by the run: not shown, so not taken
+    expect(v.hide(bush.id)).toBe(true); expect(v.hide(bush.id)).toBe(false);
+    // A prop that lies along the ground can be taken too (its shear: the next test).
+    const lying = v.take(flowers.id)!;
+    expect(lying).toBeTruthy();
+    expect(v.props().length).toBe(all.length - 3);
+    expect(v.stats.shown).toBe(all.length - 3);
+    // An ordinary redraw of the run keeps them gone; a longer run only hides more.
+    v.update('meadow', run);
+    expect(v.props().map(p => p.id)).not.toContain(tree.id);
+    expect(v.props().length).toBe(all.length - 3);
+    v.restore();
+    expect(v.props()).toEqual(all);
+    // A change of skin (or land) also restores.
+    v.hide(bush.id); v.update('desert', run); v.update('meadow', run);
+    expect(v.props()).toEqual(all);
+    mesh.geometry.dispose(); lying.geometry.dispose();
+  });
+
+  test('a taken prop that lies on a slope keeps its shear: its mesh puts every vertex where the instanced prop had it', async () => {
+    const { SceneryView } = await import('../src/scenery3d');
+    const THREE = await import('three');
+    const run = new Run(['start'], undefined, [], HILLS), v = new SceneryView(), w = new SceneryView();
+    v.update('meadow', run); w.update('meadow', run);
+    const placed = placeProps('meadow', HILLS), p = v.props().find(q => Math.hypot(placed[q.id].gx, placed[q.id].gz) > 0.05)!;
+    expect(p).toBeTruthy();
+    const q = placed[p.id], mesh = v.take(p.id)!;
+    mesh.updateMatrixWorld();
+    // The instanced prop's matrix, as SceneryView draws it, and its kind's model from the other view.
+    const rs = new THREE.Matrix4().compose(new THREE.Vector3(), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), q.turn), new THREE.Vector3().setScalar(q.size));
+    const inst = new THREE.Matrix4().set(1, 0, 0, q.x, q.gx, 1, q.gz, q.y, 0, 0, 1, q.z, 0, 0, 0, 1).multiply(rs);
+    const model = (w as unknown as { meshes: { mesh: THREE_T.InstancedMesh; list: number[] }[] }).meshes.find(e => e.list.includes(p.id))!.mesh.geometry.getAttribute('position');
+    const got = mesh.geometry.getAttribute('position');
+    expect(got.count).toBe(model.count);
+    for (let i = 0; i < model.count; i += 7) {
+      const a = new THREE.Vector3(model.getX(i), model.getY(i), model.getZ(i)).applyMatrix4(inst);
+      const b = new THREE.Vector3(got.getX(i), got.getY(i), got.getZ(i)).applyMatrix4(mesh.matrixWorld);
+      expect(a.distanceTo(b)).toBeLessThan(1e-4);
+    }
+    mesh.geometry.dispose();
+  });
+});
+
+describe('skies', () => {
+  test('every skin has a sky; the sun is drawn where the light comes from; Meadow keeps its light', async () => {
+    const { SKY_LOOKS } = await import('../src/sky3d');
+    for (const s of SKINS) {
+      const L = SKY_LOOKS[s.id];
+      expect(L, s.id).toBeDefined();
+      // The light comes from above, and the sun is drawn low enough for the orbit camera to see (it never sees above about 17 degrees).
+      expect(L.sunAt[1]).toBeGreaterThan(20);
+      expect(L.sunUp).toBeGreaterThan(0.05); expect(L.sunUp).toBeLessThan(0.3);
+      expect(L.clouds).toBeLessThanOrEqual(26);
+      expect(L.cloudColors.length > 0 || L.clouds === 0).toBe(true);
+    }
+    expect(SKY_LOOKS.meadow.sunAt).toEqual([22, 60, 26]);
+    expect(SKY_LOOKS.moon.planet && SKY_LOOKS.moon.meteors && SKY_LOOKS.moon.ufo).toBe(true);
+    expect(SKY_LOOKS.snow.snow && SKY_LOOKS.candy.rainbow).toBe(true);
   });
 });

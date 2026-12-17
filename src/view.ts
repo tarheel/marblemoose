@@ -13,6 +13,7 @@ import { EYE_CLEAR, groundHit, zoomAbout } from './core/vantage';
 import { buildGround } from './terrain3d';
 import { skinOf, DEFAULT_SKIN, type SkinId } from './core/scenery';
 import { SceneryView } from './scenery3d';
+import { SkyView } from './sky3d';
 
 const LOOK: Record<WorldName, { sky: number; ground: number; hemi: number; bounce: number }> = {
   earth: { sky: 0x8fd0ff, ground: 0x58b973, hemi: 0xffffff, bounce: 0x9fd8ae },
@@ -70,10 +71,15 @@ export class View {
   private plane: THREE.Mesh;
   private tile: THREE.Texture;
   private shaped: THREE.Group | null = null;
+  /** The ground of the last run drawn. The ground shown may differ from it after `setGround` (a disaster's trench) until the run's land changes. */
+  private runGround: Terrain = FLAT;
   /** The scenery skin (a look: palette and props, see core/scenery.ts), the world look it goes with, its props, and the run they make way for. */
   private skin: SkinId = DEFAULT_SKIN;
   private world: WorldName = 'earth';
   readonly scenery = new SceneryView();
+  /** The sky: a gradient dome, the sun, and far things in it per skin (sky3d.ts). `sky.setStorm(0..1)` grays it; nothing calls that today. */
+  readonly sky = new SkyView();
+  private skyLook = new THREE.Vector3();
   private shownRun: Run | null = null;
   /** Angles the camera is easing toward, when it is moving itself to a clearer view. */
   goal: Angles | null = null;
@@ -162,7 +168,7 @@ export class View {
       this.selArrow.visible = false;
     }
     this.scene.add(this.selArrow);
-    this.scene.add(this.track, this.machineGroup, this.marker, this.marks.sel, this.marks.warn, this.scenery.group);
+    this.scene.add(this.track, this.machineGroup, this.marker, this.marks.sel, this.marks.warn, this.scenery.group, this.sky.group, this.sky.world);
     this.setWorld('earth');
     this.resize();
   }
@@ -177,6 +183,8 @@ export class View {
     this.hemi.color.setHex(meadow ? w.hemi : p.hemi); this.hemi.groundColor.setHex(meadow ? w.bounce : p.bounce);
     this.sun.color.setHex(p.sun);
     this.stars.visible = meadow ? name === 'moon' : p.stars;
+    // The sky dome's horizon is the fog's color.
+    this.sky.setSkin(this.skin, meadow ? w.sky : p.fog);
   }
 
   /** Changes the scenery skin: sky, lights, the ground's colors and the props. The run is not touched. */
@@ -198,7 +206,7 @@ export class View {
     }
     const sw = run.swept;
     this.sw = sw; this.run = run; this.props = []; this.lineGroups = [];
-    if (run.terrain !== this.terrain) this.showGround(run.terrain);
+    if (run.terrain !== this.runGround) { this.runGround = run.terrain; this.showGround(run.terrain); }
     this.shownRun = run; this.scenery.update(this.skin, run);
     const ground = (x: number, z: number) => run.terrain.height(x, z);
 
@@ -324,6 +332,13 @@ export class View {
     this.drawLines(run, run.lines.filter(l => !broken.has(l.from)));
   }
 
+  /**
+   * Shows this ground in place of the run's (a disaster's trench, from cutTrench), and the water on it: only the ground
+   * mesh and water are drawn again; the run, its supports and the props' places are not touched. It stays until the
+   * next call, or a run on another land. Pass the run's own terrain to put the ground back.
+   */
+  setGround(terrain: Terrain) { this.showGround(terrain); }
+
   /** Draws the ground a run is on: the flat plane, or the map's shapes. */
   private showGround(t: Terrain, again = false) {
     if (t === this.terrain && !again) return;
@@ -437,6 +452,7 @@ export class View {
     const strip = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--strip')) || 0;
     this.camera.setViewOffset(w, h, 0, strip / 2, w, h);
     this.camera.updateProjectionMatrix();
+    this.sky.screen(h * this.renderer.getPixelRatio(), this.camera.fov);
   }
 
   /** Pulls back far enough to see the whole run. */
@@ -512,6 +528,12 @@ export class View {
     return S.v.lerpVectors(this.target, this.rideEye, b);
   }
 
+  /** Moves the view's own animations (the sky) on by `secs` without drawing: for pictures in tools/dev/shots. */
+  advance(secs: number, step = 1 / 30) {
+    this.camera.getWorldDirection(this.skyLook);
+    for (let t = 0; t < secs; t += step) this.sky.update(step, this.camera.position, this.skyLook);
+  }
+
   render(dt: number, simClock = 0) {
     this.time += dt;
     for (const v of this.machineViews) v.update(simClock);
@@ -532,9 +554,11 @@ export class View {
     this.sun.intensity = 2.3 * (1 - 0.8 * this.dark) + 2 * this.flash;
     if (this.shake > 0) { const k = this.shake; this.camera.position.x += (Math.random() - 0.5) * k; this.camera.position.y += (Math.random() - 0.5) * k; this.camera.position.z += (Math.random() - 0.5) * k; }
     const shade = this.rideView(dt);
-    this.sun.position.set(shade.x + 22, shade.y + 60, shade.z + 26);
+    const sa = this.sky.sunAt;
+    this.sun.position.set(shade.x + sa.x, shade.y + sa.y, shade.z + sa.z);
     this.sun.target.position.copy(shade);
     this.stars.position.copy(this.camera.position);
+    this.sky.update(dt, this.camera.position, this.camera.getWorldDirection(this.skyLook));
     if (this.marker.visible) this.marker.scale.setScalar(1 + 0.15 * Math.sin(this.time * 5));
     // The chosen piece pulses gently; a warning blinks, then goes.
     const beat = Math.sin(this.time * 4);

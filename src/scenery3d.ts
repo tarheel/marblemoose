@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { skinOf, placeProps, hiddenBy, type Prop, type Built, type SkinId } from './core/scenery';
+import { skinOf, placeProps, hiddenBy, shownProps, type Prop, type Built, type SkinId, type ShownProp } from './core/scenery';
 import type { Terrain } from './core/terrain';
 
 /**
@@ -256,7 +256,10 @@ export class SceneryView {
   readonly group = new THREE.Group();
   private skin: SkinId | null = null;
   private terrain: Terrain | null = null;
-  private props: Prop[] = [];
+  private placed: Prop[] = [];
+  /** Which props the run hides (from hiddenBy), and which a disaster took or hid (by id). */
+  private hidden: Uint8Array = new Uint8Array(0);
+  private gone = new Set<number>();
   private meshes: { mesh: THREE.InstancedMesh; list: number[] }[] = [];
   /** How many instances, draw calls (not counting shadows) and triangles are shown now. */
   stats = { props: 0, shown: 0, draws: 0, triangles: 0 };
@@ -264,18 +267,68 @@ export class SceneryView {
   /** Shows `skin`'s props on this run's land, hiding those the run is in the way of. Places them again only when the skin or the land changed. */
   update(skin: SkinId, run: Built & { terrain: Terrain }) {
     if (skin !== this.skin || run.terrain !== this.terrain) this.place(skin, run.terrain);
-    const hidden = hiddenBy(this.props, skin, run), m = new THREE.Matrix4(), shear = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), s = new THREE.Vector3();
+    this.hidden = hiddenBy(this.placed, skin, run);
+    this.draw();
+  }
+
+  /* ---------- Hooks for disasters (see docs/handoffs/SCENERY.md). Taken and hidden props stay gone through `update` until `restore` or a change of skin or land. ---------- */
+
+  /** The props shown now (not hidden by the run, not taken or hidden), with ids that are stable for a skin and land. */
+  props(): ShownProp[] { return this.skin ? shownProps(this.placed, this.skin, this.hidden, this.gone) : []; }
+
+  /**
+   * Takes a prop out of the scenery and gives it back as a mesh of its own, standing where it stood and looking the
+   * same (tint and slope included), for the caller to fling, burn or drop. The caller adds it to the scene, and owns and
+   * disposes it (geometry and material are its own). Null if the id is unknown, hidden by the run, or already gone.
+   */
+  take(id: number): THREE.Mesh | null {
+    if (!this.shows(id)) return null;
+    const p = this.placed[id], k = skinOf(this.skin!).kinds[p.kind], entry = this.meshes.find(e => e.list.includes(id))!;
+    const geo = entry.mesh.geometry.clone();
+    // The mesh carries the prop's place, turn and size; a slope's shear (which these cannot hold) goes into the geometry.
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.turn), rs = new THREE.Matrix4().compose(new THREE.Vector3(), q, new THREE.Vector3().setScalar(p.size));
+    if (p.gx || p.gz) {
+      const shear = new THREE.Matrix4().set(1, 0, 0, 0, p.gx, 1, p.gz, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+      geo.applyMatrix4(rs.clone().invert().multiply(shear).multiply(rs));
+    }
+    const src = entry.mesh.material as THREE.MeshStandardMaterial, mat = src.clone();
+    mat.color.setHex(this.tint(id));
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(p.x, p.y, p.z); mesh.quaternion.copy(q); mesh.scale.setScalar(p.size);
+    mesh.castShadow = k.h >= SHADOW_FROM;
+    this.gone.add(id); this.draw();
+    return mesh;
+  }
+
+  /** Takes a prop out of the scenery with nothing in its place. False if it was not shown. */
+  hide(id: number): boolean {
+    if (!this.shows(id)) return false;
+    this.gone.add(id); this.draw();
+    return true;
+  }
+
+  /** Puts back every prop taken or hidden. */
+  restore() {
+    if (!this.gone.size) return;
+    this.gone.clear(); this.draw();
+  }
+
+  private shows(id: number) { return Number.isInteger(id) && id >= 0 && id < this.placed.length && !this.hidden[id] && !this.gone.has(id); }
+
+  /** Writes the shown instances' matrices: every prop not hidden by the run and not gone. */
+  private draw() {
+    const hidden = this.hidden, m = new THREE.Matrix4(), shear = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color();
     let shown = 0, tris = 0;
     for (const { mesh, list } of this.meshes) {
       let n = 0;
       for (const i of list) {
-        if (hidden[i]) continue;
-        const p = this.props[i];
+        if (hidden[i] || this.gone.has(i)) continue;
+        const p = this.placed[i];
         m.compose(v.set(0, 0, 0), q.setFromAxisAngle(up, p.turn), s.setScalar(p.size));
         // A prop that lies along the ground is sheared onto its slope (uprights stay upright), then moved into place.
         shear.set(1, 0, 0, p.x, p.gx, 1, p.gz, p.y, 0, 0, 1, p.z, 0, 0, 0, 1);
         mesh.setMatrixAt(n, m.premultiply(shear));
-        if (mesh.instanceColor) mesh.setColorAt(n, new THREE.Color(this.tint(i)));
+        if (mesh.instanceColor) mesh.setColorAt(n, c.setHex(this.tint(i)));
         n++;
       }
       mesh.count = n; mesh.visible = n > 0;
@@ -284,11 +337,11 @@ export class SceneryView {
       mesh.computeBoundingSphere();
       shown += n; tris += n * (mesh.geometry.getAttribute('position').count / 3);
     }
-    this.stats = { props: this.props.length, shown, draws: this.meshes.filter(x => x.mesh.visible).length, triangles: tris };
+    this.stats = { props: this.placed.length, shown, draws: this.meshes.filter(x => x.mesh.visible).length, triangles: tris };
   }
 
   private tint(i: number) {
-    const p = this.props[i], id = skinOf(this.skin!).kinds[p.kind].id, list = TINTS[id];
+    const p = this.placed[i], id = skinOf(this.skin!).kinds[p.kind].id, list = TINTS[id];
     return list ? list[(Math.floor(p.x * 7.3 + p.z * 3.1) % list.length + list.length) % list.length] : 0xffffff;
   }
 
@@ -296,9 +349,9 @@ export class SceneryView {
     this.clear();
     this.skin = skinId; this.terrain = terrain;
     const skin = skinOf(skinId);
-    this.props = placeProps(skinId, terrain);
+    this.placed = placeProps(skinId, terrain);
     skin.kinds.forEach((k, ki) => {
-      const list = this.props.map((p, i) => (p.kind === ki ? i : -1)).filter(i => i >= 0);
+      const list = this.placed.map((p, i) => (p.kind === ki ? i : -1)).filter(i => i >= 0);
       if (!list.length) return;
       const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: ROUGH[skinId] ?? 0.85 });
       const mesh = new THREE.InstancedMesh(MODELS[k.id](), mat, list.length);
@@ -311,7 +364,7 @@ export class SceneryView {
 
   private clear() {
     for (const { mesh } of this.meshes) { this.group.remove(mesh); mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose(); mesh.dispose(); }
-    this.meshes = []; this.props = [];
+    this.meshes = []; this.placed = []; this.hidden = new Uint8Array(0); this.gone.clear();
   }
 }
 

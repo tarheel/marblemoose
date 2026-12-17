@@ -3,7 +3,7 @@ import { rapier } from './helpers';
 import { Run, DEMO_RUN, WHY } from '../src/core/run';
 import { Sim, WATER } from '../src/core/sim';
 import { PIECES } from '../src/core/pieces';
-import { FLAT, REACH, CELL, MAPS, HILLS, roll, roomy, CANYON, ISLAND, MOUNTAIN, makeTerrain, gridTerrain, gridHeight, checksum, mapOf, terrainOf, defaultSeed } from '../src/core/terrain';
+import { FLAT, REACH, CELL, MAPS, HILLS, roll, roomy, cutTrench, TRENCH, CANYON, ISLAND, MOUNTAIN, makeTerrain, gridTerrain, gridHeight, checksum, mapOf, terrainOf, defaultSeed } from '../src/core/terrain';
 import { eyeAt, blocked, pickVantage } from '../src/core/vantage';
 import { along, STEP } from '../src/core/sim';
 import { Gate, Pileup, stillComing } from '../src/core/machines';
@@ -437,5 +437,66 @@ describe('the dice', () => {
     let no = 0;
     for (let seed = 0; seed < 12; seed++) if (!roomy(makeTerrain('hills', seed))) no++;
     expect(no).toBeGreaterThan(3);
+  });
+});
+
+describe('trenches (a hook for disasters)', () => {
+  const line = [{ x: 30, z: -40 }, { x: 20, z: 0 }, { x: 34, z: 36 }];
+  test('cutTrench gives a new ground with a trench of the stated depth, leaves the old one and the start pad alone, and its grid matches height()', () => {
+    for (const t of [FLAT, makeTerrain('hills', 0), makeTerrain('mountain', 0)]) {
+      const before = checksum(t), copy = t.grid ? Float32Array.from(t.grid.h) : null;
+      const cut = cutTrench(t, line, 6, 3);
+      expect(cut).not.toBe(t);
+      expect([cut.id, cut.seed, cut.water, cut.outer]).toEqual([t.id, t.seed, t.water, t.outer]);
+      expect(cut.grid).not.toBeNull();
+      expect(cut.grid!.h).not.toBe(t.grid?.h);
+      // The old ground is unchanged, and so is its checksum (and the cached map's).
+      expect(checksum(t)).toBe(before);
+      if (copy) expect(t.grid!.h).toEqual(copy);
+      if (t.grid) expect(checksum(makeTerrain(t.id, t.seed))).toBe(before);
+      // As deep as asked at the bottom, never deeper, and nothing raised.
+      let deepest = 0, raised = 0, differ = 0;
+      const g = cut.grid!;
+      for (let j = 0; j < g.n; j++) for (let i = 0; i < g.n; i++) {
+        const x = g.x0 + i * g.cell, z = g.z0 + j * g.cell, drop = t.height(x, z) - g.h[j * g.n + i];
+        if (drop < -1e-5) raised++;
+        deepest = Math.max(deepest, drop);
+        // Its grid and height() agree.
+        if (Math.abs(cut.height(x, z) - g.h[j * g.n + i]) > 1e-5) differ++;
+      }
+      expect({ raised, differ }).toEqual({ raised: 0, differ: 0 });
+      expect(deepest).toBeCloseTo(3, 4);
+      // Wide enough to show: at least two grid points across, anywhere along it away from the start.
+      expect(t.height(20, 0) - cut.height(20, 0)).toBeCloseTo(3, 4);
+      expect(t.height(22, 0) - cut.height(22, 0)).toBeGreaterThan(0.5);
+      expect(t.height(30, 0) - cut.height(30, 0)).toBe(0);
+      // The start pad stays level and uncut, even for a trench right through it.
+      const through = cutTrench(t, [{ x: -40, z: 0 }, { x: 40, z: 0 }], 4, 5);
+      for (let a = 0; a < 64; a++) for (const r of [0, 3, 6, 9, 10]) {
+        const x = Math.cos(a * Math.PI / 32) * r, z = Math.sin(a * Math.PI / 32) * r;
+        expect(through.height(x, z)).toBe(t.height(x, z));
+      }
+      expect(t.height(30, 0) - through.height(30, 0)).toBeCloseTo(5, 4);
+    }
+    // A width under 4 is widened to 4.
+    const thin = cutTrench(FLAT, [{ x: 40, z: -20 }, { x: 40, z: 20 }], 1, 2);
+    expect(-thin.height(40, 0)).toBeCloseTo(2, 4);
+    expect(-thin.height(41, 0)).toBeGreaterThan(0);
+    expect(TRENCH.minWidth).toBe(4);
+  });
+
+  test('a marble resting on the ground falls into a trench cut under it mid-race', async () => {
+    const R = await rapier(), sim = new Sim(R, FLAT);
+    sim.setGravity(WORLDS.jupiter.g);
+    const m = sim.spawnAt({ x: 30, y: 0.3, z: 0 }, 0);
+    for (let t = 0; t < 1.5; t += STEP) sim.step();
+    expect(m.body.translation().y).toBeLessThan(0.3);              // at rest on the ground
+    expect(m.body.translation().y).toBeGreaterThan(0.15);
+    sim.setTerrain(cutTrench(FLAT, [{ x: 30, z: -20 }, { x: 30, z: 20 }], 6, 3));
+    for (let t = 0; t < 1.5; t += STEP) sim.step();
+    const p = m.body.translation();
+    expect(p.y).toBeLessThan(-2.5);                               // down in the trench, on its floor
+    expect(p.y).toBeGreaterThan(-3);
+    expect(Math.abs(p.x - 30)).toBeLessThan(1.5);
   });
 });

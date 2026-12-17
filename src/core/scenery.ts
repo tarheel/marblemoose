@@ -108,6 +108,32 @@ export const SKINS: Skin[] = [
   },
 ];
 
+/** What a prop is, for disasters (a tornado lifts trees, a fire burns plants): every kind's group. */
+export type PropGroup = 'tree' | 'plant' | 'rock' | 'other';
+export const PROP_GROUP: Record<string, PropGroup> = {
+  tree: 'tree', pine: 'tree', bush: 'plant', flowers: 'plant', rock: 'rock', hay: 'other', fence: 'other',
+  saguaro: 'plant', barrel: 'plant', mesa: 'rock', drybush: 'plant', log: 'tree', redrock: 'rock',
+  snowpine: 'tree', snowman: 'other', icerock: 'rock', drift: 'other', bare: 'tree',
+  crater: 'other', boulder: 'rock', pebbles: 'rock', lander: 'other', antenna: 'other',
+  lollipop: 'tree', gumdrop: 'plant', cane: 'tree', cotton: 'tree', sweets: 'other',
+};
+/** A prop as disasters see it: its id (stable for a skin and land), its kind's id, its group, where its base is, its height and footprint radius. */
+export interface ShownProp { id: number; kind: string; group: PropGroup; x: number; y: number; z: number; h: number; r: number }
+
+/**
+ * Which props are shown: not hidden by the run (`hidden`, from hiddenBy) and not taken or hidden by a disaster (`gone`).
+ * A prop's id is its place in placeProps' list, so it is the same for the same skin and land.
+ */
+export function shownProps(props: Prop[], skinId: string, hidden: Uint8Array, gone: ReadonlySet<number>): ShownProp[] {
+  const skin = skinOf(skinId), out: ShownProp[] = [];
+  props.forEach((p, id) => {
+    if (hidden[id] || gone.has(id)) return;
+    const k = skin.kinds[p.kind];
+    out.push({ id, kind: k.id, group: PROP_GROUP[k.id] ?? 'other', x: p.x, y: p.y, z: p.z, h: k.h * p.size, r: k.r * p.size });
+  });
+  return out;
+}
+
 export const DEFAULT_SKIN: SkinId = 'meadow';
 export const isSkinId = (id: unknown): id is SkinId => SKINS.some(s => s.id === id);
 /** The skin with this id (Meadow if unknown). */
