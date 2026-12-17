@@ -949,19 +949,48 @@ function wheelView(w: Wheel, color: number, ground: Ground): MachineView {
     add(B.halfLen + 0.05, B.wall / 2, 0.03, 0, wy, -B.halfWide - 0.03);
     buckets.push(b); group.add(b);
   }
-  // The hamster, running at the bottom of the wheel (it is what turns it, of course).
-  const pet = new THREE.Group(), legs: THREE.Mesh[] = [];
+  // The hamster, running flat out at the bottom of the wheel (it is what turns it, of course). Looks only. It is big, leans
+  // into the run, pumps all four legs fast, bobs, flaps its ears and tongue, and kicks up dust, speed streaks and sweat, so
+  // it reads as frantic from a normal camera height and not only from a low one.
+  const pet = new THREE.Group(), torso = new THREE.Group(), legs: THREE.Object3D[] = [], arms: THREE.Object3D[] = [], ears: THREE.Object3D[] = [];
+  let tongue: THREE.Object3D | null = null, streaks: THREE.Mesh[] = [], puffs: THREE.Mesh[] = [], drops: THREE.Mesh[] = [];
   if (hamster) {
-    const fur = mat(0xd9923f, { roughness: 0.9 }), cream = mat(0xfff1dc, { roughness: 0.9 }), pinkM = mat(0xf2a0b0), dark = mat(INK);
-    const blob = (m: THREE.Material, r: number, sx: number, sy: number, sz: number, x: number, y: number, z: number) => { const o = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), m); o.scale.set(sx, sy, sz); o.position.set(x, y, z); o.castShadow = true; pet.add(o); return o; };
-    blob(fur, 0.3, 1.35, 1, 1, 0, 0.3, 0); blob(cream, 0.25, 1.2, 0.8, 0.9, 0.02, 0.22, 0);
-    blob(fur, 0.2, 1, 1, 1, 0.38, 0.42, 0); blob(cream, 0.1, 1, 0.8, 1, 0.53, 0.38, 0);
-    for (const z of [0.12, -0.12]) { blob(pinkM, 0.07, 0.6, 1, 1, 0.33, 0.62, z); blob(dark, 0.035, 1, 1, 1, 0.52, 0.47, z * 0.8); }
-    blob(pinkM, 0.03, 1, 1, 1, 0.58, 0.4, 0);
-    for (const [x, z] of [[0.2, 0.15], [0.2, -0.15], [-0.22, 0.15], [-0.22, -0.15]]) {
-      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.12, 4, 6), pinkM); leg.position.set(x, 0.08, z); pet.add(leg); legs.push(leg);
+    const fur = mat(0xd9923f, { roughness: 0.9 }), patch = mat(0xa8602a, { roughness: 0.9 }), cream = mat(0xfff1dc, { roughness: 0.9 }), pinkM = mat(0xf2a0b0), dark = mat(INK), white = mat(0xffffff, { roughness: 0.3 });
+    const blob = (parent: THREE.Object3D, m: THREE.Material, r: number, sx: number, sy: number, sz: number, x: number, y: number, z: number) => { const o = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 14), m); o.scale.set(sx, sy, sz); o.position.set(x, y, z); o.castShadow = true; parent.add(o); return o; };
+    // A limb that swings about its top: a pivot group with a capsule hanging from it and a paw or foot at the end.
+    const limb = (x: number, y: number, z: number, len: number, rad: number, paw: number) => {
+      const g = new THREE.Group(); g.position.set(x, y, z);
+      const bone = new THREE.Mesh(new THREE.CapsuleGeometry(rad, len, 4, 8), fur); bone.position.y = -len / 2; bone.castShadow = true; g.add(bone);
+      blob(g, pinkM, paw, 1.5, 0.7, 1, 0.05, -len - rad * 0.6, 0);
+      torso.add(g); return g;
+    };
+    // Body: plump, with a darker back and a cream belly, a stub of a tail.
+    blob(torso, fur, 0.3, 1.4, 1.05, 1.1, 0, 0.38, 0); blob(torso, patch, 0.24, 1.2, 0.5, 0.8, -0.05, 0.6, 0); blob(torso, cream, 0.26, 1.2, 0.8, 1, 0.04, 0.27, 0);
+    blob(torso, pinkM, 0.06, 1, 1, 1, -0.45, 0.4, 0);
+    // Head: round, with cream cheek pouches, big eyes with highlights, a pink nose, whiskers, ears and a panting mouth.
+    const head = new THREE.Group(); head.position.set(0.4, 0.5, 0); torso.add(head);
+    blob(head, fur, 0.23, 1.1, 1, 1.05, 0, 0, 0); blob(head, cream, 0.15, 1, 0.9, 0.9, 0.1, -0.06, 0.15); blob(head, cream, 0.15, 1, 0.9, 0.9, 0.1, -0.06, -0.15);
+    blob(head, cream, 0.11, 1.1, 0.8, 1, 0.22, -0.07, 0);
+    for (const z of [0.12, -0.12]) { blob(head, white, 0.07, 0.7, 1, 1, 0.19, 0.08, z); blob(head, dark, 0.045, 0.7, 1, 1, 0.23, 0.08, z); blob(head, white, 0.015, 1, 1, 1, 0.26, 0.1, z - 0.01 * Math.sign(z)); }
+    blob(head, pinkM, 0.04, 1, 0.8, 1, 0.34, 0.01, 0);
+    for (const z of [0.1, -0.1]) for (const dy of [0.02, -0.03]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.28, 4), dark); w.rotation.x = Math.PI / 2; w.rotation.z = dy * 6; w.position.set(0.28, -0.03 + dy, z * 1.9); head.add(w);
     }
-    pet.scale.setScalar(2.5); pet.position.set(0, -R + 0.05, 0);
+    for (const z of [0.15, -0.15]) { const ear = new THREE.Group(); ear.position.set(-0.04, 0.2, z); blob(ear, pinkM, 0.1, 0.55, 1, 1, 0, 0.05, 0); head.add(ear); ears.push(ear); }
+    const mouth = blob(head, dark, 0.06, 1, 0.55, 1, 0.3, -0.1, 0); mouth.scale.set(1.2, 0.5, 1);
+    tongue = blob(head, pinkM, 0.045, 1.3, 0.5, 0.9, 0.34, -0.14, 0);
+    // Legs and arms: all four pump, the front pair opposite the back pair.
+    legs.push(limb(-0.18, 0.2, 0.17, 0.16, 0.06, 0.1), limb(-0.18, 0.2, -0.17, 0.16, 0.06, 0.1));
+    arms.push(limb(0.22, 0.24, 0.16, 0.14, 0.045, 0.06), limb(0.22, 0.24, -0.16, 0.14, 0.045, 0.06));
+    pet.add(torso);
+    // Speed streaks behind, dust puffs off its feet and sweat flying off its head.
+    const streakM = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false });
+    for (let k = 0; k < 4; k++) { const st = new THREE.Mesh(new THREE.BoxGeometry(1, 0.025, 0.025), streakM.clone()); st.position.set(-0.8, 0.25 + k * 0.17, (k % 2 ? 1 : -1) * (0.15 + 0.04 * k)); pet.add(st); streaks.push(st); }
+    const dustM = new THREE.MeshBasicMaterial({ color: 0xf1e3c8, transparent: true, opacity: 0.6, depthWrite: false });
+    for (let k = 0; k < 5; k++) { const d = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), dustM.clone()); pet.add(d); puffs.push(d); }
+    const dropM = new THREE.MeshBasicMaterial({ color: 0x7fd1ff, transparent: true, opacity: 0.85, depthWrite: false });
+    for (let k = 0; k < 3; k++) { const d = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), dropM.clone()); d.scale.set(0.8, 1.3, 0.8); pet.add(d); drops.push(d); }
+    pet.scale.setScalar(3.1); pet.position.set(0, -R + 0.05, 0);
     pet.rotation.y = Math.PI;              // facing against the way the rungs pass underneath
     frame.add(pet);
   }
@@ -974,9 +1003,18 @@ function wheelView(w: Wheel, color: number, ground: Ground): MachineView {
       feed.update(clock);
       spinner.rotation.z = w.angle;
       if (hamster) {
-        stride += Math.abs(w.angle - lastAngle) * R * 9; lastAngle = w.angle;
-        legs.forEach((l, i) => { l.rotation.z = Math.sin(stride + (i % 2 ? Math.PI : 0) + (i > 1 ? 1 : 0)) * 0.9; });
-        pet.position.y = -R + 0.05 + Math.abs(Math.sin(stride)) * 0.04;
+        // The legs go at about five strides a second whenever the wheel turns, however slowly; paused, they stop with it.
+        const moving = Math.abs(w.angle - lastAngle) > 1e-6 || stride === 0; lastAngle = w.angle;
+        if (moving) stride = clock * 30;
+        legs.forEach((l, i) => { l.rotation.z = Math.sin(stride + (i % 2 ? Math.PI : 0)) * 1.0; });
+        arms.forEach((l, i) => { l.rotation.z = Math.sin(stride + Math.PI * 0.5 + (i % 2 ? Math.PI : 0)) * 1.1; });
+        const bob = Math.abs(Math.sin(stride * 0.5));
+        torso.position.y = bob * 0.07; torso.rotation.z = -0.2 + Math.sin(stride) * 0.04;       // leaning into the run, shaking
+        ears.forEach((e, i) => { e.rotation.z = -0.5 + Math.sin(stride * 0.5 + i) * 0.45; });
+        if (tongue) tongue.position.y = -0.14 + Math.sin(stride) * 0.025;
+        streaks.forEach((st, k) => { const u = ((clock * 3.2 + k * 0.37) % 1); st.scale.x = 0.5 + 0.9 * u; st.position.x = -0.7 - u * 0.5; (st.material as THREE.MeshBasicMaterial).opacity = 0.7 * (1 - u); });
+        puffs.forEach((d, k) => { const u = ((clock * 2.4 + k * 0.2) % 1); d.position.set(-0.1 - u * 0.7, 0.06 + u * 0.22, (k % 2 ? 1 : -1) * (0.15 + 0.05 * k)); d.scale.setScalar(0.6 + u * 1.4); (d.material as THREE.MeshBasicMaterial).opacity = 0.55 * (1 - u); });
+        drops.forEach((d, k) => { const u = ((clock * 1.8 + k * 0.34) % 1); d.position.set(0.3 - u * 0.5, 0.75 + Math.sin(u * Math.PI) * 0.45, (k - 1) * 0.2); (d.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - u * u); });
       }
       buckets.forEach((b, k) => {
         const at = w.seat(k);
