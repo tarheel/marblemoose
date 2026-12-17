@@ -2190,9 +2190,9 @@ export class Trains implements Machine {
     this.idle = busy ? 0 : this.idle + dt * Math.sqrt(sim.g / G0);
     this.active = this.idle < T.linger;
     // The gate and the chute's door open while a car stands under the chute, until that car has its load. The door counts it:
-    // the gate cannot (a crowd in single file touches, and it never comes down on a marble). The gate starts down once the
-    // marbles already through it and on their way down the chute would make a load; the door shuts behind the last of them,
-    // when nobody is left in the chute above it. Marbles the gate lets by after that wait on the door for the next car.
+    // the gate cannot (a crowd in single file touches, and it never comes down on a marble). Both start to shut once the
+    // marbles through the door and those on their way down the chute to it make a load; the door shuts behind the last of
+    // them, never onto a marble, and those the gate lets by after that wait on the door for the next car.
     let loadTime = false, doorTime = false, reopenTime = false;
     for (let k = 0; k < this.count; k++) {
       const c = this.carAt(k);
@@ -2202,7 +2202,7 @@ export class Trains implements Machine {
       if (c.since > T.gate.open && c.since < T.gate.door) doorTime = true;
       if (c.since > T.gate.open && c.since < T.gate.reopen) reopenTime = true;
     }
-    const rate = Math.sqrt(sim.g / G0), doorOpen = doorTime && this.through.size < T.load, gateOpen = loadTime && this.through.size + falling < T.load;
+    const rate = Math.sqrt(sim.g / G0), doorOpen = doorTime && this.through.size + falling < T.load, gateOpen = loadTime && doorOpen;
     if (gateOpen && !this.gate.open) for (const m of sim.marbles) if (m.at >= l.queue[0]) m.body.wakeUp();
     this.gate.step(sim, gateOpen, dt, rate, loadTime, rolling);
     this.door.step(sim, doorOpen, dt, rate, reopenTime, true, 0);
