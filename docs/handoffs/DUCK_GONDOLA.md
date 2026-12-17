@@ -57,3 +57,5 @@ Clean means all ten home, none strayed. Before the fixes the same checks found: 
 
 After the racers of three weights reached main, a shorter re-check with them (the same lead-ins at fewer heights): gondola 257 of 257 clean (Jupiter 111, Earth 82, Moon 64), rubber duck 265 of 265 (Jupiter 106, Earth 80, Moon 79).
 
+After merging with the trebuchet's feeder change (waiting marbles counted out to 1.3): gondola 84 of 84 at Jupiter, 55 of 55 on the Moon, 8 of 8 streams; rubber duck 80 of 80, 54 of 54, 8 of 8; and each piece before and after the trebuchet and after the rocky road, on all three worlds, 18 of 18.
+
