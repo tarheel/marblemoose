@@ -1769,11 +1769,13 @@ export const TRAIN = {
    * At the first station: when the loading gate and the chute's door open, when the gate shuts, and when the door shuts at the
    * latest (seconds into the stop). The gate shuts early enough that the last marble through it is in the car before it leaves.
    */
-  gate: { open: 0.2, shut: 1.6, door: 2.0, reopen: 2.3 },
+  gate: { open: 0.2, shut: 1.6, door: 2.0, reopen: 2.4 },
   /**
    * The chute's door: the coaster's (`CHUTE_DOOR`), twice as fast. A crowd in single file streams under the gate, so the
-   * door has to shut in the gap between two falling marbles. Until `gate.reopen` it opens fully again at once if a marble
-   * is in its way; stopped part way, it left a gap at its edge that a marble wedged in, and fell from when the car had gone.
+   * door has to shut in the gap between two falling marbles. Until `gate.reopen` (late enough that a marble let through
+   * then is in the car before it leaves) it waits for any marble that would land on it while it moves, and opens fully again
+   * at once if one is in its way: stopped part way, it left a gap at its edge that a marble wedged in, and fell from when the
+   * car had gone. After that it shuts regardless of marbles falling onto it (the chute's tall walls keep them in).
    */
   door: { ...CHUTE_DOOR, speed: 12 },
   linger: 4,         // seconds the engines keep steaming after the last marble got off
@@ -2205,7 +2207,7 @@ export class Trains implements Machine {
     const rate = Math.sqrt(sim.g / G0), doorOpen = doorTime && this.through.size + falling < T.load, gateOpen = loadTime && doorOpen;
     if (gateOpen && !this.gate.open) for (const m of sim.marbles) if (m.at >= l.queue[0]) m.body.wakeUp();
     this.gate.step(sim, gateOpen, dt, rate, loadTime, rolling);
-    this.door.step(sim, doorOpen, dt, rate, reopenTime, true, 0);
+    this.door.step(sim, doorOpen, dt, rate, reopenTime, reopenTime, 0);
     this.sounds(sim, dt);
   }
 }
