@@ -22,7 +22,7 @@ async function go(ids: string[], start: number, n: number, stream: boolean) {
   if (run.ids.length !== ids.length) return null;
   const sim = new Sim(R); sim.setGravity(w.g); sim.setTrack(run.swept, run.extras, run.finish, run.machines);
   if (!stream) (sim.machines.find(m => m instanceof Gate) as Gate).race(sim, n);
-  const scale = Math.sqrt(9.81 / w.g), limit = (60 + n * 12) * scale;
+  const scale = Math.sqrt(9.81 / w.g), limit = (60 + n * 20) * scale;
   let t = 0, spawned = 0; const fell = new Set();
   for (; t < limit && sim.home < n; t += STEP) {
     if (stream && spawned < n && t >= spawned * 0.5 * scale && sim.spawn()) spawned++;

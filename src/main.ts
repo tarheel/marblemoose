@@ -634,7 +634,7 @@ async function boot() {
       else if (e.type === 'launch') { sound.beep(true); sound.liftoff((Rocket.flight().t1 + Rocket.flight().t2) * Math.sqrt(G0 / sim.g)); }
       else if (e.type === 'hatch') sound.puff();
       else if (e.type === 'land') sound.touchdown();
-      else if (e.type === 'whirr') sound.whirr();
+      else if (e.type === 'whirr') sound.whirr(e.which === 1, (e.strength ?? 0.5) * Math.sqrt(G0 / sim.g));
       else if (e.type === 'grab') sound.grab();
       else if (e.type === 'prize') sound.prize();
       else if (e.type === 'slip') sound.slip();

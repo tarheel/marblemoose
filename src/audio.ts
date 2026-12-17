@@ -940,19 +940,56 @@ export class Sound {
     this.tone('sine', 120, 55, 0.5, 0.2, 0.05);
   }
 
-  /** The claw's trolley motor: a short electric whirr. */
-  whirr() { this.tone('sawtooth', 140, 175, 0.06, 0.45); this.tone('square', 280, 350, 0.025, 0.4); }
+  /**
+   * The claw's motor, for `secs`: a buzzing electric whirr that winds up, holds and winds down. `cable` is the lower,
+   * slower hum of the claw going down or up on its cable rather than along a rail.
+   */
+  whirr(cable = false, secs = 0.5) {
+    const ctx = this.ctx; if (!ctx || !this.master) return;
+    const t = ctx.currentTime, end = t + Math.max(0.2, secs), base = cable ? 72 : 104;
+    const f = ctx.createBiquadFilter(), g = ctx.createGain();
+    f.type = 'lowpass'; f.frequency.value = cable ? 650 : 950; f.Q.value = 2.5;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.1, t + 0.06); g.gain.setValueAtTime(0.1, end - 0.08); g.gain.exponentialRampToValueAtTime(0.0008, end);
+    f.connect(g).connect(this.master);
+    for (const [type, mul, level] of [['sawtooth', 1, 1], ['square', 2.01, 0.3]] as const) {
+      const o = ctx.createOscillator(), og = ctx.createGain(), hz = base * mul;
+      o.type = type; o.frequency.setValueAtTime(hz * 0.75, t); o.frequency.exponentialRampToValueAtTime(hz, t + 0.15);
+      o.frequency.setValueAtTime(hz, end - 0.12); o.frequency.exponentialRampToValueAtTime(hz * 0.7, end);
+      og.gain.value = level; o.connect(og).connect(f); o.start(t); o.stop(end + 0.02);
+    }
+    // The gears' rattle: the filter wobbling quickly.
+    const lfo = ctx.createOscillator(), depth = ctx.createGain();
+    lfo.frequency.value = cable ? 8 : 14; depth.gain.value = cable ? 180 : 300; lfo.connect(depth).connect(f.frequency); lfo.start(t); lfo.stop(end + 0.02);
+  }
 
   /** The claw's fingers snapping shut. */
   grab() { this.tone('square', 900, 500, 0.08, 0.05); this.burst('bandpass', 2400, 0.2, 0.05, 3); }
 
-  /** A prize won: a bright run of arcade notes. */
+  /** A prize won: a quick climb of arcade notes, a bright held chord, and a shower of twinkles. */
   prize() {
-    [784, 988, 1175, 1568, 1976].forEach((f, i) => { this.tone('square', f, f, 0.07, 0.12, i * 0.07); this.tone('triangle', f, f, 0.18, i === 4 ? 0.5 : 0.15, i * 0.07); });
+    [523, 659, 784, 1047, 1319].forEach((f, i) => { this.tone('square', f, f, 0.06, 0.11, i * 0.08); this.tone('triangle', f, f, 0.16, 0.14, i * 0.08); });
+    for (const f of [1047, 1319, 1568, 2093]) { this.tone('triangle', f, f, 0.12, 0.9, 0.42); this.tone('square', f, f * 1.003, 0.025, 0.8, 0.42); }
+    for (let k = 0; k < 8; k++) { const f = 2200 + ((k * 7) % 5) * 380; this.tone('sine', f, f, 0.07, 0.18, 0.55 + k * 0.08); }
   }
 
-  /** The claw letting go too soon: a sad "wah wah" sliding down. */
-  slip() { this.tone('sawtooth', 392, 370, 0.09, 0.35); this.tone('sawtooth', 349, 262, 0.09, 0.7, 0.38); }
+  /** A grab gone wrong: a sad trombone, "wah wah wah waaah", the last note wobbling as it sinks. */
+  slip() {
+    const ctx = this.ctx; if (!ctx || !this.master) return;
+    const t0 = ctx.currentTime;
+    for (const [hz, at, len] of [[392, 0, 0.36], [370, 0.4, 0.36], [349, 0.8, 0.36], [330, 1.2, 1.2]]) {
+      const t = t0 + at, o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(hz * 1.03, t); o.frequency.exponentialRampToValueAtTime(hz, t + 0.07);
+      // The "wah": a mute opening and closing over the bell.
+      f.type = 'lowpass'; f.Q.value = 7; f.frequency.setValueAtTime(280, t); f.frequency.exponentialRampToValueAtTime(1500, t + 0.13); f.frequency.exponentialRampToValueAtTime(420, t + len);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16, t + 0.04); g.gain.setValueAtTime(0.16, t + len * 0.7); g.gain.exponentialRampToValueAtTime(0.0008, t + len);
+      if (len > 1) {
+        const lfo = ctx.createOscillator(), depth = ctx.createGain();
+        lfo.frequency.value = 6; depth.gain.value = hz * 0.03; lfo.connect(depth).connect(o.frequency); lfo.start(t + 0.2); lfo.stop(t + len + 0.02);
+        o.frequency.setValueAtTime(hz, t + 0.2); o.frequency.exponentialRampToValueAtTime(hz * 0.92, t + len);
+      }
+      o.connect(f).connect(g).connect(this.master); o.start(t); o.stop(t + len + 0.02);
+    }
+  }
 
   /**
    * Call every frame. The chosen ambient tune plays all the time. While `wheel` is true (a marble is

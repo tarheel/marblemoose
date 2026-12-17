@@ -1082,22 +1082,78 @@ function rocketView(r: Rocket, color: number): MachineView {
   };
 }
 
-/** A stuffed toy for the claw crane's pit, sitting at (x, y, z): a bear, a bunny, a duck or a pig, made of soft round shapes. */
-function plush(kind: number, x: number, y: number, z: number, turn: number): THREE.Group {
-  const g = new THREE.Group(), colors = [0xb07a4f, 0xf4f1ea, 0xffd23f, 0xff9fb8], fur = mat(colors[kind % 4], { roughness: 0.95 }), eye = mat(0x1b1b1b, { roughness: 0.3 });
-  const ball = (r: number, m: THREE.Material, sx: number, sy: number, sz: number, px: number, py: number, pz: number) => { const b = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), m); b.scale.set(sx, sy, sz); b.position.set(px, py, pz); b.castShadow = true; g.add(b); };
-  ball(0.2, fur, 1, 1.05, 0.9, 0, 0.19, 0);                       // body
-  ball(0.15, fur, 1, 1, 1, 0, 0.47, 0);                           // head
+/** A small seeded random number source, so a cabinet's pile of prizes is the same every time it is drawn. */
+function seeded(seed: number) { let x = (seed * 2654435761) >>> 0 || 1; return () => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x / 4294967296; }; }
+
+const PLUSH_FUR = [0xb07a4f, 0xf4f1ea, 0xffd23f, 0xff9fb8, 0x8fd16a, 0x7cc6ff, 0xc39bff, 0xff8f5a, 0x9a9a9a, 0x3a3a46];
+/**
+ * A stuffed toy for the claw crane's pit, sitting with its legs out in front (+x), its head big and low on its body as
+ * plush toys have, arms forward, a lighter muzzle and tummy. `kind`: 0 bear, 1 bunny, 2 duck, 3 pig, 4 cat, 5 frog,
+ * 6 penguin, 7 monkey. About 0.75 tall at size 1; its bottom is at y = 0.
+ */
+function plush(kind: number, fur: number, size: number): THREE.Group {
+  const g = new THREE.Group(), body = mat(fur, { roughness: 0.95 }), light = mat(new THREE.Color(fur).lerp(new THREE.Color(0xffffff), 0.55).getHex(), { roughness: 0.95 });
+  const eye = mat(0x111111, { roughness: 0.2 }), shine = mat(0xffffff, { roughness: 0.2 });
+  const ball = (r: number, m: THREE.Material, sx: number, sy: number, sz: number, px: number, py: number, pz: number) => { const b = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), m); b.scale.set(sx, sy, sz); b.position.set(px, py, pz); b.castShadow = true; g.add(b); return b; };
+  const k = kind % 8;
+  const belly = k === 6 ? mat(0xffffff, { roughness: 0.9 }) : light;
+  ball(0.19, body, 1, 1.1, 1, 0, 0.2, 0);                                // body, a little pear-shaped
+  ball(0.13, belly, 0.5, 1.1, 1, 0.12, 0.2, 0);                          // tummy patch
+  const hy = 0.5, hr = k === 6 ? 0.17 : 0.2;
+  ball(hr, body, 1, k === 5 ? 0.8 : 0.95, 1.1, 0.02, hy, 0);            // head, big
   for (const side of [-1, 1]) {
-    ball(0.025, eye, 1, 1, 1, 0.13, 0.5, side * 0.055);
-    ball(0.07, fur, 1, 0.7, 1, 0.03, 0.06, side * 0.15);          // feet
-    if (kind % 4 === 0) ball(0.06, fur, 1, 1, 0.5, 0, 0.6, side * 0.1);                   // round ears
-    if (kind % 4 === 1) ball(0.045, fur, 0.8, 2.8, 0.6, 0, 0.7, side * 0.06);             // long ears
-    if (kind % 4 === 3) ball(0.04, fur, 0.6, 1, 1, 0.02, 0.6, side * 0.09);               // pointed ears
+    // Eyes: a frog's stand on top of its head.
+    if (k === 5) { ball(0.07, body, 1, 1, 1, 0.07, hy + 0.13, side * 0.1); ball(0.035, eye, 1, 1, 1, 0.12, hy + 0.15, side * 0.1); }
+    else { ball(0.032, eye, 1, 1.2, 1, 0.19, hy + 0.04, side * 0.08); ball(0.01, shine, 1, 1, 1, 0.215, hy + 0.06, side * 0.075); }
+    ball(0.07, body, 1.6, 0.8, 0.9, 0.13, 0.06, side * 0.12);            // legs out in front
+    ball(0.05, light, 0.4, 1, 1, 0.24, 0.06, side * 0.12);               // foot pads
+    ball(0.055, body, 1.5, 0.8, 0.8, 0.12, 0.28, side * 0.17).rotation.y = side * 0.5;   // arms forward
+    if (k === 0 || k === 7) { ball(0.065, body, 0.6, 1, 1, -0.02, hy + 0.17, side * 0.14); ball(0.04, light, 0.4, 1, 1, 0.01, hy + 0.17, side * 0.14); }   // round ears
+    if (k === 7) ball(0.06, light, 0.5, 1, 1, 0, hy, side * 0.21);                                // a monkey's side ears
+    if (k === 1) ball(0.05, body, 0.6, 2.8, 0.8, -0.03, hy + 0.27, side * 0.08).rotation.x = side * 0.25;   // long ears
+    if (k === 3 || k === 4) { const e = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.12, 4), body); e.position.set(0, hy + 0.2, side * 0.1); e.rotation.x = side * 0.3; g.add(e); }   // pointed ears
+    if (k === 6) ball(0.06, body, 0.4, 1.6, 1, 0, 0.25, side * 0.19);                            // flippers
   }
-  if (kind % 4 === 2) ball(0.07, mat(0xff8a1f, { roughness: 0.6 }), 1.4, 0.5, 1, 0.16, 0.45, 0);   // a duck's bill
-  else ball(0.05, mat(kind % 4 === 3 ? 0xff7a9a : 0x5a3a22, { roughness: 0.8 }), 1, 0.8, 1.2, 0.15, 0.45, 0);   // nose or snout
-  g.position.set(x, y, z); g.rotation.y = turn;
+  if (k === 2) ball(0.075, mat(0xff8a1f, { roughness: 0.6 }), 1.4, 0.45, 1.1, 0.2, hy - 0.04, 0);       // a duck's bill
+  else if (k === 6) ball(0.04, mat(0xff9a1f, { roughness: 0.6 }), 1.6, 0.6, 1, 0.18, hy - 0.03, 0);     // a penguin's beak
+  else if (k === 5) { const smile = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.012, 6, 12, Math.PI), eye); smile.position.set(0.18, hy - 0.04, 0); smile.rotation.set(Math.PI, Math.PI / 2, 0); g.add(smile); }
+  else {
+    ball(0.08, k === 7 ? light : light, 0.8, 0.7, 1.1, 0.15, hy - 0.06, 0);                       // muzzle
+    ball(0.028, k === 3 ? mat(0xff6f91) : eye, 1, 0.8, 1.2, 0.225, hy - 0.03, 0);                 // nose
+  }
+  if (k === 4 || k === 7) { const tail = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.025, 6, 12, Math.PI * 1.3), body); tail.position.set(-0.2, 0.15, 0); tail.rotation.y = Math.PI / 2; g.add(tail); }
+  g.scale.setScalar(size);
+  return g;
+}
+
+/** A plastic capsule egg, two halves of different colors, about 0.3 tall; its middle at y = 0. */
+function prizeEgg(top: number, bottom: number): THREE.Group {
+  const g = new THREE.Group();
+  for (const [c, up] of [[top, 1], [bottom, -1]] as const) {
+    const half = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 8, 0, Math.PI * 2, up > 0 ? 0 : Math.PI / 2, Math.PI / 2), mat(c, { roughness: 0.25, metalness: 0.05 }));
+    half.scale.y = 1.3; half.castShadow = true; g.add(half);
+  }
+  const band = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.008, 6, 20), mat(0xffffff, { roughness: 0.3 })); band.rotation.x = Math.PI / 2; g.add(band);
+  return g;
+}
+
+/** A small toy: 0 a striped ball, 1 a letter block, 2 a ring, 3 a little rocket. Its middle at y = 0. */
+function prizeToy(kind: number, color: number): THREE.Group {
+  const g = new THREE.Group(), m = mat(color, { roughness: 0.4 }), white = mat(0xffffff, { roughness: 0.4 });
+  if (kind === 0) {
+    g.add(new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 12), m));
+    const stripe = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.025, 6, 20), white); stripe.rotation.x = Math.PI / 2; g.add(stripe);
+  } else if (kind === 1) {
+    g.add(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), m));
+    for (const [x, y, z] of [[0.101, 0, 0], [0, 0.101, 0], [0, 0, 0.101]]) { const dot = new THREE.Mesh(new THREE.BoxGeometry(x ? 0.01 : 0.1, y ? 0.01 : 0.1, z ? 0.01 : 0.1), white); dot.position.set(x, y, z); g.add(dot); }
+  } else if (kind === 2) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.045, 8, 20), m); ring.rotation.x = Math.PI / 2; g.add(ring);
+  } else {
+    const hull = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.22, 10), white); g.add(hull);
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.1, 10), m); nose.position.y = 0.16; g.add(nose);
+    for (let k = 0; k < 3; k++) { const fin = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.08, 0.06), m); const a = (k / 3) * Math.PI * 2; fin.position.set(Math.cos(a) * 0.06, -0.08, Math.sin(a) * 0.06); fin.rotation.y = -a; g.add(fin); }
+  }
+  g.traverse(o => { o.castShadow = true; });
   return g;
 }
 
@@ -1106,17 +1162,31 @@ function plush(kind: number, x: number, y: number, z: number, turn: number): THR
  * pile of stuffed toys in the corners of the pit. Rails under the roof carry a bridge and a trolley; a cable hangs from
  * the trolley to the claw. The claw's head and fingers are drawn where the machine has them.
  */
-function clawView(cl: Claw, color: number): MachineView {
+function clawView(cl: Claw, color: number, ground: Ground): MachineView {
   const s = cl.spec, C = CLAW, H = C.cab, group = new THREE.Group(), feed = feederView(cl.feed, s.floorY, color);
   group.add(feed.group);
   const cab = new THREE.Group(); cab.position.set(s.hole.x, s.hole.y, s.hole.z); cab.rotation.y = -s.yaw; group.add(cab);
   const paint = mat(color, { roughness: 0.4 }), white = mat(0xfdfdfd, { roughness: 0.5 }), gold = mat(0xffc94d, { metalness: 0.6, roughness: 0.3 }), chrome = mat(0xc9ced6, { metalness: 0.2, roughness: 0.3 }), dark = mat(0x30343f);
   const box = (parent: THREE.Object3D, w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.castShadow = true; parent.add(b); return b; };
   const x0 = -H.back, x1 = H.front, mid = (x0 + x1) / 2, len = x1 - x0, roof = H.glass;
-  // Corner posts, a skirt round the bottom, and the roof.
-  for (const x of [x0 - 0.06, x1 + 0.06]) for (const z of [-H.half - 0.06, H.half + 0.06]) box(cab, 0.12, roof + 1.0, 0.12, paint, x, roof / 2 - 0.5, z);
-  for (const z of [-H.half - 0.06, H.half + 0.06]) box(cab, len + 0.12, 0.8, 0.06, paint, mid, -0.6, z);
-  box(cab, 0.06, 0.8, 2 * H.half + 0.12, paint, x1 + 0.06, -0.6, 0);
+  // The ground under a spot in the cabinet's frame, measured from the hole.
+  const c = Math.cos(s.yaw), n = Math.sin(s.yaw), under = (x: number, z: number) => ground(s.hole.x + x * c - z * n, s.hole.z + x * n + z * c) - s.hole.y;
+  const lowest = (pts: [number, number][]) => Math.min(...pts.map(([x, z]) => under(x, z))) - 0.05;
+  // Corner posts from the ground up to the roof, and the cabinet's base: solid panels from under the pit down to the
+  // ground on the sides and back, and on the front either side of the track out (which leaves through the middle).
+  const xa = x0 - 0.06, xb = x1 + 0.06, za = H.half + 0.06, base = -0.2;
+  for (const x of [xa, xb]) for (const z of [-za, za]) { const g = under(x, z) - 0.05; box(cab, 0.12, roof - g, 0.12, paint, x, (roof + g) / 2, z); }
+  const panel = (w: number, d: number, x: number, z: number, pts: [number, number][]) => { const g = lowest(pts); return box(cab, w, base - g, d, paint, x, (base + g) / 2, z); };
+  for (const z of [-za, za]) panel(len + 0.12, 0.06, mid, z, [[xa, z], [mid, z], [xb, z]]);
+  panel(0.06, 2 * za, xa, 0, [[xa, -za], [xa, 0], [xa, za]]);
+  const gap = 0.45, wing = za - gap;
+  for (const side of [-1, 1]) panel(0.06, wing, xb, side * (gap + wing / 2), [[xb, side * gap], [xb, side * za]]);
+  box(cab, 0.06, 0.8, 2 * gap, paint, xb, -0.6, 0);
+  // On the front: a coin box with two glowing slots on one side, and the prize door on the other.
+  box(cab, 0.04, 0.42, 0.34, chrome, xb + 0.04, -0.7, -0.8);
+  for (const z of [-0.88, -0.72]) box(cab, 0.03, 0.1, 0.025, mat(0xff3b3b, { emissive: 0xff2020, emissiveIntensity: 0.8 }), xb + 0.07, -0.62, z);
+  box(cab, 0.04, 0.36, 0.42, dark, xb + 0.04, -0.75, 0.75);
+  box(cab, 0.05, 0.06, 0.46, chrome, xb + 0.05, -0.55, 0.75);
   // The roof: a frame round a glass top, so the claw can be watched from above.
   for (const z of [-H.half - 0.06, H.half + 0.06]) box(cab, len + 0.24, 0.18, 0.12, paint, mid, roof + 0.09, z);
   for (const x of [x0 - 0.06, x1 + 0.06]) box(cab, 0.12, 0.18, 2 * H.half + 0.24, paint, x, roof + 0.09, 0);
@@ -1137,13 +1207,53 @@ function clawView(cl: Claw, color: number): MachineView {
   starMesh.position.set(x1 + 0.15, roof + 0.45, 0); starMesh.rotation.y = Math.PI / 2; cab.add(starMesh);
   // Controls at the front: a joystick and a big button, on a ledge beside the prize chute.
   const ledge = box(cab, 0.35, 0.08, 0.7, paint, x1 + 0.2, -0.2, H.half - 0.45); void ledge;
-  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.22, 8), dark); stick.position.set(x1 + 0.2, -0.05, H.half - 0.6); cab.add(stick);
-  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 10), mat(0xe63946)); knob.position.set(x1 + 0.2, 0.07, H.half - 0.6); cab.add(knob);
+  // The joystick leans the way the claw is going.
+  const joystick = new THREE.Group(); joystick.position.set(x1 + 0.2, -0.16, H.half - 0.6); cab.add(joystick);
+  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.22, 8), dark); stick.position.y = 0.11; joystick.add(stick);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 10), mat(0xe63946)); knob.position.y = 0.23; joystick.add(knob);
   const button = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.05, 16), mat(0xe63946, { emissive: 0xff0000, emissiveIntensity: 0.3 })); button.position.set(x1 + 0.2, -0.14, H.half - 0.3); cab.add(button);
-  // Stuffed toys piled in the pit's corners, clear of where marbles roll.
+  // The prizes: a jumbled pile of big stuffed toys, plastic eggs and little toys, round the walls of the pit. Drawing
+  // only. They leave clear the bowl round the hole and the lane from the feeder, where marbles roll, and stay under the
+  // claw's shut fingers wherever it can go (it keeps to within 0.35 of the middle rail, and opens them only over the bowl).
   const floorAt = (x: number, z: number) => Math.max(0, Math.hypot(x, z) - C.pit.hole) * C.pit.slope;
-  const spots: [number, number][] = [[-0.75, -0.8], [-0.45, -0.88], [-0.78, 0.8], [-0.4, 0.9], [0.55, -0.85], [0.7, 0.82], [0.2, -0.95], [0.25, 0.95]];
-  spots.forEach(([x, z], k) => cab.add(plush(k, x, floorAt(x, z) - 0.03, z, Math.atan2(-z, -x) + (k % 3) * 0.3)));
+  const rnd = seeded(s.piece * 31 + 7), placed: { x: number; z: number; r: number; top: number }[] = [];
+  const reach = (x: number, z: number, r: number) => Math.abs(z) - r < 0.35 + 0.34 && x + r > -0.4 - 0.34;
+  const EGG = [0xff5fa2, 0x5fd3ff, 0xffe066, 0x8ee07a, 0xc08cff, 0xff9a4d];
+  const put = (item: THREE.Object3D, r: number, high: number, tries = 80) => {
+    for (let t = 0; t < tries; t++) {
+      const x = -H.back + r + 0.03 + rnd() * (H.back + H.part - 2 * r - 0.06), z = (rnd() * 2 - 1) * (H.half - r - 0.03);
+      if (Math.hypot(x, z) < 0.62 + r * 0.5 || (x < 0.1 && Math.abs(z) < 0.5 + r * 0.4)) continue;
+      // Rest on the floor, or partly on whatever it overlaps (a jumble, not a stack).
+      let y = floorAt(x, z) - 0.02;
+      for (const o of placed) { const d = Math.hypot(o.x - x, o.z - z); if (d < (o.r + r) * 0.85) y = Math.max(y, o.top - high * 0.6 - (d / (o.r + r)) * 0.2); }
+      if (y + high > (reach(x, z, r) ? 1.08 : 1.8)) continue;
+      item.position.set(x, y, z); cab.add(item); placed.push({ x, z, r, top: y + high });
+      return true;
+    }
+    return false;
+  };
+  for (let k = 0; k < 16; k++) {
+    // A stuffed toy, sitting, slumped back, or lying on its back, side or front.
+    const size = 1.0 + rnd() * 0.5, kind = (k * 5 + Math.floor(rnd() * 3)) % 8, fur = PLUSH_FUR[Math.floor(rnd() * PLUSH_FUR.length)];
+    const toy = plush(kind, kind === 6 ? 0x2b2f3a : kind === 5 ? 0x7ccf5a : kind === 2 ? 0xffd23f : fur, size), pose = rnd();
+    const holder = new THREE.Group(), tilt = new THREE.Group(); holder.add(tilt); tilt.add(toy);
+    let high = 0.75 * size;
+    if (pose > 0.45 && pose < 0.65) { tilt.rotation.z = 0.55; high = 0.68 * size; }
+    else if (pose >= 0.65 && pose < 0.8) { tilt.rotation.z = 1.35; tilt.position.y = 0.17 * size; high = 0.45 * size; }
+    else if (pose >= 0.8) { tilt.rotation.x = (rnd() < 0.5 ? -1 : 1) * 1.4; tilt.position.y = 0.2 * size; high = 0.48 * size; }
+    holder.rotation.y = rnd() * Math.PI * 2;
+    put(holder, 0.27 * size, high);
+  }
+  for (let k = 0; k < 14; k++) {
+    const egg = new THREE.Group(), e = prizeEgg(EGG[k % EGG.length], EGG[(k * 2 + 3) % EGG.length]);
+    e.position.y = 0.13; e.rotation.set(rnd() * 1.6 - 0.8, 0, rnd() * 1.6 - 0.8); egg.add(e);
+    put(egg, 0.14, 0.27);
+  }
+  for (let k = 0; k < 10; k++) {
+    const toy = new THREE.Group(), t = prizeToy(k % 4, EGG[(k * 3 + 1) % EGG.length]);
+    t.position.y = 0.13; t.rotation.set(rnd() * 3, rnd() * 3, rnd() * 3); toy.add(t);
+    put(toy, 0.15, 0.27);
+  }
   // Rails under the roof, the bridge across them, the trolley, and the cable down to the claw (all in world space below).
   for (const z of [-H.half + 0.1, H.half - 0.1]) box(cab, len, 0.05, 0.06, chrome, mid, roof - 0.05, z);
   const bridge = box(cab, 0.1, 0.06, 2 * H.half - 0.2, chrome, 0, roof - 0.1, 0);
@@ -1159,7 +1269,7 @@ function clawView(cl: Claw, color: number): MachineView {
     const knuckle = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 8), gold); f.add(knuckle);
     group.add(f); return f;
   });
-  const inv = new THREE.Vector3(), c = Math.cos(s.yaw), n = Math.sin(s.yaw);
+  const inv = new THREE.Vector3(), was = { a: 0, side: 0 };
   return {
     group,
     update(clock: number) {
@@ -1171,6 +1281,10 @@ function clawView(cl: Claw, color: number): MachineView {
       inv.set(h.x - s.hole.x, 0, h.z - s.hole.z);
       const a = inv.x * c + inv.z * n, side = -inv.x * n + inv.z * c;
       bridge.position.x = a; trolley.position.set(a, roof - 0.16, side);
+      // The joystick leans the way the claw is going along the rails (towards the cabinet's back is "up").
+      const va = a - was.a, vs = side - was.side; was.a = a; was.side = side;
+      const lean = (v: number) => Math.max(-0.4, Math.min(0.4, v * 40));
+      joystick.rotation.z += (-lean(va) - joystick.rotation.z) * 0.3; joystick.rotation.x += (lean(vs) - joystick.rotation.x) * 0.3;
       const topY = s.hole.y + roof - 0.22, bottom = h.y + 0.2;
       cable.position.set(h.x, (topY + bottom) / 2, h.z); cable.scale.y = Math.max(0.01, topY - bottom);
       // Chasing lamps, faster while the claw is working.
@@ -1417,7 +1531,7 @@ export function buildMachineView(m: Machine, color: number, ground: Ground = () 
   if (m instanceof Hole) return holeView(m);
   if (m instanceof Trebuchet) return trebuchetView(m, color, ground);
   if (m instanceof Rocket) return rocketView(m, color);
-  if (m instanceof Claw) return clawView(m, color);
+  if (m instanceof Claw) return clawView(m, color, ground);
   if (m instanceof Gondola) return gondolaView(m, color, ground);
   if (m instanceof Duck) return duckView(m, color);
   if (m instanceof Jack) return jackView(m, color, ground);

@@ -1604,9 +1604,9 @@ function rocket(geom: PieceGeom, samples: RawPt[]): number {
 export const CLAW = {
   pit: { ahead: 0.75, hole: 0.15, drop: 0.4, slope: 0.15, cup: 0.1 },
   prize: { ahead: 1.6, slope: 0.3, below: 0.1, tube: 0.25 },
-  cab: { back: 1.05, front: 2.35, half: 1.15, part: 0.95, partHigh: 0.3, glass: 2.0 },
+  cab: { back: 1.05, front: 2.35, half: 1.15, part: 0.95, partHigh: 0.3, glass: 2.3 },
   finger: { at: 0.26, len: 0.52, hook: 0.13, open: 0.45, below: 0.08 },
-  lift: 1.25,
+  lift: 1.7,
 };
 
 /** Where things are, relative to the end of the track in: the hole (its rim's middle), the funnel's throat, and the start of the track out (its trough's axis). */
