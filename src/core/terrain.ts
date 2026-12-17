@@ -109,6 +109,44 @@ export function dry(t: Terrain, x: number, z: number, r: number): boolean {
   return true;
 }
 
+/** A trench's sizes: at least this wide (so it shows on the grid), never within `pad` of the start (faded in to `padOut`). */
+export const TRENCH = { minWidth: 4, pad: 13, padOut: 17 };
+
+/**
+ * A new ground with a trench cut along the polyline `points` (an earthquake's fault line, say): `width` across at the
+ * top (at least 4, so it shows on the 2-unit grid), `depth` deep at the bottom, U-shaped (a level floor in the middle,
+ * sloped sides). The level pad round the start is never cut: the trench fades out from TRENCH.padOut to TRENCH.pad from
+ * the start. The ground passed in is not changed; the new one keeps its id, seed, water and outer level, with its own
+ * grid (on Flat, a grid of zeros over the usual reach). Drawing only knows it through `View.setGround`, the physics
+ * through `Sim.setTerrain`. Nothing frozen changes: map checksums are of the maps' own grids.
+ */
+export function cutTrench(terrain: Terrain, points: { x: number; z: number }[], width: number, depth: number): Terrain {
+  const n = 2 * REACH / CELL + 1, src = terrain.grid;
+  const h = src ? Float32Array.from(src.h) : new Float32Array(n * n).fill(terrain.outer);
+  const half = Math.max(TRENCH.minWidth, width) / 2, floor = Math.max(1, half * 0.35), T = TRENCH;
+  if (!(depth > 0) || points.length === 0) return gridTerrain(terrain.id, terrain.seed, terrain.outer, terrain.water, h);
+  // Only grid points near the line's bounding box are looked at.
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const p of points) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }
+  const i0 = Math.max(0, Math.floor((x0 - half + REACH) / CELL)), i1 = Math.min(n - 1, Math.ceil((x1 + half + REACH) / CELL));
+  const j0 = Math.max(0, Math.floor((z0 - half + REACH) / CELL)), j1 = Math.min(n - 1, Math.ceil((z1 + half + REACH) / CELL));
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const x = -REACH + i * CELL, z = -REACH + j * CELL;
+    let d2 = Infinity;
+    for (let k = 0; k < points.length; k++) {
+      const a = points[k], b = points[Math.min(k + 1, points.length - 1)], ex = b.x - a.x, ez = b.z - a.z, L = ex * ex + ez * ez;
+      const t = L > 0 ? Math.max(0, Math.min(1, ((x - a.x) * ex + (z - a.z) * ez) / L)) : 0;
+      const dx = x - a.x - ex * t, dz = z - a.z - ez * t;
+      d2 = Math.min(d2, dx * dx + dz * dz);
+    }
+    const d = Math.sqrt(d2);
+    if (d >= half) continue;
+    const cut = d <= floor ? 1 : 1 - (d - floor) / (half - floor);
+    h[j * n + i] -= depth * cut * smooth(T.pad, T.padOut, Math.sqrt(x * x + z * z));
+  }
+  return gridTerrain(terrain.id, terrain.seed, terrain.outer, terrain.water, h);
+}
+
 /** The dice's check (see `roll`): ground ahead of the start this far out, and how high it may rise above the pad. */
 export const ROOMY = { reach: 40, rise: 2.5 };
 

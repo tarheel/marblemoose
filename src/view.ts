@@ -70,6 +70,8 @@ export class View {
   private plane: THREE.Mesh;
   private tile: THREE.Texture;
   private shaped: THREE.Group | null = null;
+  /** The ground of the last run drawn. The ground shown may differ from it after `setGround` (a disaster's trench) until the run's land changes. */
+  private runGround: Terrain = FLAT;
   /** The scenery skin (a look: palette and props, see core/scenery.ts), the world look it goes with, its props, and the run they make way for. */
   private skin: SkinId = DEFAULT_SKIN;
   private world: WorldName = 'earth';
@@ -198,7 +200,7 @@ export class View {
     }
     const sw = run.swept;
     this.sw = sw; this.run = run; this.props = []; this.lineGroups = [];
-    if (run.terrain !== this.terrain) this.showGround(run.terrain);
+    if (run.terrain !== this.runGround) { this.runGround = run.terrain; this.showGround(run.terrain); }
     this.shownRun = run; this.scenery.update(this.skin, run);
     const ground = (x: number, z: number) => run.terrain.height(x, z);
 
@@ -323,6 +325,13 @@ export class View {
     }
     this.drawLines(run, run.lines.filter(l => !broken.has(l.from)));
   }
+
+  /**
+   * Shows this ground in place of the run's (a disaster's trench, from cutTrench), and the water on it: only the ground
+   * mesh and water are drawn again; the run, its supports and the props' places are not touched. It stays until the
+   * next call, or a run on another land. Pass the run's own terrain to put the ground back.
+   */
+  setGround(terrain: Terrain) { this.showGround(terrain); }
 
   /** Draws the ground a run is on: the flat plane, or the map's shapes. */
   private showGround(t: Terrain, again = false) {
