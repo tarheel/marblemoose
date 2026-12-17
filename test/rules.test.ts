@@ -17,6 +17,24 @@ test('height runs out, and a lift buys it back', () => {
   expect(run.check('spiral-l').ok).toBe(true);
 });
 
+test('however low a run comes down, an air lift and a Twister still fit', () => {
+  // Louis's dead end: two chutes and a straight left the run just off the ground, too low even for a lift.
+  const stuck = new Run(['start', 'chute', 'chute', 'straight']);
+  expect(stuck.ids.length).toBe(4);
+  expect(stuck.check('straight')).toEqual({ ok: false, why: 'low' });
+  expect(stuck.check('lift').ok).toBe(true);
+  expect(stuck.check('tornado').ok).toBe(true);
+  // Down from a lift's top with each kind of piece, as far as it goes, then straights until the ground: a lift fits there.
+  const downs = PIECES.filter(p => p.cat !== 'lifts' && !p.role).map(p => p.id);
+  for (const first of downs) {
+    const run = new Run(['start', 'lift']);
+    while (run.ids.length < 40 && run.append(first).ok);
+    while (run.ids.length < 60 && run.append('straight').ok);
+    if (run.check('straight').ok || (run.check('straight') as { why: string }).why !== 'low') continue;
+    expect(run.check('lift').ok, `after ${run.ids.join(' ')}`).toBe(true);
+  }
+});
+
 test('pieces may not run into what is already built', () => {
   // Two U-turns the same way bring the track back underneath the start. A lift there would
   // rise straight through the first U-turn.

@@ -124,8 +124,10 @@ export class Run {
     // Height: the piece's lowest point must clear the highest ground (or water) anywhere under it. On shaped ground, if
     // that ground is higher than the ground where the piece starts, it is a hill in the way rather than a run that has
     // come down low.
-    const floor = this.groundUnder(geom, at);
-    if (at.y + geom.lowest < GROUND_CLEAR + floor) return { ok: false, why: floor > surface(this.terrain, at.x, at.z) + HILL_RISE ? 'hill' : 'low' };
+    // Lifts stand on the ground, so they may come right down to it: the lowest a run can end is a trough just clearing
+    // the ground, and an air lift (or Twister) must still fit there, or the run is stuck too low for anything.
+    const floor = this.groundUnder(geom, at), clear = def.cat === 'lifts' ? 0 : GROUND_CLEAR;
+    if (at.y + geom.lowest < clear + floor) return { ok: false, why: floor > surface(this.terrain, at.x, at.z) + HILL_RISE ? 'hill' : 'low' };
     // Everything may stand over water on legs, except the finish: its tub needs dry land under it.
     if (geom.finish) { const f = place(geom.finish, at); if (!dry(this.terrain, f.x, f.z, geom.finish.r)) return { ok: false, why: 'wet' }; }
     let top = -Infinity;
