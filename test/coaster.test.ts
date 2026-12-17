@@ -187,8 +187,8 @@ test('station platforms and roofs take room: a piece that would pass through one
     for (const id of ['cst-track', 'cst-lift', 'cst-l', 'cst-r']) expect(run.check(id), `${lead.join(' ')} coaster ${id}`).toEqual({ ok: true });
   }
   // The rocket is left out: its flight, about 7 high, really does pass through the End station's roof posts when it is
-  // placed right beside the station after a U-turn.
-  const ordinary = PIECES.filter(p => !p.role && p.id !== 'rocket').map(p => p.id);
+  // placed right beside the station after a U-turn. So is the jack-in-the-box, whose clown and throw go about 6 up.
+  const ordinary = PIECES.filter(p => !p.role && p.id !== 'rocket' && p.id !== 'jack').map(p => p.id);
   for (const [label, ids] of Object.entries(LINES)) for (const paint of [false, true]) {
     const k = ids.indexOf('cst-end'), run = new Run(['start'], HEIGHT);
     for (const id of ids.slice(1, k + 1)) expect(run.append(id, paint ? 0x33aa55 : null).ok, `${label} ${id}`).toBe(true);
