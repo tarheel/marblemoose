@@ -1046,7 +1046,10 @@ function rocketView(r: Rocket, color: number): MachineView {
   // Flame and smoke.
   const flameMat = new THREE.MeshStandardMaterial({ color: 0xffb020, emissive: 0xff6a00, emissiveIntensity: 1.6, transparent: true, opacity: 0.85, depthWrite: false });
   const flame = new THREE.Mesh(new THREE.ConeGeometry(0.36, 1.7, 16, 1, true), flameMat); flame.rotation.x = Math.PI; ship.add(flame);
-  const light = new THREE.PointLight(0xff8a1f, 0, 5); light.position.y = -1.6; ship.add(light);
+  // The flame's glow on the pad: a soft additive halo, not a light (a new light would make every material in the scene
+  // recompile its shaders, which froze the game for a moment when a rocket was added).
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0xff8a1f, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+  const glow = new THREE.Mesh(new THREE.SphereGeometry(0.9, 16, 12), glowMat); glow.position.y = -1.6; glow.scale.set(1, 0.6, 1); ship.add(glow);
   const smokeMat = new THREE.MeshStandardMaterial({ color: 0xdedede, transparent: true, opacity: 0.6, depthWrite: false, roughness: 1 });
   const puffs = Array.from({ length: 16 }, (_, k) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), smokeMat.clone()); m.visible = false; base.add(m); const a = (k / 16) * Math.PI * 2; return { m, t: 99, vx: Math.cos(a), vz: Math.sin(a) }; });
   let last = 0, wasPhase = r.phase;
@@ -1066,7 +1069,7 @@ function rocketView(r: Rocket, color: number): MachineView {
       const burn = r.phase === 'rise' ? Math.max(0.3, 1 - r.clock / (Rocket.flight().t1 + Rocket.flight().t2) * 0.7) : r.phase === 'fall' && r.clock > Rocket.FALL * 0.55 ? 0.45 : 0;
       flame.visible = burn > 0;
       if (burn > 0) { const f = burn * (0.85 + 0.15 * Math.sin(clock * 47)); flame.scale.set(f, f * (1 + 0.2 * Math.sin(clock * 31)), f); flame.position.y = -1.45 - 0.85 * f; }
-      light.intensity = 4 * burn;
+      glowMat.opacity = 0.35 * burn; glow.visible = burn > 0;
       // A cloud of smoke rolls out over the pad at lift-off and touchdown.
       if (r.phase !== wasPhase && (r.phase === 'rise' || r.phase === 'open')) for (const p of puffs) p.t = 0;
       wasPhase = r.phase;
@@ -1118,7 +1121,7 @@ function plush(kind: number, fur: number, size: number): THREE.Group {
   else if (k === 6) ball(0.04, mat(0xff9a1f, { roughness: 0.6 }), 1.6, 0.6, 1, 0.18, hy - 0.03, 0);     // a penguin's beak
   else if (k === 5) { const smile = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.012, 6, 12, Math.PI), eye); smile.position.set(0.18, hy - 0.04, 0); smile.rotation.set(Math.PI, Math.PI / 2, 0); g.add(smile); }
   else {
-    ball(0.08, k === 7 ? light : light, 0.8, 0.7, 1.1, 0.15, hy - 0.06, 0);                       // muzzle
+    ball(0.08, light, 0.8, 0.7, 1.1, 0.15, hy - 0.06, 0);                       // muzzle
     ball(0.028, k === 3 ? mat(0xff6f91) : eye, 1, 0.8, 1.2, 0.225, hy - 0.03, 0);                 // nose
   }
   if (k === 4 || k === 7) { const tail = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.025, 6, 12, Math.PI * 1.3), body); tail.position.set(-0.2, 0.15, 0); tail.rotation.y = Math.PI / 2; g.add(tail); }
