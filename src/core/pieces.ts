@@ -91,7 +91,11 @@ export type MachineSpec =
    */
   | { kind: 'coaster'; pts: number[]; flags: number[]; finished: boolean; gate: Vec; chute: Vec; queue: [number, number]; out: number };
 
-export interface Blob { x: number; y: number; z: number; r: number }
+/**
+ * Room a piece takes up, for the no-overlap rule. A `thin` blob stands for a thin wall in the air (the volcano's clear screen):
+ * it keeps other pieces' track out, but other pieces' room may reach it (their own walls keep their marbles off it).
+ */
+export interface Blob { x: number; y: number; z: number; r: number; thin?: boolean }
 export interface FinishZone { x: number; y: number; z: number; r: number; rim: number }
 
 export interface PieceDef {
@@ -651,6 +655,13 @@ function volcano(geom: PieceGeom, samples: RawPt[]): number {
     gv.push(...P(r, a0, y0), ...P(r, a1, y1), ...P(r, a1, screen), ...P(r, a0, screen)); gi.push(n, n + 1, n + 2, n, n + 2, n + 3);
   }
   geom.extras.push({ verts: gv, idx: gi, color: 0xcfeaff, clear: true });
+  // Room for the screen. It stands well above the cone, so a piece just before the volcano could pass through it: a loop or a
+  // corkscrew straight into a volcano ran its marbles into the screen, and all of them stopped there. The blobs keep away from
+  // the notch, so the track coming in over the back (straight, or round a curve or a U-turn) still has room.
+  for (let a = -Math.PI + 0.55; a <= Math.PI - 0.55 + 1e-9; a += (Math.PI - 0.55) / 9) {
+    const r = V.out - V.overhang;
+    for (let y = moat(V.out, a) + V.wall + 0.3; y < screen; y += 0.7) geom.blobs.push({ x: c.x + Math.cos(a) * r, y, z: c.z + Math.sin(a) * r, r: 0.15, thin: true });
+  }
   // A short lead-in from the opening to the track. It falls, and its floor curves from flat at the moat into the
   // trough's own shape at the track. It was level and flat: a slow marble beside the middle line stopped on it against
   // the trough's rising edge, with nothing to push it on, and stayed there for good.
@@ -1385,6 +1396,21 @@ function stationRoom(geom: PieceGeom, rail: Vec, mid: number, first: boolean) {
 }
 
 /** Fixed parts and room for a coaster piece. Returns the lowest point it built. */
+/**
+ * A station's loading chute, just beyond the end of its marble track in (`E`): a clear, straight-sided tube (`H`: radius `r`,
+ * its middle `ahead` of the track's end, its rim `below` the track's bottom, `long` deep, its wall `stop` high above the rim),
+ * open at the back where the track comes in (the opening starts just under the track) and walled all round elsewhere. Clear
+ * cheeks run from the sides of the track's tube to the edges of the opening: the tube is wider than the chute, and a fast
+ * marble knocked sideways at the gate fell out through the gap beside it. The coaster's station and the railway's share it.
+ */
+function stationChute(geom: PieceGeom, E: RawPt, H: { r: number; ahead: number; below: number; long: number; stop: number }) {
+  const cx = E.x + H.ahead, rim = E.y - (R + WALL) - H.below, out = rim - H.long;
+  geom.extras.push({ ...revolve([[H.r, rim + H.stop], [H.r, rim + WALL - 0.02], [H.r, rim], [H.r, out]], cx, 0, 0xcfeaff, (a, row) => row === 0 && Math.abs(a - Math.PI) < 1.1), clear: true });
+  const wx = cx - 0.9 * H.r * Math.cos(1.3), wz = 0.9 * H.r * Math.sin(1.3), tz = R + WALL + 0.02, top = rim + H.stop;   // ends inside the chute's wall, so no seam of two open edges
+  for (const sz of [-1, 1]) geom.extras.push({ verts: [E.x - 0.3, rim - 0.1, sz * tz, wx, rim - 0.1, sz * wz, wx, top, sz * wz, E.x - 0.3, top, sz * tz], idx: [0, 1, 2, 0, 2, 3], color: 0xcfeaff, clear: true });
+  return { cx, rim };
+}
+
 function coasterBuild(def: PieceDef, geom: PieceGeom, samples: RawPt[]): number {
   const C = COASTER, rails = samples.filter(s => s.rail);
   let low = Infinity;
@@ -1408,12 +1434,7 @@ function coasterBuild(def: PieceDef, geom: PieceGeom, samples: RawPt[]): number 
   if (def.role === 'station') {
     // The chute just beyond the end of the marble track in, over where a car's tub stops: open at the back
     // where the track comes in, walled all round elsewhere.
-    const E = samples[samples.findIndex(s => s.brk) - 1], H = CHUTE, cx = E.x + H.ahead, rim = E.y - (R + WALL) - H.below, out = rim - H.long;
-    geom.extras.push({ ...revolve([[H.r, rim + H.stop], [H.r, rim + WALL - 0.02], [H.r, rim], [H.r, out]], cx, 0, 0xcfeaff, (a, row) => row === 0 && Math.abs(a - Math.PI) < 1.1), clear: true });   // the opening where the track comes in starts just under the track
-    // Clear cheeks from the sides of the track's tube to the edges of the chute's opening: the tube is wider than the chute,
-    // and a fast marble knocked sideways at the gate fell out through the gap beside it.
-    const wx = cx - 0.9 * H.r * Math.cos(1.3), wz = 0.9 * H.r * Math.sin(1.3), tz = R + WALL + 0.02, top = rim + H.stop;   // ends inside the chute's wall, so no seam of two open edges
-    for (const sz of [-1, 1]) geom.extras.push({ verts: [E.x - 0.3, rim - 0.1, sz * tz, wx, rim - 0.1, sz * wz, wx, top, sz * wz, E.x - 0.3, top, sz * tz], idx: [0, 1, 2, 0, 2, 3], color: 0xcfeaff, clear: true });
+    const E = samples[samples.findIndex(s => s.brk) - 1], { cx, rim } = stationChute(geom, E, CHUTE);
     geom.coasterGate = { x: E.x, y: E.y, z: 0, chute: { x: cx, y: rim, z: 0 } };
     geom.blobs.push({ x: cx, y: rim - 0.4, z: 0, r: 0.8 });
     stationRoom(geom, rails[0], stationLayout().sDispatch, true);
@@ -1882,9 +1903,8 @@ export function pieceGeom(id: string): PieceGeom {
     geom.blobs.push({ x: s.x, y: s.y + RAIL.lift, z: s.z, r: w + 0.7 });
   });
   if (def.role === 'station' && def.line === 'rail') {
-    // The chute just beyond the end of the track, over the loop's apex: open at the back where the track comes in, a backstop opposite.
-    const E = samples[samples.findIndex(s => s.brk) - 1], H = HOPPER, cx = E.x + H.ahead, rim = E.y - (R + WALL) - H.below, out = rim - H.long;
-    geom.extras.push(revolve([[H.r, rim + H.stop], [H.r, rim], [H.r, out]], cx, 0, 0xfdfdfd, (a, row) => row === 0 && Math.abs(a - Math.PI) < 1.1));
+    // The chute just beyond the end of the track, over the loop's apex: the coaster station's chute, with its door.
+    const E = samples[samples.findIndex(s => s.brk) - 1], H = HOPPER, { cx, rim } = stationChute(geom, E, H);
     geom.loader = { gate: { x: E.x, y: E.y, z: 0 }, yaw: 0, c: { x: cx, y: rim, z: 0 }, rimR: H.r + 0.1 };
     geom.blobs.push({ x: cx, y: rim - 0.4, z: 0, r: 0.8 });
   }

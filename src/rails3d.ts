@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Run } from './core/run';
-import { RAIL, STATION, Track, layTracks } from './core/rails';
-import { Trains, TRAIN, VehiclePose } from './core/machines';
+import { RAIL, STATION, HOPPER, Track, layTracks } from './core/rails';
+import { Trains, TRAIN, SlideGate, VehiclePose } from './core/machines';
 
 /*
  * Railways are drawn the traditional way, the same on every piece: steel rails on wooden ties
@@ -202,6 +202,9 @@ export function trainsView(tr: Trains): { group: THREE.Group; update(clock?: num
   const l = tr.spec.loader, ux = Math.cos(l.yaw), uz = Math.sin(l.yaw);
   const gate = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.9, 0.9), mat(0xc0392b)); gate.rotation.y = -l.yaw; group.add(gate);
   const housing = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.5, 1.0), mat(0x3a3f4a)); housing.position.set(l.gate.x + ux * 0.05, l.gate.y + 0.95, l.gate.z + uz * 0.05); housing.rotation.y = -l.yaw; group.add(housing);
+  // The chute's door: a clear disc partway down the chute that slides out sideways.
+  const D = TRAIN.door, door = new THREE.Mesh(new THREE.CylinderGeometry(HOPPER.r - 0.02, HOPPER.r - 0.02, D.thick, 24), new THREE.MeshStandardMaterial({ color: 0xcfeaff, transparent: true, opacity: 0.45 }));
+  group.add(door);
   // Steam: a puff from the chimney with every chuff, and lazy ones while a train stands at a station, only while the line is busy.
   const puffs: { mesh: THREE.Mesh; age: number; drift: THREE.Vector3 }[] = [], PUFF = 1.6, seen: number[] = [];
   const puffGeo = new THREE.SphereGeometry(0.22, 10, 8);
@@ -217,7 +220,6 @@ export function trainsView(tr: Trains): { group: THREE.Group; update(clock?: num
     p.mesh.position.copy(chimney); p.age = 0; p.mesh.visible = true; p.mesh.scale.setScalar(0.6 + 0.4 * strength);
     p.drift.set((Math.random() - 0.5) * 0.25, 0.7 + 0.5 * strength, (Math.random() - 0.5) * 0.25);
   };
-  let lift = 0;
   const put = (o: THREE.Object3D, p: VehiclePose) => { o.position.set(p.x, p.y, p.z); o.quaternion.set(p.q.x, p.q.y, p.q.z, p.q.w); };
   const update = (clock = 0) => {
     const dt = Math.min(0.1, Math.max(0, clock - lastClock)); lastClock = clock;
@@ -236,8 +238,9 @@ export function trainsView(tr: Trains): { group: THREE.Group; update(clock?: num
       p.mesh.scale.multiplyScalar(1 + dt * 1.6);
       (p.mesh.material as THREE.MeshStandardMaterial).opacity = 0.85 * (1 - u) * Math.min(1, u * 8);
     }
-    lift += ((tr.gateOpen ? 1 : 0) - lift) * 0.35;
-    gate.position.set(l.gate.x + ux * 0.05, l.gate.y + 0.7 * lift, l.gate.z + uz * 0.05);
+    gate.position.set(l.gate.x + ux * 0.05, l.gate.y + tr.gateEdge - SlideGate.G.shut, l.gate.z + uz * 0.05);
+    const d = tr.doorOpen * D.slide;
+    door.position.set(l.c.x - uz * d, l.c.y - D.below - D.thick / 2, l.c.z + ux * d);
   };
   update();
   return { group, update };

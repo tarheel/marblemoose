@@ -140,14 +140,14 @@ export class Run {
     const skipFrom = this.pts.length / 3 - 8, mine: Blob[] = [], railish = (r?: string) => r === 'rail' || r === 'station';
     const skipPiece = railish(def.role) && railish(this.placements[this.placements.length - 1].geom.def.role) ? this.placements.length - 1 : -1;
     geom.samples.forEach((s, i) => { if (!s.rail && i >= 8 && i % 2 === 0) mine.push({ ...place(s, at), r: TRACK_BLOB }); });
-    for (const b of geom.blobs) mine.push({ ...place(b, at), r: b.r });
+    for (const b of geom.blobs) mine.push({ ...place(b, at), r: b.r, thin: b.thin });
     for (const m of mine) {
       for (let i = 0; i < skipFrom; i += 2) {
         const dx = m.x - this.pts[3 * i], dy = m.y - this.pts[3 * i + 1], dz = m.z - this.pts[3 * i + 2], rr = m.r + TRACK_BLOB;
         if (dx * dx + dy * dy + dz * dz < rr * rr) return { ok: false, why: 'blocked' };
       }
       for (const b of this.blobs) {
-        if (b.piece === skipPiece) continue;
+        if (b.piece === skipPiece || m.thin || b.thin) continue;
         const dx = m.x - b.x, dy = m.y - b.y, dz = m.z - b.z, rr = m.r + b.r;
         if (dx * dx + dy * dy + dz * dz < rr * rr) return { ok: false, why: 'blocked' };
       }
@@ -185,7 +185,7 @@ export class Run {
       this.pts.push(w.x, w.y, w.z); this.tube.push(s.tube ? 1 : 0); this.flow.push(s.flow); this.pieceIx.push(ix);
       this.brk.push(s.brk ? 1 : 0); this.roll.push(s.roll ? 1 : 0); this.qset.push(s.q);
     });
-    for (const b of geom.blobs) this.blobs.push({ ...place(b, at), r: b.r, piece: ix });
+    for (const b of geom.blobs) this.blobs.push({ ...place(b, at), r: b.r, thin: b.thin, piece: ix });
     this.placements.push({ geom, at, from, to: this.pts.length / 3 - 1, railFrom });
     this.ids.push(id); this.colors.push(typeof color === 'number' ? color : null);
     this.sweptCache = null;
@@ -402,7 +402,7 @@ export class Run {
   }
 
   /** Solid things besides the track that can hide a marble from the camera (the finish tub). */
-  get occluders(): Blob[] { return this.blobs; }
+  get occluders(): Blob[] { return this.blobs.filter(b => !b.thin); }
 
   /** Is there something built in the way of a support post at this spot, below this height? */
   postBlocked(x: number, z: number, below: number, ownIndex: number): boolean {
