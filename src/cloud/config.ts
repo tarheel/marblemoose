@@ -3,8 +3,8 @@
  * as it was. Set VITE_API_URL / VITE_GOOGLE_CLIENT_ID for local work (see server/README.md); the
  * deployed game uses the constants below once the server is up.
  */
-const DEPLOYED_API = '';
-const DEPLOYED_GOOGLE_CLIENT_ID = '';
+const DEPLOYED_API = 'https://marblemoose-server-954750555953.us-central1.run.app/graphql';
+const DEPLOYED_GOOGLE_CLIENT_ID = '954750555953-58bq9heigdqjibsv08gsr4dhgat5mfad.apps.googleusercontent.com';
 
 export const API_URL: string = import.meta.env.VITE_API_URL || DEPLOYED_API;
 export const GOOGLE_CLIENT_ID: string = import.meta.env.VITE_GOOGLE_CLIENT_ID || DEPLOYED_GOOGLE_CLIENT_ID;

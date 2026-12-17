@@ -15,5 +15,5 @@ urlpatterns = [
             GameGraphQLView.as_view(schema=schema, graphql_ide="graphiql" if settings.DEBUG else None, allow_queries_via_get=False)
         ),
     ),
-    path("healthz", lambda r: HttpResponse("ok")),
+    path("health", lambda r: HttpResponse("ok")),  # not /healthz: Cloud Run keeps paths ending in z
 ]
