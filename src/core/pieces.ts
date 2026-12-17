@@ -525,6 +525,9 @@ interface BoardDims { back: number; start: number; slope: number; below: number;
  * A covered board the track drops onto: level under the track's end, then sloping, with walls, a clear cover, and
  * an end that narrows into the track again. Returns the board's height and half-width along it.
  */
+/** How far apart the room balls stand along a board's narrowing (see board). */
+const NARROW_STEP = 0.5;
+
 function board(geom: PieceGeom, samples: RawPt[], P: BoardDims) {
   const out = samples.findIndex(s => s.brk), E = samples[out - 1], X = samples[out], L = X.x - E.x;
   // Under the track's end it slopes only a little: enough that a marble knocked back beside the track never comes to rest there.
@@ -559,7 +562,12 @@ function board(geom: PieceGeom, samples: RawPt[], P: BoardDims) {
   for (const side of [-1, 1]) { const m = cv.length / 3, z0 = side * (R + 0.08), z1 = side * P.halfWide; cv.push(a, top, z0, a, top, z1, a, hood, z1, a, hood, z0); ci.push(m, m + 1, m + 2, m, m + 2, m + 3); }
   for (const side of [-1, 1]) { const m = cv.length / 3; cv.push(a, yB(a), side * P.halfWide, h1, yB(h1), side * P.halfWide, h1, lid(h1), side * P.halfWide, a, hood, side * P.halfWide); ci.push(m, m + 1, m + 2, m, m + 2, m + 3); }
   geom.extras.push({ verts: cv, idx: ci, color: 0xcfeaff, clear: true });
-  for (let x = E.x + 1; x < X.x; x += 1.1) geom.blobs.push({ x, y: yB(x) + 0.2, z: 0, r: P.halfWide + 0.2 });
+  // Room: balls along the board. Along the narrowing they shrink with it and stand closer, so its tail (no wider than a
+  // track there) takes no more room than a track does: a piece whose room hangs back over the joint, like the
+  // gumball's globe, fits on straight after it as it does after plain track.
+  const narrowFrom = E.x + L - P.narrow;
+  for (let x = E.x + 1; x < Math.min(X.x, narrowFrom); x += 1.1) geom.blobs.push({ x, y: yB(x) + 0.2, z: 0, r: P.halfWide + 0.2 });
+  for (let x = narrowFrom + NARROW_STEP / 2; x < X.x; x += NARROW_STEP) geom.blobs.push({ x, y: yB(x) + 0.2, z: 0, r: half(x - NARROW_STEP / 2) + 0.2 });
   return { E, X, L, out, yB, half };
 }
 
@@ -1099,8 +1107,8 @@ export const SUSAN = { pocket: 1.2, fence: 1.8, drop: 0.7, pockets: 8, lean: 0.1
 /** The tornado's spiral: its radius and how steeply it climbs (rise per unit along it), and how far in the climb starts. Two turns climb about as high as an air lift. */
 export const TORNADO = { radius: 1.1, grade: 0.55, lead: 1.6 };
 
-/** The gumball machine: the spiral's radius and slope, how far below the feeder's floor its catch tray starts, how far it falls, and how far beyond the waiting spot it ends. */
-export const GUMBALL = { spiral: 0.95, slope: 0.26, drop: 0.9, fall: 0.5, tray: 1.9 };
+/** The gumball machine: the spiral's radius and slope, how far below the feeder's floor its catch tray starts, how far it falls, how far beyond the waiting spot it ends, and how much less room than the glass the globe takes (see its room below). */
+export const GUMBALL = { spiral: 0.95, slope: 0.26, drop: 0.9, fall: 0.5, tray: 1.9, glassRoom: 0.15 };
 
 /** Pieces that bounce marbles off a row of pads, from a feeder: their pads and catch tray. */
 export const BOUNCERS: Record<string, { pads: typeof DRUM_PADS; tray: typeof DRUM_TRAY }> = {
@@ -2063,7 +2071,11 @@ export function pieceGeom(id: string): PieceGeom {
       geom.extras.push(tray(wait.x - 0.7, X.x, 0, 0.6, y0, y0 - GUMBALL.fall, 0xfdfdfd));
       // The globe sits round the spiral: its middle over the spiral's middle (one radius to the left of where it starts).
       const first = samples[2], globe = { x: first.x, y: first.y - (2 * Math.PI * GUMBALL.spiral * GUMBALL.slope) / 2, z: first.z - GUMBALL.spiral, r: GUMBALL.spiral + 0.75 };
-      geom.blobs.push({ ...globe, r: globe.r }, { x: wait.x, y: floorY - 0.4, z: 0, r: 1.0 }, { x: (wait.x + X.x) / 2, y: y0, z: 0, r: 0.9 });
+      // The globe's room is the glass less GUMBALL.glassRoom: marbles never touch the glass, and everything else's room is
+      // padded at least that much past its solid parts. At the full radius the globe, which hangs back over the joint
+      // round the end of the incoming track, just touched the room of the track or board before it, so a Gumball was
+      // refused straight after a Long, a Dominoes or a Pile-up with nothing in the way.
+      geom.blobs.push({ ...globe, r: globe.r - GUMBALL.glassRoom }, { x: wait.x, y: floorY - 0.4, z: 0, r: 1.0 }, { x: (wait.x + X.x) / 2, y: y0, z: 0, r: 0.9 });
       geom.machine = { kind: 'gumball', globe, wait, wall, floorY, out };
     } else if (def.machine === 'drums') {
       const floorY = E.y - FEED.floor, wait = { x: E.x + FEED.ahead, y: floorY + FEED.rest, z: 0 }, wall = { ...wait, x: wait.x + 0.25 };
