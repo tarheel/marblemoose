@@ -18,7 +18,7 @@ import { SceneryView } from './scenery3d';
 import { SkyView } from './sky3d';
 import { LifeView } from './life3d';
 import type { Quality } from './perf';
-import { setLooksLevel, setLooksEnv, plastic, lathe, ball, merged, type Piece } from './looks';
+import { setLooksLevel, setLooksEnv, plastic, lathe, ball, merged, kept, type Piece } from './looks';
 import { MeadowLook } from './meadow3d';
 
 const LOOK: Record<WorldName, { sky: number; ground: number; hemi: number; bounce: number }> = {
@@ -431,7 +431,10 @@ export class View {
       const r = R + WALL + 0.04, t = 0.045, end = (a: number): Piece => ({ geo: ball(t, 8), at: [r * Math.cos(a), r * Math.sin(a), 0], size: [1, 1, 1.7] });
       return [{ geo: new THREE.TorusGeometry(r, t, 6, 8, 1.5), turn: [0, 0, -Math.PI / 2 - 0.75], size: [1, 1, 1.7] }, end(-Math.PI / 2 - 0.75), end(-Math.PI / 2 + 0.75)];
     }), plastic(0xffffff), saddles, postPiece, paintOf(postPiece));
-    instanced(new THREE.TorusGeometry(R + WALL + 0.02, 0.05, 8, 28), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 }), rings, ringPiece, i => run.colors[ringPiece[i]] ?? 0x2ec4ff);
+    // Rings round tube track: a glossy plastic collar with rounded edges, hugging the tube from just outside the marbles' room (R).
+    const c0 = R + 0.06, c1 = R + WALL + 0.055;
+    instanced(kept('tube-ring', () => new THREE.LatheGeometry([[c0, -0.06], [c1 - 0.025, -0.065], [c1, -0.04], [c1 + 0.005, 0], [c1, 0.04], [c1 - 0.025, 0.065], [c0, 0.06], [c0, -0.06]].map(([r, y]) => new THREE.Vector2(r, y)), 28).rotateX(Math.PI / 2)),
+      plastic(0xffffff), rings, ringPiece, i => run.colors[ringPiece[i]] ?? 0x2ec4ff);
 
     this.railHits = [];
     for (const line of run.lines) for (let k = 0; k < line.piece.length; k += 2) this.railHits.push({ at: new THREE.Vector3(line.center[3 * k], line.center[3 * k + 1], line.center[3 * k + 2]), piece: line.piece[k] });
