@@ -16,6 +16,8 @@ import { skinOf, DEFAULT_SKIN, type SkinId } from './core/scenery';
 import { SceneryView } from './scenery3d';
 import { SkyView } from './sky3d';
 import { LifeView } from './life3d';
+import type { Quality } from './perf';
+import { setLooksLevel, setLooksEnv } from './looks';
 
 const LOOK: Record<WorldName, { sky: number; ground: number; hemi: number; bounce: number }> = {
   earth: { sky: 0x8fd0ff, ground: 0x58b973, hemi: 0xffffff, bounce: 0x9fd8ae },
@@ -24,6 +26,17 @@ const LOOK: Record<WorldName, { sky: number; ground: number; hemi: number; bounc
 };
 const INK = 0x1b2238;
 const TROUGH_OPACITY = 0.4;
+/**
+ * The light at each graphics level (see setQuality). 'simple' is the look the game has always had. 'nice' and 'best' add
+ * an environment (a soft surrounding light, the built-in room or a sky given to setEnv) that lights every surface from
+ * all round and shows in shiny parts, with the hemisphere light turned down to keep the brightness about the same, a
+ * tone curve that rounds off colors that would clip to white, softer shadow edges and glossier track.
+ */
+const LIGHT: Record<Quality, { hemi: number; sun: number; env: number; shadowMap: number; shadowRadius: number; trough: number; pixelRatio: number }> = {
+  simple: { hemi: 1.9, sun: 2.3, env: 0, shadowMap: 1024, shadowRadius: 1, trough: 0.35, pixelRatio: 1.5 },
+  nice: { hemi: 0.6, sun: 2.3, env: 0.35, shadowMap: 2048, shadowRadius: 3, trough: 0.12, pixelRatio: 1.5 },
+  best: { hemi: 0.6, sun: 2.3, env: 0.35, shadowMap: 2048, shadowRadius: 3, trough: 0.12, pixelRatio: 2 },
+};
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 
 /** Everything drawn: the ground, the track, marbles, and a camera that orbits a point it glides toward. */
@@ -43,6 +56,10 @@ export class View {
   private marker: THREE.Mesh;
   private marbleGeo = new THREE.SphereGeometry(MR, 28, 20);
   private marbleMats: THREE.MeshStandardMaterial[];
+  /** The graphics level being drawn (see setQuality), the built-in room the shiny marbles reflect, and the environment in use. */
+  private quality: Quality = 'best';
+  private room: THREE.Texture;
+  private env: THREE.Texture;
   private time = 0;
   readonly water = new WaterEffects();
   /** See-through parts and where each one is, for drawing them far to near. */
@@ -100,6 +117,8 @@ export class View {
   private rideDir = new THREE.Vector3(1, 0, 0);
   private rideUp = new THREE.Vector3(0, 1, 0);
   private scratch = { m: new THREE.Matrix4(), q: new THREE.Quaternion(), oq: new THREE.Quaternion(), op: new THREE.Vector3(), v: new THREE.Vector3() };
+  /** The light at each level (read by tools/dev/shots/looks_shot.cjs, which can try other numbers). */
+  static readonly LIGHT = LIGHT;
   /** The camera's field of view, and in the ride view. */
   static readonly FOV = 42;
   static readonly RIDE_FOV = 70;
@@ -108,7 +127,8 @@ export class View {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // three 0.187 has only one soft kind left: PCFSoftShadowMap is now PCFShadowMap (with a warning); its softness is `shadow.radius`.
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.scene.fog = new THREE.Fog(0x8fd0ff, 140, 560);
     this.scene.add(this.hemi);
 
@@ -152,6 +172,7 @@ export class View {
     // tint over the metal), glass has the swirl, and bubble glass is clear, its color only a tint.
     const pmrem = new THREE.PMREMGenerator(this.renderer), room = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     pmrem.dispose();
+    this.room = this.env = room;
     this.marbleMats = RACERS.map(({ color, kind }) => kind === 'steel'
       ? new THREE.MeshStandardMaterial({ color: new THREE.Color(color).lerp(new THREE.Color(0xc9d0d8), 0.55), roughness: 0.16, metalness: 1, envMap: room, envMapIntensity: 1.3 })
       : kind === 'bubble'
@@ -175,7 +196,47 @@ export class View {
     this.scene.add(this.selArrow);
     this.scene.add(this.track, this.machineGroup, this.marker, this.marks.sel, this.marks.warn, this.scenery.group, this.sky.group, this.sky.world, this.life.group);
     this.setWorld('earth');
+    this.setQuality('simple');
+  }
+
+  /**
+   * How much to spend on the picture. 'simple' is the look the game has always had, with a smaller shadow map (1024) and
+   * at most 1.5 screen pixels per page pixel. 'nice' adds the environment light (see LIGHT), a 2048 shadow map and
+   * softer shadow edges, at the same 1.5 pixels. 'best' is nice at up to 2 pixels (the full sharpness of a Retina
+   * screen). It can be changed at any time; mechanisms' toy looks (looks.ts) change with it on the next setMachines.
+   */
+  setQuality(q: Quality) {
+    if (q === this.quality) return;
+    this.quality = q;
+    const L = LIGHT[q];
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, L.pixelRatio));
+    const sh = this.sun.shadow;
+    if (sh.mapSize.x !== L.shadowMap) { sh.mapSize.set(L.shadowMap, L.shadowMap); sh.map?.dispose(); sh.map = null; }
+    sh.radius = L.shadowRadius;
+    this.renderer.toneMapping = q === 'simple' ? THREE.NoToneMapping : THREE.NeutralToneMapping;
+    this.scene.environment = q === 'simple' ? null : this.env;
+    this.scene.environmentIntensity = L.env;
+    for (const g of this.glass) { const m = g.mesh.material as THREE.MeshStandardMaterial; if (m.userData.trough) m.roughness = L.trough; }
+    this.marbleEnv();
+    setLooksLevel(q, this.room, this.env);
     this.resize();
+  }
+  get graphics(): Quality { return this.quality; }
+
+  /**
+   * The environment that lights and shows in every surface at 'nice' and 'best' (a skin's sky, for instance); null puts
+   * back the built-in room. At 'simple' it is kept for later and nothing changes.
+   */
+  setEnv(texture: THREE.Texture | null) {
+    this.env = texture ?? this.room;
+    if (this.quality !== 'simple') this.scene.environment = this.env;
+    this.marbleEnv(); setLooksEnv(this.env);
+  }
+
+  /** Steel and bubble marbles reflect the room at 'simple' (as always), and the environment in use at the other levels. */
+  private marbleEnv() {
+    const env = this.quality === 'simple' ? this.room : this.env;
+    for (const m of this.marbleMats) if (m.envMap && m.envMap !== env) { m.envMap = env; m.needsUpdate = true; }
   }
 
   setWorld(name: WorldName) {
@@ -227,7 +288,7 @@ export class View {
     whole.setAttribute('position', new THREE.BufferAttribute(t.positions, 3));
     whole.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     whole.setIndex(new THREE.BufferAttribute(t.indices, 1)); whole.computeVertexNormals();
-    const troughMat = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, side: THREE.DoubleSide, transparent: true, opacity: TROUGH_OPACITY, depthWrite: false });
+    const troughMat = () => { const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: LIGHT[this.quality].trough, side: THREE.DoubleSide, transparent: true, opacity: TROUGH_OPACITY, depthWrite: false }); m.userData.trough = true; return m; };
     run.placements.forEach((p, ix) => {
       const from = t.segStart[ix ? p.from - 1 : 0], to = t.segStart[p.to];
       if (to <= from) return;
@@ -364,11 +425,12 @@ export class View {
 
   /** Rebuilds the moving parts of the mechanisms. Call after setRun, with the physics world's machines. */
   setMachines(machines: Machine[], run: Run) {
+    // Shapes and materials shared between mechanisms (looks.ts marks them `keep`) stay for the next ones.
     this.machineGroup.traverse(o => {
       const m = o as THREE.Mesh;
-      m.geometry?.dispose();
+      if (m.geometry && !m.geometry.userData.keep) m.geometry.dispose();
       const mats = (Array.isArray(m.material) ? m.material : m.material ? [m.material] : []) as (THREE.Material & { map?: THREE.Texture | null })[];
-      mats.forEach(mat => { mat.map?.dispose(); mat.dispose(); });
+      mats.forEach(mat => { if (mat.userData.keep) return; mat.map?.dispose(); mat.dispose(); });
     });
     this.machineGroup.clear();
     // Coaster cars take the station's paint if it has one, and a strong blue if not (the rainbow's white or yellow looks washed out on them).
@@ -562,8 +624,11 @@ export class View {
     const { theta, phi, radius } = this.cam, sp = Math.sin(phi), ex = this.target.x + radius * sp * Math.sin(theta), ez = this.target.z + radius * sp * Math.cos(theta);
     this.camera.position.set(ex, Math.max(this.terrain.height(ex, ez) + EYE_CLEAR, this.target.y + radius * Math.cos(phi)), ez);
     this.camera.lookAt(this.target);
-    this.hemi.intensity = 1.9 * (1 - 0.65 * this.dark) + 3 * this.flash;
-    this.sun.intensity = 2.3 * (1 - 0.8 * this.dark) + 2 * this.flash;
+    // A storm darkens the sky light, the sun and the environment alike; lightning lights them up for a moment.
+    const L = LIGHT[this.quality];
+    this.hemi.intensity = L.hemi * (1 - 0.65 * this.dark) + 3 * this.flash;
+    this.sun.intensity = L.sun * (1 - 0.8 * this.dark) + 2 * this.flash;
+    if (L.env) this.scene.environmentIntensity = L.env * (1 - 0.65 * this.dark) + 0.3 * this.flash;
     if (this.shake > 0) { const k = this.shake; this.camera.position.x += (Math.random() - 0.5) * k; this.camera.position.y += (Math.random() - 0.5) * k; this.camera.position.z += (Math.random() - 0.5) * k; }
     const shade = this.rideView(dt);
     const sa = this.sky.sunAt;
