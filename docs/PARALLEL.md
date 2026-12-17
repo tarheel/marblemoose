@@ -16,7 +16,7 @@ Updated 2026-12-16, late afternoon. The main session's machine has two cores and
 | New pieces: rubber duck, gondola, black/white hole | `stream/pieces-<name>`, one or two pieces a branch | open |
 | Claw crane and rocket | `stream/pieces-crane-rocket` | project thread "Add claw crane and rocket pieces", in progress | docs/HANDOFF.md pieces section (add a dated note per piece) | docs/HANDOFF.md pieces section (add a dated note per piece) |
 | Train hills | `stream/train-hills` | project thread "Build train hills", in progress | docs/HANDOFF.md section 6 |
-| Terrain | `stream/terrain` | open; write the design for the owner first | a new docs/handoffs/TERRAIN.md |
+| Terrain | `stream/terrain` | project thread "Design terrain for approval", design first, awaiting the owner's approval before building | a new docs/handoffs/TERRAIN.md |
 | Small leftovers: Ferris wheel throughput, wishing well roof and bucket, a rounder bullfrog | `stream/leftovers` | project thread "Finish the small leftovers" | docs/HANDOFF.md |
 
 To take an open stream, change its "Who" cell in a commit to `main` before starting, so two sessions do not pick the same one. The agreed mechanisms for the new pieces, and the owner's decisions on terrain, are in docs/HANDOFF.md under "Decisions and queue, 2026-12-16". The brief the main session gives its piece-building agents (requirements, wide checks, what "done" means) is at the end of this file: use it.
