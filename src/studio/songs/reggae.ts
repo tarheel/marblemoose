@@ -1,6 +1,6 @@
 /*
- * "Low Tide": an original roots reggae instrumental in G minor, 76 beats a minute. A one-drop beat (kick and
- * rim together on three), a round bass line underneath, a bright clipped guitar skank on two and four, an organ
+ * "Low Tide": an original roots reggae instrumental in G minor, 90 beats a minute. A steppers beat (kick on
+ * every beat, rim on three), a round bass line underneath, a bright clipped guitar skank on two and four, an organ
  * bubble, and a soft accordion (standing in for a melodica) answering now and then. A dub break in the
  * middle drops most of the band and throws the skank into the echo.
  */
@@ -27,15 +27,15 @@ const bassA: F = () => [...mel(line, 0, 0.9), ...mel(line, 2 * BAR, 0.9), ...mel
 const skank: F = p => comp(p, '....x.......x.x.', n => voicing(n, 72, 3), 0.7).map(e => ({ ...e, d: 1 }));
 const bubble: F = p => comp(p, '..o.x.o...o.x.o.', n => voicing(n, 55, 3), 0.5);
 const bars = (p: Span[]) => p.reduce((a, s) => a + s.d, 0);
-const drop: F = p => drums({ kick: '........x.......', rim: '........x.......', hat: 'x.x.x.x.x.x.x.x.', hatOpen: '..............3.' }, bars(p));
-const sparse: F = p => drums({ kick: '........x.......', hat: '3...3...3...3...' }, bars(p));
+const drop: F = p => drums({ kick: 'x...x...x...x...', rim: '........x.......', hat: 'x.x.x.x.x.x.x.x.', hatOpen: '..............3.' }, bars(p));
+const sparse: F = p => drums({ kick: 'x.......x.......', hat: '3...3...3...3...' }, bars(p));
 
 export const REGGAE: StudioSong = {
-  id: 'reggae', name: 'Low Tide', style: 'Reggae', bpm: 76, steps: total, swing: 0.16, swingUnit: 2,
-  reverb: { secs: 1.6, bright: 0.4 }, delay: { steps: 3, fb: 0.5 }, level: 0.938,
+  id: 'reggae', name: 'Low Tide', style: 'Reggae', bpm: 90, steps: total, swing: 0.16, swingUnit: 2,
+  reverb: { secs: 1.6, bright: 0.4 }, delay: { steps: 3, fb: 0.5 }, level: 1.0,
   tracks: [
     { name: 'drums', inst: 'drums', kit: 'acoustic', vol: 2.0, rev: 0.12, notes: part({ intro: sparse, a: drop, b: drop, dub: sparse, outro: drop }) },
-    { name: 'bass', inst: 'rec:ebass', vol: 0.65, lp: 550, notes: part({ a: bassA, b: () => mel(bridgeLine, 0, 0.9), dub: bassA, outro: () => mel(line + ' ' + line, 0, 0.9) }) },
+    { name: 'bass', inst: 'rec:ebass', vol: 0.5, lp: 550, notes: part({ a: bassA, b: () => mel(bridgeLine, 0, 0.9), dub: bassA, outro: () => mel(line + ' ' + line, 0, 0.9) }) },
     { name: 'skank', inst: 'rec:cleangtr', vol: 0.25, pan: 0.35, rev: 0.25, lp: 6000, chorus: 0.2, notes: part({ intro: skank, a: skank, b: skank, outro: skank }) },
     { name: 'dub skank', inst: 'rec:cleangtr', vol: 0.3, pan: -0.2, rev: 0.4, dly: 0.7, notes: part({ dub: p => skank(p).filter(e => e.t % (4 * BAR) < BAR) }) },
     { name: 'organ', inst: 'rec:organ', vol: 0.6, pan: -0.35, rev: 0.2, notes: part({ a: bubble, b: bubble, outro: bubble }) },

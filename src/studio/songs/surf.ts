@@ -25,22 +25,30 @@ const harmonies: F = p => comp(p, 'x-------x-------', n => voicing(n, 64, 4), 0.
 const baba: F = p => comp(p, 'x-.x-...x-.x-.x.', n => voicing(n, 66, 4), 0.55);
 const organ: F = p => comp(p, '..x-..x-..x-..x-', n => voicing(n, 57, 3), 0.5);
 const walk: F = p => bass(p, '1/8 5/8', 28, 0.8);
-const twang = (s: string, v: number): F => () => mel(s, 0, v);
+/**
+ * Plays a tune the way a surf guitarist would: long notes tremolo-picked in fast sixteenths, a slide up into
+ * every third note, some notes doubled an octave down, and short notes clipped so the rhythm bounces.
+ */
+const surf = (s: string, v: number): F => () => mel(s, 0, v).flatMap((e, i): Ev[] => {
+  if (e.d >= 8) return Array.from({ length: e.d }, (_, k) => ({ ...e, t: e.t + k, d: 1, v: e.v * (k % 2 ? 0.62 : 0.8) * (1 - 0.25 * k / e.d), bend: k === 0 ? -2 : undefined }));
+  const n: Ev = { ...e, d: e.d >= 4 && i % 2 ? 2 : e.d, bend: i % 3 === 0 ? -2 : e.bend };
+  return i % 4 === 1 && n.m - 12 >= 40 ? [n, { ...n, m: n.m - 12, v: n.v * 0.7 }] : [n];
+});
 const len = (p: Span[]) => p.reduce((a, s) => a + s.d, 0);
 const beat: F = p => drums({ kick: 'x.....x.x.......', snare: '....x.......x...', tamb: 'x.x.x.x.x.x.x.x.' }, len(p));
 const soft: F = p => drums({ kick: 'x.......x.......', tamb: '....x.......x...' }, len(p), 0, 0.8);
 
 export const SURF: StudioSong = {
   id: 'surf', name: 'Sunny Breakers', style: 'California pop', bpm: 128, steps: total, swing: 0.04, swingUnit: 2,
-  reverb: { secs: 2.2, bright: 0.55 }, level: 0.723,
+  reverb: { secs: 2.2, bright: 0.55 }, level: 0.743,
   tracks: [
     { name: 'drums', inst: 'drums', kit: 'acoustic', vol: 0.75, rev: 0.2, notes: part({ intro: soft, verse: beat, chorus: beat, bridge: soft }) },
     { name: 'bass', inst: 'rec:ebass', vol: 0.85, lp: 1800, notes: part({ intro: walk, verse: walk, chorus: walk, bridge: walk }) },
     { name: 'organ', inst: 'rec:organ', vol: 0.4, pan: -0.4, rev: 0.25, notes: part({ verse: organ, chorus: organ, bridge: organ }) },
     { name: 'voices', inst: 'rec:oohs', vol: 0.4, pan: 0.15, rev: 0.4, notes: part({ intro: harmonies, verse: p => vol(harmonies(p), 0.7), chorus: baba, bridge: harmonies }) },
-    // The lead is a surf guitar: bright single notes soaked in spring reverb, with a little tremolo.
+    // The lead is a surf guitar: tremolo picking, slides and octaves, soaked in spring reverb.
     { name: 'surf guitar', inst: 'rec:cleangtr', vol: 0.22, pan: 0.3, rev: 0.6, trem: 6, drive: 0.12,
-      notes: part({ verse: twang(tune, 0.75), chorus: twang(hook, 0.75), bridge: p => arp(p, [0, 1, 2, 3], 2, n => voicing(n, 62, 4, true), 0.55) }) },
+      notes: part({ verse: surf(tune, 0.75), chorus: surf(hook, 0.75), bridge: p => arp(p, [0, 1, 2, 3], 2, n => voicing(n, 62, 4, true), 0.55) }) },
     { name: 'harpsichord', inst: 'rec:harpsichord', vol: 0.35, pan: -0.25, rev: 0.3, notes: part({ chorus: p => comp(p, '..x...x...x...x.', n => voicing(n, 69, 3), 0.4), verse: p => comp(p, '..x...x...x...x.', n => voicing(n, 69, 3), 0.4) }) },
   ],
 };

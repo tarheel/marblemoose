@@ -1,7 +1,7 @@
 /*
  * "Long Road South": an original bright southern rock instrumental in D, 124 beats a minute, in the spirit of
  * the Allman Brothers' sunny, galloping instrumentals. An acoustic guitar drives a galloping strum, the drums
- * gallop with it, twin electric guitars play the theme in harmony, a piano takes the middle sections, and an
+ * gallop with it, twin electric guitars (plucked, through a driven amp, with bends) play the theme in harmony, a piano takes the middle sections, and an
  * organ fills in. The bass stays simple, underneath.
  */
 import type { Ev, StudioSong } from '../engine';
@@ -12,9 +12,9 @@ const THEME = prog('D C G D D C G A');
 const RIDE = prog('Bm A G D Em G A A');
 const { total, part } = form([['intro', prog('D C G A')], ['theme', THEME], ['ride', RIDE], ['theme', THEME], ['ride2', RIDE], ['theme', THEME], ['outro', prog('D C G D')]]);
 
-const g1 = ['F#5/4 A5/4 B5/2 A5/2 F#5/4', 'E5/4 G5/4 E5/4 C5/4', 'D5/6 B4/2 G4/8', 'A4/4 D5/4 F#5/8',
+const g1 = ['F#5/4 A5/4 B5/2 A5/2 F#5/4^-1', 'E5/4 G5/4 E5/4 C5/4', 'D5/6^-2 B4/2 G4/8', 'A4/4 D5/4 F#5/8^-2',
   'F#5/4 A5/4 B5/2 D6/2 B5/4', 'C6/4 B5/4 G5/4 E5/4', 'D5/4 G5/4 B5/8', 'A5/12 r/4'].join(' ');
-const g2 = ['D5/4 F#5/4 G5/2 F#5/2 D5/4', 'C5/4 E5/4 C5/4 G4/4', 'B4/6 G4/2 D4/8', 'F#4/4 A4/4 D5/8',
+const g2 = ['D5/4 F#5/4 G5/2 F#5/2 D5/4^-2', 'C5/4 E5/4 C5/4 G4/4', 'B4/6^-1 G4/2 D4/8', 'F#4/4 A4/4 D5/8^-2',
   'D5/4 F#5/4 G5/2 B5/2 G5/4', 'A5/4 G5/4 E5/4 C5/4', 'B4/4 D5/4 G5/8', 'E5/12 r/4'].join(' ');
 // The piano's ride: bright, bluesy right hand runs over the second section.
 const keys = ['r/2 F#5/2 D5/2 B4/2 D5/4 F#5/4', 'E5/2 C#5/2 A4/4 C#5/4 E5/4', 'r/2 B4/2 D5/2 G5/2 B5/4 G5/4', 'F#5/2 E5/2 D5/4 A4/8',
@@ -38,7 +38,7 @@ const crash = (t: number) => ({ t, d: 1, m: 0, v: 0.55, dr: 'crash' as const });
 
 export const SOUTHERN: StudioSong = {
   id: 'southern', name: 'Long Road South', style: 'Southern rock', bpm: 124, steps: total, swing: 0.03, swingUnit: 2,
-  reverb: { secs: 1.6, bright: 0.55 }, delay: { steps: 3, fb: 0.2 }, level: 0.602,
+  reverb: { secs: 1.6, bright: 0.55 }, delay: { steps: 3, fb: 0.2 }, level: 0.626,
   tracks: [
     { name: 'drums', inst: 'drums', kit: 'acoustic', vol: 0.75, rev: 0.15, notes: [...part({ intro: kit, theme: kit, ride: kit, ride2: kit, outro: kit }), crash(0)] },
     { name: 'acoustic', inst: 'rec:steelgtr', vol: 0.45, pan: -0.35, rev: 0.15, notes: part({ intro: gallop, theme: gallop, ride: gallop, ride2: gallop, outro: gallop }) },
@@ -46,7 +46,7 @@ export const SOUTHERN: StudioSong = {
     { name: 'organ', inst: 'rec:organ', vol: 0.18, pan: 0.35, rev: 0.25, chorus: 0.5, notes: part({ theme: organ, ride2: organ }) },
     { name: 'piano', inst: 'rec:piano', vol: 0.5, pan: 0.2, rev: 0.2,
       notes: part({ ride: () => mel(keys, 0, 0.65), ride2: () => vol(mel(keys, 0, 0.7), 1), theme: pianoComp, outro: pianoComp }) },
-    { name: 'guitar 1', inst: 'rec:drivegtr', vol: 0.26, pan: -0.15, rev: 0.25, vib: 12, notes: part({ theme: () => mel(g1, 0, 0.75) }) },
-    { name: 'guitar 2', inst: 'rec:drivegtr', vol: 0.23, pan: 0.2, rev: 0.25, vib: 12, notes: part({ theme: () => mel(g2, 0, 0.72) }) },
+    { name: 'guitar 1', inst: 'rec:cleangtr', vol: 0.028, pan: -0.3, rev: 0.25, drive: 0.55, lp: 5000, vib: 16, notes: part({ theme: () => mel(g1, 0, 0.75) }) },
+    { name: 'guitar 2', inst: 'rec:cleangtr', vol: 0.025, pan: 0.35, rev: 0.25, drive: 0.55, lp: 4600, vib: 16, notes: part({ theme: () => mel(g2, 0, 0.72) }) },
   ],
 };
