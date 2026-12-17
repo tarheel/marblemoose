@@ -5,6 +5,7 @@ import { Run, DEMO_RUN, WHY, WHY_COASTER_SLOW, WOULD, EditResult } from './core/
 import { Sim, Marble, STEP, along } from './core/sim';
 import { Wheel, Trains, Gumball, Tornado, Gate, Volcano, Coaster, Trebuchet } from './core/machines';
 import { PIECES, pieceGeom, pieceDef } from './core/pieces';
+import { Rocket } from './core/machines';
 import { WORLDS, WorldName, G0, PAINTS, RACERS } from './core/constants';
 import { View } from './view';
 import { blocked, pickVantage, eyeAt } from './core/vantage';
@@ -549,6 +550,14 @@ async function boot() {
       else if (e.type === 'warp') sound.warp();
       else if (e.type === 'fling') sound.fling(Trebuchet.swing() * Math.sqrt(G0 / sim.g));
       else if (e.type === 'wind') sound.winch(Trebuchet.WIND * Math.sqrt(G0 / sim.g));
+      else if (e.type === 'countdown') sound.beep(false);
+      else if (e.type === 'launch') { sound.beep(true); sound.liftoff((Rocket.flight().t1 + Rocket.flight().t2) * Math.sqrt(G0 / sim.g)); }
+      else if (e.type === 'hatch') sound.puff();
+      else if (e.type === 'land') sound.touchdown();
+      else if (e.type === 'whirr') sound.whirr();
+      else if (e.type === 'grab') sound.grab();
+      else if (e.type === 'prize') sound.prize();
+      else if (e.type === 'slip') sound.slip();
       else if (e.type === 'domino') sound.domino(e.strength);
       else if (e.type === 'release') sound.release();
       else if (e.type === 'beep') sound.beep(false);

@@ -366,6 +366,8 @@ export class Run {
       else if (m.kind === 'susan') out.push({ ...m, ...base, c: w(m.c), wait: w(m.wait), wall: w(m.wall), floorY: p.at.y + m.floorY });
       else if (m.kind === 'tornado') out.push({ ...m, ...base, c: w(m.c) });
       else if (m.kind === 'frog') out.push({ ...m, ...base, c: w(m.c), gate: w(m.gate) });
+      else if (m.kind === 'rocket') out.push({ ...m, ...base, pad: w(m.pad), wait: w(m.wait), wall: w(m.wall), floorY: p.at.y + m.floorY });
+      else if (m.kind === 'claw') out.push({ ...m, ...base, hole: w(m.hole), prize: w(m.prize), top: p.at.y + m.top, wait: w(m.wait), wall: w(m.wall), floorY: p.at.y + m.floorY });
       else if (m.kind === 'pileup') out.push({ ...m, ...base, gate: w(m.gate) });
       else if (m.kind === 'dominoes') out.push({ ...m, ...base, gate: w(m.gate), hinge: w(m.hinge), deck: w(m.deck), tiles: m.tiles.map(q => ({ ...w(q), a: q.a + p.at.yaw })) });
       else if (m.kind === 'pegs') out.push({ ...m, ...base, top: w(m.top), pegs: m.pegs.map(w) });
