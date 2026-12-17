@@ -1,0 +1,42 @@
+/*
+ * "Sunny Breakers": an original mid-60s California pop instrumental in E, 128 beats a minute, in the spirit of
+ * the Beach Boys' studio records: stacked wordless harmonies on the chords, a melodic bass that walks
+ * between them, tambourine and sleigh bells, a reverb-drenched twangy guitar and a glockenspiel doubling
+ * the tune softly, and an organ underneath.
+ */
+import type { Ev, StudioSong } from '../engine';
+import { arp, bass, comp, drums, form, mel, melLen, prog, up, voicing, vol, type Span } from '../compose';
+
+const BAR = 16;
+const VERSE = prog('E C#m7 A B7 E C#m7 F#m7 B7');
+const CHORUS = prog('A B E C#m7 A B E:8 B7:8 E');
+const BRIDGE = prog('C#m7 F#7 Bmaj7 G#m7 C#m7 F#7 A B7');
+const { total, part } = form([['intro', prog('E A E B7')], ['verse', VERSE], ['chorus', CHORUS], ['verse', VERSE], ['chorus', CHORUS], ['bridge', BRIDGE], ['chorus', CHORUS]]);
+
+const tune = ['G#4/6 B4/2 C#5/8', 'E5/6 C#5/2 B4/8', 'A4/4 C#5/4 E5/4 C#5/4', 'B4/12 r/4',
+  'G#4/6 B4/2 E5/8', 'G#5/6 E5/2 C#5/8', 'C#5/4 E5/4 A5/4 F#5/4', 'D#5/12 r/4'].join(' ');
+const hook = ['C#5/4 E5/4 A5/8', 'F#5/4 A5/4 B5/8', 'G#5/8 E5/8', 'E5/4 C#5/4 G#4/8',
+  'A4/4 C#5/4 E5/8', 'F#5/4 D#5/4 B4/8', 'E5/8 F#5/8', 'E5/16'].join(' ');
+if (melLen(tune) !== 8 * BAR || melLen(hook) !== 8 * BAR) throw new Error('surf: lengths');
+
+type F = (p: Span[]) => Ev[];
+const harmonies: F = p => comp(p, 'x-------x-------', n => voicing(n, 64, 4), 0.55);
+const organ: F = p => comp(p, '..x-..x-..x-..x-', n => voicing(n, 57, 3), 0.5);
+const walk: F = p => bass(p, '1/4 5/4 8/2 7/2 5/4', 28, 0.9);
+const twang = (s: string, v: number): F => () => mel(s, 0, v);
+const len = (p: Span[]) => p.reduce((a, s) => a + s.d, 0);
+const beat: F = p => drums({ kick: 'x.....x.x.......', snare: '....x.......x...', tamb: 'x.x.x.x.x.x.x.x.', jingle: '....x.......x...' }, len(p));
+const soft: F = p => drums({ kick: 'x.......x.......', tamb: '....x.......x...' }, len(p), 0, 0.8);
+
+export const SURF: StudioSong = {
+  id: 'surf', name: 'Sunny Breakers', style: 'California pop', bpm: 128, steps: total, swing: 0.04, swingUnit: 2,
+  reverb: { secs: 2.2, bright: 0.55 }, level: 0.626,
+  tracks: [
+    { name: 'drums', inst: 'drums', kit: 'acoustic', vol: 0.75, rev: 0.2, notes: part({ intro: soft, verse: beat, chorus: beat, bridge: soft }) },
+    { name: 'bass', inst: 'rec:ebass', vol: 1.3, lp: 2500, notes: part({ intro: walk, verse: walk, chorus: walk, bridge: walk }) },
+    { name: 'organ', inst: 'rec:organ', vol: 0.45, pan: -0.4, rev: 0.25, notes: part({ verse: organ, chorus: organ, bridge: organ }) },
+    { name: 'harmonies', inst: 'rec:choir', vol: 0.45, pan: 0.1, rev: 0.5, notes: part({ intro: harmonies, chorus: harmonies, bridge: harmonies }) },
+    { name: 'guitar', inst: 'rec:cleangtr', vol: 0.4, pan: 0.4, rev: 0.5, trem: 7, notes: part({ verse: twang(tune, 0.75), bridge: p => arp(p, [0, 1, 2, 3], 2, n => voicing(n, 62, 4, true), 0.55) }) },
+    { name: 'glock', inst: 'rec:glock', vol: 0.35, pan: -0.15, rev: 0.4, notes: part({ verse: () => up(mel(tune, 0, 0.6), 12), chorus: () => vol(up(mel(hook, 0, 0.6), 12), 1) }) },
+  ],
+};

@@ -297,7 +297,7 @@ export function makeNote(inst: BufInst, zone: number, layer: number, sr: number)
 /** The drum sounds. Kits choose their own recipe for some (see KITS). */
 export type DrumName =
   | 'kick' | 'snare' | 'ghost' | 'rim' | 'clap' | 'snap' | 'hat' | 'hatOpen' | 'hatPedal' | 'ride' | 'bell' | 'crash'
-  | 'shaker' | 'tamb' | 'cowbell' | 'congaHi' | 'congaLo' | 'bongo' | 'tomHi' | 'tomMid' | 'tomLo' | 'brush' | 'clave' | 'crackle';
+  | 'shaker' | 'tamb' | 'cowbell' | 'congaHi' | 'congaLo' | 'bongo' | 'tomHi' | 'tomMid' | 'tomLo' | 'brush' | 'clave' | 'crackle' | 'jingle';
 export type Kit = 'acoustic' | 'rock' | 'linn' | 'boom' | 'lofi' | 'brush' | 'disco';
 
 /** Six square waves at the 808's cymbal ratios: the metallic core of hats, rides and cowbells. */
@@ -385,6 +385,18 @@ export function makeDrum(kit: Kit, d: DrumName, sr: number): Made {
       break;
     }
     case 'shaker': { const n = S(0.12); x = biquad(biquad(noise(n, seed), sr, 'bp', 6500, 1.2), sr, 'hp', 4000); env(x, sr, 0.07, 0.012); break; }
+    case 'jingle': {
+      // Sleigh bells: a cluster of small bells, shaken in a few quick jolts that ring on.
+      const n = S(0.45), bells = biquad(mix(n, [metal(sr, n, 10.5), 0.5], [metal(sr, n, 13.2), 0.5]), sr, 'hp', 6000), hiss = biquad(noise(n, seed), sr, 'hp', 9000);
+      x = new Float32Array(n);
+      const hits = [0, 0.018, 0.041, 0.07];
+      for (let i = 0; i < n; i++) {
+        const t = i / sr; let e = 0;
+        for (const [k, h] of hits.entries()) if (t >= h) e += Math.exp(-(t - h) / (k === 0 ? 0.12 : 0.06)) * (k === 0 ? 1 : 0.55);
+        x[i] = (bells[i] * 0.8 + hiss[i] * 0.3) * e * Math.min(1, t * sr / 30);
+      }
+      break;
+    }
     case 'tamb': { const n = S(0.25); x = mix(n, [biquad(metal(sr, n, 7.5), sr, 'hp', 7000), 0.6], [biquad(noise(n, seed), sr, 'hp', 8000), 0.4]); env(x, sr, 0.2, 0.002); break; }
     case 'cowbell': { const n = S(0.35); x = biquad(metal(sr, n, 1, [587, 845]), sr, 'bp', 800, 1.5); env(x, sr, 0.3); break; }
     case 'congaHi': case 'congaLo': case 'bongo': {
@@ -410,5 +422,5 @@ export function makeDrum(kit: Kit, d: DrumName, sr: number): Made {
 /** Rough loudness of each drum relative to a kick, so patterns can be written at "x" for all. */
 export const DRUM_GAIN: Record<DrumName, number> = {
   kick: 1, snare: 0.8, ghost: 0.9, rim: 0.45, clap: 0.7, snap: 0.45, hat: 0.32, hatOpen: 0.3, hatPedal: 0.25, ride: 0.28, bell: 0.3, crash: 0.38,
-  shaker: 0.28, tamb: 0.3, cowbell: 0.35, congaHi: 0.5, congaLo: 0.5, bongo: 0.45, tomHi: 0.7, tomMid: 0.7, tomLo: 0.75, brush: 0.5, clave: 0.4, crackle: 0.5,
+  shaker: 0.28, tamb: 0.3, cowbell: 0.35, congaHi: 0.5, congaLo: 0.5, bongo: 0.45, tomHi: 0.7, tomMid: 0.7, tomLo: 0.75, brush: 0.5, clave: 0.4, crackle: 0.5, jingle: 0.3,
 };

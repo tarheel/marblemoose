@@ -5,7 +5,7 @@
 
 import { WALTZ, WEASEL, SONGS, DRUM_SOUNDS, isInstPart, readPart, type Song, type Voice, type Inst, type DrumSound, type Note } from './music';
 export { WALTZ, readPart } from './music';
-import { STUDIO_SONGS } from './studio/songs';
+import { STUDIO_SONGS, LAND_SONG, landPlaylist } from './studio/songs';
 import { StudioPlayer } from './studio/engine';
 
 /** How loud a tune plays, before the player's music volume: the ambient tunes sit under the sound effects; the Ferris wheel's waltz is a feature. */
@@ -363,7 +363,17 @@ export class Sound {
   }
 
   /** Chooses the ambient tune by id ('off' for none). The old one fades out as the new one fades in, from its start. */
-  setSong(id: string) { this.songId = SONGS.some(s => s.id === id) || STUDIO_SONGS.some(s => s.id === id) ? id : 'off'; }
+  setSong(id: string) { this.songId = id === LAND_SONG || SONGS.some(s => s.id === id) || STUDIO_SONGS.some(s => s.id === id) ? id : 'off'; }
+
+  /** The playlist for 'land' (LAND_SONG): songs that suit the scenery skin and map, played in turn. */
+  private landList: string[] = [];
+  private landKey = '';
+  private landIx = Math.floor(Math.random() * 64);
+  /** Tells the music which land is showing (skin and map ids); a new playlist starts at a random song. */
+  setLand(skin: string, map: string) {
+    const key = skin + '/' + map; if (key === this.landKey) return;
+    this.landKey = key; this.landList = landPlaylist(skin, map); this.landIx = Math.floor(Math.random() * this.landList.length);
+  }
 
   /** level 0..1: how much rolling is going on. */
   private windGain: GainNode | null = null;
@@ -1015,10 +1025,15 @@ export class Sound {
    */
   music(wheel: boolean, _dt: number, pace = 1) {
     const ctx = this.ctx, rig = this.rig; if (!ctx || !rig || !this.musicBus) return;
-    if (this.ambient?.song.id !== this.songId) {
+    // In the land playlist each song plays once, then the next one starts.
+    const byLand = this.songId === LAND_SONG && this.landList.length > 0;
+    if (byLand && this.ambient instanceof StudioPlayer && this.ambient.ended) this.landIx++;
+    const want = byLand ? this.landList[this.landIx % this.landList.length] : this.songId;
+    if (this.ambient?.song.id !== want || (this.ambient instanceof StudioPlayer && this.ambient.ended)) {
       if (this.ambient) this.leaving.push(this.ambient);
-      const song = SONGS.find(s => s.id === this.songId), studio = STUDIO_SONGS.find(s => s.id === this.songId);
+      const song = SONGS.find(s => s.id === want), studio = STUDIO_SONGS.find(s => s.id === want);
       this.ambient = song ? new Player(song, rig, this.musicBus) : studio ? new StudioPlayer(studio, ctx, this.musicBus) : null;
+      if (this.ambient instanceof StudioPlayer) this.ambient.once = byLand;
     }
     this.waltz ??= new Player(WALTZ, rig, this.musicBus);
     this.waltz.update(wheel ? WALTZ_LEVEL : 0, wheel ? 0.15 : 0.5, Math.max(0.75, Math.min(1.3, pace)));

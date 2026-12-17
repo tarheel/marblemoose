@@ -13,7 +13,7 @@ import { blocked, pickVantage, eyeAt } from './core/vantage';
 import { loadCurrent, saveCurrent, listSlots, addSlot, removeSlot } from './save';
 import { Sound } from './audio';
 import { SONGS } from './music';
-import { STUDIO_SONGS } from './studio/songs';
+import { STUDIO_SONGS, LAND_SONG } from './studio/songs';
 import { loadSettings, saveSettings } from './settings';
 import { SettingsPanel } from './settingsPanel';
 import { CoasterSounds, rideEye, rideEyeBuf } from './coasterRide';
@@ -419,7 +419,7 @@ async function boot() {
   const pickTune = (id: string) => { settings.music = id; sound.setSong(id); keep(); };
   const markTunes = panel.choices(tunes, 'Music', [...SONGS.map(t => ({ id: t.id, label: t.name })), { id: 'off', label: 'Off' }], settings.music, id => { markStyles(id); pickTune(id); });
   const stylesHead = document.createElement('p'); stylesHead.className = 'choices-head'; stylesHead.textContent = 'New styles'; tunes.appendChild(stylesHead);
-  const markStyles = panel.choices(tunes, 'Music styles', STUDIO_SONGS.map(t => ({ id: t.id, label: t.style })), settings.music, id => { markTunes(id); pickTune(id); });
+  const markStyles = panel.choices(tunes, 'Music styles', [{ id: LAND_SONG, label: 'Matches the land' }, ...STUDIO_SONGS.map(t => ({ id: t.id, label: t.style }))], settings.music, id => { markTunes(id); pickTune(id); });
   panel.slider(tunes, 'music-vol', 'Music volume', settings.musicVol, v => { settings.musicVol = v; sound.setVolumes(v, settings.sfxVol); keep(); });
   // Land: the map the run is built on. Choosing one starts a new run on it (after asking, if anything is built).
   const refreshLand = landSection(panel, () => terrain, () => run.ids.length > 1, t => {
@@ -808,6 +808,7 @@ async function boot() {
     for (const m of sim.machines) if (m instanceof Coaster) roar = Math.max(roar, ears.update(m, sim.clock, 1 / slow, sound));
     sound.roar(paused ? 0 : roar);
     // The Ferris wheel has its own tune, which plays while marbles ride it and a little after.
+    sound.setLand(settings.skin, terrain.id);
     sound.music(!paused && sim.machines.some(m => m instanceof Wheel && m.busy && m.spec.look !== 'hamster'), dt, 1 / slow);
     // A busy hamster squeaks now and then.
     if (!paused && sim.machines.some(m => m instanceof Wheel && m.busy && m.spec.look === 'hamster') && Math.random() < dt / 2.5) sound.squeak();

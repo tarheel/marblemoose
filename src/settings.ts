@@ -1,5 +1,5 @@
-import { SONGS, DEFAULT_SONG } from './music';
-import { STUDIO_SONGS } from './studio/songs';
+import { SONGS } from './music';
+import { STUDIO_SONGS, LAND_SONG } from './studio/songs';
 import { DEFAULT_SKIN, isSkinId, type SkinId } from './core/scenery';
 
 /**
@@ -10,7 +10,7 @@ export interface Settings {
   v: 1;
   /** Sound on or off altogether. */
   sound: boolean;
-  /** The ambient tune's id (see SONGS in music.ts, STUDIO_SONGS in studio/songs), or 'off'. */
+  /** The ambient tune's id (see SONGS in music.ts, STUDIO_SONGS in studio/songs), 'land' for the land's playlist, or 'off'. */
   music: string;
   /** Loudness of the music and of the sound effects, 0..1. */
   musicVol: number;
@@ -35,7 +35,7 @@ export const SETTINGS_KEY = 'marblemoose.settings';
 /** Before there were settings, the sound switch was kept on its own under this key ('on' or 'off'). */
 const OLD_SOUND_KEY = 'marblemoose.sound';
 
-export const DEFAULT_SETTINGS: Settings = { v: 1, sound: true, music: DEFAULT_SONG, musicVol: 0.5, sfxVol: 1, skin: DEFAULT_SKIN, graphics: 'auto', showFps: false };
+export const DEFAULT_SETTINGS: Settings = { v: 1, sound: true, music: LAND_SONG, musicVol: 0.5, sfxVol: 1, skin: DEFAULT_SKIN, graphics: 'auto', showFps: false };
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 const storage = (): Store | null => { try { return globalThis.localStorage ?? null; } catch { return null; } };
@@ -49,7 +49,7 @@ export function loadSettings(store: Store | null = storage()): Settings {
     const raw = JSON.parse(store.getItem(SETTINGS_KEY) || 'null');
     if (raw && typeof raw === 'object') {
       if (typeof raw.sound === 'boolean') s.sound = raw.sound;
-      if (raw.music === 'off' || SONGS.some(t => t.id === raw.music) || STUDIO_SONGS.some(t => t.id === raw.music)) s.music = raw.music;
+      if (raw.music === 'off' || raw.music === LAND_SONG || SONGS.some(t => t.id === raw.music) || STUDIO_SONGS.some(t => t.id === raw.music)) s.music = raw.music;
       s.musicVol = unit(raw.musicVol, s.musicVol); s.sfxVol = unit(raw.sfxVol, s.sfxVol);
       if (isSkinId(raw.skin)) s.skin = raw.skin;
       if (isGraphics(raw.graphics)) s.graphics = raw.graphics;

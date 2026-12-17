@@ -399,6 +399,8 @@ function noiseBuf(ctx: BaseAudioContext) {
 export class StudioPlayer {
   readonly gain: GainNode;
   quiet = 0;
+  /** Play the song once through instead of round and round (for a playlist); `ended` then says when it is over. */
+  once = false;
   private rig: Rig; private due: Due[]; private jobs: (() => void)[];
   private i = 0; private loop = 0; private start = 0; private on = false; private aim = -1; private wanted = 0;
   constructor(readonly song: StudioSong, ctx: BaseAudioContext, dest: AudioNode) {
@@ -422,8 +424,10 @@ export class StudioPlayer {
     if (level === 0 && this.on && this.quiet > fade * 5) { this.on = false; this.paused = this.posAt(now); }
     if (!this.on) return;
     const next = () => this.start + this.loop * L + this.due[this.i].at * sp;
+    if (this.once && this.loop >= 1) return;                      // played through once: let it ring out
     if (next() < now - 0.3) this.seek(now, this.posAt(now));       // the page was asleep: pick up from now
     for (;;) {
+      if (this.once && this.loop >= 1) break;
       const t = next();
       if (t > now + 0.25) break;
       const d = this.due[this.i];
@@ -432,6 +436,8 @@ export class StudioPlayer {
     }
   }
   private paused = 0;
+  /** A song played `once` has finished, and its last notes have rung on for a couple of seconds. */
+  get ended() { return this.once && this.on && this.loop >= 1 && this.rig.ctx.currentTime > this.start + studioSeconds(this.song) + 2; }
   /** Carries on from `pos` seconds into the loop, a moment from now. */
   private seek(now: number, pos: number) {
     const sp = stepSecs(this.song);
