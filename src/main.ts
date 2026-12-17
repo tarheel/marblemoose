@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import './style.css';
 import { Run, DEMO_RUN, WHY, WHY_COASTER_SLOW, WOULD, EditResult } from './core/run';
 import { Sim, Marble, STEP, along } from './core/sim';
-import { Wheel, Trains, Gumball, Tornado, Gate, Volcano, Coaster } from './core/machines';
+import { Wheel, Trains, Gumball, Tornado, Gate, Volcano, Coaster, Trebuchet } from './core/machines';
 import { PIECES, pieceGeom, pieceDef } from './core/pieces';
 import { WORLDS, WorldName, G0, PAINTS, RACERS } from './core/constants';
 import { View } from './view';
@@ -601,6 +601,8 @@ async function boot() {
       else if (e.type === 'rumble') sound.rumble(Volcano.RUMBLE * Math.sqrt(G0 / sim.g));
       else if (e.type === 'erupt') sound.erupt();
       else if (e.type === 'warp') sound.warp();
+      else if (e.type === 'fling') sound.fling(Trebuchet.swing() * Math.sqrt(G0 / sim.g));
+      else if (e.type === 'wind') sound.winch(Trebuchet.WIND * Math.sqrt(G0 / sim.g));
       else if (e.type === 'domino') sound.domino(e.strength);
       else if (e.type === 'release') sound.release();
       else if (e.type === 'beep') sound.beep(false);
