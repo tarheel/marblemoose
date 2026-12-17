@@ -366,6 +366,7 @@ export class Run {
       const w = (v: Vec) => place(v, p.at), ix = p.from + m.out - (piece > 0 ? 1 : 0), base = { piece, yaw: p.at.yaw, out: ix };
       if (m.kind === 'toilet') out.push({ ...m, ...base, c: w(m.c), plugY: p.at.y + m.plugY });
       else if (m.kind === 'drums') out.push({ ...m, ...base, wait: w(m.wait), wall: w(m.wall), floorY: p.at.y + m.floorY, pads: m.pads.map(q => ({ ...q, ...w(q) })) });
+      else if (m.kind === 'trampoline') out.push({ ...m, ...base, mat: w(m.mat), wait: w(m.wait), wall: w(m.wall), floorY: p.at.y + m.floorY });
       else if (m.kind === 'wheel') out.push({ ...m, ...base, c: w(m.c), wait: w(m.wait), wall: w(m.wall), floorY: p.at.y + m.floorY });
       else if (m.kind === 'gondola') out.push({ ...m, ...base, o: w(m.o), wait: w(m.wait), wall: w(m.wall), floorY: p.at.y + m.floorY });
       else if (m.kind === 'duck') out.push({ ...m, ...base, dock: w(m.dock), wait: w(m.wait), wall: w(m.wall), floorY: p.at.y + m.floorY });

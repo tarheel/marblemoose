@@ -415,18 +415,18 @@ export class Sound {
     this.tone('sine', 900, 380, 0.08 * s, 0.08, 0.05);
   }
 
-  /** A trampoline: a springy boing that bends up in pitch, then wobbles. Each mat a little higher than the one before. */
+  /** The trampoline: a springy boing that bends up in pitch, then wobbles; each bounce a little higher than the one before. `which` 2 is the big throw: lower, longer, swooping higher. */
   boing(which = 0, strength = 1) {
     const ctx = this.ctx; if (!ctx || !this.master) return;
-    const t = ctx.currentTime, base = 150 * Math.pow(1.19, which), s = 0.25 + 0.5 * Math.max(0, Math.min(1, strength));
+    const L = which >= 2 ? 1.8 : 1, t = ctx.currentTime, base = which >= 2 ? 110 : 150 * Math.pow(1.19, which), s = 0.25 + 0.5 * Math.max(0, Math.min(1, strength));
     const o = ctx.createOscillator(), g = ctx.createGain(), wob = ctx.createOscillator(), depth = ctx.createGain();
     o.type = 'triangle';
-    o.frequency.setValueAtTime(base, t); o.frequency.exponentialRampToValueAtTime(base * 2.3, t + 0.12); o.frequency.exponentialRampToValueAtTime(base * 1.6, t + 0.5);
-    wob.frequency.value = 11; depth.gain.setValueAtTime(base * 0.25, t); depth.gain.exponentialRampToValueAtTime(1, t + 0.5);
+    o.frequency.setValueAtTime(base, t); o.frequency.exponentialRampToValueAtTime(base * 2.3 * Math.sqrt(L), t + 0.12 * L); o.frequency.exponentialRampToValueAtTime(base * 1.6 * L, t + 0.5 * L);
+    wob.frequency.value = 11; depth.gain.setValueAtTime(base * 0.25, t); depth.gain.exponentialRampToValueAtTime(1, t + 0.5 * L);
     wob.connect(depth).connect(o.frequency);
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5 * s, t + 0.015); g.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5 * s, t + 0.015); g.gain.exponentialRampToValueAtTime(0.001, t + 0.55 * L);
     o.connect(g).connect(this.master);
-    o.start(t); o.stop(t + 0.6); wob.start(t); wob.stop(t + 0.6);
+    o.start(t); o.stop(t + 0.6 * L); wob.start(t); wob.stop(t + 0.6 * L);
     this.tone('sine', 90, 50, 0.3 * s, 0.1);
   }
 
@@ -759,10 +759,10 @@ export class Sound {
     }
   }
 
-  /** The drum kit, in the order a marble plays it: floor tom, snare, high tom, mid tom, hi-hat, crash. `strength` 0..1 is how hard the hit was. */
+  /** The drum kit, in the order a marble plays it: hi-hat, snare, high tom, mid tom, floor tom, crash. `strength` 0..1 is how hard the hit was. */
   drum(which: number, strength = 1) {
     const s = 0.35 + 0.65 * Math.max(0, Math.min(1, strength));
-    switch (which) {
+    switch ([4, 1, 2, 3, 0, 5][which] ?? 5) {                     // the voices below, by the kit's order
       case 0: this.tone('sine', 120, 55, 0.95 * s, 0.45); this.tone('triangle', 240, 110, 0.2 * s, 0.12); this.burst('lowpass', 400, 0.3 * s, 0.07); break;     // floor tom: deep and long
       case 1: this.burst('highpass', 1800, 0.6 * s, 0.2); this.burst('bandpass', 4500, 0.3 * s, 0.12, 1.5); this.tone('triangle', 260, 190, 0.45 * s, 0.08); break;   // snare: crack and rattle
       case 2: this.tone('sine', 280, 170, 0.8 * s, 0.2); this.tone('triangle', 560, 300, 0.12 * s, 0.06); this.burst('lowpass', 1200, 0.22 * s, 0.04); break;      // high tom

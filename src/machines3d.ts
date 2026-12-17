@@ -7,6 +7,8 @@ import { ROCKET, CLAW } from './core/pieces';
 import { trainsView } from './rails3d';
 import { coasterView } from './coaster3d';
 import { holeView } from './hole3d';
+import { trampolineView } from './trampoline3d';
+import { Trampoline } from './core/trampoline';
 import { Hole } from './core/hole';
 import { Pinball } from './core/pinball';
 import { pinballView } from './pinball3d';
@@ -18,14 +20,14 @@ export interface MachineView { group: THREE.Group; update(clock: number): void }
 
 const INK = 0x1b2238;
 const UP = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
-const mat = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.5, ...extra });
+export const mat = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.5, ...extra });
 const glass = () => mat(0xdff3ff, { transparent: true, opacity: 0.22, roughness: 0.1, side: THREE.DoubleSide, depthWrite: false });
 
 /** A rod from a to b. */
 /** The ground's height at a spot (see terrain.ts): legs and stands reach down to it. */
 type Ground = (x: number, z: number) => number;
 
-function strut(a: THREE.Vector3, b: THREE.Vector3, radius: number, material: THREE.Material): THREE.Mesh {
+export function strut(a: THREE.Vector3, b: THREE.Vector3, radius: number, material: THREE.Material): THREE.Mesh {
   const len = a.distanceTo(b), m = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, len, 10), material);
   m.position.copy(a).add(b).multiplyScalar(0.5);
   m.quaternion.setFromUnitVectors(UP, b.clone().sub(a).normalize());
@@ -34,7 +36,7 @@ function strut(a: THREE.Vector3, b: THREE.Vector3, radius: number, material: THR
 }
 
 /** The feeder at the end of a queue: a slotted drum in a glass case, and the trapdoor on its far side. */
-function feederView(f: Feeder, floorY: number, color: number): MachineView {
+export function feederView(f: Feeder, floorY: number, color: number): MachineView {
   const F = FEED, group = new THREE.Group();
   group.position.set(f.cx, floorY, f.cz); group.rotation.y = -Math.atan2(f.uz, f.ux);   // local +X is the way the track runs
   const drum = new THREE.Group(), paint = mat(color), y0 = 0.08, low = F.slotHigh - y0;
@@ -161,46 +163,13 @@ function toiletView(t: Toilet, color: number): MachineView {
  * shell: how deep the drum is; wrap: its finish ('paint' takes the piece's color).
  */
 const KIT: ({ kind: 'drum'; shell: number; wrap: 'wood' | 'chrome' | 'paint' | 'pearl' } | { kind: 'hihat' | 'crash' })[] = [
-  { kind: 'drum', shell: 0.75, wrap: 'wood' },      // floor tom
-  { kind: 'drum', shell: 0.3, wrap: 'chrome' },     // snare
-  { kind: 'drum', shell: 0.5, wrap: 'paint' },      // high tom
-  { kind: 'drum', shell: 0.45, wrap: 'pearl' },     // mid tom
   { kind: 'hihat' },
+  { kind: 'drum', shell: 0.3, wrap: 'chrome' },     // snare
+  { kind: 'drum', shell: 0.45, wrap: 'paint' },     // high tom
+  { kind: 'drum', shell: 0.5, wrap: 'paint' },      // mid tom
+  { kind: 'drum', shell: 0.8, wrap: 'paint' },      // floor tom
   { kind: 'crash' },
 ];
-
-/** Trampolines: black mats on round frames with a padded rim in the piece's color, springs all round, and a stand. The mat dips when a marble lands. */
-function trampolineView(d: Drums, color: number, ground: Ground): MachineView {
-  const s = d.spec, group = new THREE.Group(), mats: THREE.Mesh[] = [];
-  const steel = mat(0xdfe3ea, { metalness: 0.3, roughness: 0.3 }), pad = mat(color, { roughness: 0.5 }), black = mat(0x1d1f26, { roughness: 0.8 });
-  s.pads.forEach(p => {
-    const stand = new THREE.Group(); stand.position.set(p.x, p.y, p.z); stand.rotation.y = -s.yaw;
-    const part = new THREE.Group(); part.rotation.z = -p.tilt;
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(p.r * 0.86, p.r * 0.86, 0.03, 36), black); m.position.y = -0.02; m.receiveShadow = true;
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(p.r, 0.09, 10, 40), pad); rim.rotation.x = Math.PI / 2; rim.position.y = -0.03; rim.castShadow = true;
-    part.add(m, rim);
-    for (let k = 0; k < 16; k++) {
-      const a = (k / 16) * Math.PI * 2, spring = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, p.r * 0.14, 6), steel);
-      spring.rotation.z = Math.PI / 2; spring.rotation.y = -a; spring.position.set(Math.cos(a) * p.r * 0.93, -0.03, Math.sin(a) * p.r * 0.93); part.add(spring);
-    }
-    stand.add(part); group.add(stand); mats.push(m);
-    // Legs: four splayed ones down to the ground.
-    for (let k = 0; k < 4; k++) {
-      const a = (k / 4) * Math.PI * 2 + Math.PI / 4, top = new THREE.Vector3(p.x + Math.cos(a) * p.r * 0.8, p.y - 0.06, p.z + Math.sin(a) * p.r * 0.8);
-      const fx = p.x + Math.cos(a) * (p.r + 0.3), fz = p.z + Math.sin(a) * (p.r + 0.3);
-      group.add(strut(new THREE.Vector3(fx, ground(fx, fz), fz), top, 0.04, steel));
-    }
-  });
-  const feed = feederView(d.feed, s.floorY, color);
-  group.add(feed.group);
-  return {
-    group,
-    update(clock) {
-      feed.update(clock);
-      mats.forEach((m, i) => { const since = clock - d.hitAt[i], k = Math.exp(-since * 6); m.position.y = -0.02 - 0.18 * k * Math.max(0, Math.cos(since * 14)); });
-    },
-  };
-}
 
 /**
  * A gumball machine: a glass globe on a pedestal in the piece's color, with a coin slot and a chrome
@@ -733,14 +702,13 @@ function susanView(su: Susan, color: number, ground: Ground): MachineView {
 }
 
 function drumsView(d: Drums, color: number, ground: Ground): MachineView {
-  if (d.spec.look === 'trampoline') return trampolineView(d, color, ground);
   const s = d.spec, group = new THREE.Group(), heads: THREE.Object3D[] = [];
   const steel = mat(0xdfe3ea, { metalness: 0.3, roughness: 0.3 }), brass = mat(0xe8c14a, { metalness: 0.45, roughness: 0.3 });
   const finish = { wood: mat(0xa0582c, { roughness: 0.45 }), chrome: mat(0xe9edf3, { metalness: 0.35, roughness: 0.15 }), paint: mat(color, { roughness: 0.25 }), pearl: mat(0xf7f2e6, { roughness: 0.2 }) };
   s.pads.forEach((p, i) => {
     const kit = KIT[i] ?? { kind: 'drum', shell: 0.5, wrap: 'paint' };
     const stand = new THREE.Group(); stand.position.set(p.x, p.y, p.z); stand.rotation.y = -s.yaw;
-    const part = new THREE.Group(); part.rotation.z = -p.tilt;                 // the first drum leans forward
+    const part = new THREE.Group(); part.rotation.set(p.side, 0, -p.tilt);     // leaning forward (the hi-hat) and to the side (to curve the marble's path)
     let bottom = 0.5;
     if (kit.kind === 'drum') {
       const shell = new THREE.Mesh(new THREE.CylinderGeometry(p.r, p.r, kit.shell, 32), finish[kit.wrap]);
@@ -779,6 +747,39 @@ function drumsView(d: Drums, color: number, ground: Ground): MachineView {
       group.add(strut(out, new THREE.Vector3(p.x, g0 + Math.min(0.9, (p.y - g0) * 0.3), p.z), 0.03, steel));
     }
   });
+  // The rest of the kit, for looks: a kick drum under the two toms, its front head facing out with a big dot in the piece's
+  // color, a pedal behind it, and the drummer's stool in the middle of the curve. Built in the kit's own frame: from the
+  // feeder's waiting spot, +X along the track, +Z the front (the side the curve bulges toward).
+  const kit = new THREE.Group(); kit.position.set(s.wait.x, 0, s.wait.z); kit.rotation.y = -s.yaw; group.add(kit);
+  const cy = Math.cos(s.yaw), sy = Math.sin(s.yaw), groundAt = (x: number, z: number) => ground(s.wait.x + x * cy - z * sy, s.wait.z + x * sy + z * cy);
+  const local = (p: { x: number; z: number }) => ({ x: (p.x - s.wait.x) * cy + (p.z - s.wait.z) * sy, z: -(p.x - s.wait.x) * sy + (p.z - s.wait.z) * cy });
+  if (s.pads.length >= 4) {
+    const a = local(s.pads[2]), b = local(s.pads[3]), KR = 0.62, KD = 0.75;
+    const kx = (a.x + b.x) / 2, kz = (a.z + b.z) / 2 - 0.15, ky = Math.min(s.pads[2].y - 0.45, s.pads[3].y - 0.5) - 0.15 - KR;
+    const kick = new THREE.Group(); kick.position.set(kx, ky, kz); kit.add(kick);
+    const shell = new THREE.Mesh(new THREE.CylinderGeometry(KR, KR, KD, 40), finish.paint); shell.rotation.x = Math.PI / 2; shell.castShadow = true; kick.add(shell);
+    const face = new THREE.Mesh(new THREE.CircleGeometry(KR * 0.97, 40), mat(0xfff6e0, { roughness: 0.8 })); face.position.z = KD / 2 + 0.005; kick.add(face);
+    const dot = new THREE.Mesh(new THREE.CircleGeometry(KR * 0.45, 32), finish.paint); dot.position.z = KD / 2 + 0.01; kick.add(dot);
+    const port = new THREE.Mesh(new THREE.CircleGeometry(KR * 0.15, 20), mat(INK)); port.position.set(KR * 0.55, -KR * 0.4, KD / 2 + 0.012); kick.add(port);
+    for (const z of [-KD / 2, KD / 2]) { const hoop = new THREE.Mesh(new THREE.TorusGeometry(KR + 0.01, 0.045, 8, 40), finish.wood); hoop.position.z = z; kick.add(hoop); }
+    // Spurs down to the ground at the front, and the pedal at the back.
+    for (const side of [-1, 1]) {
+      const top = new THREE.Vector3(kx + side * KR * 0.8, ky - KR * 0.4, kz + KD * 0.3), fx = kx + side * (KR + 0.25), fz = kz + KD * 0.5;
+      kit.add(strut(top, new THREE.Vector3(fx, groundAt(fx, fz), fz), 0.025, steel));
+    }
+    const bottom = ky - KR, gk = groundAt(kx, kz);
+    if (bottom - gk > 0.1) kit.add(strut(new THREE.Vector3(kx, bottom, kz), new THREE.Vector3(kx, gk, kz), 0.07, steel));
+    const pedal = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.04, 0.5), steel); pedal.position.set(kx, bottom + 0.02, kz - KD / 2 - 0.3); pedal.rotation.x = 0.25; kit.add(pedal);
+    const beater = strut(new THREE.Vector3(kx, bottom + 0.1, kz - KD / 2 - 0.12), new THREE.Vector3(kx, ky - 0.05, kz - KD / 2 - 0.08), 0.015, steel); kit.add(beater);
+    // Toms' arms from the kick up to the toms.
+    for (const t of [a, b]) kit.add(strut(new THREE.Vector3(kx + (t.x - kx) * 0.3, ky + KR * 0.9, kz), new THREE.Vector3(t.x, ky + KR + 0.35, t.z), 0.03, steel));
+    // The stool: a round padded seat on a post, in the middle of the curve.
+    const sx = kx, sz = Math.min(...s.pads.map(p => local(p).z)) - 0.75, seatY = ky + 0.1;
+    const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.3, 0.16, 28), mat(0x23252d, { roughness: 0.6 })); seat.position.set(sx, seatY, sz); seat.castShadow = true; kit.add(seat);
+    const gs = groundAt(sx, sz);
+    kit.add(strut(new THREE.Vector3(sx, seatY - 0.08, sz), new THREE.Vector3(sx, gs, sz), 0.05, steel));
+    for (let k = 0; k < 3; k++) { const ang = (k / 3) * Math.PI * 2, fx = sx + Math.cos(ang) * 0.4, fz = sz + Math.sin(ang) * 0.4; kit.add(strut(new THREE.Vector3(sx, gs + Math.min(0.5, (seatY - gs) * 0.25), sz), new THREE.Vector3(fx, groundAt(fx, fz), fz), 0.03, steel)); }
+  }
   const feed = feederView(d.feed, s.floorY, color);
   group.add(feed.group);
   return {
@@ -787,8 +788,8 @@ function drumsView(d: Drums, color: number, ground: Ground): MachineView {
       feed.update(clock);
       heads.forEach((part, i) => {
         const kind = (KIT[i] ?? { kind: 'drum' }).kind, since = clock - d.hitAt[i];
-        if (kind === 'crash') { const ring = Math.exp(-since * 3); part.rotation.z = -s.pads[i].tilt + 0.3 * ring * Math.sin(since * 26); part.rotation.x = 0.2 * ring * Math.cos(since * 21); }
-        else if (kind === 'hihat') { const ring = Math.exp(-since * 14); part.position.y = -0.06 * ring; part.rotation.x = 0.08 * ring * Math.sin(since * 40); }
+        if (kind === 'crash') { const ring = Math.exp(-since * 3); part.rotation.z = -s.pads[i].tilt + 0.3 * ring * Math.sin(since * 26); part.rotation.x = s.pads[i].side + 0.2 * ring * Math.cos(since * 21); }
+        else if (kind === 'hihat') { const ring = Math.exp(-since * 14); part.position.y = -0.06 * ring; part.rotation.x = s.pads[i].side + 0.08 * ring * Math.sin(since * 40); }
         else { const ring = Math.exp(-since * 10); part.scale.y = 1 - 0.22 * ring * Math.cos(since * 30); }
       });
     },
@@ -1224,6 +1225,7 @@ function duckView(d: Duck, color: number): MachineView {
 export function buildMachineView(m: Machine, color: number, ground: Ground = () => 0): MachineView {
   if (m instanceof Toilet) return toiletView(m, color);
   if (m instanceof Drums) return drumsView(m, color, ground);
+  if (m instanceof Trampoline) return trampolineView(m, color, ground);
   if (m instanceof Trains) return trainsView(m);
   if (m instanceof Coaster) return coasterView(m, color);
   if (m instanceof Gumball) return gumballView(m, color);

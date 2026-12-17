@@ -10,6 +10,7 @@ import { COASTER, CHUTE, CoasterTrack, PITCH, coasterTrack } from './coaster';
 import { SUSAN, FROG, VOLCANO, DOMINO, TREB, JACK, jackHat, Hold } from './pieces';
 import { Hole } from './hole';
 import { Pinball } from './pinball';
+import { Trampoline } from './trampoline';
 import { ROCKET, CLAW } from './pieces';
 import { GONDOLA, gondolaPath, gondolaLength, DUCK } from './pieces';
 
@@ -32,7 +33,7 @@ export interface Machine {
 }
 
 type BowlSpec = Extract<PlacedMachine, { kind: 'toilet' }>;
-type FeedSpec = Extract<PlacedMachine, { kind: 'drums' | 'wheel' | 'gumball' | 'susan' | 'trebuchet' | 'rocket' | 'claw' | 'gondola' | 'duck' }>;
+type FeedSpec = Extract<PlacedMachine, { kind: 'drums' | 'trampoline' | 'wheel' | 'gumball' | 'susan' | 'trebuchet' | 'rocket' | 'claw' | 'gondola' | 'duck' }>;
 
 /**
  * The solid parts of the feeder's drum, as seen from its own middle: a full cylinder for the
@@ -343,7 +344,7 @@ export class Drums implements Machine {
       if (was < -0.4 * sim.scale && vy > 0) {
         let which = -1, best = Infinity;
         s.pads.forEach((pad, i) => { const d = (p.x - pad.x) ** 2 + (p.z - pad.z) ** 2; if (d < best) { best = d; which = i; } });
-        if (which >= 0 && best < (s.pads[which].r + 0.25) ** 2) { this.hitAt[which] = sim.clock; sim.emit({ type: s.look === 'trampoline' ? 'boing' : 'drum', piece: this.piece, which, strength: Math.min(1, -was / (4 * sim.scale)) }); }
+        if (which >= 0 && best < (s.pads[which].r + 0.25) ** 2) { this.hitAt[which] = sim.clock; sim.emit({ type: 'drum', piece: this.piece, which, strength: Math.min(1, -was / (4 * sim.scale)) }); }
       }
       this.falling.set(m, vy);
     }
@@ -2950,6 +2951,7 @@ export function buildMachine(spec: PlacedMachine, sim: Sim): Machine {
   switch (spec.kind) {
     case 'toilet': return new Toilet(spec, sim);
     case 'drums': return new Drums(spec, sim);
+    case 'trampoline': return new Trampoline(spec, sim);
     case 'gumball': return new Gumball(spec, sim);
     case 'tornado': return new Tornado(spec, sim);
     case 'frog': return new Frog(spec, sim);
