@@ -11,7 +11,7 @@
  * Math.sin, Math.exp or Math.pow, whose last bits differ between browsers.
  */
 
-export type MapId = 'flat' | 'hills' | 'canyon' | 'island';
+export type MapId = 'flat' | 'hills' | 'canyon' | 'island' | 'mountain';
 
 export interface MapInfo { id: MapId; name: string; seed: number }
 /** The maps a player can pick, each with the seed it opens on (checked: the demo run and random runs fit). */
@@ -20,6 +20,7 @@ export const MAPS: MapInfo[] = [
   { id: 'hills', name: 'Rolling hills', seed: 0 },
   { id: 'canyon', name: 'Canyon', seed: 9 },
   { id: 'island', name: 'Island', seed: 0 },
+  { id: 'mountain', name: 'Mountain', seed: 0 },
 ];
 
 /** Heights on a square grid. Point (ix, iz) is at (x0 + ix * cell, z0 + iz * cell); `h` is row by row along x. */
@@ -72,7 +73,8 @@ export function makeTerrain(id: MapId | string = 'flat', seed = defaultSeed(id a
   if (!t) {
     if (id === 'hills') t = gridTerrain(id, seed, 0, HILLS.pond, rollingHills(seed));
     else if (id === 'canyon') t = gridTerrain(id, seed, 0, CANYON.river, canyon(seed));
-    else t = gridTerrain(id, seed, ISLAND.bed, ISLAND.sea, island(seed));
+    else if (id === 'island') t = gridTerrain(id, seed, ISLAND.bed, ISLAND.sea, island(seed));
+    else t = gridTerrain(id, seed, MOUNTAIN.valley, MOUNTAIN.lake, mountain(seed));
     cache.set(key, t);
   }
   return t;
@@ -298,3 +300,43 @@ function island(seed: number): Float32Array {
   return h;
 }
 
+/** Mountain's sizes. */
+export const MOUNTAIN = {
+  /** The summit: this far behind the start (along -x), this high above it. */
+  back: 45, top: 20,
+  /** The valley floor (a height, about 30 below the start) and where the slope reaches it (from the summit). */
+  valley: -30, foot: 150,
+  /** Ridges and gullies on the slopes, at most this much either way. */
+  rough: 3.5,
+  /** The lake: its middle, radius and depth below the valley floor; its water stands here (a height). */
+  lakeX: 96, lakeZ: 34, lakeR: 26, lakeDeep: 3, lake: -30.6,
+  pad: 10, padOut: 26, edge: 150, edgeOut: 176,
+};
+
+/** The start on a ledge on a mountain's side: the summit behind it, the ground falling about 30 ahead to a valley and a lake. */
+function mountain(seed: number): Float32Array {
+  const M = MOUNTAIN, rnd = random(seed ^ 0x4d544e53), n1 = noise2(rnd), n2 = noise2(rnd), n3 = noise2(rnd);
+  const off = [rnd() * 200, rnd() * 200, rnd() * 200, rnd() * 200, rnd() * 200, rnd() * 200];
+  // The lake wanders a little from seed to seed.
+  const lx = M.lakeX + (rnd() - 0.5) * 20, lz = (rnd() < 0.5 ? -1 : 1) * (M.lakeZ + (rnd() - 0.5) * 16);
+  const n = 2 * REACH / CELL + 1, h = new Float32Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = -REACH + i * CELL, z = -REACH + j * CELL, k = j * n + i;
+    const r = Math.sqrt(x * x + z * z), edge = Math.max(Math.abs(x), Math.abs(z));
+    const pad = smooth(M.pad + 1.5 * CELL, M.padOut, r), fade = 1 - smooth(M.edge, M.edgeOut, edge);
+    const dx = x + M.back, d = Math.sqrt(dx * dx + z * z);
+    // The mountain's slope, with ridges and gullies (more of them away from the summit and the ledge).
+    // Up from the start's level to the summit, down from it to the valley: both level where they meet, at the start's
+    // distance from the summit, so the start sits on a natural shoulder (the ledge) all the way round.
+    let y = M.top * (1 - smooth(0, M.back, d)) + M.valley * smooth(M.back, M.foot, d);
+    y += M.rough * (n1(x / 40 + off[0], z / 40 + off[1]) + 0.4 * n2(x / 16 + off[2], z / 16 + off[3])) * smooth(8, 40, d) * (1 - smooth(M.foot - 30, M.foot, d));
+    // The ledge: level round the start, blending into the slope by padOut.
+    y *= pad;
+    // The valley floor, a little uneven but never below its level, and the lake's hollow.
+    const floor = M.valley + 1.2 * Math.max(0, n3(x / 30 + off[4], z / 30 + off[5]));
+    const ld = Math.sqrt((x - lx) * (x - lx) + (z - lz) * (z - lz)) / M.lakeR, lake = M.lakeDeep * (1 - smooth(0.2, 1, ld));
+    y = Math.max(y, floor) - lake * (1 - smooth(M.valley + 2, M.valley + 6, y));
+    h[k] = M.valley + (y - M.valley) * fade;
+  }
+  return h;
+}

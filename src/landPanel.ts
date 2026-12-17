@@ -6,6 +6,7 @@ const ICON: Record<MapId, string> = {
   flat: '<path d="M4 34h48" class="ln"/><path d="M4 34h48v10H4z" class="soil"/>',
   hills: '<path d="M4 36c8-14 14-14 20-4s12 10 16-2 8-12 12-4v18H4z" class="soil"/><path d="M4 36c8-14 14-14 20-4s12 10 16-2 8-12 12-4" class="ln"/>',
   island: '<path d="M4 38h48v8H4z" class="wtr"/><path d="M10 38c4-14 10-18 18-18s14 6 18 18z" class="soil"/><path d="M10 38c4-14 10-18 18-18s14 6 18 18" class="ln"/><path d="M48 38c1-3 3-4 5-4" class="ln"/>',
+  mountain: '<path d="M4 46l18-32 8 10 6-6 16 28z" class="rock"/><path d="M17 23l5-9 5 7-3 2-3-2-2 3z" class="snw"/><path d="M34 42h16v4H34z" class="wtr"/><path d="M4 46l18-32 8 10 6-6 16 28" class="ln"/>',
   canyon: '<path d="M4 22h14l4 6 2 12h8l2-12 4-6h14v24H4z" class="rock"/><path d="M24 40h8v6h-8z" class="wtr"/><path d="M4 22h14l4 6 2 12h8l2-12 4-6h14" class="ln"/>',
 };
 const DICE = '<rect x="7" y="7" width="42" height="42" rx="9" class="die"/><circle cx="18" cy="18" r="4"/><circle cx="28" cy="28" r="4"/><circle cx="38" cy="38" r="4"/><circle cx="38" cy="18" r="4"/><circle cx="18" cy="38" r="4"/>';

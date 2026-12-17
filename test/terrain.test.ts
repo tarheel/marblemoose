@@ -3,7 +3,7 @@ import { rapier } from './helpers';
 import { Run, DEMO_RUN, WHY } from '../src/core/run';
 import { Sim, WATER } from '../src/core/sim';
 import { PIECES } from '../src/core/pieces';
-import { FLAT, REACH, CELL, MAPS, HILLS, CANYON, ISLAND, makeTerrain, gridTerrain, gridHeight, checksum, mapOf, terrainOf, defaultSeed } from '../src/core/terrain';
+import { FLAT, REACH, CELL, MAPS, HILLS, CANYON, ISLAND, MOUNTAIN, makeTerrain, gridTerrain, gridHeight, checksum, mapOf, terrainOf, defaultSeed } from '../src/core/terrain';
 import { eyeAt, blocked, pickVantage } from '../src/core/vantage';
 import { along, STEP } from '../src/core/sim';
 import { Gate, Pileup, stillComing } from '../src/core/machines';
@@ -101,7 +101,7 @@ describe('shaped ground', () => {
  * Generation is frozen: a saved run is only valid on the ground it was built on. If one of these fails, the map's
  * shape changed. Do not update the number: give the changed map a new id instead (see terrain.ts).
  */
-const PINNED: Record<string, string> = { flat: 'flat', hills: 'f6528d62', canyon: '186bdc70', island: '7d6664ed' };
+const PINNED: Record<string, string> = { flat: 'flat', hills: 'f6528d62', canyon: '186bdc70', island: '7d6664ed', mountain: 'b671b484' };
 
 describe('Rolling hills', () => {
   const hills = makeTerrain('hills', defaultSeed('hills'));
@@ -381,3 +381,44 @@ describe('Island', () => {
   test('a race out over the sea and back gets everyone home', async () => { await raceHome(OUT, island); });
 });
 
+describe('Mountain', () => {
+  const mountain = makeTerrain('mountain', defaultSeed('mountain'));
+  /** A long run down the mountain, through mechanisms, to a finish about 25 below the start. */
+  const DOWN = ['start', 'drop', 'long', 'long', 'drums', 's-r', 'long', 'drums', 'drop', 'spiral-l', 'finish'];
+  common('mountain', [defaultSeed('mountain'), 1, 2, 77, 4242], t => {
+    // The summit about 20 above the start and behind it; the valley about 30 below, ahead, with a lake.
+    let top = -Infinity, at = 0;
+    for (let x = -100; x <= 0; x += 1) if (t.height(x, 0) > top) { top = t.height(x, 0); at = x; }
+    expect(top).toBeGreaterThan(17);
+    expect(top).toBeLessThan(24);
+    expect(at).toBeLessThan(-25);
+    expect(t.height(140, 0)).toBeLessThan(-27);
+    expect(t.outer).toBe(MOUNTAIN.valley);
+    let wet = 0;
+    for (let x = 40; x <= 150; x += 2) for (let z = -100; z <= 100; z += 2) if (t.height(x, z) < t.water) wet++;
+    expect(wet).toBeGreaterThan(50);
+  });
+
+  test('gives about 35 of height to use: a run can finish about 25 below the start', () => {
+    const run = new Run(DOWN, undefined, [], mountain);
+    expect(run.ids).toEqual(DOWN);
+    expect(run.finish!.y).toBeLessThan(-20);
+  });
+
+  test('the camera finds a clear view of a marble on the way down, with the mountain behind', () => {
+    const run = new Run(DOWN, undefined, [], mountain), sw = run.swept;
+    let tried = 0, clear = 0;
+    for (let i = 0; i < sw.n; i += 8) {
+      const at = { x: sw.P[3 * i], y: sw.P[3 * i + 1] - 0.3, z: sw.P[3 * i + 2] };
+      for (let k = 0; k < 8; k++) {
+        tried++;
+        const v = pickVantage(sw, run.occluders, at, i, { theta: k * 0.785, phi: 0.98 }, 30, mountain);
+        if (v && !blocked(sw, run.occluders, eyeAt(at, v, 30, mountain), at, i, mountain)) clear++;
+      }
+    }
+    expect(tried).toBeGreaterThan(80);
+    expect(clear / tried).toBeGreaterThan(0.97);
+  });
+
+  test('a race down the mountain gets everyone home', async () => { await raceHome(DOWN, mountain); });
+});
