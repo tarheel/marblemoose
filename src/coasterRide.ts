@@ -72,15 +72,18 @@ export class RideNotes {
   readonly brakes: Stretch[] = [];
   /** For each sample: how sharply the track turns, level, toward the right (per unit; negative to the left). */
   readonly side: Float32Array;
-  /** The thrill starts this far before the drop steepens: as the car tips over the crest. */
-  static readonly LEAD = 0.6;
+  /** The thrill starts this far before where the track first slopes down (the crest), so the scream is under way as the car tips over. */
+  static readonly LEAD = 0.3;
   constructor(readonly tr: CoasterTrack) {
     const n = tr.n, T = tr.T, K = tr.K, P = tr.P, q = tr.q, ds = tr.ds;
     const i0 = Math.round(tr.s0 / ds), i1 = tr.finished ? Math.round(tr.s1 / ds) : n - 1;
     for (const [a, b] of runs(tr, i0, i1, i => T[3 * i + 1] < -0.3 || (tr.flags[i] & FLAG_LOOP) > 0, 1.0)) {
+      // Back from where the drop gets steep (down to a slope of -0.3) to the crest, where it first slopes down at all: riders scream as the car tips over, not once it is already falling fast.
+      let from = a;
+      while (from > i0 && T[3 * (from - 1) + 1] < -0.02 && (a - from) * ds < 3) from--;
       let top = -Infinity, low = Infinity, loop = false;
       for (let i = a; i <= b; i++) { top = Math.max(top, P[3 * i + 1]); low = Math.min(low, P[3 * i + 1]); if (tr.flags[i] & FLAG_LOOP) loop = true; }
-      if (loop || top - low >= 1.5) this.thrills.push({ a: Math.max(tr.s0, a * ds - RideNotes.LEAD), b: b * ds, size: top - low, loop });
+      if (loop || top - low >= 1.5) this.thrills.push({ a: Math.max(tr.s0, from * ds - RideNotes.LEAD), b: b * ds, size: top - low, loop });
     }
     // Brakes: where the forecast loses more speed than height and rolling account for. A small trim (the touch at the
     // foot of a drop, about 0.25 of q) makes no sound.
@@ -186,7 +189,7 @@ export class CoasterSounds {
         const z = notes.thrill(carS(s, k));
         if (z >= 0 && z !== st.zone[k]) {
           const big = Math.min(1, notes.thrills[z].size / 5 + (notes.thrills[z].loop ? 0.3 : 0));
-          voice.scream(2 * k, Math.random() * 0.15, big); voice.scream(2 * k + 1, 0.05 + Math.random() * 0.2, big);
+          voice.scream(2 * k, Math.random() * 0.06, big); voice.scream(2 * k + 1, 0.02 + Math.random() * 0.08, big);
         }
         st.zone[k] = z;
       }
