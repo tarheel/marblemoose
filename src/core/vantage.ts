@@ -73,3 +73,28 @@ export function pickVantage(sw: Swept, blobs: Blob[], at: Vec, near: number, now
   }
   return best;
 }
+
+/**
+ * Where a ray from `eye` along `dir` first meets the ground (or water), within `far`; null if it reaches the sky.
+ * Marches in steps of a unit and then halves the last step a few times.
+ */
+export function groundHit(eye: Vec, dir: Vec, terrain: Terrain = FLAT, far = 600): Vec | null {
+  const n = Math.hypot(dir.x, dir.y, dir.z) || 1, dx = dir.x / n, dy = dir.y / n, dz = dir.z / n;
+  const below = (t: number) => eye.y + dy * t < Math.max(terrain.height(eye.x + dx * t, eye.z + dz * t), terrain.water);
+  if (below(0)) return null;
+  let a = 0;
+  for (let b = 1; b <= far; a = b, b += 1) {
+    if (!below(b)) continue;
+    for (let k = 0; k < 12; k++) { const m = (a + b) / 2; if (below(m)) b = m; else a = m; }
+    return { x: eye.x + dx * b, y: eye.y + dy * b, z: eye.z + dz * b };
+  }
+  return null;
+}
+
+/**
+ * Zooming toward a point instead of the middle of the screen: the camera's distance is multiplied by `factor`, and the
+ * point it turns about moves the same way about `anchor`, so whatever is under the fingers stays under them.
+ */
+export function zoomAbout(focus: Vec, anchor: Vec, factor: number): Vec {
+  return { x: anchor.x + (focus.x - anchor.x) * factor, y: anchor.y + (focus.y - anchor.y) * factor, z: anchor.z + (focus.z - anchor.z) * factor };
+}
