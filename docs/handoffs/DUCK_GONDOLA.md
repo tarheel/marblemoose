@@ -42,6 +42,18 @@ Racing hundreds of fields found three rarer jams in the standard feeder. `new Fe
 
 The drum set, lazy Susan, trampoline and gumball machine could pass `true` too, after their own wide checks.
 
+## Feeder, well and bullfrog fixes (2026-12-17)
+
+Open faults 1 to 3 from the main session's final handoff, each reproduced first with streams of 25 marbles (`play`).
+
+1. Drum set under a long queue: `start, chute, drums, straight, finish`, start height 28, Jupiter's gravity, got 10 of 25 home. Two marbles sat side by side against the drum above its slots, propped up by one beneath and behind; the 6 s empty half turn did not shift them. Fix: `mend` is now on for every feeder (the constructor's default), and with it the Feeder puts its own meter across the queue 1.0 before the end of the track (the trebuchet's barrier, which keeps its own): at most three marbles past it, and it never comes down on a marble.
+2. Wishing well right before a feeder piece: with the queue backed up to the well, marbles packed into the well's exit tray and arched across its narrowing mouth for good (7 left, speed 0, after a trebuchet). Fix: the tray narrows over 1.8 instead of 0.8, a gentler funnel. With the meter, the drum set and lazy Susan after a well were already clean.
+3. Bullfrog: two causes. (a) The pond's narrows (2.4 each side down to the trough in 1.8) let a crowd arch across them: 13 of 25 home after a chute at Earth's gravity. The pond now narrows over 3.5. (b) When the frog has to go with a marble left on its lip (the queue backed up past the barrier), the hop threw it back and out sideways, over the pond's low back edge and down to the ground. Fix: a tall clear back wall either side of the track coming in.
+
+Checks after all three (races of ten after 34 lead-ins, `race`; streams of 25, `play`): drum set 196 races at Jupiter's gravity, 130 at Earth's, 66 at the Moon's; lazy Susan 133; gumball 64; trampoline 93; Ferris wheel 171 (Earth) and 114 (Jupiter); rocket 97; claw crane 99; trebuchet 99; gondola 99; duck 95; wishing well 85; bullfrog 127 (Earth), 96 (Jupiter), 64 (Moon). One race lost a marble (below). Streams of 25: 103 across the nine feeder pieces at Earth's and Jupiter's gravity, 56 into the bullfrog, 18 of a well before a trebuchet, and the failing layouts above, all home.
+
+Found, not fixed: the Ferris wheel's exit tray has a square mouth, and now and then a marble tipped out with a sideways roll crosses the tray and leaves over the edge of the track where it starts (1 of 171 races at Earth's gravity here; on main without these changes 2 of 114 at Jupiter's). Giving that tray the tapered mouth the gondola has made it far worse (most races lost a marble), because the wheel's tray does not line up with the track the way the gondola's does; it needs its own look.
+
 ## Other streams' tests
 
 test/coaster.test.ts ("station platforms"): the gondola is skipped straight after `uturn-l` at the End station. Its cabins climb back through the station's platform and roof room, so the room rule refusing it there is right.

@@ -85,18 +85,27 @@ export class Feeder {
   private from = 0;
   private waited = 0;        // how long marbles have been waiting at this aim without one going in
   private idle = 0;          // how long nothing has been waiting
+  /** The meter: a barrier across the queue a little before the feeder (see `mend`), and where it stands. */
+  private meter: RAPIER_NS.Collider | null = null;
+  readonly gate: Vec | null = null;
+  static readonly METER = 1.0;                  // how far before the end of the track the meter stands
 
   /**
-   * `mend` turns on two fixes for rare jams found by racing hundreds of fields through the gondola and the duck. Only
-   * they use it for now; the older feeders could too (see docs/handoffs/DUCK_GONDOLA.md).
+   * `mend` turns on fixes for rare jams found by racing hundreds of fields through the gondola and the duck, and then
+   * the drum set (see docs/handoffs/DUCK_GONDOLA.md). It is on for every feeder.
    * - Sweep to and fro when marbles are waiting but all of them ride high (so none counts as next). Otherwise the drum
    *   stood still for good under a wedge of three: two riding high on one beneath, against the drum.
    * - If marbles have waited 6 s without one going in, give a half turn with both slots empty. On the Moon two sat side
    *   by side against the drum, above its slots, propped up by one beneath and behind them; no aim let any of them in.
    * - If a marble reaches the far slot while the drum is still easing toward a new aim, take the drum's angle as the aim.
    *   Otherwise the drum froze short of its aim (it does not move while the far slot is busy) and never let the marble go.
+   * - Meter the queue, as the trebuchet does with its own barrier: a barrier across the track a little before the feeder
+   *   lets at most three at a time down to the drum, and never comes down on a marble. Under a long queue (a stream of
+   *   25) the press of marbles from behind wedged two side by side above the slots, propped up by one beneath, and
+   *   nothing the drum did shifted them (drum set, Jupiter, start height 28, after a chute: 10 of 25 home).
+   * All feeders have `mend` on since 2026-12-17; the trebuchet keeps its own meter.
    */
-  constructor(private s: FeedSpec, sim: Sim, private mend = false) {
+  constructor(private s: FeedSpec, sim: Sim, private mend = true) {
     const R = sim.RAPIER, F = FEED, dx = s.wall.x - s.wait.x, dz = s.wall.z - s.wait.z, len = Math.hypot(dx, dz);
     this.ux = dx / len; this.uz = dz / len;
     this.cx = s.wait.x - this.ux * F.dropAt; this.cz = s.wait.z - this.uz * F.dropAt;
@@ -106,10 +115,21 @@ export class Feeder {
     const half = -Math.atan2(this.uz, this.ux) / 2, a = Math.sin(half), b = Math.cos(half), c = Math.sin(-F.tip / 2), d = Math.cos(-F.tip / 2), mid = 0.28;
     this.door = sim.addFixed(R.ColliderDesc.cuboid(0.3, 0.03, F.wallR + F.wallT).setTranslation(this.cx + this.ux * mid, s.floorY - 0.03 - 0.3 * Math.sin(F.tip), this.cz + this.uz * mid)
       .setRotation({ x: a * c, y: d * a, z: b * c, w: b * d }).setFriction(grip(0.6)).setRestitution(0.05));
+    if (mend && s.kind !== 'trebuchet') {
+      // From the marble waiting over the trapdoor back past the end of the track; the trough's floor there, a little low.
+      const back = F.ahead + Feeder.METER, g = { x: s.wait.x - this.ux * back, y: s.floorY + F.floor - TROUGH_R + Feeder.METER * 0.2, z: s.wait.z - this.uz * back };
+      this.gate = g;
+      this.meter = sim.addFixed(R.ColliderDesc.cuboid(0.04, 0.5, 0.6).setTranslation(g.x, g.y + 0.5, g.z)
+        .setRotation({ w: Math.cos(half), x: 0, y: Math.sin(half), z: 0 }).setFriction(grip(0.3)).setRestitution(0.1));
+      this.meter.setEnabled(false);
+    }
     this.place(true);
   }
 
-  adopt(old: Feeder) { this.phase = this.rest = Math.round(old.phase / Math.PI) * Math.PI; this.aim = this.base = 0; this.place(true); }
+  /** The meter is down across the queue. */
+  get metering() { return this.meter?.isEnabled() ?? false; }
+
+  adopt(old: Feeder) { this.phase = this.rest = Math.round(old.phase / Math.PI) * Math.PI; this.aim = this.base = 0; this.place(true); this.meter?.setEnabled(old.metering); }
   dispose(sim: Sim) { sim.world.removeRigidBody(this.drum); }
 
   private place(jump: boolean) {
@@ -128,6 +148,18 @@ export class Feeder {
    */
   update(sim: Sim, dt: number): Marble | null {
     const s = this.s, F = FEED, slow = Math.sqrt(G0 / sim.g), lean = this.phase - this.rest, cl = Math.cos(lean), sl = Math.sin(lean);
+    if (this.meter && this.gate) {
+      const g = this.gate;
+      let past = 0, at = false;
+      for (const m of sim.marbles) {
+        const p = m.body.translation(), along = (p.x - g.x) * this.ux + (p.z - g.z) * this.uz, side = -(p.x - g.x) * this.uz + (p.z - g.z) * this.ux;
+        if (Math.abs(side) > 0.9 || Math.abs(p.y - g.y) > 1.5) continue;
+        if (Math.abs(along) < MR + 0.12) at = true;
+        else if (along > 0 && along < Feeder.METER + F.ahead + 0.3) past++;
+      }
+      if (past >= 3 && !at) this.meter.setEnabled(true);
+      else if (past <= 1) this.meter.setEnabled(false);
+    }
     let seated = false, caught = false, below = false, far: Marble | null = null, ready: Marble | null = null, next = NaN, nearest = 1.3, crowd = false;
     for (const m of sim.marbles) {
       const p = m.body.translation(), ex = p.x - this.cx, ez = p.z - this.cz, dy = p.y - s.wait.y;

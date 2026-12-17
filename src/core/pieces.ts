@@ -421,7 +421,7 @@ function well(geom: PieceGeom, samples: RawPt[]): number {
   // The tray: from behind the drain to where the track starts again, narrowing into it. Marbles leave the drain still
   // circling, and one rode up the side of a square mouth and over the edge of the trough.
   const y0 = X.y - R + W.tray;
-  geom.extras.push(tray(c.x - 0.75, X.x, c.z, 0.95, y0, X.y - R, 0xfdfdfd, true, 0.8));
+  geom.extras.push(tray(c.x - 0.75, X.x, c.z, 0.95, y0, X.y - R, 0xfdfdfd, true, 1.8));
   // Room for the funnel, kept low enough that the track coming in over the rim clears it.
   for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2; geom.blobs.push({ x: c.x + Math.cos(a) * 1.6, y: yRim - 0.75, z: c.z + Math.sin(a) * 1.6, r: 1.1 }); }
   geom.blobs.push({ x: c.x, y: yHole - 0.4, z: c.z, r: 0.9 }, { x: c.x + 0.6, y: y0, z: c.z, r: 1.0 });
@@ -1092,7 +1092,7 @@ function dominoes(geom: PieceGeom, samples: RawPt[]): number {
  * the tray under the spit, `under` the jaw's floor.
  */
 /** The pond under the bullfrog: how far back it reaches past the end of the track, half its width, how long it takes to narrow into the track, and how high its clear sides are. */
-export const FROG_POND = { behind: 0.5, half: 2.4, taper: 1.8, wall: 3.0 };
+export const FROG_POND = { behind: 0.5, half: 2.4, taper: 3.5, wall: 3.0 };
 export const FROG = { long: 1.3, wide: 0.55, lip: 0.45, sides: 1.3, behind: 0.4, drop: 0.62, gap: 0.05, under: 1.75, tray: 2.0, fall: 0.3 };
 
 /**
@@ -2061,6 +2061,10 @@ export function pieceGeom(id: string): PieceGeom {
       // the trough where it starts.
       const back = E.x - FROG_POND.behind, yBack = y0 + ((y0 - (X.y - R)) * (spat - 1.2 - back)) / (X.x - (spat - 1.2));
       geom.extras.push({ ...tray(back, X.x, 0, FROG_POND.half, yBack, X.y - R, 0x7fb7d9, true, FROG_POND.taper, FROG_POND.wall), clear: true });
+      // A tall clear back wall either side of the track coming in. When the frog had to go with a marble left on its lip
+      // (the queue backed up past the barrier), the hop threw that marble back and out sideways, over the low back edge
+      // of the pond and down to the ground.
+      for (const side of [-1, 1]) geom.extras.push({ ...box(back - 0.04, back, yBack, yBack + FROG_POND.wall, side > 0 ? R + 0.2 : -FROG_POND.half, side > 0 ? FROG_POND.half : -R - 0.2, 0xcfe8ff), clear: true });
       for (let x = back + 0.8; x < X.x - 0.5; x += 1.2) for (const z of [-1.4, 0, 1.4]) geom.blobs.push({ x, y: yBack + 0.6, z, r: 1.1 });
       // A clear plate across the top of the narrows, as high as the pond's walls, from just above the trough: spat marbles
       // that bounced up, and marbles flicked by the closing jaw, flew out over the narrows and off the trough beyond. A
