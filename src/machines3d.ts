@@ -1,13 +1,14 @@
 import * as THREE from 'three';
+import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 import type { Machine, Feeder } from './core/machines';
-import { Toilet, Drums, Wheel, Trains, Gumball, Tornado, Susan, Gate, Frog, Bumpers, Volcano, Pileup, Dominoes, Pegs, Coaster, Trebuchet, Gondola, Duck } from './core/machines';
+import { Toilet, Drums, Wheel, Trains, Gumball, Tornado, Susan, Gate, Frog, Bumpers, Volcano, Pileup, Dominoes, Pegs, Coaster, Trebuchet, Gondola, Duck, Jack } from './core/machines';
 import { Rocket, Claw } from './core/machines';
 import { ROCKET, CLAW } from './core/pieces';
 import { trainsView } from './rails3d';
 import { coasterView } from './coaster3d';
 import { holeView } from './hole3d';
 import { Hole } from './core/hole';
-import { BUCKET, FEED, TANK, GUMBALL, SUSAN, FROG, PINBALL, VOLCANO, DOMINO, HOLD, TREB, Hold, GONDOLA, DUCK, gondolaPath } from './core/pieces';
+import { BUCKET, FEED, TANK, GUMBALL, SUSAN, FROG, PINBALL, VOLCANO, DOMINO, HOLD, TREB, Hold, GONDOLA, DUCK, gondolaPath, JACK, jackHat } from './core/pieces';
 import { PAINTS, MR } from './core/constants';
 
 /** The moving and decorative parts of a mechanism. The fixed solid parts marbles touch are drawn with the track. */
@@ -423,6 +424,109 @@ function trebuchetView(t: Trebuchet, color: number, ground: Ground): MachineView
       wheel.rotation.x = Math.PI / 2 - a;
       cw.position.set(beamX, Math.sin(a + Math.PI) * T.cw, Math.cos(a + Math.PI) * T.cw);
       flag.rotation.x = 0.15 * Math.sin(clock * 3.1);
+    },
+  };
+}
+
+/**
+ * The jack-in-the-box: a painted box with a lid and a crank on its right side; inside, a clown on a big spring, wearing
+ * the hat the marbles ride in (drawn over the hat's physics shapes, see-through, with stripes). The crank turns while the
+ * tune plays; the lid flies open, the clown shoots up leaning forward, bobs, and sinks back.
+ */
+function jackView(j: Jack, color: number, ground: Ground): MachineView {
+  const s = j.spec, J = JACK, group = new THREE.Group(), sn = Math.sin(J.lean), cs = Math.cos(J.lean);
+  group.position.set(s.hat.x, s.hat.y, s.hat.z); group.rotation.y = -s.yaw;          // local X forward, Y up, Z right; the origin is the hat's floor at rest
+  const paint = mat(color, { roughness: 0.45 }), trim = mat(0xffd23f, { roughness: 0.4 }), dark = mat(INK);
+  const toLocal = (p: { x: number; y: number; z: number }) => { const dx = p.x - s.hat.x, dz = p.z - s.hat.z, c = Math.cos(s.yaw), n = Math.sin(s.yaw); return new THREE.Vector3(dx * c + dz * n, p.y - s.hat.y, -dx * n + dz * c); };
+  const hinge = toLocal(j.hinge), gate = toLocal(s.gate), rimUp = hinge.y - 0.05, W = J.wall;
+  // The box: from behind the hat's back wall to in front of its front wall at the rim, and well below the floor (room for the spring).
+  const x0 = hinge.x - 0.12, x1 = hinge.x + j.lidLong - 0.08, y0 = -(J.x + W) * sn - J.floor - 1.25, y1 = rimUp, zw = J.z + W + 0.16;
+  const panel = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; group.add(o); return o; };
+  panel(x1 - x0, 0.1, 2 * zw, (x0 + x1) / 2, y0 - 0.05, 0, paint);                            // bottom
+  for (const z of [-zw, zw]) panel(x1 - x0, y1 - y0, 0.08, (x0 + x1) / 2, (y0 + y1) / 2, z, paint);     // sides
+  panel(0.08, y1 - y0, 2 * zw, x1, (y0 + y1) / 2, 0, paint);                                    // front
+  const under = gate.y - 0.12;                                                                // the back: below the track coming in, and either side of it
+  panel(0.08, under - y0, 2 * zw, x0, (y0 + under) / 2, 0, paint);
+  for (const z of [-1, 1]) panel(0.08, y1 - under, zw - 0.62, x0, (under + y1) / 2, z * (zw + 0.62) / 2, paint);
+  // Four legs down to the ground.
+  const legM = mat(0xffd23f, { roughness: 0.5 }), cy = Math.cos(s.yaw), sy = Math.sin(s.yaw);
+  for (const lx of [x0 + 0.15, x1 - 0.15]) for (const lz of [-zw + 0.15, zw - 0.15]) {
+    const g0 = ground(s.hat.x + lx * cy - lz * sy, s.hat.z + lx * sy + lz * cy) - s.hat.y;
+    if (g0 < y0 - 0.1) group.add(strut(new THREE.Vector3(lx, y0 - 0.1, lz), new THREE.Vector3(lx, g0, lz), 0.07, legM));
+  }
+  // Yellow trim round the top edge and big dots on the sides.
+  for (const z of [-zw, zw]) panel(x1 - x0 + 0.1, 0.1, 0.12, (x0 + x1) / 2, y1 - 0.05, z, trim);
+  panel(0.12, 0.1, 2 * zw + 0.1, x1, y1 - 0.05, 0, trim);
+  const dots = [0xff4f9a, 0x2ec4ff, 0x3ddc84, 0xffd23f];
+  for (const [k, [u, v]] of [[0.25, 0.3], [0.7, 0.62], [0.35, 0.8], [0.75, 0.22]].entries()) for (const z of [-1, 1]) {
+    const dot = new THREE.Mesh(new THREE.CircleGeometry(0.17, 20), mat(dots[k], { roughness: 0.4 }));
+    dot.position.set(x0 + (x1 - x0) * u, y0 + (y1 - y0) * v, z * (zw + 0.045)); dot.rotation.y = z > 0 ? 0 : Math.PI; group.add(dot);
+  }
+  // The crank, on the right side: a disc and a handle.
+  const crank = new THREE.Group(); crank.position.set((x0 + x1) / 2, (y0 + y1) / 2, zw + 0.06); group.add(crank);
+  const hubM = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.08, 18), trim); hubM.rotation.x = Math.PI / 2; crank.add(hubM);
+  const armM = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.62, 0.06), trim); armM.position.set(0, 0.28, 0.06); crank.add(armM);
+  const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.32, 12), mat(0xff3b30)); knob.rotation.x = Math.PI / 2; knob.position.set(0, 0.56, 0.2); crank.add(knob);
+  // The lid, hinged along the back edge.
+  const lid = new THREE.Group(); lid.position.copy(hinge); group.add(lid);
+  const lidM = new THREE.Mesh(new THREE.BoxGeometry(j.lidLong, 0.1, 2 * zw + 0.06), paint); lidM.position.set(j.lidLong / 2, 0.05, 0); lidM.castShadow = true; lid.add(lidM);
+  const lidTrim = new THREE.Mesh(new THREE.BoxGeometry(j.lidLong + 0.04, 0.04, 2 * zw + 0.1), trim); lidTrim.position.set(j.lidLong / 2, 0.11, 0); lid.add(lidTrim);
+  // The clown: hat, head, ruff and spring, moving up the hat's line.
+  const clown = new THREE.Group(); group.add(clown);
+  const hatSide = mat(0xffffff, { transparent: true, opacity: 0.28, roughness: 0.1, side: THREE.DoubleSide, depthWrite: false });
+  const stripe = mat(color, { transparent: true, opacity: 0.55, roughness: 0.3, side: THREE.DoubleSide, depthWrite: false });
+  const shear = new THREE.Matrix4().makeShear(0, 0, sn / cs, 0, 0, 0);
+  const wallAt = (hx: number, hz: number, x: number, z: number, m: THREE.Material, from = -J.floor, to = rimUp) => {
+    // An upright wall on the floor, leaning with the line, its top level: a box sheared forward.
+    const g = new THREE.BoxGeometry(2 * hx, to - from, 2 * hz); g.translate(0, (to - from) / 2 + from, 0); g.applyMatrix4(shear);
+    const o = new THREE.Mesh(g, m); o.position.set(x, 0, z); o.renderOrder = 2; clown.add(o); return o;
+  };
+  const X = J.x, Z = J.z;
+  // The hat's walls: the physics' own shapes (all but the hidden skirt), see-through.
+  for (const pts of jackHat(rimUp, gate.y - 0.05).slice(1, -1)) {
+    const g = new ConvexGeometry(Array.from({ length: pts.length / 3 }, (_, k) => new THREE.Vector3(pts[3 * k], pts[3 * k + 1], pts[3 * k + 2])));
+    const o = new THREE.Mesh(g, hatSide); o.renderOrder = 2; clown.add(o);
+  }
+  // Stripes round the hat, and a band near its top.
+  for (const z of [-1, 1]) for (let k = -2; k <= 2; k++) wallAt(0.07, 0.01, k * 0.26, z * (Z + W + 0.01), stripe, -J.floor - X * sn + 0.1, rimUp - 0.3);
+  for (const z of [-1, 1]) wallAt(X + W + 0.02, 0.012, 0, z * (Z + W + 0.02), mat(0xff3b30, { roughness: 0.4 }), rimUp - 0.28, rimUp - 0.12);
+  const floorM = new THREE.Mesh(new THREE.BoxGeometry(2 * (X + W), J.floor, 2 * (Z + W)), mat(color, { roughness: 0.4 }));
+  floorM.position.set(0, -J.floor / 2, 0); floorM.rotation.z = -J.lean; clown.add(floorM);
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.06, 32), mat(color, { roughness: 0.4 })); brim.position.set(0.0, -J.floor - 0.03, 0); brim.rotation.z = -J.lean; clown.add(brim);
+  // The head under the hat (round face toward the front, red nose, rosy cheeks, a smile, fluffy hair either side).
+  const head = new THREE.Group(); head.rotation.z = -J.lean; head.position.set(-0.55 * sn, -J.floor - 0.55 * cs, 0); clown.add(head);
+  const ball = (r: number, m: THREE.Material, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1) => { const b = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), m); b.position.set(x, y, z); b.scale.set(sx, sy, sz); b.castShadow = true; head.add(b); return b; };
+  ball(0.52, mat(0xfff1dc, { roughness: 0.6 }), 0, 0, 0);
+  ball(0.11, mat(0xff2d2d, { roughness: 0.3 }), 0.52, 0.0, 0);
+  for (const z of [-1, 1]) {
+    ball(0.075, dark, 0.44, 0.17, z * 0.17);
+    ball(0.1, mat(0xff9fb4, { roughness: 0.7 }), 0.42, -0.08, z * 0.28, 0.4, 1, 1);
+    ball(0.2, mat(0xff8a1f, { roughness: 0.9 }), -0.1, 0.05, z * 0.5, 1, 1, 0.8);
+    ball(0.16, mat(0xff8a1f, { roughness: 0.9 }), -0.25, -0.15, z * 0.45);
+  }
+  const smile = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.035, 8, 20, Math.PI), mat(0xd9314a)); smile.position.set(0.47, -0.16, 0); smile.rotation.set(0, Math.PI / 2, Math.PI); head.add(smile);
+  const ruff = new THREE.Group(); ruff.position.set(0, -0.6, 0); head.add(ruff);
+  for (let k = 0; k < 12; k++) { const a = (k / 12) * Math.PI * 2, b = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), mat(k % 2 ? 0xffffff : 0x2ec4ff, { roughness: 0.6 })); b.scale.set(1, 0.45, 1); b.position.set(Math.cos(a) * 0.42, 0, Math.sin(a) * 0.42); ruff.add(b); }
+  // The spring: a coil from the box's floor up to the ruff, stretching as the clown rises.
+  const coilPts: THREE.Vector3[] = [];
+  for (let i = 0; i <= 160; i++) { const a = (i / 160) * Math.PI * 2 * 7; coilPts.push(new THREE.Vector3(Math.cos(a) * 0.3, i / 160, Math.sin(a) * 0.3)); }
+  const coil = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(coilPts), 320, 0.035, 6), mat(0xc9ccd2, { metalness: 0.5, roughness: 0.3 })); group.add(coil);
+  const neck = new THREE.Vector3(), base = new THREE.Vector3(0.1, y0 + 0.02, 0);
+  return {
+    group,
+    update(clock) {
+      const bob = j.phase === 'bob' ? 0.14 * Math.sin(j.clock * 13) * Math.exp(-j.clock * 2.2) : 0;
+      const up = j.rise + bob;
+      clown.position.set(up * sn, up * cs, 0);
+      head.rotation.x = j.phase === 'bob' ? 0.12 * Math.sin(j.clock * 9) * Math.exp(-j.clock * 1.5) : 0;
+      lid.rotation.z = j.lid;
+      crank.rotation.z = j.phase === 'tune' ? -j.clock * 5 : crank.rotation.z;
+      // The coil runs from its base on the box's floor to under the ruff.
+      neck.set(clown.position.x - 0.55 * sn - 0.6 * sn - J.floor * sn, clown.position.y - J.floor - 0.55 * cs - 0.6 * cs, 0);
+      const len = Math.max(0.05, neck.distanceTo(base));
+      coil.position.copy(base); coil.scale.set(1, len, 1);
+      coil.quaternion.setFromUnitVectors(UP, neck.clone().sub(base).normalize());
+      void clock;
     },
   };
 }
@@ -1150,5 +1254,6 @@ export function buildMachineView(m: Machine, color: number, ground: Ground = () 
   if (m instanceof Claw) return clawView(m, color);
   if (m instanceof Gondola) return gondolaView(m, color, ground);
   if (m instanceof Duck) return duckView(m, color);
+  if (m instanceof Jack) return jackView(m, color, ground);
   return wheelView(m as Wheel, color, ground);
 }

@@ -3,7 +3,7 @@
  * Browsers only let a page make sound after a touch, so nothing plays until unlock() has run.
  */
 
-import { WALTZ, SONGS, DRUM_SOUNDS, isInstPart, readPart, type Song, type Voice, type Inst, type DrumSound, type Note } from './music';
+import { WALTZ, WEASEL, SONGS, DRUM_SOUNDS, isInstPart, readPart, type Song, type Voice, type Inst, type DrumSound, type Note } from './music';
 export { WALTZ, readPart } from './music';
 
 /** How loud a tune plays, before the player's music volume: the ambient tunes sit under the sound effects; the Ferris wheel's waltz is a feature. */
@@ -533,6 +533,26 @@ export class Sound {
   winch(secs = 1.1) {
     const n = Math.max(4, Math.round(secs * 9));
     for (let k = 0; k < n; k++) { this.tone('square', 1300, 950, 0.05, 0.02, (k * secs) / n); this.tone('triangle', 520, 420, 0.06, 0.03, (k * secs) / n); }
+  }
+
+  /** The jack-in-the-box's music box: "Pop Goes the Weasel" once, on bells, `pace` times as fast as on Earth (machines run faster on heavier worlds). */
+  jingle(pace = 1) {
+    const ctx = this.ctx; if (!ctx || !this.master || !this.rig) return;
+    const t0 = ctx.currentTime + 0.02, sixteenth = 60 / (WEASEL.bpm * pace) / 4;
+    for (const [ev, vol] of [[WEASEL.ev, 0.22], [WEASEL.low, 0.1]] as const)
+      for (const n of readPart(ev).notes) for (const f of n.freqs) note(this.rig, this.master, 'bell', f, t0 + n.at * sixteenth, n.len * sixteenth, vol);
+  }
+
+  /** The jack-in-the-box popping: a cork's pop and a long springy boing. */
+  pop() {
+    this.burst('bandpass', 1800, 0.5, 0.06, 1.5); this.tone('sine', 900, 300, 0.4, 0.08);
+    const ctx = this.ctx; if (!ctx || !this.master) return;
+    const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain(), wob = ctx.createOscillator(), depth = ctx.createGain();
+    o.type = 'triangle'; o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(420, t + 0.2); o.frequency.exponentialRampToValueAtTime(260, t + 1.0);
+    wob.frequency.value = 9; depth.gain.setValueAtTime(70, t); depth.gain.exponentialRampToValueAtTime(2, t + 1.1);
+    wob.connect(depth).connect(o.frequency);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.45, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + 1.2);
+    o.connect(g).connect(this.master); o.start(t); o.stop(t + 1.25); wob.start(t); wob.stop(t + 1.25);
   }
 
   /** A coin going into a slot: a bright clink, then a rattle down inside. */

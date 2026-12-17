@@ -23,6 +23,8 @@ const RUNS: string[][] = [
   ['start', 'chute', 'volcano', 'finish'],
   ['start', 'straight', 'trebuchet', 'straight', 'finish'],
   ['start', 'drop', 'trebuchet', 'finish'],
+  ['start', 'straight', 'jack', 'straight', 'finish'],
+  ['start', 'drop', 'jack', 'finish'],
   ['start', 'straight', 'pinball', 'straight', 'finish'],
   ['start', 'straight', 'rocket', 'straight', 'finish'],
   ['start', 'chute', 'claw', 'rocket', 'finish'],
@@ -70,7 +72,7 @@ describe('a full field gets through, whatever came before', () => {
   // The corkscrew is not here: the rules only allow it after fast lead-ins, so too few of these apply.
   // A coaster line counts as one piece here: a Coaster station, a lift hill, a drop, a right turn and an End station.
   const COASTER_LINE = ['coaster', 'cst-lift', 'cst-drop', 'cst-r', 'cst-end'];
-  for (const id of ['plinko', 'pinball', 'rough', 'pileup', 'dominoes', 'tornado', 'drop', 'camelback', 'helix-l', 'helix-r', 'frog', 'toilet', 'well', 'hole', 'trebuchet', 'rocket', 'claw', 'coaster line']) for (const w of [WORLDS.jupiter, WORLDS.earth]) {
+  for (const id of ['plinko', 'pinball', 'rough', 'pileup', 'dominoes', 'tornado', 'drop', 'camelback', 'helix-l', 'helix-r', 'frog', 'toilet', 'well', 'hole', 'trebuchet', 'jack', 'rocket', 'claw', 'coaster line']) for (const w of [WORLDS.jupiter, WORLDS.earth]) {
     it(`${id} on ${w.label}`, async () => {
       let tried = 0;
       for (const lead of leads) {
@@ -87,10 +89,10 @@ describe('a full field gets through, whatever came before', () => {
 
 // Marbles arriving fast (after big drops and chutes, from higher up) were lost at the bullfrog, the toilet and the
 // wishing well: knocked over the frog's queue or jaw, thrown up out of the toilet's bowl, knocked off the well's way in.
-// The trebuchet's feeder has the frog's air brake on its way in.
+// The trebuchet's feeder and the jack-in-the-box have the frog's air brake on their way in.
 describe('fast arrivals', () => {
   const leads = [['drop'], ['drop', 'drop'], ['chute', 'chute'], ['chute', 'chute', 'chute'], ['chute', 'drop']];
-  for (const id of ['frog', 'toilet', 'well', 'hole', 'rough', 'trebuchet', 'rocket', 'claw']) for (const w of [WORLDS.jupiter, WORLDS.earth]) {
+  for (const id of ['frog', 'toilet', 'well', 'hole', 'rough', 'trebuchet', 'jack', 'rocket', 'claw']) for (const w of [WORLDS.jupiter, WORLDS.earth]) {
     it(`${id} on ${w.label}`, async () => {
       for (const lead of leads) {
         const ids = ['start', ...lead, id, 'straight', 'finish'];

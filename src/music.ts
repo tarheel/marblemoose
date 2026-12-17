@@ -334,6 +334,20 @@ export const IMPORTED: Song[] = Object.entries(IMPORTED_ENTRIES).map(([name, e])
 }));
 
 /** The ambient tunes, in the order the settings list them: the game's own, then the ones made from MIDI files. */
+/*
+ * The jack-in-the-box's tune, played once on a music box while the crank turns: the traditional "Pop Goes the Weasel"
+ * (public domain), in C, six-eight time (twelve sixteenths a bar). The lid flies open on "Pop!" (`pop`, in sixteenths
+ * from the start); the rest plays while the clown bobs. `bpm` is quarter notes a minute on Earth: Jack.TUNE seconds to "Pop!".
+ */
+export const WEASEL = {
+  bpm: 200, meter: 12, key: 'C', pop: 72,
+  ev: bars(
+    'C5/4 C5/2 D5/4 D5/2', 'E5/2 G5/2 E5/2 C5/6', 'C5/4 C5/2 D5/4 D5/2', 'E5/6 C5/6',
+    'C5/4 C5/2 D5/4 D5/2', 'E5/2 G5/2 E5/2 C5/6', 'A5/6 D5/4 F5/2', 'E5/6 C5/6'),
+  // A low note on each beat, as a music box's comb plays them.
+  low: bars('C4/6 G4/6', 'C4/6 G4/6', 'C4/6 G4/6', 'G4/6 C4/6', 'C4/6 G4/6', 'C4/6 G4/6', 'F4/6 D4/6', 'G4/6 C4/6'),
+};
+
 export const TUNES: Composed[] = [MEADOW, BOUNCE, STARLIGHT, PARADE];
 export const SONGS: Song[] = [...TUNES, ...IMPORTED];
 export const DEFAULT_SONG = 'meadow';
