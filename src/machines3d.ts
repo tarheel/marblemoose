@@ -15,6 +15,7 @@ import { Pinball } from './core/pinball';
 import { pinballView } from './pinball3d';
 import { BUCKET, FEED, TANK, GUMBALL, SUSAN, FROG, VOLCANO, DOMINO, HOLD, TREB, Hold, GONDOLA, DUCK, gondolaPath, JACK, jackHat } from './core/pieces';
 import { PAINTS, MR } from './core/constants';
+import { chrome, paint, plastic, rubber, steel, clear, lathe, roundedBox, dome, ball, post, part } from './looks';
 
 /** The moving and decorative parts of a mechanism. The fixed solid parts marbles touch are drawn with the track. */
 export interface MachineView { group: THREE.Group; update(clock: number): void }
@@ -173,32 +174,46 @@ const KIT: ({ kind: 'drum'; shell: number; wrap: 'wood' | 'chrome' | 'paint' | '
 ];
 
 /**
- * A gumball machine: a glass globe on a pedestal in the piece's color, with a coin slot and a chrome
- * dial on its front, and a chute. A hand brings a quarter, puts it in, and turns the dial a full turn.
- * Built in the feeder's frame: +X along the track, +Z the front, Y=0 at the feeder's floor.
+ * A gumball machine, drawn as a polished toy (looks.ts): a glass globe under a domed lid with a chrome finial, a chrome
+ * collar, a rounded body in glossy paint on a plinth with rubber feet, and on its front a chrome plate held by four
+ * screws, with the coin slot and a chrome dial. A hand brings a quarter, puts it in, and turns the dial a full turn.
+ * The body keeps the old box's size exactly: it hides the feeder and the top of the chute. Built in the feeder's
+ * frame: +X along the track, +Z the front, Y=0 at the feeder's floor.
  */
 function gumballView(g: Gumball, color: number): MachineView {
-  const s = g.spec, group = new THREE.Group(), chrome = mat(0xe3e7ee, { metalness: 0.3, roughness: 0.2 }), body = mat(color, { roughness: 0.35 });
+  const s = g.spec, group = new THREE.Group(), shine = chrome(), body = paint(color);
   group.position.set(s.wait.x, s.floorY, s.wait.z); group.rotation.y = -s.yaw;
   const c = Math.cos(s.yaw), sn = Math.sin(s.yaw), dx = s.globe.x - s.wait.x, dz = s.globe.z - s.wait.z;
   const gx = dx * c + dz * sn, gz = -dx * sn + dz * c, gy = s.globe.y - s.floorY, R = s.globe.r;
-  // The globe, with a cap and a collar.
-  const glass = new THREE.Mesh(new THREE.SphereGeometry(R, 40, 28), mat(0xdff3ff, { transparent: true, opacity: 0.22, roughness: 0.05, depthWrite: false }));
+  // The globe, under a domed lid with a finial, on a chrome collar.
+  const glass = new THREE.Mesh(new THREE.SphereGeometry(R, 40, 28), clear(0xdff3ff, 0.22));
   glass.position.set(gx, gy, gz); glass.renderOrder = 3; group.add(glass);
-  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 0.3, 24), body); cap.position.set(gx, gy + R - 0.05, gz); cap.castShadow = true; group.add(cap);
-  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 10), chrome); knob.position.set(gx, gy + R + 0.16, gz); group.add(knob);
-  const collar = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.62, R * 0.7, 0.22, 32), chrome); collar.position.set(gx, gy - R * 0.8, gz); group.add(collar);
-  // The pedestal: from under the globe down past the feeder and the top of the chute, wide enough to hide the feeder.
+  // The lid sits where the old cap did (0.5 wide at its foot, from just inside the glass) and rounds over to the finial.
+  const lidAt = gy + R - 0.2;
+  group.add(part(lathe([[0, 0], [0.5, 0], [0.52, 0.05], [0.5, 0.12], [0.44, 0.24], [0.32, 0.33], [0.16, 0.38], [0, 0.4]]), body, gx, lidAt, gz));
+  group.add(part(post(0.06, 0.14, 16), shine, gx, lidAt + 0.44, gz), part(ball(0.14), shine, gx, lidAt + 0.6, gz));
+  group.add(part(lathe([[R * 0.7, -0.11], [R * 0.72, -0.07], [R * 0.7, 0.0], [R * 0.64, 0.07], [R * 0.62, 0.11]], 40), shine, gx, gy - R * 0.8, gz));
+  // The body: from under the globe down past the feeder and the top of the chute, wide enough to hide the feeder.
   const top = gy - R * 0.8 - 0.1, bottom = -GUMBALL.drop - 0.25, x0 = Math.min(gx - R * 0.75, -1.2), x1 = 0.75, z0 = gz - R * 0.75, z1 = 0.75;
-  const base = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, top - bottom, z1 - z0), body); base.position.set((x0 + x1) / 2, (top + bottom) / 2, (z0 + z1) / 2); base.castShadow = true; group.add(base);
-  const foot = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0 + 0.3, 0.14, z1 - z0 + 0.3), body); foot.position.set((x0 + x1) / 2, bottom + 0.07, (z0 + z1) / 2); group.add(foot);
-  // On the front: the coin slot, and the dial below it.
-  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.0, 0.05), chrome); plate.position.set(-0.3, (top + bottom) / 2 + 0.1, z1 + 0.03); group.add(plate);
-  const slot = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.24, 0.02), mat(INK)); slot.position.set(-0.3, (top + bottom) / 2 + 0.4, z1 + 0.06); group.add(slot);
-  const dialAt = new THREE.Vector3(-0.3, (top + bottom) / 2 - 0.1, z1 + 0.1);
+  const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, my = (top + bottom) / 2;
+  group.add(part(roundedBox(x1 - x0, top - bottom, z1 - z0, 0.12), body, mx, my, mz));
+  // The plinth, in the same paint, on four rubber feet that tuck under its corners.
+  group.add(part(roundedBox(x1 - x0 + 0.3, 0.14, z1 - z0 + 0.3, 0.05), body, mx, bottom + 0.07, mz));
+  for (const fx of [x0 - 0.02, x1 + 0.02]) for (const fz of [z0 - 0.02, z1 + 0.02]) {
+    const foot = part(dome(0.1, 16), rubber(), fx, bottom, fz); foot.scale.y = -0.6; group.add(foot);
+  }
+  // On the front: a chrome plate with a screw in each corner, the coin slot, and the dial below it.
+  group.add(part(roundedBox(0.7, 1.0, 0.06, 0.025), shine, -0.3, my + 0.1, z1 + 0.03));
+  for (const sx of [-0.27, 0.27]) for (const sy of [-0.42, 0.42]) {
+    const screw = part(dome(0.035, 12), steel(), -0.3 + sx, my + 0.1 + sy, z1 + 0.06); screw.rotation.x = Math.PI / 2; group.add(screw);
+  }
+  group.add(part(roundedBox(0.06, 0.26, 0.03, 0.012), plastic(INK), -0.3, my + 0.4, z1 + 0.065));
+  const dialAt = new THREE.Vector3(-0.3, my - 0.1, z1 + 0.1);
   const dial = new THREE.Group(); dial.position.copy(dialAt); group.add(dial);
-  const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.08, 28), chrome); disc.rotation.x = Math.PI / 2; dial.add(disc);
-  const handle = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.1, 0.1), chrome); handle.position.z = 0.08; dial.add(handle);
+  // The disc: 0.26 round and 0.08 thick as before, its face bevelled; the handle across it with a round boss in the middle.
+  const disc = part(lathe([[0, -0.04], [0.26, -0.04], [0.26, 0.02], [0.23, 0.04], [0, 0.04]], 32), shine); disc.rotation.x = Math.PI / 2; dial.add(disc);
+  const handle = part(roundedBox(0.46, 0.1, 0.1, 0.045), shine, 0, 0, 0.08); dial.add(handle);
+  const boss = part(dome(0.07, 16), shine, 0, 0, 0.13); boss.rotation.x = Math.PI / 2; dial.add(boss);
   // The hand, holding a quarter.
   const hand = glove(); hand.group.scale.setScalar(1.1); hand.group.visible = false; group.add(hand.group);
   const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.02, 20), mat(0xc9ccd2, { metalness: 0.6, roughness: 0.3 })); coin.rotation.z = Math.PI / 2; group.add(coin);

@@ -89,6 +89,8 @@ A look for the world, chosen in Settings under Scenery: **Meadow** (the usual lo
 
 The gear button (top left, beside Saves) opens Settings; Done or a tap outside closes it. It holds the Sound switch (it used to be a button on the main screen), a sound-effects volume, the music choice and a music volume. Settings are kept on the device under their own key (`marblemoose.settings`), apart from the saved runs.
 
+Graphics (for a grown-up): **Auto** (the default), **Simple**, **Nice** or **Best**. Simple is the plain look and the fastest. Nice adds a soft surrounding light, shine on round and metal parts, and softer shadows. Best is Nice drawn at the screen's full sharpness. Auto starts on Nice and, if the first seconds of a race draw under 45 frames a second, goes to Simple for the rest of the visit. **Show frame rate** puts a small readout under the top buttons (frames a second, the slowest recent frame, draw calls, triangles). **Test scenes** plays three fixed races for 20 seconds each and shows a result screen to screenshot or copy; the player's own run comes back afterward. How to read it: [docs/handoffs/LOOKS.md](docs/handoffs/LOOKS.md).
+
 Music plays all the time, quietly under the sound effects, once a first tap has woken the sound. Four original tunes, then any songs made from MIDI files (below), then Off; choosing one starts it at once so it can be tried. A new player gets Meadow.
 
 | Tune | Feel | Key | Beats a minute | One time round |
@@ -239,6 +241,7 @@ Marbles ride a coaster train (design and progress notes in [docs/COASTER.md](doc
 | `src/songs.imported.json` | Songs made from MIDI files, written by `tools/midi2song.py` and `npm run levels`; not edited by hand. |
 | `tools/midi2song.py`, `tools/levels.mjs`, `src/loudness.ts` | The MIDI converter, and the loudness measurement behind `npm run levels` (`tools/levels.html` is the empty page it measures in). |
 | `src/settings.ts`, `src/settingsPanel.ts` | Settings storage, and the settings sheet (built from sections, so new settings are one more section). |
+| `src/perf.ts`, `src/testScenes.ts`, `src/looks.ts` | Frame rate meter, readout and the Auto graphics rule; the test scenes and their result screen; the toy looks kit (shared materials and shapes for drawing pieces as toys). |
 | `src/main.ts` | Controls, piece strip, frame loop. |
 | `src/pieceMenu.ts` | The piece menu's tabs, and which cards of the strip each tab shows. |
 | `src/save.ts` | Local saves. Versioned format (`v: 2`), a run is a list of piece ids, and the land it is built on. |

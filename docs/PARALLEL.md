@@ -51,6 +51,7 @@ If a stream needs a change in a file another stream owns, keep it small and addi
 - `package.json` and the lockfile: say in the commit message when you add a dependency.
 
 ## Status
+- 2026-12-17 looks pass, first steps (branch `claude/project-thread-hhbiwg`, not merged): Settings has a Graphics section (Auto, Simple, Nice, Best), a frame rate readout and three test scenes with a result screen to screenshot or copy; Nice and Best light the scene with an environment, Neutral tone mapping and softer shadows (Simple is main's picture); `View.setEnv` is the seam for skin skies; a toy looks kit `src/looks.ts`, proved on the gumball machine. Shared-file changes: main.ts (Graphics section, frame loop), settings.ts, style.css, view.ts, machines3d.ts (gumballView only). Numbers so far are desktop software rendering only. Notes: docs/handoffs/LOOKS.md.
 - 2026-12-17 room rule: false "no room" fixed and merged. A board's room now shrinks down its narrowing, and the gumball's globe takes the glass less 0.15. Gumball fits after Dominoes, Pile-up, two Longs, Lift, Claw; Well and Black hole after Dominoes and Pile-up. Geometry check (2,000 runs) and 1,100 races clean. Notes: docs/HANDOFF.md section 4, "The room rule".
 
 One line per stream, newest first. Update it in the same commit as each merge to `main`.
