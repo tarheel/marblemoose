@@ -1769,13 +1769,13 @@ export const TRAIN = {
    * At the first station: when the loading gate and the chute's door open, when the gate shuts, and when the door shuts at the
    * latest (seconds into the stop). The gate shuts early enough that the last marble through it is in the car before it leaves.
    */
-  gate: { open: 0.2, shut: 1.6, door: 2.0, reopen: 2.4 },
+  gate: { open: 0.2, shut: 1.6, door: 2.0, reopen: 2.6 },
   /**
    * The chute's door: the coaster's (`CHUTE_DOOR`), twice as fast. A crowd in single file streams under the gate, so the
-   * door has to shut in the gap between two falling marbles. Until `gate.reopen` (late enough that a marble let through
-   * then is in the car before it leaves) it waits for any marble that would land on it while it moves, and opens fully again
-   * at once if one is in its way: stopped part way, it left a gap at its edge that a marble wedged in, and fell from when the
-   * car had gone. After that it shuts regardless of marbles falling onto it (the chute's tall walls keep them in).
+   * door has to shut in the gap between two falling marbles: it starts only when no marble would land on it before it is
+   * shut, and if one is in its way after all it opens fully again at once, until `gate.reopen` (a marble let through then
+   * still lands before the car has moved more than a few hundredths). Stopped part way, it left a gap at its edge that a
+   * marble wedged in, and fell from when the car had gone.
    */
   door: { ...CHUTE_DOOR, speed: 12 },
   linger: 4,         // seconds the engines keep steaming after the last marble got off
@@ -1955,7 +1955,7 @@ export class ChuteDoor {
     const D = this.D, c = this.c, band = MR - 0.05, y = this.y;   // one resting on top of the door is not in its way
     if (want || this.reopen > 0) { this.open = Math.min(1, this.open + (D.speed / D.slide) * dt * rate); if (this.open >= 1) this.reopen = 0; }
     else if (this.open > 0) {
-      const left = (this.open * D.slide) / (D.speed * rate) + 0.03;        // seconds until it is shut, and a little more
+      const left = (this.open * D.slide) / (D.speed * rate) + 0.15 / rate;   // seconds until it is shut, and 0.15 more (Earth): a marble pushed off the track can fall faster than from rest
       const inWay = sim.marbles.some(m => {
         const p = m.body.translation();
         if (Math.hypot(p.x - c.x, p.z - c.z) >= this.r + 0.15 || y - p.y >= band) return false;
@@ -2017,6 +2017,8 @@ export class Trains implements Machine {
   /** The train being loaded now, and the marbles that have dropped through the chute's door into its car. */
   private loading = -1;
   private through = new Set<Marble>();
+  /** The car being loaded has its load, through the door or on the way to it. */
+  private full = false;
   /** How many marbles have dropped through the door for the train being loaded. */
   get loaded() { return this.through.size; }
 
@@ -2062,7 +2064,7 @@ export class Trains implements Machine {
     this.place(true);
   }
 
-  adopt(old: Machine) { if (old instanceof Trains) { this.tau = old.tau; this.gate.adopt(old.gate); this.door.open = old.door.open; this.door.move(true); this.through = old.through; this.loading = old.loading; this.place(true); } }
+  adopt(old: Machine) { if (old instanceof Trains) { this.tau = old.tau; this.gate.adopt(old.gate); this.door.open = old.door.open; this.door.move(true); this.through = old.through; this.loading = old.loading; this.full = old.full; this.place(true); } }
   dispose(sim: Sim) { for (const b of this.bodies) { sim.world.removeRigidBody(b.engine); sim.world.removeRigidBody(b.car); } this.bodies = []; this.gate.dispose(sim); this.door.dispose(sim); }
 
   /** How far round the loop the middle of train k's car is; whether it is stopped, at which station, and for how long so far. */
@@ -2176,7 +2178,7 @@ export class Trains implements Machine {
       if (dx * dx + dz * dz < l.rimR * l.rimR && p.y < l.c.y + 0.3) {
         if (p.y > l.c.y - HOPPER.long - 0.3) m.held = true;
         if (this.loading >= 0 && p.y < this.door.y - MR && p.y > A.y) this.through.add(m);     // has dropped through the door, into the car below
-        else if (p.y >= this.door.y - MR && this.door.open > 0) falling++;                 // on its way through the open door
+        else if (p.y >= this.door.y - MR && this.door.open > 0) falling++;                 // on its way down to the open door
       }
     }
     // Marbles in a car ride with continuous collision detection off, as in the coaster's cars: with it on, the engine held a
@@ -2199,15 +2201,16 @@ export class Trains implements Machine {
     for (let k = 0; k < this.count; k++) {
       const c = this.carAt(k);
       if (c.station !== 0) continue;
-      if (this.loading !== k) { this.loading = k; this.through = new Set(); }
+      if (this.loading !== k) { this.loading = k; this.through = new Set(); this.full = false; }
       if (c.since > T.gate.open && c.since < T.gate.shut) loadTime = true;
       if (c.since > T.gate.open && c.since < T.gate.door) doorTime = true;
       if (c.since > T.gate.open && c.since < T.gate.reopen) reopenTime = true;
     }
-    const rate = Math.sqrt(sim.g / G0), doorOpen = doorTime && this.through.size + falling < T.load, gateOpen = loadTime && doorOpen;
+    if (this.through.size + falling >= T.load) this.full = true;          // once a load is on its way, the door stays shut for this car
+    const rate = Math.sqrt(sim.g / G0), doorOpen = doorTime && !this.full, gateOpen = loadTime && doorOpen;
     if (gateOpen && !this.gate.open) for (const m of sim.marbles) if (m.at >= l.queue[0]) m.body.wakeUp();
     this.gate.step(sim, gateOpen, dt, rate, loadTime, rolling);
-    this.door.step(sim, doorOpen, dt, rate, reopenTime, reopenTime, 0);
+    this.door.step(sim, doorOpen, dt, rate, reopenTime, true, 0);
     this.sounds(sim, dt);
   }
 }
