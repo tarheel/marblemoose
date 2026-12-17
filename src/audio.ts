@@ -487,6 +487,23 @@ export class Sound {
     src.connect(f).connect(g).connect(this.master); src.start(t); src.stop(t + 3.5);
   }
 
+  /** Disasters: a flood, a low rushing of water that swells, holds and fades over `secs`. */
+  flood(secs = 10) {
+    const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
+    const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(), wob = ctx.createOscillator(), depth = ctx.createGain();
+    src.buffer = this.noise; src.loop = true; f.type = 'lowpass'; f.frequency.value = 650; f.Q.value = 0.8;
+    wob.frequency.value = 0.7; depth.gain.value = 250; wob.connect(depth).connect(f.frequency);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + secs * 0.3); g.gain.setValueAtTime(0.5, t + secs * 0.7); g.gain.exponentialRampToValueAtTime(0.001, t + secs);
+    src.connect(f).connect(g).connect(this.master); src.start(t); src.stop(t + secs + 0.05); wob.start(t); wob.stop(t + secs + 0.05);
+  }
+
+  /** Disasters: a hailstone landing, a hard icy tick. */
+  hail(strength = 0.5) {
+    const s = 0.1 + 0.25 * Math.max(0, Math.min(1, strength));
+    this.burst('highpass', 3000 + Math.random() * 2000, s, 0.05, 1.5);
+    this.tone('triangle', 1800 + Math.random() * 900, 900, s * 0.4, 0.05);
+  }
+
   /** Disasters: a piece breaking up, a clatter of short knocks. */
   crumble() {
     for (let i = 0; i < 6; i++) this.tone('square', 240 + Math.random() * 260, 70, 0.07, 0.09, i * 0.06 + Math.random() * 0.04);

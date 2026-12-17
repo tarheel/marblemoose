@@ -8,10 +8,11 @@
  * hit. The start and the finish never break. A hit on any piece of a railway or coaster line breaks the whole line (one
  * machine runs the whole line).
  */
+import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import type { Run } from './run';
 import type { Sim } from './sim';
 import type { Blob } from './pieces';
-import { G0 } from './constants';
+import { G0, MR } from './constants';
 
 export type DisasterKind = 'meteor' | 'lightning' | 'earthquake' | 'tornado' | 'flood' | 'hail';
 
@@ -20,6 +21,9 @@ export const DISASTERS: { id: DisasterKind; name: string; breaks: boolean }[] = 
   { id: 'meteor', name: 'Meteor', breaks: true },
   { id: 'lightning', name: 'Lightning', breaks: true },
   { id: 'earthquake', name: 'Earthquake', breaks: true },
+  { id: 'tornado', name: 'Tornado', breaks: true },
+  { id: 'flood', name: 'Flood', breaks: true },
+  { id: 'hail', name: 'Hailstorm', breaks: false },
 ];
 
 /** What a disaster did, for the drawing and the sounds. Emptied by the game every frame. */
@@ -29,7 +33,10 @@ export type DisasterEvent =
   | { type: 'break'; piece: number }
   | { type: 'dark'; secs: number }                                     // the sky darkens for `secs`
   | { type: 'strike'; x: number; y: number; z: number }               // a lightning bolt hits here
-  | { type: 'quake'; secs: number };                                   // the ground starts shaking for `secs`
+  | { type: 'quake'; secs: number }                                    // the ground starts shaking for `secs`
+  | { type: 'funnel'; secs: number }                                   // a tornado comes down and starts across
+  | { type: 'flood'; secs: number }                                    // water starts to rise
+  | { type: 'hailstone'; strength: number };                           // a hailstone hit something
 
 /** Height of the ground at a point. Flat for now; terrain will replace this. */
 export function groundAt(_x: number, _z: number): number { return 0; }
@@ -95,8 +102,10 @@ export abstract class Disaster {
   events: DisasterEvent[] = [];
   /** Every piece it has broken so far. */
   hit: number[] = [];
-  constructor(protected run: Run, protected random: () => number) {}
+  constructor(protected run: Run, readonly random: () => number) {}
   abstract step(sim: Sim, dt: number): void;
+  /** Takes out of the world anything it put there (hailstones). Call when it is dropped before it is done. */
+  dispose(_sim: Sim) {}
   /** Where the camera should look while it happens, or null to leave the camera alone. */
   get focus(): P3 | null { return null; }
   protected breakNow(sim: Sim, pieces: number[]) {
@@ -241,6 +250,176 @@ export class Earthquake extends Disaster {
   }
 }
 
+/**
+ * Tornado: a funnel crosses the board in a straight line in TORNADO_STORM.secs, on a path through the target's middle, at
+ * the halfway point. Every piece with a point within `core` of its axis (across the ground) when it passes breaks. Marbles
+ * within `reach` are dragged toward the moving air: round the axis, in toward it, and up, strongest at the core. The air's
+ * pull is a drag toward the air's velocity, as in the air lift; the updraft is set so that at the core it beats gravity on
+ * every world, so marbles are lifted, swung round and flung out.
+ */
+export const TORNADO_STORM = { secs: 8, core: 2.2, reach: 7, swirl: 10, inflow: 2.5, top: 30 };
+
+export class TornadoStorm extends Disaster {
+  readonly kind = 'tornado';
+  readonly target: number;
+  readonly mid: P3;
+  readonly dir: { x: number; z: number };
+  readonly speed: number;
+  private points = new Map<number, P3[]>();
+  constructor(run: Run, random: () => number) {
+    super(run, random);
+    const pool = breakable(run);
+    this.target = pool.length ? pool[Math.floor(random() * pool.length)] : -1;
+    this.mid = this.target >= 0 ? middleOf(run, this.target) : { x: run.end.x, y: 0, z: run.end.z };
+    const a = random() * 2 * Math.PI;
+    this.dir = { x: Math.cos(a), z: Math.sin(a) };
+    let far = 10;
+    for (const i of pool) { const pts = pointsOf(run, i); this.points.set(i, pts); for (const q of pts) far = Math.max(far, Math.hypot(q.x - this.mid.x, q.z - this.mid.z)); }
+    this.speed = (2 * (far + TORNADO_STORM.reach)) / TORNADO_STORM.secs;
+    this.events.push({ type: 'funnel', secs: TORNADO_STORM.secs });
+  }
+  /** Where the funnel touches the ground now. */
+  get base(): P3 {
+    const s = (this.t - TORNADO_STORM.secs / 2) * this.speed, x = this.mid.x + this.dir.x * s, z = this.mid.z + this.dir.z * s;
+    return { x, y: groundAt(x, z), z };
+  }
+  /** How strong it is now, 0 to 1: it forms, crosses, and lifts away. */
+  get level() { const t = this.t, T = TORNADO_STORM.secs; return t >= T ? 0 : Math.min(1, t / 0.8, (T - t) / 0.8); }
+  get focus(): P3 | null { if (this.done) return null; const b = this.base; return { x: b.x, y: this.mid.y, z: b.z }; }
+  step(sim: Sim, dt: number) {
+    this.t += dt;
+    const S = TORNADO_STORM, b = this.base, lv = this.level;
+    if (lv > 0.3) {
+      const hit: number[] = [];
+      for (const [i, pts] of this.points) if (!sim.broken.has(i) && pts.some(q => Math.hypot(q.x - b.x, q.z - b.z) < S.core)) hit.push(i);
+      if (hit.length) this.breakNow(sim, hit);
+    }
+    if (lv > 0) {
+      const k = 2.5 * sim.scale, up = (1.5 * sim.g) / k;
+      for (const m of sim.marbles) {
+        if (m.home) continue;
+        const p = m.body.translation(), dx = p.x - b.x, dz = p.z - b.z, r = Math.hypot(dx, dz);
+        if (r > S.reach || p.y > b.y + S.top) continue;
+        const fall = lv * (r < S.core ? 1 : 1 - (r - S.core) / (S.reach - S.core)), ux = r > 1e-3 ? dx / r : 0, uz = r > 1e-3 ? dz / r : 0;
+        const swirl = S.swirl * (r < S.core ? r / S.core : S.core / r);
+        const ax = -uz * swirl - ux * S.inflow + this.dir.x * this.speed, az = ux * swirl - uz * S.inflow + this.dir.z * this.speed, ay = up * (r < S.core ? 1 : 0.4);
+        const v = m.body.linvel(), f = 1 - Math.exp(-k * fall * dt);
+        m.body.setLinvel({ x: v.x + (ax - v.x) * f, y: v.y + (ay - v.y) * f, z: v.z + (az - v.z) * f }, true);
+      }
+    }
+    if (this.t >= S.secs + 0.5) this.done = true;
+  }
+}
+
+/**
+ * Flood: water rises over `rise` seconds to a line just above one of the three lowest pieces, holds, and drains. Each piece
+ * whose lowest point the water reaches washes out as it does. Marbles under the surface feel buoyancy a little stronger
+ * than their weight (real glass sinks; the owner chose floating), drag toward the water's current, and bob on the surface.
+ */
+export const FLOOD = { rise: 3, hold: 4, drain: 3, over: 0.6, float: 1.25, current: 1.5, drag: 2.5 };
+
+export class Flood extends Disaster {
+  readonly kind = 'flood';
+  readonly target: number;
+  readonly line: number;
+  readonly flow: { x: number; z: number };
+  readonly centre: P3;
+  readonly extent: number;
+  private lows = new Map<number, number>();
+  constructor(run: Run, random: () => number) {
+    super(run, random);
+    const pool = breakable(run);
+    for (const i of pool) this.lows.set(i, Math.min(...pointsOf(run, i).map(q => q.y - groundAt(q.x, q.z))));
+    const low3 = [...pool].sort((a, b) => this.lows.get(a)! - this.lows.get(b)!).slice(0, 3);
+    this.target = low3.length ? low3[Math.floor(random() * low3.length)] : -1;
+    this.line = Math.max(1, this.target >= 0 ? this.lows.get(this.target)! + FLOOD.over : 1);
+    const a = random() * 2 * Math.PI;
+    this.flow = { x: Math.cos(a), z: Math.sin(a) };
+    const all = run.placements.flatMap((_, i) => pointsOf(run, i));
+    this.centre = all.reduce((c, q) => ({ x: c.x + q.x / all.length, y: 0, z: c.z + q.z / all.length }), { x: 0, y: 0, z: 0 });
+    this.extent = Math.max(15, ...all.map(q => Math.hypot(q.x - this.centre.x, q.z - this.centre.z))) + 12;
+    this.events.push({ type: 'flood', secs: FLOOD.rise + FLOOD.hold + FLOOD.drain });
+  }
+  /** How high the water stands above the ground now. */
+  get level() {
+    const F = FLOOD, t = this.t, ease = (x: number) => { const k = Math.min(1, Math.max(0, x)); return k * k * (3 - 2 * k); };
+    return this.line * (t < F.rise ? ease(t / F.rise) : t < F.rise + F.hold ? 1 : 1 - ease((t - F.rise - F.hold) / F.drain));
+  }
+  step(sim: Sim, dt: number) {
+    this.t += dt;
+    const F = FLOOD, level = this.level;
+    if (this.t <= F.rise + F.hold) {
+      const hit: number[] = [];
+      for (const [i, low] of this.lows) if (!sim.broken.has(i) && low < level) hit.push(i);
+      if (hit.length) this.breakNow(sim, hit);
+    }
+    if (level > 0) {
+      const k = F.drag * sim.scale, f = 1 - Math.exp(-k * dt);
+      for (const m of sim.marbles) {
+        if (m.home) continue;
+        const p = m.body.translation(), wet = Math.min(1, Math.max(0, (groundAt(p.x, p.z) + level - p.y) / (2 * MR) + 0.5));
+        if (wet <= 0) continue;
+        // Buoyancy (the share of the marble under water times a little more than its weight), and drag toward the current.
+        const v = m.body.linvel(), cx = this.flow.x * F.current, cz = this.flow.z * F.current;
+        m.body.setLinvel({ x: v.x + (cx - v.x) * f * wet, y: v.y + wet * F.float * sim.g * dt - v.y * f * wet, z: v.z + (cz - v.z) * f * wet }, true);
+      }
+    }
+    if (this.t >= F.rise + F.hold + F.drain) this.done = true;
+  }
+}
+
+/**
+ * Hailstorm: for HAIL.secs, hailstones fall over the run as real balls in the physics, bigger than a marble (so none fits
+ * a slot, drain or feeder), and knock marbles about. Each melts away `melt` seconds after it first hits anything, so none
+ * can clog a mechanism. They are not marbles: they never finish, count, or set off a mechanism. Nothing breaks.
+ */
+export const HAIL = { secs: 10, rate: 6, most: 30, r: 0.3, above: 14, melt: 2 };
+
+export interface Hailstone { body: RAPIER_NS.RigidBody; age: number; hit: number; vy: number }
+
+export class Hail extends Disaster {
+  readonly kind = 'hail';
+  stones: Hailstone[] = [];
+  private spots: P3[];
+  private top: number;
+  private due = 0;
+  constructor(run: Run, random: () => number) {
+    super(run, random);
+    this.spots = breakable(run).flatMap(i => pointsOf(run, i));
+    if (!this.spots.length) this.spots = pointsOf(run, 0);
+    this.top = Math.max(...this.spots.map(q => q.y)) + HAIL.above;
+    this.events.push({ type: 'dark', secs: HAIL.secs + 1.5 });
+  }
+  step(sim: Sim, dt: number) {
+    this.t += dt;
+    const R = sim.RAPIER;
+    if (this.t < HAIL.secs) {
+      this.due += HAIL.rate * dt;
+      while (this.due >= 1) {
+        this.due -= 1;
+        if (this.stones.length >= HAIL.most) continue;
+        const s = this.spots[Math.floor(this.random() * this.spots.length)];
+        const body = sim.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(s.x + (this.random() - 0.5) * 1.2, this.top + this.random() * 4, s.z + (this.random() - 0.5) * 1.2)
+          .setLinvel((this.random() - 0.5) * 2, -6 * sim.scale, (this.random() - 0.5) * 2).setCcdEnabled(true));
+        sim.world.createCollider(R.ColliderDesc.ball(HAIL.r).setDensity(0.9).setRestitution(0.4).setFriction(0.3), body);
+        this.stones.push({ body, age: 0, hit: -1, vy: -6 });
+      }
+    }
+    this.stones = this.stones.filter(h => {
+      h.age += dt;
+      const v = h.body.linvel();
+      // A sudden change in its fall is a hit: the melting clock starts.
+      if (h.hit < 0 && v.y - h.vy > 2.5) { h.hit = h.age; this.events.push({ type: 'hailstone', strength: Math.min(1, (v.y - h.vy) / 12) }); }
+      h.vy = v.y;
+      const p = h.body.translation();
+      if ((h.hit >= 0 && h.age - h.hit > HAIL.melt) || h.age > 12 || p.y < -5) { sim.world.removeRigidBody(h.body); return false; }
+      return true;
+    });
+    if (this.t >= HAIL.secs && !this.stones.length) this.done = true;
+  }
+  dispose(sim: Sim) { for (const h of this.stones) sim.world.removeRigidBody(h.body); this.stones = []; }
+}
+
 /** Starts a disaster on a run that has been laid in `sim`. */
 export function startDisaster(kind: DisasterKind, run: Run, seed = (Math.random() * 2 ** 32) >>> 0): Disaster {
   const random = rng(seed);
@@ -248,6 +427,9 @@ export function startDisaster(kind: DisasterKind, run: Run, seed = (Math.random(
     case 'meteor': return new Meteor(run, random);
     case 'lightning': return new Lightning(run, random);
     case 'earthquake': return new Earthquake(run, random);
+    case 'tornado': return new TornadoStorm(run, random);
+    case 'flood': return new Flood(run, random);
+    case 'hail': return new Hail(run, random);
     default: throw new Error(`Not built yet: ${kind}`);
   }
 }

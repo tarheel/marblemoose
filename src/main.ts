@@ -14,7 +14,7 @@ import { SONGS } from './music';
 import { loadSettings, saveSettings } from './settings';
 import { SettingsPanel } from './settingsPanel';
 import { CoasterSounds, rideEye, rideEyeBuf } from './coasterRide';
-import { DISASTERS, Disaster, METEOR, breakable, startDisaster } from './core/disasters';
+import { DISASTERS, Disaster, METEOR, TornadoStorm, breakable, startDisaster } from './core/disasters';
 import { DisasterView } from './disasters3d';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -49,7 +49,7 @@ async function boot() {
   // Disasters (core/disasters.ts): the one happening now, if any, and its drawing. Rebuild shows while anything is broken.
   const fx = new DisasterView(view);
   let disaster: Disaster | null = null;
-  function endDisaster() { disaster = null; fx.clear(); $('rebuild').hidden = true; }
+  function endDisaster() { disaster?.dispose(sim); disaster = null; fx.clear(); $('rebuild').hidden = true; }
   /** How long the swap strip's verdicts took last time (for checking on a slow device). */
   const stats = { verdictMs: 0, verdicts: 0, slices: 0 };
   if (import.meta.env.DEV) (window as unknown as { marblemoose: unknown }).marblemoose = { view, sim, sound, stats, get run() { return run; } };      // for poking at it while developing; not in the built site
@@ -547,13 +547,17 @@ async function boot() {
     let steps = 0;
     while (acc >= STEP && steps < 8) { sim.step(); if (disaster && !disaster.done) disaster.step(sim, STEP); acc -= STEP; steps++; }
     if (disaster) {
-      let broke = false;
+      let broke = false, hailNoise = 0;
       for (const e of disaster.events) {
         fx.handle(e, run);
         if (e.type === 'fall') sound.whoosh(METEOR.fall);
         else if (e.type === 'impact') sound.boom();
         else if (e.type === 'strike') sound.thunder();
         else if (e.type === 'quake') sound.rumble(e.secs);
+        else if (e.type === 'funnel') { /* its roar is the wind, below */ }
+        else if (e.type === 'flood') sound.flood(e.secs);
+        else if (e.type === 'dark') { /* drawing only */ }
+        else if (e.type === 'hailstone') { if (hailNoise++ < 3) sound.hail(e.strength); }
         else if (e.type === 'break') broke = true;
       }
       disaster.events.length = 0;
@@ -639,7 +643,7 @@ async function boot() {
       $('score').classList.toggle('win', total > 0 && sim.home >= total);
     }
     sound.roll(paused ? 0 : Math.min(1, rolling / 3));
-    sound.wind(paused ? 0 : Math.max(0, ...sim.machines.map(m => (m instanceof Tornado ? m.wind : 0))));
+    sound.wind(paused ? 0 : Math.max(disaster instanceof TornadoStorm ? disaster.level : 0, ...sim.machines.map(m => (m instanceof Tornado ? m.wind : 0))));
     // The coaster: chain, screams, brakes, harnesses and the bell, and its roar (the loudest coaster's).
     let roar = 0;
     for (const m of sim.machines) if (m instanceof Coaster) roar = Math.max(roar, ears.update(m, sim.clock, 1 / slow, sound));

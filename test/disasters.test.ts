@@ -4,7 +4,7 @@ import { Run } from '../src/core/run';
 import { Sim, STEP } from '../src/core/sim';
 import { Gate } from '../src/core/machines';
 import { WORLDS } from '../src/core/constants';
-import { DisasterKind, breakable, startDisaster, withLines, pointsOf } from '../src/core/disasters';
+import { DisasterKind, Flood, breakable, startDisaster, withLines, pointsOf } from '../src/core/disasters';
 
 const G = WORLDS.jupiter.g;
 // Runs with a bit of everything: plain track, loops and lifts, mechanisms, a railway and a coaster. After Rebuild a race
@@ -47,7 +47,7 @@ function play(sim: Sim, kind: DisasterKind, run: Run, seed: number) {
   return d;
 }
 
-const KINDS: DisasterKind[] = ['meteor', 'lightning', 'earthquake'];
+const KINDS: DisasterKind[] = ['meteor', 'lightning', 'earthquake', 'tornado', 'flood'];
 
 describe('disasters', () => {
   it('a hit on one piece of a line breaks the whole line, and never the start or finish', () => {
@@ -77,6 +77,29 @@ describe('disasters', () => {
       if (!ids.includes('station')) expect(raceOn(sim), `race after rebuild on ${ids.join(' ')}`).toBe(10);
     }
   }, 600000);
+
+  it('hail breaks nothing and leaves no hailstone behind', async () => {
+    const { run, sim } = await laid(RUNS[1]);
+    gate(sim).race(sim, 10);
+    for (let t = 0; t < 2; t += STEP) { sim.step(); sim.events.length = 0; }
+    const bodies = sim.world.bodies.len() - sim.marbles.length;
+    const d = play(sim, 'hail', run, 5);
+    expect(d.hit).toEqual([]);
+    expect(sim.broken.size).toBe(0);
+    expect(sim.world.bodies.len() - sim.marbles.length).toBe(bodies);
+    expect(d.events.filter(e => e.type === 'hailstone').length).toBeGreaterThan(10);
+  }, 120000);
+
+  it('the flood breaks only pieces whose lowest point is under its line', async () => {
+    for (const [r, ids] of RUNS.entries()) {
+      const { run, sim } = await laid(ids);
+      const d = play(sim, 'flood', run, 11 + r) as Flood;
+      const low = (i: number) => Math.min(...pointsOf(run, i).map(q => q.y));
+      for (const i of breakable(run)) if (!d.hit.includes(i) && low(i) < d.line) throw new Error(`piece ${i} (${ids[i]}) is under the line but stood`);
+      const lines = withLines(run, breakable(run).filter(i => low(i) < d.line));
+      expect(d.hit.sort((a, b) => a - b)).toEqual(lines);
+    }
+  }, 120000);
 
   it('a broken piece drops what is on it; untouched pieces carry on', async () => {
     const { run, sim } = await laid(['start', 'straight', 'long', 'straight', 'finish']);

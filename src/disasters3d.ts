@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import type { Run } from './core/run';
-import { Disaster, DisasterEvent, Earthquake, METEOR, Meteor, groundAt, pointsOf } from './core/disasters';
+import { Disaster, DisasterEvent, Earthquake, Flood, HAIL, Hail, METEOR, Meteor, TORNADO_STORM, TornadoStorm, groundAt, pointsOf } from './core/disasters';
 import type { View } from './view';
 
 const MAX_CHUNKS = 320;
@@ -31,6 +31,13 @@ export class DisasterView {
   private darkT = 0;
   private flashK = 0;
   private bolt: THREE.Group | null = null;
+  /** The tornado: a funnel of gray bands that widen upward and turn, and a skirt of dust at the bottom. */
+  private funnel: THREE.Group;
+  private bands: THREE.Mesh[] = [];
+  private dust: THREE.Mesh[] = [];
+  /** The flood's water, and the hailstones. */
+  private water: THREE.Mesh;
+  private hail: THREE.InstancedMesh;
   private boltT = 0;
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
@@ -55,6 +62,28 @@ export class DisasterView {
     this.ring = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xfff0c0, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
     this.ring.visible = false;
     this.group.add(this.ring);
+
+    this.funnel = new THREE.Group();
+    const H = TORNADO_STORM.top, bandMat = (k: number) => new THREE.MeshStandardMaterial({ color: k % 2 ? 0x8f949c : 0xb7bcc4, transparent: true, opacity: 0.55, depthWrite: false, roughness: 1 });
+    for (let i = 0; i < 18; i++) {
+      const y = (i + 0.5) * (H / 18), r = TORNADO_STORM.core * 0.5 + Math.pow(y / H, 1.6) * 8;
+      const band = new THREE.Mesh(new THREE.TorusGeometry(r, 0.35 + r * 0.12, 6, 20), bandMat(i));
+      band.rotation.x = Math.PI / 2; band.position.y = y; band.userData.r = r; band.userData.k = i;
+      this.funnel.add(band); this.bands.push(band);
+    }
+    for (let i = 0; i < 8; i++) {
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshStandardMaterial({ color: 0xa89a86, transparent: true, opacity: 0.5, depthWrite: false, roughness: 1 }));
+      puff.userData.a = (i / 8) * 2 * Math.PI; this.funnel.add(puff); this.dust.push(puff);
+    }
+    this.funnel.visible = false;
+    this.group.add(this.funnel);
+
+    this.water = new THREE.Mesh(new THREE.CircleGeometry(1, 64).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x2f7fd8, transparent: true, opacity: 0.55, roughness: 0.15, metalness: 0.1, depthWrite: false }));
+    this.water.visible = false; this.water.renderOrder = 1000;
+    this.group.add(this.water);
+    this.hail = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(HAIL.r, 1), new THREE.MeshStandardMaterial({ color: 0xeaf6ff, roughness: 0.25, transparent: true, opacity: 0.9 }), HAIL.most);
+    this.hail.count = 0; this.hail.frustumCulled = false; this.hail.castShadow = true;
+    this.group.add(this.hail);
   }
 
   /** Reacts to what the disaster just did. */
@@ -193,8 +222,38 @@ export class DisasterView {
     this.chunkMesh.instanceMatrix.needsUpdate = true;
     if (this.chunkMesh.instanceColor) this.chunkMesh.instanceColor.needsUpdate = true;
 
+    // The tornado's funnel follows its base, turning, with each band wobbling a little off the axis.
+    if (d instanceof TornadoStorm && d.level > 0) {
+      const b = d.base, lv = d.level, t = d.t;
+      this.funnel.visible = true; this.funnel.position.set(b.x, b.y, b.z); this.funnel.scale.set(0.3 + 0.7 * lv, lv, 0.3 + 0.7 * lv);
+      for (const band of this.bands) {
+        const k = band.userData.k as number;
+        band.position.x = Math.sin(t * 1.3 + k * 0.4) * k * 0.08; band.position.z = Math.cos(t * 1.1 + k * 0.35) * k * 0.08;
+        band.rotation.z = t * (4 - k * 0.12);
+      }
+      for (const p of this.dust) {
+        const a = (p.userData.a as number) + t * 3, r = 2.5 + Math.sin(t * 2 + a) * 0.6;
+        p.position.set(Math.cos(a) * r, 0.6 + Math.sin(t * 5 + a) * 0.3, Math.sin(a) * r); p.scale.setScalar(1 + 0.4 * Math.sin(t * 3 + a));
+      }
+    } else this.funnel.visible = false;
+
+    // The flood's water, a wide disc over the run that rises, ripples a little, and drains.
+    if (d instanceof Flood && d.level > 0.01) {
+      this.water.visible = true;
+      this.water.position.set(d.centre.x, groundAt(d.centre.x, d.centre.z) + d.level + 0.03 * Math.sin(d.t * 2), d.centre.z);
+      this.water.scale.setScalar(d.extent);
+    } else this.water.visible = false;
+    // Hailstones, where the physics has them; a melting one shrinks.
+    let n = 0;
+    if (d instanceof Hail) for (const h of d.stones) {
+      const p = h.body.translation(), r = h.body.rotation(), s = h.hit >= 0 ? Math.max(0.2, 1 - (h.age - h.hit) / HAIL.melt) : 1;
+      this.m.compose(new THREE.Vector3(p.x, p.y, p.z), this.q.set(r.x, r.y, r.z, r.w), new THREE.Vector3(s, s, s));
+      this.hail.setMatrixAt(n++, this.m);
+    }
+    this.hail.count = n; this.hail.instanceMatrix.needsUpdate = true;
+
     this.shake *= Math.exp(-dt * 3);
-    const quake = d instanceof Earthquake ? d.level * 0.7 : 0;
+    const quake = d instanceof Earthquake ? d.level * 0.7 : d instanceof TornadoStorm ? d.level * 0.12 : 0;
     this.view.shake = Math.max(quake, this.shake > 0.02 ? this.shake : 0);
   }
 
@@ -207,6 +266,7 @@ export class DisasterView {
     this.puffs = [];
     this.rock.visible = this.trail.visible = this.ring.visible = false; this.ringT = -1; this.flash.intensity = 0;
     this.shake = 0; this.view.shake = 0;
+    this.funnel.visible = false; this.water.visible = false; this.hail.count = 0;
     this.clearBolt(); this.darkFor = 0; this.flashK = 0; this.view.dark = 0; this.view.flash = 0;
   }
 }
