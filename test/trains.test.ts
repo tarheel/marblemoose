@@ -2,8 +2,8 @@ import { expect, test } from 'vitest';
 import { Run } from '../src/core/run';
 import { Sim, STEP, along } from '../src/core/sim';
 import { Trains, TRAIN } from '../src/core/machines';
-import { Loop, layTracks } from '../src/core/rails';
-import { PIECES } from '../src/core/pieces';
+import { Loop, layTracks, RAIL } from '../src/core/rails';
+import { PIECES, pieceGeom } from '../src/core/pieces';
 import { rapier, play, clean, CLEAN } from './helpers';
 import { WORLDS, G0 } from '../src/core/constants';
 
@@ -49,8 +49,24 @@ test('rails keep clear of the ground and of what is already built', () => {
   expect(cross.ids.length).toBeLessThan(6);
 });
 
+test('hills climb and descend RAIL.hill.rise, never steeper than 1 in 4, so a line can gain height', () => {
+  const ends = (ids: string[]) => { const r = new Run(ids, 10); expect(r.ids).toEqual(ids); const c = r.lines[0].center; return { a: c[1], b: c[c.length - 2], out: r.end.y }; };
+  const flat = ends(['start', 'station', 'rail', 'station-end']);
+  const up = ends(['start', 'station', 'rail-up', 'rail-up', 'rail-up', 'station-end']), down = ends(['start', 'station', 'rail-down', 'station-end']);
+  expect(up.b - up.a).toBeCloseTo(3 * RAIL.hill.rise, 2);
+  expect(down.b - down.a).toBeCloseTo(-RAIL.hill.rise, 2);
+  expect(up.out - flat.out, 'the marble track out of the far station is that much higher too').toBeCloseTo(3 * RAIL.hill.rise, 2);
+  for (const id of ['rail-up', 'rail-down']) {
+    const s = pieceGeom(id).samples;
+    for (let i = 1; i < s.length; i++) expect(Math.abs(s[i].y - s[i - 1].y) / Math.hypot(s[i].x - s[i - 1].x, s[i].z - s[i - 1].z), id).toBeLessThan(0.251);
+    expect(s[1].y - s[0].y, 'level where it joins').toBeCloseTo(0, 3);
+  }
+  // Rails keep clear of the ground on the way down.
+  expect(new Run(['start', 'station', 'rail-down', 'rail-down', 'rail-down', 'rail-down'], 10).check('rail-down')).toEqual({ ok: false, why: 'low' });
+});
+
 test('every curve trains take is gentle: no radius under 1.4 anywhere on a loop', () => {
-  for (const ids of [['start', 'station', 'rail', 'station-end'], ['start', 'station', 'rail-l', 'rail-r', 'rail-r', 'rail-l', 'station-end'], ['start', 'station', 'rail-r', 'rail-long', 'rail-r', 'station-end']]) {
+  for (const ids of [['start', 'station', 'rail', 'station-end'], ['start', 'station', 'rail-l', 'rail-r', 'rail-r', 'rail-l', 'station-end'], ['start', 'station', 'rail-r', 'rail-long', 'rail-r', 'station-end'], ['start', 'station', 'rail-up', 'rail-l', 'rail-down', 'rail-r', 'rail-up', 'station-end']]) {
     const run = new Run(ids, 20);
     expect(run.ids).toEqual(ids);
     const loop = new Loop(layTracks(run.lines[0]).tracks[0].pts);
@@ -97,8 +113,8 @@ test('trains go round, stop at both stations, and never come close to the one in
 });
 
 test('marbles queue for the gate, ride the train, are tipped out at the far station, and carry on home', async () => {
-  // One line straight after the start (so the queue backs up into it), one after an air lift with curves.
-  for (const ids of [['start', 'station', 'rail', 'station-end', 'straight', 'finish'], ['start', 'straight', 'lift', 'station', 'rail-l', 'rail-long', 'station-end', 'curve-r', 'finish']]) {
+  // One line straight after the start (so the queue backs up into it), one after an air lift with curves, one over hills.
+  for (const ids of [['start', 'station', 'rail', 'station-end', 'straight', 'finish'], ['start', 'straight', 'lift', 'station', 'rail-l', 'rail-long', 'station-end', 'curve-r', 'finish'], ['start', 'station', 'rail-down', 'rail-r', 'rail-up', 'rail-up', 'station-end', 'finish']]) {
     for (const w of Object.values(WORLDS)) {
       const out = await play(ids, w.g, 10, 16);
       expect(clean(out), `${ids.length} pieces on ${w.label}: ${JSON.stringify(out)}`).toEqual(CLEAN(10));

@@ -912,6 +912,11 @@ function coasterLift(t: Turtle) {
   coasterFit((u, plan) => { u.onRails(); u.chain = true; u.run(0.3, 0, 0).pitchArc(L.foot, 0, L.pitch).run(plan, -Math.tan(L.pitch), -Math.tan(L.pitch)).pitchArc(L.crest, L.pitch, 0); u.chain = false; u.run(0.6, 0, 0); },
     L.rise, L.pitch, t);
 }
+/** A railway hill, up (`dir` 1) or down (-1): level, the grade easing in, a straight climb, easing out, level. */
+function railHill(t: Turtle, dir: number) {
+  const H = RAIL.hill, g = -dir * H.grade;
+  t.onRails().run(H.flat, 0, 0).run(H.ease, 0, g).run(H.straight, g, g).run(H.ease, g, 0).run(H.flat, 0, 0);
+}
 /** Drop: over a crest shaped for the speed it is taken at, straight down at `pitch`, and a pull-out to the level. */
 function coasterDrop(t: Turtle) {
   const D = COASTER.drop, arcs = crestArcs(D.q, D.press, D.pitch);
@@ -1173,6 +1178,9 @@ export const PIECES: PieceDef[] = [
   { id: 'rail-long', name: 'Long rail', role: 'rail', line: 'rail', icon: 'top', draw: t => { t.onRails().run(8, 0, 0); } },
   { id: 'rail-l', name: 'Left', role: 'rail', line: 'rail', icon: 'top', draw: t => { t.onRails().run(0.4, 0, 0).turn(HALF, RAIL.curve, 0).run(0.4, 0, 0); } },
   { id: 'rail-r', name: 'Right', role: 'rail', line: 'rail', icon: 'top', draw: t => { t.onRails().run(0.4, 0, 0).turn(-HALF, RAIL.curve, 0).run(0.4, 0, 0); } },
+  // Hills: a gentle climb or descent of RAIL.hill.rise, easing in and out of the grade so marbles riding a car feel no jolt.
+  { id: 'rail-up', name: 'Hill up', role: 'rail', line: 'rail', icon: 'side', draw: t => { railHill(t, 1); } },
+  { id: 'rail-down', name: 'Hill down', role: 'rail', line: 'rail', icon: 'side', draw: t => { railHill(t, -1); } },
   { id: 'station-end', name: 'Station', role: 'rail', line: 'rail', ends: true, icon: 'top',
     glyph: '<path class="line" d="M8 22h40M12 22v22M44 22v22M6 44h44M14 22l14-12 14 12"/><path class="line" d="M22 34h12M30 30l4 4-4 4"/>',
     draw: t => {

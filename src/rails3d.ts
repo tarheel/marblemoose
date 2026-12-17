@@ -97,7 +97,7 @@ export function buildRails(run: Run, postBlocked: (x: number, z: number, below: 
         since += len; sincePier += len;
         if (since >= 0.34) {
           since = 0;
-          dummy.position.set(a.x, a.y - 0.16, a.z); dummy.rotation.set(0, -yaw, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); ties.push(dummy.matrix.clone());
+          dummy.position.set(a.x, a.y - 0.16, a.z); dummy.rotation.set(0, -yaw, pitch, 'YZX'); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); ties.push(dummy.matrix.clone());
         }
         const h = a.y - RAIL.base - 0.12, foot = ground(a.x, a.z);
         if (sincePier >= 2.2 && h - foot > 0.25 && !postBlocked(a.x, a.z, h)) {

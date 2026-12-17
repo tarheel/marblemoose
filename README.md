@@ -127,11 +127,12 @@ The drum pads sit where the engine actually lands a marble. `test/drums.test.ts`
 
 ## Railways
 
-A **Station** starts a railway line. The strip then holds only rail pieces (Rail, Long rail, Left, Right, Station) until the far station ends the line, and then the ordinary pieces again. The player builds the middle of the line; the game lays two tracks along it and a turnaround loop in each station, and steam trains go round: out on one track, back on the other, stopping at each station.
+A **Station** starts a railway line. The strip then holds only rail pieces (Rail, Long rail, Left, Right, Hill up, Hill down, Station) until the far station ends the line, and then the ordinary pieces again. The player builds the middle of the line; the game lays two tracks along it and a turnaround loop in each station, and steam trains go round: out on one track, back on the other, stopping at each station.
 
 - **Loading.** Marbles queue single file in a clear tube against a gate at the end of the first station's track. While a car stands under it the gate lifts and they roll off one by one into a straight chute and down into the car, at most five a car. (A heap in a funnel jams; a single file in a straight chute cannot.)
 - **Unloading.** At the far station the car tips over its outside edge on a hinge, like a dump car, into a long tray that leads into the track again.
 - **Trains** run one timetable, each a fixed time behind the one in front, so they never bunch. One pair of trains per 60 units of loop (a short line gets two), never so many that one comes within 2 units of the one in front.
+- **Hills.** Hill up and Hill down climb or descend 1.5 at no more than 1 in 4, easing into and out of the grade. Three hills up and the marbles leave the far station higher than they came into the first: trains are a third way to gain height, after the air lift and the Ferris wheel. Engines chuff harder on the way up and softer coming down.
 - Engines and cars are solid moving bodies; marbles ride by friction alone. Railways are drawn the traditional way (ballast, ties, steel rails, concrete piers, a station house and platform at each end) and do not take the player's paint.
 
 | Rule | Tag |
@@ -140,7 +141,7 @@ A **Station** starts a railway line. The strip then holds only rail pieces (Rail
 | A line needs room for both tracks, a train on each, the turnaround loops and the station buildings | no room |
 | Rails need about 0.65 under them | too low |
 
-Not done yet: hills, train sounds.
+Not done yet: real recorded train sounds (the chuff and whistle are synthesized), tunnels (they wait for terrain).
 
 ## Rollercoaster
 

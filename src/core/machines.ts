@@ -1181,6 +1181,7 @@ export const TRAIN = {
   gate: { open: 0.2, shut: 1.6 },
   linger: 4,         // seconds the engines keep steaming after the last marble got off
   chuff: 1.0,        // units travelled per chuff: about two a second at full speed, the slow beat of a small engine
+  climb: 2.5,        // how much louder a chuff gets per unit of sin(grade) climbed: about 1.6 times up a Hill, 0.4 times coming down
   whistleGap: 2.5,   // at least this many seconds between whistles on one line
   passing: 2.2,      // two engines this close (on the two tracks) are passing each other
 };
@@ -1378,7 +1379,8 @@ export class Trains implements Machine {
       }
       if (c.stopped) continue;
       this.chuffGap[k] = (this.chuffGap[k] ?? 0) + v * dt * rate;
-      if (this.chuffGap[k] >= T.chuff) { this.chuffGap[k] = 0; this.puffs[k] = (this.puffs[k] ?? 0) + 1; sim.emit({ type: 'chuff', piece: this.piece, which: k, strength: Math.min(1, v / T.speed) }); }
+      // An engine works hard up a hill (louder chuffs) and coasts down one (softer).
+      if (this.chuffGap[k] >= T.chuff) { this.chuffGap[k] = 0; this.puffs[k] = (this.puffs[k] ?? 0) + 1; sim.emit({ type: 'chuff', piece: this.piece, which: k, strength: Math.min(1, v / T.speed) * Math.max(0.4, 1 + T.climb * Math.sin(poses[k].engine.pitch)) }); }
     }
   }
 
