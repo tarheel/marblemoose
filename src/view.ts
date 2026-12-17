@@ -50,6 +50,9 @@ export class View {
   private machineGroup = new THREE.Group();
   /** Disasters: how hard the camera shakes now (set every frame by the disasters' drawing), and what setBroken hides. */
   shake = 0;
+  /** How dark a storm has made the sky, 0 to 1 (set every frame by the disasters' drawing); `flash` lights it up for a moment. */
+  dark = 0;
+  flash = 0;
   private props: { mesh: THREE.InstancedMesh; piece: number[]; mats: THREE.Matrix4[] }[] = [];
   private lineGroups: THREE.Object3D[] = [];
   private run: Run | null = null;
@@ -409,6 +412,8 @@ export class View {
     const { theta, phi, radius } = this.cam, sp = Math.sin(phi);
     this.camera.position.set(this.target.x + radius * sp * Math.sin(theta), Math.max(0.6, this.target.y + radius * Math.cos(phi)), this.target.z + radius * sp * Math.cos(theta));
     this.camera.lookAt(this.target);
+    this.hemi.intensity = 1.9 * (1 - 0.65 * this.dark) + 3 * this.flash;
+    this.sun.intensity = 2.3 * (1 - 0.8 * this.dark) + 2 * this.flash;
     if (this.shake > 0) { const k = this.shake; this.camera.position.x += (Math.random() - 0.5) * k; this.camera.position.y += (Math.random() - 0.5) * k; this.camera.position.z += (Math.random() - 0.5) * k; }
     const shade = this.rideView(dt);
     this.sun.position.set(shade.x + 22, shade.y + 60, shade.z + 26);

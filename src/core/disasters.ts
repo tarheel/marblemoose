@@ -18,13 +18,18 @@ export type DisasterKind = 'meteor' | 'lightning' | 'earthquake' | 'tornado' | '
 /** The picker's list, in the order shown. `breaks`: it needs something to hit. */
 export const DISASTERS: { id: DisasterKind; name: string; breaks: boolean }[] = [
   { id: 'meteor', name: 'Meteor', breaks: true },
+  { id: 'lightning', name: 'Lightning', breaks: true },
+  { id: 'earthquake', name: 'Earthquake', breaks: true },
 ];
 
 /** What a disaster did, for the drawing and the sounds. Emptied by the game every frame. */
 export type DisasterEvent =
   | { type: 'fall'; x: number; y: number; z: number }                 // the meteor appears
   | { type: 'impact'; x: number; y: number; z: number; r: number }    // and lands (r: the blast's reach)
-  | { type: 'break'; piece: number };
+  | { type: 'break'; piece: number }
+  | { type: 'dark'; secs: number }                                     // the sky darkens for `secs`
+  | { type: 'strike'; x: number; y: number; z: number }               // a lightning bolt hits here
+  | { type: 'quake'; secs: number };                                   // the ground starts shaking for `secs`
 
 /** Height of the ground at a point. Flat for now; terrain will replace this. */
 export function groundAt(_x: number, _z: number): number { return 0; }
@@ -154,11 +159,95 @@ export class Meteor extends Disaster {
   }
 }
 
+/**
+ * Lightning: the sky darkens, and after LIGHTNING.wait seconds a bolt strikes one of the three highest pieces (by their
+ * highest point) and shatters it. Marbles near the strike are jolted (a small impulse, up and away).
+ */
+export const LIGHTNING = { wait: 1.6, dark: 3.2, jolt: 4, reach: 3 };
+
+export class Lightning extends Disaster {
+  readonly kind = 'lightning';
+  readonly target: number;
+  readonly at: P3;
+  private struck = false;
+  constructor(run: Run, random: () => number) {
+    super(run, random);
+    const top = (i: number) => pointsOf(run, i).reduce((a, q) => (q.y > a.y ? q : a));
+    const pool = breakable(run).sort((a, b) => top(b).y - top(a).y).slice(0, 3);
+    this.target = pool.length ? pool[Math.floor(random() * pool.length)] : -1;
+    this.at = this.target >= 0 ? top(this.target) : { x: run.end.x, y: 0, z: run.end.z };
+    this.events.push({ type: 'dark', secs: LIGHTNING.dark });
+  }
+  get focus(): P3 | null { return this.done ? null : this.at; }
+  step(sim: Sim, dt: number) {
+    this.t += dt;
+    if (!this.struck && this.t >= LIGHTNING.wait) {
+      this.struck = true;
+      this.events.push({ type: 'strike', ...this.at });
+      if (this.target >= 0) this.breakNow(sim, [this.target]);
+      const c = this.at, k = Math.sqrt(sim.g / G0);
+      for (const m of sim.marbles) {
+        if (m.home) continue;
+        const p = m.body.translation(), d = Math.hypot(p.x - c.x, p.y - c.y, p.z - c.z);
+        if (d > LIGHTNING.reach) continue;
+        const s = LIGHTNING.jolt * k * (1 - d / LIGHTNING.reach) * m.body.mass(), h = Math.hypot(p.x - c.x, p.z - c.z) || 1;
+        m.body.applyImpulse({ x: ((p.x - c.x) / h) * s * 0.5, y: s, z: ((p.z - c.z) / h) * s * 0.5 }, true);
+      }
+    }
+    if (this.t >= LIGHTNING.dark) this.done = true;
+  }
+}
+
+/**
+ * Earthquake: the ground shakes for QUAKE.secs. The track is fixed to the ground, so seen from the ground the shaking is a
+ * sideways push on everything loose: each marble's velocity is nudged by minus the ground's acceleration every step (a
+ * force, as gravity is). The ground sways back and forth at `hz` along a direction that turns slowly, swelling in and
+ * dying away. About a third of the pieces (at least one) collapse, in `waves` during the shake.
+ */
+export const QUAKE = { secs: 4, hz: 3, strength: 0.28, share: 1 / 3, waves: [1, 2, 3] };
+
+export class Earthquake extends Disaster {
+  readonly kind = 'earthquake';
+  readonly doomed: number[][];
+  private wave = 0;
+  private heading: number;
+  constructor(run: Run, random: () => number) {
+    super(run, random);
+    const pool = breakable(run);
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    const take = pool.slice(0, pool.length ? Math.max(1, Math.round(pool.length * QUAKE.share)) : 0);
+    this.doomed = QUAKE.waves.map((_, w) => take.filter((_, k) => k % QUAKE.waves.length === w));
+    this.heading = random() * Math.PI;
+    this.events.push({ type: 'quake', secs: QUAKE.secs });
+  }
+  /** How hard the ground is shaking now, 0 to 1. */
+  get level() { const t = this.t, T = QUAKE.secs; return t >= T ? 0 : Math.min(1, t / 0.5) * Math.min(1, (T - t) / 1); }
+  step(sim: Sim, dt: number) {
+    this.t += dt;
+    while (this.wave < this.doomed.length && this.t >= QUAKE.waves[this.wave]) this.breakNow(sim, this.doomed[this.wave++]);
+    const lv = this.level;
+    if (lv > 0) {
+      // The ground's acceleration: a sway along a slowly turning heading, plus a little across it.
+      const w = 2 * Math.PI * QUAKE.hz, a = QUAKE.strength * sim.g * lv, h = this.heading + 0.6 * this.t;
+      const along = a * Math.sin(w * this.t), across = 0.4 * a * Math.sin(1.7 * w * this.t + 1);
+      const ax = along * Math.cos(h) - across * Math.sin(h), az = along * Math.sin(h) + across * Math.cos(h);
+      for (const m of sim.marbles) {
+        if (m.home) continue;
+        const v = m.body.linvel();
+        m.body.setLinvel({ x: v.x - ax * dt, y: v.y, z: v.z - az * dt }, true);
+      }
+    }
+    if (this.t >= QUAKE.secs + 0.5) this.done = true;
+  }
+}
+
 /** Starts a disaster on a run that has been laid in `sim`. */
 export function startDisaster(kind: DisasterKind, run: Run, seed = (Math.random() * 2 ** 32) >>> 0): Disaster {
   const random = rng(seed);
   switch (kind) {
     case 'meteor': return new Meteor(run, random);
+    case 'lightning': return new Lightning(run, random);
+    case 'earthquake': return new Earthquake(run, random);
     default: throw new Error(`Not built yet: ${kind}`);
   }
 }

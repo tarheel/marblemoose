@@ -475,6 +475,18 @@ export class Sound {
     src.connect(f).connect(g).connect(this.master); src.start(t); src.stop(t + 2.3);
   }
 
+  /** Disasters: thunder right overhead, a sharp crack and then a long low roll. */
+  thunder() {
+    const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
+    this.burst('highpass', 2500, 0.9, 0.25, 0.7);
+    this.burst('bandpass', 700, 0.6, 0.5, 0.8);
+    const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = this.noise; src.loop = true; f.type = 'lowpass'; f.frequency.setValueAtTime(400, t); f.frequency.exponentialRampToValueAtTime(70, t + 3);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.9, t + 0.15);
+    g.gain.exponentialRampToValueAtTime(0.35, t + 1); g.gain.exponentialRampToValueAtTime(0.5, t + 1.5); g.gain.exponentialRampToValueAtTime(0.001, t + 3.4);
+    src.connect(f).connect(g).connect(this.master); src.start(t); src.stop(t + 3.5);
+  }
+
   /** Disasters: a piece breaking up, a clatter of short knocks. */
   crumble() {
     for (let i = 0; i < 6; i++) this.tone('square', 240 + Math.random() * 260, 70, 0.07, 0.09, i * 0.06 + Math.random() * 0.04);

@@ -47,7 +47,7 @@ function play(sim: Sim, kind: DisasterKind, run: Run, seed: number) {
   return d;
 }
 
-const KINDS: DisasterKind[] = ['meteor'];
+const KINDS: DisasterKind[] = ['meteor', 'lightning', 'earthquake'];
 
 describe('disasters', () => {
   it('a hit on one piece of a line breaks the whole line, and never the start or finish', () => {

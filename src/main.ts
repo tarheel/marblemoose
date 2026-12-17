@@ -552,6 +552,8 @@ async function boot() {
         fx.handle(e, run);
         if (e.type === 'fall') sound.whoosh(METEOR.fall);
         else if (e.type === 'impact') sound.boom();
+        else if (e.type === 'strike') sound.thunder();
+        else if (e.type === 'quake') sound.rumble(e.secs);
         else if (e.type === 'break') broke = true;
       }
       disaster.events.length = 0;

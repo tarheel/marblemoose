@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import type { Run } from './core/run';
-import { Disaster, DisasterEvent, METEOR, Meteor, groundAt, pointsOf } from './core/disasters';
+import { Disaster, DisasterEvent, Earthquake, METEOR, Meteor, groundAt, pointsOf } from './core/disasters';
 import type { View } from './view';
 
 const MAX_CHUNKS = 320;
@@ -26,6 +26,12 @@ export class DisasterView {
   private puffs: { mesh: THREE.Mesh; v: THREE.Vector3; t: number }[] = [];
   private craters: THREE.Object3D[] = [];
   private shake = 0;
+  /** A storm: how long the sky stays dark and how far into it we are; the bolt and how long it has shown. */
+  private darkFor = 0;
+  private darkT = 0;
+  private flashK = 0;
+  private bolt: THREE.Group | null = null;
+  private boltT = 0;
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
   private col = new THREE.Color();
@@ -54,6 +60,8 @@ export class DisasterView {
   /** Reacts to what the disaster just did. */
   handle(e: DisasterEvent, run: Run) {
     if (e.type === 'break') this.debris(run, e.piece);
+    else if (e.type === 'dark') { this.darkFor = e.secs; this.darkT = 0; }
+    else if (e.type === 'strike') { this.strike(e.x, e.y, e.z); this.flashK = 1; this.shake = Math.max(this.shake, 0.4); this.flash.position.set(e.x, e.y + 3, e.z); this.flash.intensity = 300; }
     else if (e.type === 'impact') {
       const y = groundAt(e.x, e.z);
       this.flash.position.set(e.x, e.y + 2, e.z); this.flash.intensity = 400;
@@ -84,6 +92,35 @@ export class DisasterView {
     }
   }
 
+  /** A jagged bolt from high in the sky down to the point, with a couple of forks, drawn as a bright core in a glow. */
+  private strike(x: number, y: number, z: number) {
+    this.clearBolt();
+    const g = new THREE.Group(), core = new THREE.MeshBasicMaterial({ color: 0xffffff }), glow = new THREE.MeshBasicMaterial({ color: 0x9fc8ff, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false });
+    const branch = (from: THREE.Vector3, to: THREE.Vector3, steps: number, jag: number, r: number) => {
+      const path = new THREE.CurvePath<THREE.Vector3>(); let a = from.clone();
+      const pts: THREE.Vector3[] = [];
+      for (let i = 1; i <= steps; i++) {
+        const b = from.clone().lerp(to, i / steps);
+        if (i < steps) b.add(new THREE.Vector3((Math.random() - 0.5) * jag, (Math.random() - 0.5) * jag * 0.3, (Math.random() - 0.5) * jag));
+        path.add(new THREE.LineCurve3(a, b)); pts.push(b); a = b;
+      }
+      g.add(new THREE.Mesh(new THREE.TubeGeometry(path, steps * 2, r, 5, false), core), new THREE.Mesh(new THREE.TubeGeometry(path, steps * 2, r * 4, 6, false), glow));
+      return pts;
+    };
+    const top = new THREE.Vector3(x + (Math.random() - 0.5) * 8, y + 40, z + (Math.random() - 0.5) * 8), end = new THREE.Vector3(x, y, z);
+    const main = branch(top, end, 14, 3.5, 0.09);
+    for (const k of [4, 8]) { const s = main[k]; branch(s, s.clone().add(new THREE.Vector3((Math.random() - 0.5) * 12, -8 - Math.random() * 6, (Math.random() - 0.5) * 12)), 6, 2.5, 0.05); }
+    this.bolt = g; this.boltT = 0;
+    this.group.add(g);
+  }
+
+  private clearBolt() {
+    if (!this.bolt) return;
+    this.group.remove(this.bolt);
+    this.bolt.traverse(o => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose(); });
+    this.bolt = null;
+  }
+
   private crater(x: number, z: number, r: number) {
     const y = groundAt(x, z), g = new THREE.Group();
     const pit = new THREE.Mesh(new THREE.CircleGeometry(r, 40).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x3a2b22, roughness: 1 }));
@@ -108,6 +145,16 @@ export class DisasterView {
       this.trail.scale.set(1, 6 + 10 * Math.min(1, d.t / 0.6), 1);
     }
     this.flash.intensity *= Math.exp(-dt * 4);
+    // A storm darkens the sky, holds, and clears; a bolt flickers for a moment and lights everything up.
+    if (this.darkFor > 0) {
+      this.darkT += dt;
+      const up = Math.min(1, this.darkT / 0.6), down = Math.min(1, Math.max(0, (this.darkFor - this.darkT) / 0.8));
+      this.view.dark = Math.min(up, down);
+      if (this.darkT >= this.darkFor) { this.darkFor = 0; this.view.dark = 0; }
+    }
+    this.flashK *= Math.exp(-dt * 6);
+    this.view.flash = this.flashK > 0.01 ? this.flashK * (0.6 + 0.4 * Math.sin(this.boltT * 60)) : 0;
+    if (this.bolt) { this.boltT += dt; this.bolt.visible = this.boltT < 0.08 || (this.boltT > 0.14 && this.boltT < 0.45); if (this.boltT > 0.5) this.clearBolt(); }
     if (this.ringT >= 0) {
       this.ringT += dt;
       const k = this.ringT / 0.9;
@@ -147,7 +194,8 @@ export class DisasterView {
     if (this.chunkMesh.instanceColor) this.chunkMesh.instanceColor.needsUpdate = true;
 
     this.shake *= Math.exp(-dt * 3);
-    this.view.shake = this.shake > 0.02 ? this.shake : 0;
+    const quake = d instanceof Earthquake ? d.level * 0.7 : 0;
+    this.view.shake = Math.max(quake, this.shake > 0.02 ? this.shake : 0);
   }
 
   /** Takes everything away (Rebuild, or the run changed). */
@@ -159,5 +207,6 @@ export class DisasterView {
     this.puffs = [];
     this.rock.visible = this.trail.visible = this.ring.visible = false; this.ringT = -1; this.flash.intensity = 0;
     this.shake = 0; this.view.shake = 0;
+    this.clearBolt(); this.darkFor = 0; this.flashK = 0; this.view.dark = 0; this.view.flash = 0;
   }
 }
