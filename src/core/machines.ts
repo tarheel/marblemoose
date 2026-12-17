@@ -536,6 +536,7 @@ export class Trebuchet implements Machine {
   private still = 0;
   private settled = 0;
   private arm: RAPIER_NS.RigidBody;
+  private barrier: RAPIER_NS.Collider;
 
   constructor(readonly spec: Extract<PlacedMachine, { kind: 'trebuchet' }>, sim: Sim) {
     this.piece = spec.piece; this.feed = new Feeder(spec, sim);
@@ -557,11 +558,17 @@ export class Trebuchet implements Machine {
       const hull = R.ColliderDesc.convexHull(Float32Array.from(pts));
       if (hull) sim.addFixed(hull.setFriction(grip(0.6)).setRestitution(0.15));
     }
+    // The barrier that meters the queue (see TREB.meter).
+    const g = spec.gate, half = -spec.yaw / 2;
+    this.barrier = sim.addFixed(R.ColliderDesc.cuboid(0.04, 0.5, 0.6).setTranslation(g.x, g.y + 0.5, g.z)
+      .setRotation({ w: Math.cos(half), x: 0, y: Math.sin(half), z: 0 }).setFriction(grip(0.3)).setRestitution(0.1));
+    this.barrier.setEnabled(false);
     this.place(true);
   }
 
   adopt(old: Machine) {
     if (!(old instanceof Trebuchet)) return;
+    this.barrier.setEnabled(old.barrier.isEnabled());
     this.feed.adopt(old.feed);
     Object.assign(this, { phase: old.phase === 'load' ? 'ready' : old.phase, angle: old.angle, clock: old.clock, throws: old.throws });
     this.place(true);
@@ -593,6 +600,21 @@ export class Trebuchet implements Machine {
     for (const m of sim.marbles) if (m.at >= 0 && m.at < s.out && sim.pieceOf(m.at) === s.piece) m.held = true;    // queueing is not being stuck
     const ready = this.feed.update(sim, dt), cup = this.inCup(sim);
     for (const m of cup) m.held = true;
+    // Meter the queue. A long queue pressing on the feeder can wedge two marbles side by side high in the end of the tube,
+    // against the drum, where no slot can take either (a stream of 25 stood still for good; the drum set does it too). The
+    // barrier lets at most three at a time down to the feeder, and never comes down on a marble.
+    {
+      const g = s.gate, fx = Math.cos(s.yaw), fz = Math.sin(s.yaw);
+      let past = 0, at = false;
+      for (const m of sim.marbles) {
+        const t = m.body.translation(), along = (t.x - g.x) * fx + (t.z - g.z) * fz, side = -(t.x - g.x) * fz + (t.z - g.z) * fx;
+        if (Math.abs(side) > 0.9 || Math.abs(t.y - g.y) > 1.5) continue;
+        if (Math.abs(along) < MR + 0.12) at = true;
+        else if (along > 0 && along < TREB.meter + FEED.ahead + 0.3) past++;
+      }
+      if (past >= 3 && !at) this.barrier.setEnabled(true);
+      else if (past <= 1) this.barrier.setEnabled(false);
+    }
     this.clock += dt * rate;
     switch (this.phase) {
       case 'ready':

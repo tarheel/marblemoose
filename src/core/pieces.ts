@@ -50,7 +50,7 @@ export type MachineSpec =
    */
   | { kind: 'hole'; c: Vec; deep: number; exit: Vec; ahead: Vec; out: number }
   /** A trebuchet: a feeder drops each marble into the cup of an arm on an axle at `pivot` (along the track); it throws it into the funnel whose rim's middle is `funnel`. */
-  | ({ kind: 'trebuchet'; pivot: Vec; funnel: Vec; out: number } & Feed)
+  | ({ kind: 'trebuchet'; pivot: Vec; funnel: Vec; gate: Vec; out: number } & Feed)
   /** The pile-up gate: holds everyone in a covered pen until the whole field has caught up. */
   | ({ kind: 'pileup'; out: number } & Hold)
   /**
@@ -665,12 +665,13 @@ function blackHole(geom: PieceGeom, samples: RawPt[]): number {
  * rolls into the cup's corner). The funnel is where the marble has fallen `fall` from the top of its flight, so it comes
  * down steeply: rim radius `r`, `deep` from rim to throat, throat radius `throat`; `aim` is how far past its middle the
  * marble is meant to come down; its clear screen is `low` high on the near side and `screen` on the far side. `fit` corrects for where the
- * engine actually lands a marble (measured: see test/trebuchet.test.ts). `cw`: the counterweight's arm (drawing only).
+ * engine actually lands a marble (measured: see test/throwers.test.ts). `cw`: the counterweight's arm (drawing only).
+ * `meter`: how far before the feeder a barrier holds the queue back, so only a few press on the feeder's drum.
  */
 export const TREB = {
   arm: 3.0, rest: (250 * Math.PI) / 180, stop: (150 * Math.PI) / 180, q: 8.5, drop: 1.1, side: 0.1,
   funnel: { fall: 2.0, r: 1.6, deep: 1.1, throat: 0.5, aim: 0.75, screen: 2.0, low: 0.5 },
-  fit: { z: 0.15, y: 0 }, cw: 1.1,
+  fit: { z: 0.15, y: 0 }, cw: 1.1, meter: 1.0,
 };
 
 /** Where things are, relative to the end of the track in (heading +x, the feeder's waiting spot `wait`, then the cup, the axle and the funnel). */
@@ -1198,7 +1199,7 @@ export const PIECES: PieceDef[] = [
       geom.blobs.push({ x: wait.x - FEED.dropAt, y: floorY + 0.5, z: E.z, r: 0.8 });
       const placed = { ...L, rest: at(L.rest), pivot: at(L.pivot), funnel: at(L.funnel), throatY: E.y + L.throatY, start: E.y + L.start, path: L.path.map(q => ({ y: E.y + q.y, z: E.z + q.z })) };
       const low = trebuchet(geom, placed);
-      geom.machine = { kind: 'trebuchet', wait, wall, floorY, pivot: placed.pivot, funnel: placed.funnel, out };
+      geom.machine = { kind: 'trebuchet', wait, wall, floorY, pivot: placed.pivot, funnel: placed.funnel, gate: { x: E.x - TREB.meter, y: E.y - R + TREB.meter * 0.2, z: E.z }, out };
       return low;
     } },
   { id: 'pinball', name: 'Pinball', icon: 'top',
