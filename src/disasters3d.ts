@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import type { Run } from './core/run';
 import { Disaster, DisasterEvent, Earthquake, Flood, HAIL, Hail, METEOR, Meteor, TORNADO_STORM, TornadoStorm, groundAt, middleOf, pointsOf } from './core/disasters';
 import type { View } from './view';
+import type { Terrain } from './core/terrain';
 
 /** Rubble stays until Rebuild; past this many chunks the oldest go. */
 const MAX_CHUNKS = 900;
@@ -142,12 +143,43 @@ export class DisasterView {
 
   /** Reacts to what the disaster just did. */
   private run: Run | null = null;
+  /** The ground an earthquake has cut (null: the run's own), and the fault lines drawn racing across it. */
+  private cut: Terrain | null = null;
+  private faults: { mesh: THREE.Mesh; t: number; n: number }[] = [];
   handle(e: DisasterEvent, run: Run, d: Disaster | null = null) {
-    this.run = run;
+    this.run = this.cut ? Object.create(run, { terrain: { value: this.cut } }) as Run : run;
+    run = this.run;
     if (e.type === 'break') this.broke(run, e.piece, e.wave ?? 0, e.toward ?? -1, d);
     else if (e.type === 'dark') { this.darkFor = e.secs; this.darkT = 0; }
     else if (e.type === 'strike') { this.strike(e.x, e.y, e.z); this.shake = Math.max(this.shake, 0.6); this.flash.position.set(e.x, e.y + 3, e.z); this.flash.intensity = 500; }
     else if (e.type === 'far') this.sheetT = 0;
+    else if (e.type === 'crack') this.faultLine(run, e.points);
+    else if (e.type === 'open') {
+      // The ground drops away along the line: the cut ground is drawn, dust bursts up, props over it fall in.
+      this.cut = e.ground; this.run = Object.create(this.run!, { terrain: { value: e.ground } }) as Run;
+      this.view.setGround(e.ground);
+      this.shake = 1.4;
+      for (const f of this.faults) { this.group.remove(f.mesh); f.mesh.geometry.dispose(); (f.mesh.material as THREE.Material).dispose(); }
+      this.faults = [];
+      const pts = e.points;
+      this.faultLine(this.run!, pts, 6);                               // the dark bottom of the crack
+      for (const f of this.faults) f.t = 10;
+      for (let i = 1; i < pts.length; i++) for (let k = 0; k < 3; k++) {
+        const u = (k + Math.random()) / 3, x = pts[i - 1].x + (pts[i].x - pts[i - 1].x) * u, z = pts[i - 1].z + (pts[i].z - pts[i - 1].z) * u;
+        const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshStandardMaterial({ color: 0x9a8a76, transparent: true, opacity: 0.7, depthWrite: false, roughness: 1 }));
+        mesh.position.set(x, groundAt(run, x, z) + 0.5, z); mesh.scale.setScalar(1);
+        this.group.add(mesh);
+        this.puffs.push({ mesh, v: new THREE.Vector3((Math.random() - 0.5) * 2, 2.5 + Math.random() * 2, (Math.random() - 0.5) * 2), t: 0 });
+      }
+      for (const pr of this.view.scenery.props()) {
+        let near = false;
+        for (let i = 1; i < pts.length && !near; i++) {
+          const a = pts[i - 1], b = pts[i], dx = b.x - a.x, dz = b.z - a.z, L = dx * dx + dz * dz, t = Math.max(0, Math.min(1, ((pr.x - a.x) * dx + (pr.z - a.z) * dz) / L));
+          near = Math.hypot(a.x + t * dx - pr.x, a.z + t * dz - pr.z) < e.width / 2 + pr.r * 0.5;
+        }
+        if (near) { if (pr.group === 'tree') this.knock(pr.id, new THREE.Vector3(Math.random() - 0.5, 0, Math.random() - 0.5), 0, 0.2); else this.vanish(pr.id); }
+      }
+    }
     else if (e.type === 'quake') {
       // A few trees near the shaking topple, one after another.
       const near = this.view.scenery.props().filter(pr => pr.group === 'tree')
@@ -204,6 +236,30 @@ export class DisasterView {
       this.addFaller(g, [new THREE.Vector3(0, -half, 0), new THREE.Vector3(0, half, 0)], new THREE.Vector3(0, 1, 0), [], dir, wave, lift, 0.3);
     }
     if (d && !(d instanceof Meteor) && wave === 0 && !lift) this.debris(run, piece, 4);
+  }
+
+  /** The fault line racing out across the ground from the middle: a dark jagged ribbon that grows for half a second. */
+  private faultLine(run: Run, pts: { x: number; z: number }[], wide = 1) {
+    // Walk the line from the middle out to both ends, in small steps, zigzagging a little, as a strip of triangles.
+    const mid = Math.floor(pts.length / 2), halves = [pts.slice(0, mid + 1).reverse(), pts.slice(mid)];
+    for (const half of halves) {
+      const pos: number[] = [];
+      for (let i = 1; i < half.length; i++) {
+        const a = half[i - 1], b = half[i], L = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(1, Math.round(L / 0.6)), ux = (b.x - a.x) / L, uz = (b.z - a.z) / L;
+        for (let k = 0; k < n; k++) {
+          const u = k / n, x = a.x + (b.x - a.x) * u + -uz * (Math.random() - 0.5) * 0.5, z = a.z + (b.z - a.z) * u + ux * (Math.random() - 0.5) * 0.5;
+          const w = (0.12 + Math.random() * 0.2) * wide, y = groundAt(run, x, z) + 0.04;
+          pos.push(x - uz * w, y, z + ux * w, x + uz * w, y, z - ux * w);
+        }
+      }
+      const idx: number[] = [];
+      for (let i = 0; i + 3 < pos.length / 3; i += 2) idx.push(i, i + 1, i + 2, i + 1, i + 3, i + 2);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.setDrawRange(0, 0);
+      const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x1e1410, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4 }));
+      this.group.add(mesh); this.faults.push({ mesh, t: 0, n: idx.length });
+    }
+    this.shake = Math.max(this.shake, 0.6);
   }
 
   /**
@@ -577,6 +633,7 @@ export class DisasterView {
     // Debris: thrown, tumbling, a bounce on the ground, then it sinks away.
     if (d instanceof TornadoStorm) this.sweepScenery(d);
     else if (d instanceof Flood && !d.done) this.floodScenery(d);
+    for (const f of this.faults) { f.t += dt; f.mesh.geometry.setDrawRange(0, Math.min(f.n, Math.ceil((f.t / 0.45) * f.n / 6) * 6)); }
     this.fall(dt, d);
     this.view.sky?.setStorm(this.view.dark);
     // A tornado's chunks circle its funnel, closing in and climbing, then are flung out to fall.
@@ -676,6 +733,9 @@ export class DisasterView {
     for (const f of this.fallers) { this.group.remove(f.group); for (const m of f.mats) m.dispose(); for (const g of f.geos ?? []) g.dispose(); }
     this.fallers = [];
     if (this.gone.size) this.view.scenery.restore();
+    for (const f of this.faults) { this.group.remove(f.mesh); f.mesh.geometry.dispose(); (f.mesh.material as THREE.Material).dispose(); }
+    this.faults = [];
+    this.cut = null;
     this.gone.clear(); this.taken = 0;
     for (const c of this.craters) { this.group.remove(c); c.traverse(o => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose(); }); }
     this.craters = [];

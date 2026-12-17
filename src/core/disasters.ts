@@ -13,6 +13,7 @@ import type { Run } from './run';
 import type { Sim } from './sim';
 import type { Blob } from './pieces';
 import { G0, MR, R, WALL } from './constants';
+import { cutTrench, type Terrain } from './terrain';
 
 export type DisasterKind = 'meteor' | 'lightning' | 'earthquake' | 'tornado' | 'flood' | 'hail';
 
@@ -38,7 +39,9 @@ export type DisasterEvent =
   | { type: 'funnel'; secs: number }                                   // a tornado comes down and starts across
   | { type: 'flood'; secs: number }                                    // water starts to rise
   | { type: 'hailstone'; strength: number; x: number; y: number; z: number }  // a hailstone hit something
-  | { type: 'hail'; secs: number };                                    // a hailstorm starts
+  | { type: 'hail'; secs: number }                                     // a hailstorm starts
+  | { type: 'crack'; points: { x: number; z: number }[] }             // a fault line races across the ground
+  | { type: 'open'; points: { x: number; z: number }[]; ground: Terrain; width: number };  // and opens: this is the ground now                                    // a hailstorm starts
 
 /** Height of the ground under a run at a point. */
 export function groundAt(run: Run, x: number, z: number): number { return run.terrain ? run.terrain.height(x, z) : 0; }
@@ -282,6 +285,26 @@ export class Lightning extends Disaster {
  * dying away. About a third of the pieces (at least one) collapse, in `waves` during the shake.
  */
 export const QUAKE = { secs: 4, hz: 3, strength: 0.28, share: 1 / 5, waves: [1, 2, 3] };
+/**
+ * The earthquake's fault line: a zigzag of `points` corners `length` long through one target piece, each corner nudged
+ * up to `wiggle` sideways. It races across at `crack` seconds and opens at `open`, `width` across and `depth` deep,
+ * kept `fromStart` from the start and `fromEnd` from the finish. At most `most` cracks stand at once (till Rebuild).
+ */
+export const FAULT = { points: 6, length: 34, wiggle: 3, crack: 1, open: 1.5, width: 5, depth: 6, fromStart: 14, fromEnd: 6, most: 3 };
+
+const CRACKS = new WeakMap<Terrain, number>();
+/** How many fault lines have been cut into this ground (0 for a map's own). */
+export function cracksIn(ground: Terrain): number { return CRACKS.get(ground) ?? 0; }
+
+/** Is (x, z) within `reach` of the polyline? */
+function nearLine(pts: { x: number; z: number }[], x: number, z: number, reach: number): boolean {
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], dx = b.x - a.x, dz = b.z - a.z, L = dx * dx + dz * dz;
+    const t = L ? Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / L)) : 0;
+    if ((a.x + t * dx - x) ** 2 + (a.z + t * dz - z) ** 2 < reach * reach) return true;
+  }
+  return false;
+}
 
 export class Earthquake extends Disaster {
   readonly kind = 'earthquake';
@@ -295,13 +318,62 @@ export class Earthquake extends Disaster {
     const take = pool.slice(0, pool.length ? Math.max(1, Math.round(pool.length * QUAKE.share)) : 0);
     this.doomed = QUAKE.waves.map((_, w) => take.filter((_, k) => k % QUAKE.waves.length === w));
     this.heading = random() * Math.PI;
+    this.fault = this.plan(random, broken);
     this.events.push({ type: 'quake', secs: QUAKE.secs });
+  }
+  get focus(): P3 | null {
+    const f = this.fault;
+    if (!f || this.done) return null;
+    const m = f[Math.floor(f.length / 2)];
+    return { x: m.x, y: groundAt(this.run, m.x, m.z), z: m.z };
+  }
+  /** The fault line, or null if none fits (no clear heading of eight, or too many cracks already). */
+  readonly fault: { x: number; z: number }[] | null;
+  private cracked = 0;
+  private plan(random: () => number, broken?: ReadonlySet<number>): { x: number; z: number }[] | null {
+    const pool = breakable(this.run, broken);
+    if (!pool.length) return null;
+    const start = pointsOf(this.run, 0)[0], end = this.run.end, F = FAULT;
+    const ok = (p: { x: number; z: number }) => Math.hypot(p.x - start.x, p.z - start.z) > F.fromStart && Math.hypot(p.x - end.x, p.z - end.z) > F.fromEnd + F.width / 2;
+    const far = pool.filter(p => ok(middleOf(this.run, p)));
+    if (!far.length) return null;
+    const mid = middleOf(this.run, far[Math.floor(random() * far.length)]), a0 = random() * Math.PI;
+    // Try eight headings; trim each line's ends back while they come too near the start or the finish, and keep the longest.
+    let best: { x: number; z: number }[] | null = null;
+    for (let k = 0; k < 8; k++) {
+      const a = a0 + (k * Math.PI) / 8, ux = Math.cos(a), uz = Math.sin(a), pts: { x: number; z: number }[] = [];
+      for (let i = 0; i < F.points; i++) {
+        const s = (i / (F.points - 1) - 0.5) * F.length, w = i === 0 || i === F.points - 1 ? 0 : (random() * 2 - 1) * F.wiggle;
+        pts.push({ x: mid.x + ux * s - uz * w, z: mid.z + uz * s + ux * w });
+      }
+      const m = Math.floor(F.points / 2);
+      pts[m] = { x: mid.x, z: mid.z };
+      let lo = 0, hi = pts.length - 1;
+      while (lo < m && !pts.slice(lo, m).every(ok)) lo++;
+      while (hi > m && !pts.slice(m + 1, hi + 1).every(ok)) hi--;
+      const kept = pts.slice(lo, hi + 1);
+      if (kept.length >= 3 && (!best || kept.length > best.length)) best = kept;
+    }
+    return best;
   }
   /** How hard the ground is shaking now, 0 to 1. */
   get level() { const t = this.t, T = QUAKE.secs; return t >= T ? 0 : Math.min(1, t / 0.5) * Math.min(1, (T - t) / 1); }
   step(sim: Sim, dt: number) {
     this.t += dt;
     while (this.wave < this.doomed.length && this.t >= QUAKE.waves[this.wave]) this.breakNow(sim, this.doomed[this.wave++]);
+    const f = this.fault, F = FAULT;
+    // A ground already cut carries how many cracks it has (cracksIn); past FAULT.most the quake only shakes.
+    if (f && this.cracked === 0 && this.t >= F.crack) { this.cracked = cracksIn(sim.terrain) < F.most ? 1 : 3; if (this.cracked === 1) this.events.push({ type: 'crack', points: f }); }
+    if (f && this.cracked === 1 && this.t >= F.open) {
+      this.cracked = 2;
+      const ground = cutTrench(sim.terrain, f, F.width, F.depth);
+      CRACKS.set(ground, cracksIn(sim.terrain) + 1);
+      sim.setTerrain(ground);
+      this.events.push({ type: 'open', points: f, ground, width: F.width });
+      // Everything standing over the crack falls in.
+      const over = breakable(this.run, sim.broken).filter(p => pointsOf(this.run, p).some(q => nearLine(f, q.x, q.z, F.width / 2 + R)));
+      if (over.length) this.breakNow(sim, over);
+    }
     const lv = this.level;
     if (lv > 0) {
       // The ground's acceleration: a sway along a slowly turning heading, plus a little across it.

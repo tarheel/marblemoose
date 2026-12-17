@@ -4,7 +4,7 @@ import { Run } from '../src/core/run';
 import { Sim, STEP } from '../src/core/sim';
 import { Gate } from '../src/core/machines';
 import { WORLDS } from '../src/core/constants';
-import { DisasterKind, Flood, breakable, startDisaster, withLines, pointsOf, standing, fallsAfter } from '../src/core/disasters';
+import { DisasterKind, Flood, breakable, startDisaster, withLines, pointsOf, standing, fallsAfter, Earthquake, FAULT, cracksIn, rng } from '../src/core/disasters';
 
 const G = WORLDS.jupiter.g;
 // Runs with a bit of everything: plain track, loops and lifts, mechanisms, a railway and a coaster. After Rebuild a race
@@ -57,6 +57,31 @@ describe('disasters', () => {
     expect(withLines(run, [0, run.ids.length - 1])).toEqual([]);
   });
 
+  it('an earthquake opens a crack through a piece, and breaks what stands over it', async () => {
+    const ids = ['start', 'straight', 'curve-l', 'chute', 'uturn-r', 'lift', 'spiral-l', 'straight', 'frog', 'straight', 'finish'];
+    for (const seed of [1, 2, 3]) {
+      const { run, sim } = await laid(ids);
+      const d = new Earthquake(run, rng(seed));
+      expect(d.fault, `seed ${seed}`).not.toBeNull();
+      for (let t = 0; t < FAULT.open + 0.2; t += STEP) { sim.step(); d.step(sim, STEP); }
+      expect(sim.terrain).not.toBe(run.terrain);
+      expect(cracksIn(sim.terrain)).toBe(1);
+      expect(d.events.some(e => e.type === 'open')).toBe(true);
+      const mid = d.fault![Math.floor(d.fault!.length / 2)];
+      expect(sim.terrain.height(mid.x, mid.z)).toBeLessThan(run.terrain.height(mid.x, mid.z) - 2);          // shallower where it fades out near the start's pad
+      // Everything left standing is clear of the crack.
+      for (const p of breakable(run, sim.broken)) for (const q of pointsOf(run, p)) {
+        let near = Infinity;
+        const f = d.fault!;
+        for (let i = 1; i < f.length; i++) {
+          const a = f[i - 1], b = f[i], dx = b.x - a.x, dz = b.z - a.z, L = dx * dx + dz * dz, u = Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.z - a.z) * dz) / L));
+          near = Math.min(near, Math.hypot(a.x + u * dx - q.x, a.z + u * dz - q.z));
+        }
+        expect(near).toBeGreaterThan(FAULT.width / 2);
+      }
+    }
+  });
+
   it('a piece held up only by a broken neighbor falls with it, and one with posts of its own stays up', async () => {
     const { run } = await laid(['start', 'straight', 'frog', 'chute', 'well', 'finish']);
     const fall = (hit: number) => fallsAfter(run, new Set(), [hit]).map(f => f.piece);
@@ -88,6 +113,7 @@ describe('disasters', () => {
       // A broken piece holds no marble: a few seconds on, nothing is found on its track.
       for (let t = 0; t < 3; t += STEP) { sim.step(); sim.events.length = 0; }
       for (const m of sim.marbles) if (m.at >= 0) expect(sim.broken.has(sim.pieceOf(m.at))).toBe(false);
+      if (sim.terrain !== run.terrain) sim.setTerrain(run.terrain);      // as the game's Rebuild does
       sim.rebuild();
       expect(sim.broken.size).toBe(0);
       expect(sim.marbles.length).toBe(0);
