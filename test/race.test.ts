@@ -43,6 +43,9 @@ const RUNS: string[][] = [
   ['start', 'chute', 'duck', 'finish'],
   ['start', 'coaster', 'cst-lift', 'cst-drop', 'cst-loop', 'cst-end', 'straight', 'finish'],
   ['start', 'chute', 'coaster', 'cst-lift', 'cst-drop', 'cst-r', 'cst-end', 'pileup', 'finish'],
+  // A crowd at a railway station's gate used to overfill a car: the heap stood up into the chute, and the marbles on top
+  // were left behind when the train pulled out.
+  ['start', 'station', 'rail', 'station-end', 'straight', 'finish'],
 ];
 
 describe('races', () => {
@@ -71,12 +74,14 @@ describe('a full field gets through, whatever came before', () => {
   const leads = [[], ['straight'], ['curve-l'], ['chute', 'chute'], ['drop'], ['spiral-l'], ['uturn-l'], ['plinko'], ['plinko', 'lift'], ['well'], ['frog'], ['toilet'], ['tornado'], ['pileup']];
   // The corkscrew is not here: the rules only allow it after fast lead-ins, so too few of these apply.
   // A coaster line counts as one piece here: a Coaster station, a lift hill, a drop, a right turn and an End station.
-  const COASTER_LINE = ['coaster', 'cst-lift', 'cst-drop', 'cst-r', 'cst-end'];
-  for (const id of ['plinko', 'pinball', 'rough', 'pileup', 'dominoes', 'tornado', 'drop', 'camelback', 'helix-l', 'helix-r', 'frog', 'toilet', 'well', 'hole', 'trebuchet', 'jack', 'rocket', 'claw', 'coaster line']) for (const w of [WORLDS.jupiter, WORLDS.earth]) {
+  // A railway line counts as one piece too: a Station, a left curve, a Hill up and the far Station.
+  const COASTER_LINE = ['coaster', 'cst-lift', 'cst-drop', 'cst-r', 'cst-end'], RAIL_LINE = ['station', 'rail-l', 'rail-up', 'station-end'];
+  const LINES: Record<string, string[]> = { 'coaster line': COASTER_LINE, 'railway line': RAIL_LINE };
+  for (const id of ['plinko', 'pinball', 'rough', 'pileup', 'dominoes', 'tornado', 'drop', 'camelback', 'helix-l', 'helix-r', 'frog', 'toilet', 'well', 'hole', 'trebuchet', 'jack', 'rocket', 'claw', 'coaster line', 'railway line']) for (const w of [WORLDS.jupiter, WORLDS.earth]) {
     it(`${id} on ${w.label}`, async () => {
       let tried = 0;
       for (const lead of leads) {
-        const ids = ['start', ...lead, ...(id === 'coaster line' ? COASTER_LINE : [id]), 'straight', 'finish'];
+        const ids = ['start', ...lead, ...(LINES[id] ?? [id]), 'straight', 'finish'];
         if (new Run(ids, 22).ids.length !== ids.length) continue;          // the rules refuse it (no room, or too low)
         tried++;
         const out = await race(ids, w.g, 10, 22);

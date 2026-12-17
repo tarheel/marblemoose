@@ -122,8 +122,8 @@ test('marbles queue for the gate, ride the train, are tipped out at the far stat
   }
 }, 900_000);
 
-test('big fields after fast lead-ins: cars overfill without spilling, and the chute never jams', async () => {
-  // The gate cannot shut inside a touching stream, so these cars get more than TRAIN.load. Found by wide checks (tools/dev/checks/train_lines.test.ts).
+test('big fields after fast lead-ins: no car spills, and the chute never jams', async () => {
+  // Crowds that overfilled cars before the chute's door counted the load. Found by wide checks (tools/dev/checks/train_lines.test.ts).
   for (const [ids, g, n] of [[['start', 'plinko', 'station', 'rail-r', 'station-end', 'finish'], WORLDS.jupiter.g, 25], [['start', 'chute', 'station', 'rail', 'rail-r', 'station-end', 'straight', 'finish'], WORLDS.earth.g, 25], [['start', 'lift', 'curve-l', 'station', 'rail-r', 'station-end', 'curve-l', 'finish'], WORLDS.moon.g, 10]] as [string[], number, number][]) {
     const out = await play(ids, g, n, 22);
     expect(clean(out), `${ids.join(' ')} at g=${g}: ${JSON.stringify(out)}`).toEqual(CLEAN(n));

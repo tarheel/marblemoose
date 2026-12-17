@@ -33,15 +33,16 @@ export const RAIL = {
 };
 
 /**
- * The first station's loading: marbles queue in the track against a gate at its end. The last
- * `tube` of the `run` into the station is a clear tube, as feeders' queues are, with an air brake
- * at its start. When the gate opens they roll off into a chute just ahead, which drops them into
- * the car. The chute is a straight-sided tube (radius `r`, its middle `ahead` beyond the track's
- * end, `long` deep, with a backstop `stop` high on its far side), wide enough for two marbles side
- * by side: the queue often packs two abreast, and in a chute one marble wide two dropping in together
- * wedged for good (or, in a thin mesh, were pushed through its wall). Solid blocks back its wall.
+ * The first station's loading: marbles queue single file in the track against a gate at its end
+ * (a single file cannot jam, where a heap in a hopper can). The last `tube` of the `run` into the
+ * station is a clear tube, as feeders' queues are, so marbles arriving fast cannot bounce out.
+ * When the gate opens they roll off into a chute just ahead, which drops them into the car. The
+ * gate, the chute and the door in it are the coaster station's (`SlideGate`, `ChuteDoor`, `stationChute`):
+ * a straight-sided tube (radius `r`, its middle `ahead` beyond the track's end, `long` deep, its wall
+ * `stop` high), wider than two marbles so none can arch across it. It was 0.3 across before
+ * 2026-12-16: then marbles dropped straight onto each other and stood in a column, held up by its walls.
  */
-export const HOPPER = { run: 1.6, tube: 1.3, ahead: 0.3, r: 0.48, long: 0.7, stop: 0.6, below: 0.05 };
+export const HOPPER = { run: 1.6, tube: 1.3, ahead: 0.3, r: 0.5, long: 0.9, stop: 1.4, below: 0.05 };
 
 /**
  * A station's buildings, beside its turnaround loop on the left: a platform along the loop and a
