@@ -8,9 +8,10 @@ Updated 2026-12-16, late afternoon. The main session's machine has two cores and
 
 | Stream | Branch | Who | Notes file |
 |---|---|---|---|
+| Fixes: races through a railway station lose a marble at the loading chute; the volcano's clear screen blocks a loop or corkscrew before it | `stream/fixes` | main session, in progress | docs/HANDOFF.md |
 | Trebuchet and jack-in-the-box | `stream/pieces-a` | main session, in progress | docs/HANDOFF.md |
-| Delete or swap a piece mid-run | `stream/editing` | main session, in progress | docs/HANDOFF.md |
-| Rough track; marbles of different weights | `stream/racing` | main session, in progress | docs/HANDOFF.md |
+| Delete or swap a piece mid-run | `stream/editing` | merged 2026-12-16 | docs/HANDOFF.md |
+| Rocky road; marbles of three weights | `stream/racing` | merged 2026-12-16 | docs/HANDOFF.md |
 | Disasters | `stream/disasters` | project thread "Build disasters", design first | docs/handoffs/DISASTERS.md |
 | Server and gallery | `server/` in this repo (owner's choice); `stream/gallery` | project thread "Build the gallery and server", in progress | docs/handoffs/SERVER.md |
 | Rubber duck and gondola | `stream/pieces-duck-gondola` | project thread "Add rubber duck and gondola pieces", in progress | docs/handoffs/DUCK_GONDOLA.md |
