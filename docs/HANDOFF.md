@@ -75,6 +75,14 @@ Marble on track is 0.6. Marble on marble is 0.09 (was 0.6 until `5e733af`). With
 
 Feeders pass about one marble every 1.5 seconds on Earth; the Ferris wheel one per bucket (1.87 seconds). GO can drop up to 10 marbles half a second apart, and can be pressed again (cap 60 in play). So queues form. A long queue backs up along open track, fast arrivals can knock marbles off it, and a queue that backs into a loop falls out of the loop. Seen in stress runs with 20 to 30 marbles. Not fixed; faster service is the only real cure.
 
+### The room rule and false "no room" (2026-12-17)
+
+The rule (`Run.check`, run.ts) is padded balls: every second track sample is a ball of 0.75 (the tube is 0.57), and each piece adds its own room balls (`geom.blobs`). The last 8 samples behind the joint are forgiven, the previous piece's room balls are not. Two places where padded balls met with nothing really in the way, both fixed in pieces.ts:
+- A board (Plinko, Pinball, Rocky road, Pile-up, Dominoes) kept balls of the full board's width down its narrowing, whose tail is no wider than a track. They now shrink with the narrowing and stand 0.5 apart (`NARROW_STEP`). Well and Black hole fit straight after Dominoes and Pile-up now.
+- The gumball's globe hangs back over the joint, round the incoming track. At the full glass radius its room reached the track 9 samples back by 0.02, so a Gumball was refused after two Longs, a Long and a curve, Lift, Claw, Dominoes, Pile-up and more (the owner saw it after Clear, Dominoes). Its room is now the glass less 0.15 (`GUMBALL.glassRoom`): the glass has no collider, and everything else's room is padded past its solid parts.
+Checked: 2,000 seeded random runs biased to boards and gumballs, measuring real clearance between the glass or a board's mesh and every other piece's track and solid parts: closest glass -0.013 (the same as main before the change), closest board +0.004. The same check with the rule switched off finds overlaps up to 1.25, so it does see them. Physics: 390 races of ten clean at Jupiter, 390 at Earth, 128 at the Moon for Gumball after 35 lead-ins (Dominoes, Pile-up, two Longs, Claw among them), and 96 each for Well and Black hole after Dominoes and Pile-up. One stream of 25 into a Gumball straight after the start at Earth leaves 16 held at 360 s; main does exactly the same, so it is older than this change and not fixed here.
+Still refused, and maybe also too strict (not looked at): the Ferris wheel and hamster wheel refuse a dozen pieces straight after them, the well refuses volcano, hole, wheels; helix-r refuses trebuchet, twister, wheels, gondola. A matrix of refusals after `start long X` is a ten-line test: build `new Run(['start','long',a])` and `check(b)` for every pair.
+
 ### Working tips
 
 - `window.marblemoose = { view, sim }` exists in dev builds only (`npm run dev`), for poking at the camera and mechanisms from a browser script.

@@ -30,6 +30,13 @@ test('a track may cross over one far enough below it', () => {
   expect(run.check('long').ok).toBe(true);
 });
 
+test('nothing in the way means room: a gumball, well or black hole fits straight after a board or plain track', () => {
+  // The gumball's globe hangs back over the joint, and a board's room once kept its full width down its narrowing:
+  // padded room met by a hair, and the player saw "no room" with nothing in front of the last piece.
+  for (const lead of [['dominoes'], ['pileup'], ['long', 'long'], ['long', 'curve-l'], ['lift'], ['claw']]) expect(new Run(['start', ...lead]).check('gumball').ok, lead.join(' ')).toBe(true);
+  for (const id of ['well', 'hole']) for (const lead of ['dominoes', 'pileup']) expect(new Run(['start', lead]).check(id).ok, `${lead} ${id}`).toBe(true);
+});
+
 test('nothing goes on after the finish, and undo reopens the run', () => {
   const run = new Run(['start', 'straight', 'finish']);
   expect(run.ended).toBe(true);
