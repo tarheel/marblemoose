@@ -1122,13 +1122,16 @@ class PenGate {
   clear(sim: Sim): boolean { return !sim.marbles.some(m => Math.abs(this.past(m)) < MR + 0.08); }
 }
 
+/** Off the track and above the ground or water under it (in a mechanism or in the air), not lying on it or floating. */
+const aloft = (sim: Sim, m: Marble) => { const p = m.body.translation(); return p.y > sim.floor(p.x, p.z) + 0.6; };
+
 /**
  * Whether any marble is still on its way to a mechanism whose way out is track sample `out`: not home, not one of the
- * mechanism's own (`mine`), further back along the run, and neither fallen to the ground nor stuck (sitting still for
+ * mechanism's own (`mine`), further back along the run, and neither fallen to the ground (or into water) nor stuck (sitting still for
  * PATIENCE seconds without a mechanism holding it). The pile-up gate and the coaster both wait on this.
  */
 export function stillComing(sim: Sim, out: number, mine: (m: Marble) => boolean): boolean {
-  return sim.marbles.some(m => !m.home && !mine(m) && m.rest < Pileup.PATIENCE && (m.at >= 0 ? m.at : m.reach) < out - 2 && (m.at >= 0 || m.body.translation().y > 0.6));
+  return sim.marbles.some(m => !m.home && !mine(m) && m.rest < Pileup.PATIENCE && (m.at >= 0 ? m.at : m.reach) < out - 2 && (m.at >= 0 || aloft(sim, m)));
 }
 
 /**

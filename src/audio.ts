@@ -407,6 +407,14 @@ export class Sound {
     o.start(t); o.stop(t + decay + 0.02);
   }
 
+  /** A marble landing in water: a short hiss of spray and a little falling plop. `strength` 0..1 is how fast it fell. */
+  splash(strength = 1) {
+    const s = 0.3 + 0.7 * Math.max(0, Math.min(1, strength));
+    this.burst('bandpass', 1400 + 900 * Math.random(), 0.35 * s, 0.22 + 0.12 * s, 0.9);
+    this.tone('sine', 520 + 120 * Math.random(), 170, 0.28 * s, 0.16);
+    this.tone('sine', 900, 380, 0.08 * s, 0.08, 0.05);
+  }
+
   /** A trampoline: a springy boing that bends up in pitch, then wobbles. Each mat a little higher than the one before. */
   boing(which = 0, strength = 1) {
     const ctx = this.ctx; if (!ctx || !this.master) return;

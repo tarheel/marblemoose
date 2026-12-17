@@ -32,7 +32,7 @@ export async function play(ids: string[], g: number, marbles = 6, startHeight = 
       const p = m.body.translation(), v = m.body.linvel(), sp = Math.hypot(v.x, v.y, v.z);
       if (!(p.x === p.x) || !(sp === sp)) bad = true;
       if (sp > maxSpeed) maxSpeed = sp;
-      if (!m.home && m.at < 0 && m.lost > 1 && p.y < 0.4 && !seen.has(m)) { seen.add(m); strays++; }
+      if (!m.home && m.at < 0 && m.lost > 1 && p.y < sim.floor(p.x, p.z) + 0.4 && !seen.has(m)) { seen.add(m); strays++; }
     }
   }
   return { home: sim.home, of: marbles, seconds: +t.toFixed(1), maxSpeed: +maxSpeed.toFixed(1), strays, bad, events };
@@ -88,7 +88,7 @@ export async function race(ids: string[], g: number, n: number, start = START_HE
       const p = m.body.translation(), v = m.body.linvel(), sp = Math.hypot(v.x, v.y, v.z);
       if (!(p.x === p.x) || !(sp === sp)) bad = true;
       if (sp > maxSpeed) maxSpeed = sp;
-      if (!m.home && m.at < 0 && m.lost > 1 && p.y < 0.4 && !seen.has(m)) { seen.add(m); strays++; }
+      if (!m.home && m.at < 0 && m.lost > 1 && p.y < sim.floor(p.x, p.z) + 0.4 && !seen.has(m)) { seen.add(m); strays++; }
     }
   }
   return { home: sim.home, of: n, seconds: +t.toFixed(1), maxSpeed: +maxSpeed.toFixed(1), strays, bad, order: sim.finished.map(m => m.racer) };

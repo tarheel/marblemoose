@@ -3,12 +3,12 @@ import { PathData, Swept, sweep } from './sweep';
 import { R, WALL, START_HEIGHT, GROUND_CLEAR, MAX_HEIGHT, PAINTS } from './constants';
 import { Line, layTracks } from './rails';
 import { CoasterTrack, FLAG_CHAIN, FLAG_LOOP, coasterTrack } from './coaster';
-import { Terrain, FLAT } from './terrain';
+import { Terrain, FLAT, surface, dry } from './terrain';
 
 export interface Pose { x: number; y: number; z: number; yaw: number }
 /** `from`..`to` are the piece's marble track samples; `railFrom` is where its railway samples start (see Run.lines). */
 export interface Placement { geom: PieceGeom; at: Pose; from: number; to: number; railFrom: number }
-export type Verdict = { ok: true } | { ok: false; why: 'ended' | 'low' | 'high' | 'blocked' | 'slow' | 'rails' | 'coaster' | 'short' | 'unknown' | 'hill' };
+export type Verdict = { ok: true } | { ok: false; why: 'ended' | 'low' | 'high' | 'blocked' | 'slow' | 'rails' | 'coaster' | 'short' | 'unknown' | 'hill' | 'wet' };
 
 export const WHY: Record<string, string> = {
   ended: 'The run is finished.',
@@ -21,6 +21,7 @@ export const WHY: Record<string, string> = {
   short: 'Lay some rail first.',
   unknown: 'That piece is missing.',
   hill: 'A hill is in the way. Turn, or lift over it.',
+  wet: 'The finish needs dry land.',
 };
 /** An edit in the middle of a run: the new run, or the first piece that no longer fits (its index in the edited run) and why. */
 export type EditResult = { ok: true; run: Run } | { ok: false; why: Exclude<Verdict, { ok: true }>['why']; at: number; id: string };
@@ -28,6 +29,7 @@ export type EditResult = { ok: true; run: Run } | { ok: false; why: Exclude<Verd
 export const WOULD: Record<string, string> = {
   ended: 'would come after the finish', low: 'would be too low', high: 'would be too high', blocked: 'would have no room',
   slow: 'would be too slow', rails: 'would be inside a railway', coaster: 'would be inside a coaster', short: 'would need a piece before it', unknown: 'would not fit',
+  hill: 'would run into a hill', wet: 'would be in the water',
 };
 
 /** "Too slow" on a coaster line: the cure is different. */
@@ -119,10 +121,13 @@ export class Run {
     if (!line && def.role === 'rail') return { ok: false, why: 'unknown' };
     if (def.ends && pieceDef(this.ids[this.ids.length - 1])?.role === 'station') return { ok: false, why: 'short' };
     const geom = pieceGeom(id), at = this.end;
-    // Height: the piece's lowest point must clear the highest ground anywhere under it. On shaped ground, if that ground
-    // is higher than the ground where the piece starts, it is a hill in the way rather than a run that has come down low.
+    // Height: the piece's lowest point must clear the highest ground (or water) anywhere under it. On shaped ground, if
+    // that ground is higher than the ground where the piece starts, it is a hill in the way rather than a run that has
+    // come down low.
     const floor = this.groundUnder(geom, at);
-    if (at.y + geom.lowest < GROUND_CLEAR + floor) return { ok: false, why: floor > this.terrain.height(at.x, at.z) + HILL_RISE ? 'hill' : 'low' };
+    if (at.y + geom.lowest < GROUND_CLEAR + floor) return { ok: false, why: floor > surface(this.terrain, at.x, at.z) + HILL_RISE ? 'hill' : 'low' };
+    // Everything may stand over water on legs, except the finish: its tub needs dry land under it.
+    if (geom.finish) { const f = place(geom.finish, at); if (!dry(this.terrain, f.x, f.z, geom.finish.r)) return { ok: false, why: 'wet' }; }
     let top = -Infinity;
     for (const s of geom.samples) top = Math.max(top, at.y + s.y);
     if (top > MAX_HEIGHT) return { ok: false, why: 'high' };
@@ -150,11 +155,11 @@ export class Run {
     return { ok: true };
   }
 
-  /** The highest ground under a piece placed at `at`: under its track, rails and the room it takes up. 0 on Flat. */
+  /** The highest ground (or water) under a piece placed at `at`: under its track, rails and the room it takes up. 0 on Flat. */
   groundUnder(geom: PieceGeom, at: Pose): number {
     const t = this.terrain;
-    if (!t.grid) return t.height(at.x, at.z);
-    let top = -Infinity;
+    if (!t.grid) return surface(t, at.x, at.z);
+    let top = t.water;                   // the water's top counts; where any ground under the piece is above it, that is higher anyway
     for (const s of geom.samples) { const w = place(s, at); top = Math.max(top, t.highest(w.x, w.z, R + WALL)); }
     for (const b of geom.blobs) { const w = place(b, at); top = Math.max(top, t.highest(w.x, w.z, b.r)); }
     return top;

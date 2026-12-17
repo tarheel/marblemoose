@@ -49,14 +49,24 @@ export interface Marble {
 /**
  * How far along the run a marble is, for the camera to follow the leader: its place on the track,
  * or, off the track in a mechanism (riding a train, in a bucket, in the air), just past the furthest
- * it got, so it ranks ahead of marbles still waiting to go in. -Infinity for marbles home or on the ground.
+ * it got, so it ranks ahead of marbles still waiting to go in. -Infinity for marbles home, on the ground or afloat.
+ * `water` is the water line (the Sim's `water`, which a flood may raise).
  */
-export function along(m: Marble, terrain: Terrain = FLAT): number {
+export function along(m: Marble, terrain: Terrain = FLAT, water = terrain.water): number {
   if (m.home) return -Infinity;
   if (m.at >= 0) return m.at;
   const p = m.body.translation();
-  return m.reach >= 0 && p.y > terrain.height(p.x, p.z) + 0.6 ? m.reach + 0.5 : -Infinity;
+  return m.reach >= 0 && p.y > Math.max(terrain.height(p.x, p.z), water) + 0.6 ? m.reach + 0.5 : -Infinity;
 }
+
+/**
+ * Water. A marble below the water line floats: a lift (the share of the marble under water, times a little more than
+ * its weight, so it rides with its top out of the water) and drag toward a slow drifting current. Forces only, like
+ * the air lift and the toilet's swirl: nothing is placed or frozen. The same shape as the disasters stream's flood
+ * (its FLOOD numbers), except that the lift is shared out by weight as other water forces are, so a steel marble rides
+ * lower and a bubble higher.
+ */
+export const WATER = { float: 1.25, drag: 2.5, current: 0.45 };
 
 export const STEP = 1 / 120;
 /** Collision groups. Marbles touch everything except what is in PROPS (dominoes and their flap), which touches only itself and fixed solids. */
@@ -98,6 +108,12 @@ export class Sim {
   private ground: RAPIER_NS.RigidBody | null = null;
   /** The ground (see terrain.ts). Change it with setTerrain. */
   terrain: Terrain = FLAT;
+  /**
+   * The water line: marbles below it float (see WATER). setTerrain sets it to the map's water level (-Infinity on a map
+   * with none). It is one plain number so that something else can raise it for a while (the disasters stream's flood:
+   * `sim.water = Math.max(sim.terrain.water, surface)`, and back to `sim.terrain.water` when it drains).
+   */
+  water = -Infinity;
 
   constructor(readonly RAPIER: Rapier, terrain: Terrain = FLAT) {
     this.world = new RAPIER.World({ x: 0, y: -G0, z: 0 });
@@ -109,7 +125,7 @@ export class Sim {
   setTerrain(terrain: Terrain) {
     const RAPIER = this.RAPIER;
     if (this.ground) this.world.removeRigidBody(this.ground);
-    this.terrain = terrain;
+    this.terrain = terrain; this.water = terrain.water;
     const ground = this.ground = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, terrain.outer - 1, 0));
     const solid = (d: RAPIER_NS.ColliderDesc) => this.world.createCollider(d.setFriction(grip(0.9)).setRestitution(0.3), ground);
     const g = terrain.grid;
@@ -128,6 +144,12 @@ export class Sim {
   }
 
   get scale() { return Math.sqrt(this.g / G0); }
+
+  /** What a marble here lands on: the ground, or the water over it. */
+  floor(x: number, z: number) { return Math.max(this.terrain.height(x, z), this.water); }
+
+  /** Is this marble floating (at least a quarter of it under the water line)? */
+  afloat(m: Marble) { return !m.home && m.body.translation().y < this.water + 0.5 * MR; }
 
   emit(e: MachineEvent) { if (this.events.length < 64) this.events.push(e); }
 
@@ -302,6 +324,16 @@ export class Sim {
     if (best >= 0) { m.at = best; m.reach = Math.max(m.reach, best); m.lost = 0; } else { m.lost += STEP; if (m.lost > 0.25) m.at = -1; }
   }
 
+  /** The water's lift and drag on a marble at least partly below the water line (see WATER). */
+  private float(m: Marble, p: { x: number; y: number; z: number }, v: { x: number; y: number; z: number }) {
+    const wet = Math.min(1, (this.water - p.y) / (2 * MR) + 0.5);
+    if (wet <= 0) return;
+    // A slow current that wanders from place to place, so floating marbles drift (and end up at the shore).
+    const a = 0.11 * p.x - 0.07 * p.z, cx = WATER.current * Math.cos(a), cz = WATER.current * Math.sin(a);
+    const f = (1 - Math.exp(-WATER.drag * this.scale * STEP)) * wet / m.heft;
+    m.body.setLinvel({ x: v.x + (cx - v.x) * f, y: v.y + (wet * WATER.float * this.g * STEP) / m.heft - v.y * f, z: v.z + (cz - v.z) * f }, true);
+  }
+
   /** Advances the world by one fixed step. */
   step() {
     this.world.step();
@@ -348,6 +380,7 @@ export class Sim {
           m.body.setAngvel({ x: w.x * k, y: w.y * k, z: w.z * k }, true);
         }
       } else m.energy = NaN;
+      if (!m.home && p.y < this.water + MR) this.float(m, p, v);
       if (f && !m.home) {
         const dx = p.x - f.x, dz = p.z - f.z;
         if (dx * dx + dz * dz < f.r * f.r && p.y < f.rim + 0.1 && p.y > f.y - 0.5) { m.home = true; this.home++; this.finished.push(m); }

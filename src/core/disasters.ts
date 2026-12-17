@@ -359,19 +359,23 @@ export class Flood extends Disaster {
       for (const [i, low] of this.lows) if (!sim.broken.has(i) && low < level) hit.push(i);
       if (hit.length) this.breakNow(sim, hit);
     }
+    // The flood raises the physics' water line (Sim.water): sim.ts floats every marble below it (lift and drag, the same
+    // shape as FLOOD's numbers) and counts it out of the race. The flood adds its current on top.
+    sim.water = this.rise > 0 ? Math.max(sim.terrain.water, level) : sim.terrain.water;
     if (this.rise > 0) {
       const k = F.drag * sim.scale, f = 1 - Math.exp(-k * dt);
       for (const m of sim.marbles) {
         if (m.home) continue;
         const p = m.body.translation(), wet = Math.min(1, Math.max(0, (level - p.y) / (2 * MR) + 0.5));
         if (wet <= 0) continue;
-        // Buoyancy (the share of the marble under water times a little more than its weight), and drag toward the current.
+        // Drag toward the current (the lift is the sim's).
         const v = m.body.linvel(), cx = this.flow.x * F.current, cz = this.flow.z * F.current;
-        m.body.setLinvel({ x: v.x + (cx - v.x) * f * wet, y: v.y + wet * F.float * sim.g * dt - v.y * f * wet, z: v.z + (cz - v.z) * f * wet }, true);
+        m.body.setLinvel({ x: v.x + (cx - v.x) * f * wet, y: v.y, z: v.z + (cz - v.z) * f * wet }, true);
       }
     }
-    if (this.t >= F.rise + F.hold + F.drain) this.done = true;
+    if (this.t >= F.rise + F.hold + F.drain) { this.done = true; sim.water = sim.terrain.water; }
   }
+  dispose(sim: Sim) { sim.water = sim.terrain.water; }
 }
 
 /**

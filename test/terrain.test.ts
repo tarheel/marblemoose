@@ -1,20 +1,20 @@
 import { describe, expect, test } from 'vitest';
 import { rapier } from './helpers';
-import { Run, DEMO_RUN } from '../src/core/run';
-import { Sim } from '../src/core/sim';
+import { Run, DEMO_RUN, WHY } from '../src/core/run';
+import { Sim, WATER } from '../src/core/sim';
 import { PIECES } from '../src/core/pieces';
 import { FLAT, REACH, CELL, MAPS, HILLS, makeTerrain, gridTerrain, gridHeight, checksum, mapOf, terrainOf, defaultSeed } from '../src/core/terrain';
 import { eyeAt, blocked } from '../src/core/vantage';
 import { along, STEP } from '../src/core/sim';
-import { Gate } from '../src/core/machines';
+import { Gate, Pileup, stillComing } from '../src/core/machines';
 import { WORLDS, G0 } from '../src/core/constants';
 
 const N = 2 * REACH / CELL + 1;
 /** A ground made by hand: level at 0 except what `shape` says. */
-function handMade(shape: (x: number, z: number) => number) {
+function handMade(shape: (x: number, z: number) => number, water = -Infinity) {
   const h = new Float32Array(N * N);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) h[j * N + i] = shape(-REACH + i * CELL, -REACH + j * CELL);
-  return gridTerrain('flat', 0, 0, -Infinity, h);
+  return gridTerrain('flat', 0, 0, water, h);
 }
 
 describe('Flat', () => {
@@ -126,7 +126,10 @@ describe('Rolling hills', () => {
       for (let a = 0; a < 32; a++) for (const r of [0, 4, 8, HILLS.pad]) expect(t.height(r * Math.cos(a / 5.1), r * Math.sin(a / 5.1))).toBe(0);
       for (const v of [-REACH, -REACH + 1, REACH - 1, REACH]) { expect(t.height(v, 37)).toBeCloseTo(t.outer, 5); expect(t.height(-12, v)).toBeCloseTo(t.outer, 5); }
       expect(t.height(REACH + 30, 3)).toBe(t.outer);
-      expect(t.water).toBe(-Infinity);
+      // Ponds lie in the deepest hollows, never deeper than 3, and never near the start.
+      expect(t.water, `seed ${seed}`).toBe(HILLS.pond);
+      expect(t.water - lo, `seed ${seed}`).toBeLessThanOrEqual(3);
+      expect(t.water - lo, `seed ${seed}`).toBeGreaterThan(1);
     }
   });
 
@@ -188,4 +191,87 @@ describe('Rolling hills', () => {
     for (let t = 0; t < 90 * Math.sqrt(G0 / sim.g) && sim.home < 10; t += STEP) sim.step();
     expect(sim.home).toBe(10);
   });
+});
+
+describe('water', () => {
+  test('counts as ground for the height rule, and track may cross it', () => {
+    // A lake from 6 ahead of the start onward: its bed at -4, its water at -1. The same land without the water.
+    const bed = (x: number) => (x > 6 ? -4 : 0), wet = handMade(bed, -1), dried = handMade(bed);
+    const down = (t: typeof FLAT) => { const r = new Run(['start'], undefined, [], t); let v = r.check('chute'); while (v.ok) { r.append('chute'); v = r.check('chute'); } return { y: r.end.y, v, over: t.height(r.end.x, r.end.z) }; };
+    const a = down(wet), b = down(dried);
+    expect(a.over).toBe(-4);                                    // stopped out over the lake
+    expect(a.v).toEqual({ ok: false, why: 'low' });             // "too low", not "a hill"
+    expect(a.y).toBeGreaterThan(b.y + 2);                       // the water stopped it about 3 higher than the bed would
+  });
+
+  test('the finish needs dry land; everything else may stand over water', () => {
+    const lake = (x: number, z: number) => (x > 8 && x < 150 && Math.abs(z) < 60 ? -4 : 0), t = handMade(lake, -1);
+    const run = new Run(['start'], undefined, [], t);
+    expect(run.check('finish')).toEqual({ ok: true });
+    const seen: string[] = [];
+    for (let k = 0; k < 4; k++) {
+      expect(run.append('long').ok).toBe(true);
+      expect(t.height(run.end.x, run.end.z)).toBe(-4);          // track out over the lake
+      const v = run.check('finish');
+      seen.push(v.ok ? 'ok' : v.why);
+    }
+    expect(seen).toEqual(['wet', 'wet', 'wet', 'wet']);
+    expect(WHY.wet).toBe('The finish needs dry land.');
+    // Mechanisms may stand in it on legs.
+    expect(run.check('toilet').ok || run.check('frog').ok || run.check('well').ok).toBe(true);
+  });
+
+  test('Flat verdicts are unchanged by the water rules (no water anywhere)', () => {
+    for (const ids of [DEMO_RUN.slice(0, 7), ['start', 'long', 'long', 'curve-l']]) {
+      const a = new Run(ids), b = new Run(ids, undefined, [], handMade(() => 0));
+      for (const id of PIECES.map(p => p.id)) expect(b.check(id), `${ids.join(' ')} + ${id}`).toEqual(a.check(id));
+    }
+  });
+
+  test('a marble dropped in a pond floats, drifts and is out of the race', async () => {
+    const hills = makeTerrain('hills', defaultSeed('hills')), g = hills.grid!;
+    // The deepest pond point within 80 of the start.
+    let at = { x: 0, z: 0, h: Infinity };
+    for (let j = 0; j < g.n; j++) for (let i = 0; i < g.n; i++) {
+      const x = g.x0 + i * g.cell, z = g.z0 + j * g.cell, h = g.h[j * g.n + i];
+      if (Math.hypot(x, z) < 80 && h < at.h) at = { x, z, h };
+    }
+    expect(at.h).toBeLessThan(hills.water - 1);
+    const R = await rapier(), sim = new Sim(R, hills);
+    sim.setGravity(WORLDS.jupiter.g);
+    expect(sim.water).toBe(hills.water);
+    const m = sim.spawnAt({ x: at.x, y: hills.water + 3, z: at.z }, 0);
+    const lows: number[] = [];
+    for (let t = 0; t < 6; t += STEP) { sim.step(); if (t > 3) lows.push(m.body.translation().y); }
+    const p = m.body.translation(), v = m.body.linvel();
+    // Riding at the water line, its top out of the water, never down on the bed.
+    expect(Math.min(...lows)).toBeGreaterThan(hills.water - 2 * 0.22);
+    expect(Math.max(...lows)).toBeLessThan(hills.water + 0.22);
+    expect(Math.min(...lows)).toBeGreaterThan(hills.height(p.x, p.z) + 0.22);
+    expect(sim.afloat(m)).toBe(true);
+    expect(Math.hypot(v.x, v.z)).toBeGreaterThan(0.3 * WATER.current);        // drifting
+    expect(Math.hypot(p.x - at.x, p.z - at.z)).toBeGreaterThan(0.5);
+    expect(m.at).toBe(-1);
+    expect(along(m, hills, sim.water)).toBe(-Infinity);
+    expect(stillComing(sim, 1e9, () => false)).toBe(false);
+  });
+
+  test('a pile-up gate does not wait for a marble floating in water, even above the usual ground (a raised water line)', async () => {
+    const R = await rapier(), run = new Run(['start', 'long', 'pileup', 'straight', 'finish']), sim = new Sim(R);
+    expect(run.ids.length).toBe(5);
+    sim.setGravity(WORLDS.jupiter.g);
+    sim.setTrack(run.swept, run.extras, run.finish, run.machines);
+    sim.water = 2;                                               // as a flood would raise it: everything below 2 is under water
+    (sim.machines.find(m => m instanceof Gate) as Gate).race(sim, 3);
+    let t = 0, dunked = false;
+    for (; t < 60 && sim.home < 2; t += STEP) {
+      const m = sim.marbles[2];
+      // Knocked off the track into the water beside it (by hand, as the stuck-marble test pins one).
+      if (!dunked && m.at > 25) { dunked = true; m.body.setTranslation({ x: 0, y: 4, z: -20 }, true); m.body.setLinvel({ x: 0, y: 0, z: 0 }, true); }
+      sim.step(); sim.events.length = 0;
+    }
+    const m = sim.marbles[2];
+    expect({ dunked, home: sim.home, afloat: sim.afloat(m) }).toEqual({ dunked: true, home: 2, afloat: true });
+    expect(sim.machines.some(x => x instanceof Pileup)).toBe(true);
+  }, 120000);
 });

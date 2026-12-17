@@ -67,7 +67,7 @@ export function makeTerrain(id: MapId | string = 'flat', seed = defaultSeed(id a
   seed = seed >>> 0;
   const key = id + ':' + seed;
   let t = cache.get(key);
-  if (!t) { t = gridTerrain(id, seed, 0, -Infinity, rollingHills(seed)); cache.set(key, t); }
+  if (!t) { t = gridTerrain(id, seed, 0, HILLS.pond, rollingHills(seed)); cache.set(key, t); }
   return t;
 }
 
@@ -89,6 +89,17 @@ export function gridTerrain(id: MapId, seed: number, outer: number, water: numbe
   };
   return Object.freeze({ id, seed, water, outer, grid, height, highest });
 }
+/** The top of the ground or of the water over it, whichever is higher: what a piece must clear and a marble lands on. */
+export const surface = (t: Terrain, x: number, z: number) => Math.max(t.height(x, z), t.water);
+
+/** Is the ground within `r` of here all above the water (looked at in the middle and on two rings)? Always on a map with no water. */
+export function dry(t: Terrain, x: number, z: number, r: number): boolean {
+  if (t.water === -Infinity) return true;
+  if (!(t.height(x, z) > t.water)) return false;
+  for (const k of [r, r / 2]) for (const a of RIM) if (!(t.height(x + a[0] * k, z + a[1] * k) > t.water)) return false;
+  return true;
+}
+
 /** Twelve directions round a circle (written out, so every device gets the same verdicts). */
 const RIM: [number, number][] = [[1, 0], [0.86603, 0.5], [0.5, 0.86603], [0, 1], [-0.5, 0.86603], [-0.86603, 0.5], [-1, 0], [-0.86603, -0.5], [-0.5, -0.86603], [0, -1], [0.5, -0.86603], [0.86603, -0.5]];
 
@@ -162,6 +173,8 @@ export const HILLS = {
   edge: 150, edgeOut: 176,
   /** The size of the biggest hills (a full wave, hill to hollow to hill, is about this long). */
   wave: 64,
+  /** The ponds' level: water lies in the deepest hollows, at most 1.8 deep (step 2 shaped the hollows' floors for it). */
+  pond: -4.2,
 };
 
 /** Soft hills and hollows, about 5 up and 6 down, level at the start, fading out to the plain at the edge. */

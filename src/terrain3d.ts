@@ -13,7 +13,7 @@ import type { Palette } from './core/scenery';
 /** Slopes (rise over run) where grass gives way to rock. */
 const ROCK_FROM = 0.4, ROCK_FULL = 0.65;
 /** Sand by the water's edge (up to this far above it), snow up high (from this height above the start, full 3 higher). */
-const SAND_UP = 0.8, SNOW_FROM = 12;
+const SAND_UP = 0.6, SNOW_FROM = 12;
 /** Grid squares are this wide, as on the flat ground. */
 const TILE = 5;
 
@@ -24,6 +24,7 @@ const speckle = (i: number, j: number) => { let h = Math.imul(i * 374761393 + j 
 export function buildGround(terrain: Terrain, tile: THREE.Texture, palette: Palette): THREE.Group {
   const GRASS = new THREE.Color(palette.grass), GRASS_LOW = new THREE.Color(palette.grassLow), GRASS_HIGH = new THREE.Color(palette.grassHigh);
   const ROCK = new THREE.Color(palette.rock), SAND = new THREE.Color(palette.sand), SNOW = new THREE.Color(palette.snow);
+  const BED = new THREE.Color(palette.water).lerp(new THREE.Color(palette.grassLow), 0.35).multiplyScalar(0.55);
   const group = new THREE.Group(), g = terrain.grid!;
   const n = g.n, h = g.h, pos = new Float32Array(n * n * 3), col = new Float32Array(n * n * 3), uv = new Float32Array(n * n * 2);
   const c = new THREE.Color();
@@ -40,7 +41,9 @@ export function buildGround(terrain: Terrain, tile: THREE.Texture, palette: Pale
     if (up > 0) c.lerp(GRASS_HIGH, up);
     if (down > 0) c.lerp(GRASS_LOW, down);
     c.lerp(ROCK, smooth(ROCK_FROM, ROCK_FULL, slope));
-    if (y < terrain.water + SAND_UP) c.lerp(SAND, 1 - smooth(terrain.water + SAND_UP * 0.4, terrain.water + SAND_UP, y));
+    if (y < terrain.water + SAND_UP) c.lerp(SAND, 1 - smooth(terrain.water + SAND_UP * 0.15, terrain.water + SAND_UP, y));
+    // Under the water the bed darkens with depth, so the water looks deeper in the middle.
+    if (y < terrain.water) c.lerp(BED, 0.75 * smooth(0, 1.6, terrain.water - y));
     if (y > SNOW_FROM) c.lerp(SNOW, smooth(SNOW_FROM, SNOW_FROM + 3, y) * (1 - smooth(ROCK_FULL, ROCK_FULL + 0.4, slope)));
     c.multiplyScalar(1 + speckle(i, j) * 0.08);
     col[3 * k] = c.r; col[3 * k + 1] = c.g; col[3 * k + 2] = c.b;
@@ -80,5 +83,20 @@ export function buildGround(terrain: Terrain, tile: THREE.Texture, palette: Pale
   fg.setIndex(fi); fg.computeVertexNormals();
   const plain = new THREE.Mesh(fg, material); plain.receiveShadow = true;
   group.add(plain);
+  if (terrain.water > -Infinity) group.add(buildWater(terrain.water, palette));
   return group;
+}
+
+/**
+ * The water: one see-through sheet at the map's water level, reaching as far as the ground does. Wherever the ground is
+ * higher it is simply hidden under it, so ponds, rivers, lakes and the sea are all the same sheet. It is drawn after the
+ * ground and writes no depth, so marbles floating in it show through, tinted, below the line.
+ */
+export function buildWater(level: number, palette: Palette): THREE.Mesh {
+  const geo = new THREE.PlaneGeometry(6000, 6000);
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshStandardMaterial({ color: palette.water, transparent: true, opacity: 0.78, roughness: 0.2, metalness: 0.05, depthWrite: false });
+  const water = new THREE.Mesh(geo, mat);
+  water.position.y = level; water.receiveShadow = true; water.renderOrder = 1;
+  return water;
 }

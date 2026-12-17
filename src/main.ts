@@ -24,7 +24,7 @@ import { scenerySection } from './sceneryPanel';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const MAX_MARBLES = 60;
-const TAG: Record<string, string> = { low: 'too low', blocked: 'no room', ended: 'done', high: 'too high', slow: 'too slow', rails: '', coaster: '', short: 'too short', unknown: '', hill: 'hill' };
+const TAG: Record<string, string> = { low: 'too low', blocked: 'no room', ended: 'done', high: 'too high', slow: 'too slow', rails: '', coaster: '', short: 'too short', unknown: '', hill: 'hill', wet: 'water' };
 /** How many earlier versions of the run Undo can go back to. */
 const UNDO_STEPS = 50;
 const nameOf = (id: string) => (pieceDef(id)?.name ?? id).toLowerCase();
@@ -71,7 +71,7 @@ async function boot() {
   let count = Math.min(10, Math.max(1, saved?.count || 5));
   let total = 0, clock = 0, follow = true, touched = !!saved;
   const queue: number[] = [];
-  const looks = new Map<Marble, { mesh: THREE.Mesh; shrink: number; vx: number; vy: number; vz: number }>();
+  const looks = new Map<Marble, { mesh: THREE.Mesh; shrink: number; vx: number; vy: number; vz: number; wet?: number }>();
   const hint = $('hint');
   let hintTimer = 0;
 
@@ -647,14 +647,17 @@ async function boot() {
       if (steps > 0 && jolt > 1.6 && clacks < 4) { sound.clack((jolt - 1.2) / 7, m.racer >= 0 ? RACERS[m.racer % RACERS.length].kind : 'glass'); clacks++; }
       l.vx = v.x; l.vy = v.y; l.vz = v.z;
       if (!busy && m.at >= 0) rolling += Math.min(1, (Math.hypot(v.x, v.y, v.z) * slow) / 7);
-      const floor = run.terrain.height(p.x, p.z);
-      if (!busy && ((m.home && m.homeFor > 2.5 * slow) || (stray && m.rest > 3) || m.rest > 12 || m.age > 400 * slow || p.y < floor - 10 || !(p.x === p.x))) l.shrink -= dt * 3.5;
+      const floor = run.terrain.height(p.x, p.z), afloat = sim.afloat(m);
+      // A marble in water floats and drifts (so it never sits still): it is out of the race as one on the ground is. A splash as it lands.
+      if (afloat && l.wet === undefined && v.y < -1.5 * Math.sqrt(sim.g / G0)) sound.splash(Math.min(1, (-v.y * slow) / 8));
+      l.wet = afloat ? (l.wet ?? 0) + dt : undefined;
+      if (!busy && ((m.home && m.homeFor > 2.5 * slow) || (stray && (m.rest > 3 || (l.wet ?? 0) > 3)) || m.rest > 12 || m.age > 400 * slow || p.y < floor - 10 || !(p.x === p.x))) l.shrink -= dt * 3.5;
       if (l.shrink <= 0) { view.removeMarble(l.mesh); looks.delete(m); sim.remove(m); continue; }
       l.mesh.position.set(p.x, p.y, p.z); l.mesh.quaternion.set(r.x, r.y, r.z, r.w);
       if (l.shrink < 1) l.mesh.scale.setScalar(l.shrink);
-      const far = along(m, run.terrain);                                         // riders count as ahead of those still waiting (see along)
+      const far = along(m, run.terrain, sim.water);                                         // riders count as ahead of those still waiting (see along)
       if (far > leadFar) { leadFar = far; lead = m; }
-      if (!m.home && m.at < 0 && p.y > floor + 0.6) inside ??= m;           // in a mechanism (or in the air), not on the track
+      if (!m.home && m.at < 0 && p.y > Math.max(floor, sim.water) + 0.6) inside ??= m;           // in a mechanism (or in the air), not on the track
     }
     lead ??= inside;                                                // with nothing left on the track, watch the mechanisms finish
     if (follow && lead) { const p = lead.body.translation(); view.focus.set(p.x, p.y, p.z); }
