@@ -448,8 +448,22 @@ function prism(outline: number[][], y0: (x: number) => number, y1: (x: number) =
   for (let k = 1; k + 1 < n; k++) idx.push(base + 1, base + 2 * k + 1, base + 2 * k + 3, base + 1, base + 2 * k + 3, base + 2 * k + 1);   // the top
 }
 
+/** A floor from x0 to x1 across -half..half, on the plain floor y(x), raised by lump(x, z), as a fine grid of triangles (one winding each). */
+function lumpyFloor(x0: number, x1: number, y: (x: number) => number, half: number, lump: (x: number, z: number) => number, verts: number[], idx: number[]) {
+  const nx = Math.ceil((x1 - x0) / 0.08), nz = Math.ceil((2 * half) / 0.08), base = verts.length / 3;
+  for (let i = 0; i <= nx; i++) for (let k = 0; k <= nz; k++) {
+    const x = x0 + ((x1 - x0) * i) / nx, z = -half + (2 * half * k) / nz;
+    verts.push(x, y(x) + lump(x, z), z);
+  }
+  for (let i = 0; i < nx; i++) for (let k = 0; k < nz; k++) {
+    const a = base + i * (nz + 1) + k, b = a + 1, c = a + nz + 1, d = c + 1;
+    idx.push(a, b, d, a, d, c);
+  }
+}
+
 /** What a covered board needs to know: lengths along it from the end of the track in, its slope (drop per unit), half its width, and how the end narrows into the track. */
-interface BoardDims { back: number; start: number; slope: number; below: number; halfWide: number; narrow: number; wall: number; lid: number; /** Where the cover starts, if not where the slope does: the hood runs from the track's end to here, and must clear a marble riding up the track's wall. */ cover?: number }
+interface BoardDims { back: number; start: number; slope: number; below: number; halfWide: number; narrow: number; wall: number; lid: number; /** Where the cover starts, if not where the slope does: the hood runs from the track's end to here, and must clear a marble riding up the track's wall. */ cover?: number;
+  /** Lumps on the floor between where the slope starts and where the narrowing starts: height above the plain board at (x, z), along from the track's end and across. Must be 0 at both ends of that stretch and at the walls. */ lumps?: (u: number, z: number) => number }
 
 /**
  * A covered board the track drops onto: level under the track's end, then sloping, with walls, a clear cover, and
@@ -465,7 +479,8 @@ function board(geom: PieceGeom, samples: RawPt[], P: BoardDims) {
   const xs = [E.x + P.back, E.x + P.start, ...[0, 0.33, 0.66].map(u => E.x + L - P.narrow * (1 - u)), E.x + L + 0.05];
   for (let i = 0; i + 1 < xs.length; i++) {
     const a = xs[i], b = xs[i + 1];
-    quad([a, yB(a), -half(a)], [a, yB(a), half(a)], [b, yB(b), half(b)], [b, yB(b), -half(b)]);
+    if (P.lumps && i === 1) { const v: number[] = [], ix: number[] = []; lumpyFloor(a, b, yB, P.halfWide, (x, z) => P.lumps!(x - E.x, z), v, ix); geom.extras.push({ verts: v, idx: ix, color: 0xc8a978, solid: true }); }
+    else quad([a, yB(a), -half(a)], [a, yB(a), half(a)], [b, yB(b), half(b)], [b, yB(b), -half(b)]);
     for (const side of [-1, 1]) quad([a, yB(a), side * half(a)], [b, yB(b), side * half(b)], [b, yB(b) + P.wall, side * half(b)], [a, yB(a) + P.wall, side * half(a)]);
   }
   const a = xs[0], top = E.y - R - 0.04;    // the back wall stops just under the track that feeds the board
@@ -671,6 +686,84 @@ function pinball(geom: PieceGeom, samples: RawPt[]): number {
   }
   geom.extras.push({ verts: v, idx: ix, color: 0x30343f, solid: true, kick: true });
   geom.machine = { kind: 'bumpers', at, r: P.r, out };
+  return yB(X.x) - 0.1;
+}
+
+/**
+ * Rocky road (id rough): a wide covered board like a dry creek bed. Boulders stand in it, round and slick, from the floor
+ * to the cover, each on a low round mound; pebbles are scattered between. A marble that hits a boulder glances off or
+ * bounces back up the slope, and pebbles and mounds make every marble wobble and wander.
+ * - Pebbles and mounds are low and long: the steepest one gets along the board (`high` * pi / 2 / `long`, and the same
+ *   for a mound) is well under the board's `slope`, so the floor falls everywhere along the board. There is no hollow a
+ *   marble can stop in, and no face it can stop against.
+ * - Where two bumps overlap the floor is the higher of the two, which leaves a crease between them. A crease next to a
+ *   boulder held marbles for good (they leaned on the boulder with a foot in the crease), so no pebble comes within
+ *   `clear` of a boulder's middle: round a boulder there is only its own mound, falling away from it on every side.
+ * - Every gap, boulder to boulder and boulder to wall, is about two marbles or more: two marbles side by side can lean
+ *   on each other across a narrower gap and stay there. The first boulder is off the middle line every marble arrives on.
+ * - The board is wider than the pinball board, so its narrowing is longer too (keep tapers gentle: marbles arch across).
+ * Pebbles: rows `every` apart along the board, `pitch` apart across, every other row offset by half a pitch.
+ * `rocks`: [along from where the slope starts, across].
+ */
+export const ROUGH = { back: -0.3, start: 0.35, len: 6.6, slope: 0.25, below: 0.15, halfWide: 2.0, narrow: 3.4, wall: 0.6, lid: 0.58, high: 0.055, long: 0.55, wide: 0.24,
+  every: 0.45, pitch: 0.55, rock: 0.26, mound: 0.85, moundHigh: 0.09, clear: 0.78, rocks: [[1.0, 0.35], [2.15, -0.85], [2.15, 0.85], [3.3, 0.0], [4.45, -0.85], [4.45, 0.85], [5.6, 0.1]] };
+const roughLength = () => ROUGH.start + ROUGH.len + ROUGH.narrow;
+
+/** The cobbles' middles, [along from where the slope starts, across]: a staggered grid, less those that come within `clear` of a boulder. */
+export function cobbleSpots(): number[][] {
+  const P = ROUGH, out: number[][] = [];
+  for (let u = P.long, r = 0; u <= P.len - P.long + 1e-6; u += P.every, r++) {
+    const n = r % 2 ? 6 : 7;
+    for (let k = 0; k < n; k++) {
+      const z = (k - (n - 1) / 2) * P.pitch;
+      if (Math.abs(z) + P.wide > P.halfWide - 0.05) continue;
+      // The nearest point of the cobble's outline to each boulder's middle.
+      const near = P.rocks.some(([ru, rz]) => Array.from({ length: 32 }, (_, j) => (j / 32) * 2 * Math.PI).some(a => Math.hypot(u + Math.cos(a) * P.long - ru, z + Math.sin(a) * P.wide - rz) < P.clear) || Math.hypot((u - ru) / P.long, (z - rz) / P.wide) < 1);
+      if (!near) out.push([u, z]);
+    }
+  }
+  return out;
+}
+let spots: number[][] | null = null;
+
+/** How high the cobbles are at (u along from the track's end, z across): the highest of the cobbles and the boulders' round mounds there. */
+export function cobbles(u: number, z: number): number {
+  const P = ROUGH, bell = (r: number, h: number) => (r < 1 ? h * Math.cos((Math.PI / 2) * r) ** 2 : 0);
+  let h = 0;
+  u -= P.start;
+  for (const [x, zc] of (spots ??= cobbleSpots())) h = Math.max(h, bell(Math.hypot((u - x) / P.long, (z - zc) / P.wide), P.high));
+  for (const [x, zc] of P.rocks) h = Math.max(h, bell(Math.hypot(u - x, z - zc) / P.mound, P.moundHigh));
+  return h;
+}
+
+/** A lumpy stone round (x, y, z): an upright egg no wider than `r` and `h` from its middle to its top and bottom, its surface pushed in by up to a tenth in a pattern set by `seed`. */
+function stone(x: number, y: number, z: number, r: number, h: number, seed: number, verts: number[], idx: number[]) {
+  const rings = 9, around = 16, base = verts.length / 3;
+  const dent = (i: number, j: number) => 1 - 0.1 * (0.5 + 0.5 * Math.sin(1.7 * i + 2.3 * j + 1.3 * seed) * Math.cos(0.9 * j - 1.1 * i + seed));
+  for (let i = 0; i <= rings; i++) {
+    const a = -Math.PI / 2 + (Math.PI * i) / rings, rr = Math.cos(a) * r, yy = y + Math.sin(a) * h;
+    for (let j = 0; j < around; j++) { const b = (2 * Math.PI * j) / around, d = i === 0 || i === rings ? 1 : dent(i, j); verts.push(x + Math.cos(b) * rr * d, yy, z + Math.sin(b) * rr * d); }
+  }
+  for (let i = 0; i < rings; i++) for (let j = 0; j < around; j++) {
+    const a = base + i * around + j, b = base + i * around + ((j + 1) % around), c = a + around, d = b + around;
+    idx.push(a, c, b, b, c, d);
+  }
+}
+
+function rough(geom: PieceGeom, samples: RawPt[]): number {
+  const P = ROUGH, lid = P.lid + Math.max(P.high, P.moundHigh);
+  spots = null;
+  const { E, X, yB } = board(geom, samples, { ...P, lid, lumps: cobbles });
+  // Each boulder is felt as an upright round post from the floor to the cover (a marble meets a smooth upright face,
+  // so it can never be wedged under a bulge) and drawn as a lumpy stone inside that post.
+  const v: number[] = [], ix: number[] = [], sv: number[] = [], si: number[] = [];
+  P.rocks.forEach(([u, z], n) => {
+    const x = E.x + P.start + u, y0 = yB(x) - 0.02, y1 = yB(x) + lid - 0.02;
+    prism(Array.from({ length: 14 }, (_, k) => [x + Math.cos((k / 14) * Math.PI * 2) * P.rock, z - Math.sin((k / 14) * Math.PI * 2) * P.rock]), q => yB(q) - 0.02, q => yB(q) + lid - 0.02, v, ix);
+    stone(x, (y0 + y1) / 2, z, P.rock - 0.015, (y1 - y0) / 2, n, sv, si);
+  });
+  geom.extras.push({ verts: v, idx: ix, color: 0x8a8f99, hidden: true, slick: true });
+  geom.extras.push({ verts: sv, idx: si, color: 0x8d8a84, solid: true, slick: true });
   return yB(X.x) - 0.1;
 }
 
@@ -1126,6 +1219,13 @@ export const PIECES: PieceDef[] = [
       boardEntry(t).jump(L, -P.below - (L - P.start) * P.slope - 0.03, 0, 0.3); t.tube = true; t.run(1.0, 0.6, 0.35); t.tube = false; t.run(0.6, 0.35, STD_SLOPE);      // a short clear tube: a marble can leave the board hopping. Steep, or pairs stop in it
     },
     build: (geom, samples) => pinball(geom, samples) },
+  { id: 'rough', name: 'Cobbles', icon: 'top',
+    glyph: '<path class="line" d="M8 6v30l14 14h12l14-14V6"/><ellipse class="line" cx="18" cy="13" rx="4" ry="6"/><ellipse class="line" cx="38" cy="13" rx="4" ry="6"/><ellipse class="line" cx="28" cy="22" rx="4" ry="6"/><ellipse class="line" cx="18" cy="31" rx="4" ry="6"/><ellipse class="line" cx="38" cy="31" rx="4" ry="6"/>',
+    draw: t => {
+      const P = ROUGH, L = roughLength();
+      boardEntry(t).jump(L, -P.below - (L - P.start) * P.slope - 0.03, 0, 0.3); t.tube = true; t.run(1.0, 0.6, 0.35); t.tube = false; t.run(0.6, 0.35, STD_SLOPE);      // a short clear tube: a marble can leave the board hopping
+    },
+    build: (geom, samples) => rough(geom, samples) },
   { id: 'pileup', name: 'Pile-up', icon: 'top',
     glyph: '<path class="line" d="M4 12h26v32H4M30 12l20 10M30 44l20-10"/><path class="line" d="M30 8v40"/><circle class="dot" cx="24" cy="18" r="4"/><circle class="dot" cx="24" cy="28" r="4"/><circle class="dot" cx="24" cy="38" r="4"/><circle class="dot" cx="14" cy="23" r="4"/><circle class="dot" cx="14" cy="33" r="4"/>',
     draw: t => { boardEntry(t).jump(holdLength(), -HOLD.below - (holdLength() - HOLD.start) * HOLD.slope - 0.03, 0, 0.3).run(1.4); },
