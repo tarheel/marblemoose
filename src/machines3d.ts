@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { Machine, Feeder } from './core/machines';
 import { Toilet, Drums, Wheel, Trains, Gumball, Tornado, Susan, Gate, Frog, Bumpers, Volcano, Pileup, Dominoes, Pegs, Coaster, Trebuchet } from './core/machines';
+import { Rocket, Claw } from './core/machines';
+import { ROCKET, CLAW } from './core/pieces';
 import { trainsView } from './rails3d';
 import { coasterView } from './coaster3d';
 import { holeView } from './hole3d';
@@ -779,6 +781,201 @@ function wheelView(w: Wheel, color: number, ground: Ground): MachineView {
   };
 }
 
+/**
+ * The rocket: a white body with stripes and fins in the piece's color, a red nose, and a glass band round its cargo bay
+ * so the marble can be seen riding; the hatches slide inside it. It stands on a launch pad beside a red lattice tower
+ * with three countdown lamps. Flames and smoke on lift-off, a smaller flame as it lands.
+ */
+function rocketView(r: Rocket, color: number): MachineView {
+  const s = r.spec, K = ROCKET, B = K.bay, group = new THREE.Group(), feed = feederView(r.feed, s.floorY, color);
+  group.add(feed.group);
+  const c = Math.cos(s.yaw), n = Math.sin(s.yaw), world = (x: number, y: number, z: number) => new THREE.Vector3(s.pad.x + x * c - z * n, s.pad.y + y, s.pad.z + x * n + z * c);
+  const base = new THREE.Group(); base.position.copy(world(0, 0, 0)); base.rotation.y = -s.yaw; group.add(base);
+  const white = mat(0xf7f7f7, { roughness: 0.35 }), paint = mat(color, { roughness: 0.4 }), red = mat(0xe63946, { roughness: 0.4 }), steel = mat(0x8d99ae, { metalness: 0.5, roughness: 0.4 }), dark = mat(0x30343f);
+  const add = (parent: THREE.Object3D, geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; parent.add(o); return o; };
+  // The pad: a concrete slab with a flame trench, under where the engine sits.
+  const H = K.hull, low = -1.35;
+  add(base, new THREE.BoxGeometry(2.4, 0.2, 2.0), mat(0xb8b8b0, { roughness: 0.9 }), 0, low - 0.1, -0.25);
+  add(base, new THREE.BoxGeometry(0.9, 0.06, 0.9), mat(0x3a3a3a), 0, low + 0.01, 0);
+  // The tower on the rocket's left, up to the top of its flight, with braces and the countdown lamps.
+  const tz = -H - 0.55, top = K.rise + B.high + 0.8, tower = mat(0xd62828, { roughness: 0.5 });
+  for (const dx of [-0.25, 0.25]) for (const dz of [-0.25, 0.25]) base.add(strut(new THREE.Vector3(dx, low, tz + dz), new THREE.Vector3(dx, top, tz + dz), 0.035, tower));
+  for (let y = low + 0.4; y < top; y += 0.6) {
+    base.add(strut(new THREE.Vector3(-0.25, y, tz + 0.25), new THREE.Vector3(0.25, y + 0.6, tz + 0.25), 0.02, tower));
+    base.add(strut(new THREE.Vector3(-0.25, y, tz - 0.25), new THREE.Vector3(0.25, y + 0.6, tz - 0.25), 0.02, tower));
+  }
+  // An arm from the tower to the chute out at the top.
+  base.add(strut(new THREE.Vector3(0.25, K.rise - 0.4, tz + 0.25), new THREE.Vector3(H + 0.5, K.rise - 0.4, -0.2), 0.035, tower));
+  const lamps = [0, 1, 2].map(k => {
+    const m = new THREE.MeshStandardMaterial({ color: 0x333333, emissive: k < 2 ? 0xff3b30 : 0xffc94d, emissiveIntensity: 0, roughness: 0.3 });
+    add(base, new THREE.SphereGeometry(0.1, 14, 10), m, 0.3, 0.9 - k * 0.28, tz + 0.3);
+    return m;
+  });
+  // The rocket itself, in its own frame (the bay floor's middle at the origin).
+  const ship = new THREE.Group(); base.add(ship);
+  const band = B.high + 0.1;
+  add(ship, new THREE.CylinderGeometry(H, H, 0.35, 32), white, 0, -0.05 - 0.175, 0);                     // below the bay
+  add(ship, new THREE.CylinderGeometry(H, H * 0.92, 0.75, 32), white, 0, -0.4 - 0.375, 0);                // engine section
+  add(ship, new THREE.CylinderGeometry(H * 1.01, H * 1.01, 0.12, 32), paint, 0, -0.75, 0);                // stripe
+  const glassBand = new THREE.Mesh(new THREE.CylinderGeometry(H, H, band, 32, 1, true), glass()); glassBand.position.y = band / 2 - 0.05; ship.add(glassBand);
+  add(ship, new THREE.CylinderGeometry(H, H, 0.5, 32), white, 0, band - 0.05 + 0.25, 0);                  // above the bay
+  add(ship, new THREE.CylinderGeometry(H * 1.01, H * 1.01, 0.1, 32), paint, 0, band + 0.25, 0);
+  add(ship, new THREE.ConeGeometry(H, 1.2, 32), red, 0, band + 0.45 + 0.6, 0);                            // nose
+  const porthole = add(ship, new THREE.CircleGeometry(0.16, 20), mat(0x8fd3ff, { emissive: 0x2a6f9a, emissiveIntensity: 0.4 }), 0, band + 0.2, H + 0.005);
+  porthole.rotation.y = 0;
+  add(ship, new THREE.TorusGeometry(0.17, 0.025, 8, 20), steel, 0, band + 0.2, H + 0.01);
+  // The bay's floor, inside the glass, and the two hatches (drawn on the hull's ends, sliding down inside it).
+  add(ship, new THREE.BoxGeometry(2 * B.half, 0.05, 2 * B.wide), dark, 0, -0.03, 0).rotation.z = -Math.atan(B.slope);
+  // Each hatch is drawn as a curved panel of the hull over the bay's end (the solid slab is just inside it).
+  const hatch = (a: number) => {
+    const h = new THREE.Mesh(new THREE.CylinderGeometry(H + 0.01, H + 0.01, B.high + 0.1, 16, 1, true, a - 0.5, 1.0), mat(color, { roughness: 0.4, side: THREE.DoubleSide }));
+    h.castShadow = true; ship.add(h); return h;
+  };
+  // (A cylinder's angle 0 faces +z and turns toward +x.)
+  const back = hatch(-Math.PI / 2), front = hatch(Math.PI / 2);
+  // Fins and the engine bell.
+  for (let k = 0; k < 4; k++) {
+    const a = (k / 4) * Math.PI * 2 + Math.PI / 4, fin = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.65, 0.05), paint);
+    fin.position.set(Math.cos(a) * (H + 0.2), -1.0, Math.sin(a) * (H + 0.2)); fin.rotation.y = -a; fin.castShadow = true; ship.add(fin);
+  }
+  add(ship, new THREE.CylinderGeometry(0.22, 0.38, 0.3, 20, 1, true), steel, 0, -1.3, 0);
+  // Flame and smoke.
+  const flameMat = new THREE.MeshStandardMaterial({ color: 0xffb020, emissive: 0xff6a00, emissiveIntensity: 1.6, transparent: true, opacity: 0.85, depthWrite: false });
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.36, 1.7, 16, 1, true), flameMat); flame.rotation.x = Math.PI; ship.add(flame);
+  const light = new THREE.PointLight(0xff8a1f, 0, 5); light.position.y = -1.6; ship.add(light);
+  const smokeMat = new THREE.MeshStandardMaterial({ color: 0xdedede, transparent: true, opacity: 0.6, depthWrite: false, roughness: 1 });
+  const puffs = Array.from({ length: 16 }, (_, k) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), smokeMat.clone()); m.visible = false; base.add(m); const a = (k / 16) * Math.PI * 2; return { m, t: 99, vx: Math.cos(a), vz: Math.sin(a) }; });
+  let last = 0, wasPhase = r.phase;
+  return {
+    group,
+    update(clock: number) {
+      feed.update(clock);
+      const dt = Math.min(0.1, Math.max(0, clock - last)); last = clock;
+      ship.position.y = r.lift;
+      back.position.y = (B.high + 0.1) / 2 - 0.05 - Rocket.SLIDE * r.back;
+      front.position.y = (B.high + 0.1) / 2 - 0.05 - Rocket.SLIDE * r.front;
+      back.visible = r.back < 0.98; front.visible = r.front < 0.98;
+      // Countdown lamps: red, red, then yellow at lift-off; all off once it is away.
+      const k = r.phase === 'count' ? Math.floor((r.clock / Rocket.COUNT) * 3) : r.phase === 'rise' && r.clock < 0.4 ? 2 : -1;
+      lamps.forEach((m, i) => { m.color.setHex(i <= k ? 0xffffff : 0x333333); m.emissiveIntensity = i <= k ? 1.3 : 0; });
+      // Flame: full on the way up, a short landing burn near the end of the way down.
+      const burn = r.phase === 'rise' ? Math.max(0.3, 1 - r.clock / (Rocket.flight().t1 + Rocket.flight().t2) * 0.7) : r.phase === 'fall' && r.clock > Rocket.FALL * 0.55 ? 0.45 : 0;
+      flame.visible = burn > 0;
+      if (burn > 0) { const f = burn * (0.85 + 0.15 * Math.sin(clock * 47)); flame.scale.set(f, f * (1 + 0.2 * Math.sin(clock * 31)), f); flame.position.y = -1.45 - 0.85 * f; }
+      light.intensity = 4 * burn;
+      // A cloud of smoke rolls out over the pad at lift-off and touchdown.
+      if (r.phase !== wasPhase && (r.phase === 'rise' || r.phase === 'open')) for (const p of puffs) p.t = 0;
+      wasPhase = r.phase;
+      for (const p of puffs) {
+        p.t += dt; p.m.visible = p.t < 2.2;
+        if (!p.m.visible) continue;
+        const d = 0.4 + 1.6 * (1 - Math.exp(-p.t * 2));
+        p.m.position.set(p.vx * d, low + 0.15 + p.t * 0.35, p.vz * d);
+        p.m.scale.setScalar(0.7 + p.t * 0.9);
+        (p.m.material as THREE.MeshStandardMaterial).opacity = 0.6 * (1 - p.t / 2.2);
+      }
+    },
+  };
+}
+
+/** A stuffed toy for the claw crane's pit, sitting at (x, y, z): a bear, a bunny, a duck or a pig, made of soft round shapes. */
+function plush(kind: number, x: number, y: number, z: number, turn: number): THREE.Group {
+  const g = new THREE.Group(), colors = [0xb07a4f, 0xf4f1ea, 0xffd23f, 0xff9fb8], fur = mat(colors[kind % 4], { roughness: 0.95 }), eye = mat(0x1b1b1b, { roughness: 0.3 });
+  const ball = (r: number, m: THREE.Material, sx: number, sy: number, sz: number, px: number, py: number, pz: number) => { const b = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), m); b.scale.set(sx, sy, sz); b.position.set(px, py, pz); b.castShadow = true; g.add(b); };
+  ball(0.2, fur, 1, 1.05, 0.9, 0, 0.19, 0);                       // body
+  ball(0.15, fur, 1, 1, 1, 0, 0.47, 0);                           // head
+  for (const side of [-1, 1]) {
+    ball(0.025, eye, 1, 1, 1, 0.13, 0.5, side * 0.055);
+    ball(0.07, fur, 1, 0.7, 1, 0.03, 0.06, side * 0.15);          // feet
+    if (kind % 4 === 0) ball(0.06, fur, 1, 1, 0.5, 0, 0.6, side * 0.1);                   // round ears
+    if (kind % 4 === 1) ball(0.045, fur, 0.8, 2.8, 0.6, 0, 0.7, side * 0.06);             // long ears
+    if (kind % 4 === 3) ball(0.04, fur, 0.6, 1, 1, 0.02, 0.6, side * 0.09);               // pointed ears
+  }
+  if (kind % 4 === 2) ball(0.07, mat(0xff8a1f, { roughness: 0.6 }), 1.4, 0.5, 1, 0.16, 0.45, 0);   // a duck's bill
+  else ball(0.05, mat(kind % 4 === 3 ? 0xff7a9a : 0x5a3a22, { roughness: 0.8 }), 1, 0.8, 1.2, 0.15, 0.45, 0);   // nose or snout
+  g.position.set(x, y, z); g.rotation.y = turn;
+  return g;
+}
+
+/**
+ * The claw crane: an arcade cabinet in the piece's color, glass on every side, a marquee of chasing lights on top, and a
+ * pile of stuffed toys in the corners of the pit. Rails under the roof carry a bridge and a trolley; a cable hangs from
+ * the trolley to the claw. The claw's head and fingers are drawn where the machine has them.
+ */
+function clawView(cl: Claw, color: number): MachineView {
+  const s = cl.spec, C = CLAW, H = C.cab, group = new THREE.Group(), feed = feederView(cl.feed, s.floorY, color);
+  group.add(feed.group);
+  const cab = new THREE.Group(); cab.position.set(s.hole.x, s.hole.y, s.hole.z); cab.rotation.y = -s.yaw; group.add(cab);
+  const paint = mat(color, { roughness: 0.4 }), white = mat(0xfdfdfd, { roughness: 0.5 }), gold = mat(0xffc94d, { metalness: 0.6, roughness: 0.3 }), chrome = mat(0xc9ced6, { metalness: 0.2, roughness: 0.3 }), dark = mat(0x30343f);
+  const box = (parent: THREE.Object3D, w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.castShadow = true; parent.add(b); return b; };
+  const x0 = -H.back, x1 = H.front, mid = (x0 + x1) / 2, len = x1 - x0, roof = H.glass;
+  // Corner posts, a skirt round the bottom, and the roof.
+  for (const x of [x0 - 0.06, x1 + 0.06]) for (const z of [-H.half - 0.06, H.half + 0.06]) box(cab, 0.12, roof + 1.0, 0.12, paint, x, roof / 2 - 0.5, z);
+  for (const z of [-H.half - 0.06, H.half + 0.06]) box(cab, len + 0.12, 0.8, 0.06, paint, mid, -0.6, z);
+  box(cab, 0.06, 0.8, 2 * H.half + 0.12, paint, x1 + 0.06, -0.6, 0);
+  // The roof: a frame round a glass top, so the claw can be watched from above.
+  for (const z of [-H.half - 0.06, H.half + 0.06]) box(cab, len + 0.24, 0.18, 0.12, paint, mid, roof + 0.09, z);
+  for (const x of [x0 - 0.06, x1 + 0.06]) box(cab, 0.12, 0.18, 2 * H.half + 0.24, paint, x, roof + 0.09, 0);
+  const lid = new THREE.Mesh(new THREE.PlaneGeometry(len, 2 * H.half), glass()); lid.rotation.x = -Math.PI / 2; lid.position.set(mid, roof + 0.17, 0); cab.add(lid);
+  // The marquee: a board along the top front with a ring of lamps that chase round it.
+  const sign = box(cab, 0.08, 0.5, 2 * H.half - 0.2, white, x1 + 0.1, roof + 0.45, 0);
+  void sign;
+  const bulbs: THREE.MeshStandardMaterial[] = [];
+  const bulbColors = [0xff4f9a, 0xffd23f, 0x2ec4ff, 0x3ddc84];
+  for (let k = 0; k < 12; k++) {
+    const m = new THREE.MeshStandardMaterial({ color: bulbColors[k % 4], emissive: bulbColors[k % 4], emissiveIntensity: 0.1, roughness: 0.3 });
+    const z = -H.half + 0.25 + (k * (2 * H.half - 0.5)) / 11; const b = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), m); b.position.set(x1 + 0.16, roof + 0.45 + (k % 2 ? 0.14 : -0.14), z); cab.add(b); bulbs.push(m);
+  }
+  // A big star on the marquee.
+  const star = new THREE.Shape();
+  for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2 + Math.PI / 2, rr = k % 2 ? 0.08 : 0.19; if (k) star.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); else star.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+  const starMesh = new THREE.Mesh(new THREE.ShapeGeometry(star), mat(0xffd23f, { emissive: 0xffb000, emissiveIntensity: 0.6, side: THREE.DoubleSide }));
+  starMesh.position.set(x1 + 0.15, roof + 0.45, 0); starMesh.rotation.y = Math.PI / 2; cab.add(starMesh);
+  // Controls at the front: a joystick and a big button, on a ledge beside the prize chute.
+  const ledge = box(cab, 0.35, 0.08, 0.7, paint, x1 + 0.2, -0.2, H.half - 0.45); void ledge;
+  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.22, 8), dark); stick.position.set(x1 + 0.2, -0.05, H.half - 0.6); cab.add(stick);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 10), mat(0xe63946)); knob.position.set(x1 + 0.2, 0.07, H.half - 0.6); cab.add(knob);
+  const button = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.05, 16), mat(0xe63946, { emissive: 0xff0000, emissiveIntensity: 0.3 })); button.position.set(x1 + 0.2, -0.14, H.half - 0.3); cab.add(button);
+  // Stuffed toys piled in the pit's corners, clear of where marbles roll.
+  const floorAt = (x: number, z: number) => Math.max(0, Math.hypot(x, z) - C.pit.hole) * C.pit.slope;
+  const spots: [number, number][] = [[-0.75, -0.8], [-0.45, -0.88], [-0.78, 0.8], [-0.4, 0.9], [0.55, -0.85], [0.7, 0.82], [0.2, -0.95], [0.25, 0.95]];
+  spots.forEach(([x, z], k) => cab.add(plush(k, x, floorAt(x, z) - 0.03, z, Math.atan2(-z, -x) + (k % 3) * 0.3)));
+  // Rails under the roof, the bridge across them, the trolley, and the cable down to the claw (all in world space below).
+  for (const z of [-H.half + 0.1, H.half - 0.1]) box(cab, len, 0.05, 0.06, chrome, mid, roof - 0.05, z);
+  const bridge = box(cab, 0.1, 0.06, 2 * H.half - 0.2, chrome, 0, roof - 0.1, 0);
+  const trolley = box(cab, 0.22, 0.12, 0.22, dark, 0, roof - 0.16, 0);
+  const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1, 6), dark); group.add(cable);
+  // The claw: a gold head and three chrome fingers with hooks.
+  const head = new THREE.Mesh(new THREE.CylinderGeometry(C.finger.at + 0.06, C.finger.at + 0.02, 0.16, 20), gold); head.castShadow = true; group.add(head);
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.1, 14, 10), gold); group.add(cap);
+  const fingers = [0, 1, 2].map(() => {
+    const f = new THREE.Group();
+    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.05, C.finger.len, 0.08), chrome); shaft.position.y = -C.finger.len / 2; shaft.castShadow = true; f.add(shaft);
+    const hook = new THREE.Mesh(new THREE.BoxGeometry(C.finger.hook + 0.02, 0.05, 0.08), chrome); hook.position.set(-C.finger.hook / 2 + 0.02, -C.finger.len + 0.025, 0); f.add(hook);
+    const knuckle = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 8), gold); f.add(knuckle);
+    group.add(f); return f;
+  });
+  const inv = new THREE.Vector3(), c = Math.cos(s.yaw), n = Math.sin(s.yaw);
+  return {
+    group,
+    update(clock: number) {
+      feed.update(clock);
+      const h = cl.head;
+      head.position.set(h.x, h.y + 0.08, h.z); cap.position.set(h.x, h.y + 0.16, h.z);
+      fingers.forEach((f, k) => { const p = cl.finger(k); f.position.set(p.at.x, p.at.y, p.at.z); f.quaternion.set(p.q.x, p.q.y, p.q.z, p.q.w); });
+      // The trolley over the head, in the cabinet's frame; the cable between them.
+      inv.set(h.x - s.hole.x, 0, h.z - s.hole.z);
+      const a = inv.x * c + inv.z * n, side = -inv.x * n + inv.z * c;
+      bridge.position.x = a; trolley.position.set(a, roof - 0.16, side);
+      const topY = s.hole.y + roof - 0.22, bottom = h.y + 0.2;
+      cable.position.set(h.x, (topY + bottom) / 2, h.z); cable.scale.y = Math.max(0.01, topY - bottom);
+      // Chasing lamps, faster while the claw is working.
+      const busy = cl.phase !== 'home', step = Math.floor(clock * (busy ? 8 : 3));
+      bulbs.forEach((m, k) => { const on = (k + step) % 3 === 0; m.emissiveIntensity = on ? 1.4 : 0.1; });
+    },
+  };
+}
+
 export function buildMachineView(m: Machine, color: number, ground: Ground = () => 0): MachineView {
   if (m instanceof Toilet) return toiletView(m, color);
   if (m instanceof Drums) return drumsView(m, color, ground);
@@ -796,5 +993,7 @@ export function buildMachineView(m: Machine, color: number, ground: Ground = () 
   if (m instanceof Volcano) return volcanoView(m);
   if (m instanceof Hole) return holeView(m);
   if (m instanceof Trebuchet) return trebuchetView(m, color, ground);
+  if (m instanceof Rocket) return rocketView(m, color);
+  if (m instanceof Claw) return clawView(m, color);
   return wheelView(m as Wheel, color, ground);
 }

@@ -9,10 +9,11 @@ import { Loop, HOPPER, RAIL } from './rails';
 import { COASTER, CHUTE, CoasterTrack, PITCH, coasterTrack } from './coaster';
 import { SUSAN, FROG, VOLCANO, DOMINO, TREB, Hold } from './pieces';
 import { Hole } from './hole';
+import { ROCKET, CLAW } from './pieces';
 
 /** Something a mechanism did that the game may want to make a noise or a picture for. */
 /** `chuff` and `whistle` come from train `which`; a chuff's `strength` is how fast it is going (0..1). */
-export interface MachineEvent { type: 'plop' | 'flush' | 'drum' | 'boing' | 'feed' | 'load' | 'chuff' | 'whistle' | 'coin' | 'crank' | 'beep' | 'start' | 'croak' | 'spit' | 'bumper' | 'rumble' | 'erupt' | 'domino' | 'release' | 'warp' | 'fling' | 'wind'; piece: number; which?: number; strength?: number }
+export interface MachineEvent { type: 'plop' | 'flush' | 'drum' | 'boing' | 'feed' | 'load' | 'chuff' | 'whistle' | 'coin' | 'crank' | 'beep' | 'start' | 'croak' | 'spit' | 'bumper' | 'rumble' | 'erupt' | 'domino' | 'release' | 'warp' | 'fling' | 'wind' | 'countdown' | 'launch' | 'hatch' | 'land' | 'whirr' | 'grab' | 'prize' | 'slip'; piece: number; which?: number; strength?: number }
 
 /**
  * A mechanism only ever moves its own parts: a plug, a trapdoor, a drum, a bucket. Marbles are never
@@ -29,7 +30,7 @@ export interface Machine {
 }
 
 type BowlSpec = Extract<PlacedMachine, { kind: 'toilet' }>;
-type FeedSpec = Extract<PlacedMachine, { kind: 'drums' | 'wheel' | 'gumball' | 'susan' | 'trebuchet' }>;
+type FeedSpec = Extract<PlacedMachine, { kind: 'drums' | 'wheel' | 'gumball' | 'susan' | 'trebuchet' | 'rocket' | 'claw' }>;
 
 /**
  * The solid parts of the feeder's drum, as seen from its own middle: a full cylinder for the
@@ -2078,6 +2079,345 @@ export class Coaster implements Machine {
   }
 }
 
+/**
+ * The rocket. A feeder hands it one marble at a time, dropped onto a chute that runs into the cargo bay through the open
+ * back hatch; the bay's floor slopes forward, so the marble rolls to the closed front hatch. Once it has settled the back
+ * hatch slides up behind it, there is a countdown, and the rocket flies straight up (a kinematic body; the marble rides on
+ * its floor), speeding up hard and slowing gently, so the marble is never thrown off the floor. At the top the front
+ * hatch slides down and the marble rolls out onto the chute beyond. The hatch closes, the rocket comes back down, and the
+ * back hatch opens for the next marble. Hatches slide inside the hull, past the floor, so they never sweep across the
+ * bay. Times are Earth seconds, scaled with the square root of gravity, so the flight's pull scales with gravity too.
+ */
+export class Rocket implements Machine {
+  readonly kind = 'rocket';
+  readonly piece: number;
+  static readonly COUNT = 0.9;      // seconds from the hatch shutting to lift-off (three beeps)
+  static readonly SHUT = 0.35;      // seconds to slide a hatch
+  static readonly SETTLE = 0.1;     // seconds a marble must have been well inside the bay before the hatch shuts behind it
+  static readonly LOST = 3;         // seconds after a drop with no marble in the bay before it gives up on it
+  static readonly FALL = 1.3;       // seconds to come back down (empty); the back hatch opens over the last SHUT of it
+  static readonly SLIDE = ROCKET.bay.high + 0.2;   // how far a hatch slides down to open
+  /** The flight up, in Earth seconds: speeding up for `t1`, then slowing for `t2`. */
+  static flight() {
+    const K = ROCKET, a1 = K.boost * G0, a2 = K.brake * G0, v = Math.sqrt((2 * K.rise) / (1 / a1 + 1 / a2));
+    return { a1, a2, t1: v / a1, t2: v / a2 };
+  }
+  feed: Feeder;
+  phase: 'ready' | 'load' | 'shut' | 'count' | 'rise' | 'unload' | 'close' | 'fall' | 'open' = 'ready';
+  /** Height above the pad, how open each hatch is (0 shut, 1 open), seconds since the phase began (Earth time), flights made. */
+  lift = 0; back = 1; front = 0; clock = 0; flights = 0;
+  private still = 0;
+  private settled = 0;
+  private empty = 0;
+  private beeps = 0;
+  private body: RAPIER_NS.RigidBody;
+  private hatches: RAPIER_NS.RigidBody[] = [];
+  private q: Q;
+
+  constructor(readonly spec: Extract<PlacedMachine, { kind: 'rocket' }>, sim: Sim) {
+    this.piece = spec.piece; this.feed = new Feeder(spec, sim);
+    const R = sim.RAPIER, B = ROCKET.bay, d = ROCKET.door, h = -spec.yaw / 2;
+    this.q = { w: Math.cos(h), x: 0, y: Math.sin(h), z: 0 };
+    // The bay, in the rocket's own frame (x forward, z to the right, y up; the floor's middle at the origin): a floor
+    // sloping forward, side walls and a roof. All solid boxes.
+    this.body = sim.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased());
+    const part = (hx: number, hy: number, hz: number, x: number, y: number, z: number, body: RAPIER_NS.RigidBody, tilt = 0) => {
+      const c = R.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setFriction(grip(0.6)).setRestitution(0.05);
+      if (tilt) c.setRotation({ w: Math.cos(tilt / 2), x: 0, y: 0, z: Math.sin(tilt / 2) });
+      sim.world.createCollider(c, body);
+    };
+    const tilt = -Math.atan(B.slope), t = 0.05;
+    part(B.half + d, t, B.wide + d, t * Math.sin(tilt), -t * Math.cos(tilt), 0, this.body, tilt);
+    for (const side of [-1, 1]) part(B.half + d, (B.high + 0.3) / 2, 0.04, 0, (B.high - 0.3) / 2, side * (B.wide + 0.04), this.body);
+    part(B.half + d, 0.04, B.wide + 0.08, 0, B.high + 0.04, 0, this.body);
+    // The hatches: a slab across each end of the bay, from below the floor to the roof when shut.
+    for (let k = 0; k < 2; k++) {
+      const body = sim.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased());
+      part(d / 2, (B.high + 0.25) / 2, B.wide + 0.08, 0, 0, 0, body);
+      this.hatches.push(body);
+    }
+    this.place(true);
+  }
+
+  adopt(old: Machine) {
+    if (!(old instanceof Rocket)) return;
+    this.feed.adopt(old.feed);
+    // A rebuilt rocket starts again on its pad (a marble in flight falls out of the old one's way; nothing is pinched).
+    this.flights = old.flights;
+    this.place(true);
+  }
+  dispose(sim: Sim) { this.feed.dispose(sim); sim.world.removeRigidBody(this.body); for (const b of this.hatches) sim.world.removeRigidBody(b); }
+
+  /** A point in the rocket's frame, in the world. */
+  at(x: number, y: number, z = 0): Vec {
+    const s = this.spec, c = Math.cos(s.yaw), n = Math.sin(s.yaw);
+    return { x: s.pad.x + x * c - z * n, y: s.pad.y + this.lift + y, z: s.pad.z + x * n + z * c };
+  }
+  private place(jump: boolean) {
+    const B = ROCKET.bay, d = ROCKET.door, mid = (B.high + 0.25) / 2 - 0.25;
+    const put = (body: RAPIER_NS.RigidBody, p: Vec) => {
+      if (jump) { body.setTranslation(p, true); body.setRotation(this.q, true); }
+      else { body.setNextKinematicTranslation(p); body.setNextKinematicRotation(this.q); }
+    };
+    put(this.body, this.at(0, 0));
+    put(this.hatches[0], this.at(-B.half - d / 2, mid - Rocket.SLIDE * this.back));
+    put(this.hatches[1], this.at(B.half + d / 2, mid - Rocket.SLIDE * this.front));
+  }
+
+  /** Marbles in the bay, with where each is along it (from its middle, forward). */
+  inBay(sim: Sim): { m: Marble; a: number }[] {
+    const s = this.spec, B = ROCKET.bay, c = Math.cos(s.yaw), n = Math.sin(s.yaw), out: { m: Marble; a: number }[] = [];
+    for (const m of sim.marbles) {
+      const p = m.body.translation(), dx = p.x - s.pad.x, dz = p.z - s.pad.z, y = p.y - s.pad.y - this.lift;
+      const a = dx * c + dz * n, side = -dx * n + dz * c;
+      if (Math.abs(a) < B.half + 0.02 && Math.abs(side) < B.wide + 0.02 && y > -0.2 && y < B.high) out.push({ m, a });
+    }
+    return out;
+  }
+
+  private go(phase: Rocket['phase']) { this.phase = phase; this.clock = 0; }
+
+  step(sim: Sim, dt: number) {
+    const s = this.spec, B = ROCKET.bay, rate = Math.sqrt(sim.g / G0), slow = 1 / rate, F = Rocket.flight();
+    for (const m of sim.marbles) if (m.at >= 0 && m.at < s.out && sim.pieceOf(m.at) === s.piece) m.held = true;    // queueing is not being stuck
+    const ready = this.feed.update(sim, dt), bay = this.inBay(sim);
+    for (const { m } of bay) m.held = true;
+    this.clock += dt * rate;
+    const slide = (dt * rate) / Rocket.SHUT;
+    switch (this.phase) {
+      case 'ready':
+        this.settled = ready ? this.settled + dt : 0;
+        if (bay.length) { this.go('load'); this.still = 0; }
+        else if (ready && this.settled > 0.08 * slow) { this.feed.drop(ready); this.settled = 0; this.go('load'); this.still = 0; }
+        break;
+      case 'load': {
+        // In, and past the back hatch's way. It need not have stopped rolling: the hatch slides up behind it.
+        const clear = bay.length > 0 && bay.every(({ a }) => a > -B.half + MR + 0.12);
+        this.still = clear ? this.still + dt * rate : 0;
+        if (this.still > Rocket.SETTLE) { this.go('shut'); sim.emit({ type: 'hatch', piece: this.piece }); }
+        else if (!bay.length && this.clock > Rocket.LOST) this.go('ready');
+        break;
+      }
+      case 'shut':
+        // The hatch never closes on a marble: it waits while one is in its way.
+        if (!bay.some(({ a }) => a < -B.half + MR + 0.04)) this.back = Math.max(0, this.back - slide);
+        if (this.back === 0) { this.go('count'); this.beeps = 0; }
+        break;
+      case 'count':
+        if (this.clock >= this.beeps * (Rocket.COUNT / 3) && this.beeps < 3) { sim.emit({ type: 'countdown', piece: this.piece, which: 3 - this.beeps }); this.beeps++; }
+        if (this.clock > Rocket.COUNT) { this.go('rise'); this.flights++; sim.emit({ type: 'launch', piece: this.piece }); }
+        break;
+      case 'rise': {
+        const t = this.clock, T = F.t1 + F.t2;
+        this.lift = t < F.t1 ? (F.a1 * t * t) / 2 : t < T ? ROCKET.rise - (F.a2 * (T - t) * (T - t)) / 2 : ROCKET.rise;
+        // A marble on a fast kinematic floor with continuous collision detection on is held back by up to a step's travel (the coaster's lesson).
+        for (const { m } of bay) m.riding = true;
+        if (t >= T) { this.lift = ROCKET.rise; this.go('unload'); this.empty = 0; sim.emit({ type: 'hatch', piece: this.piece }); }
+        break;
+      }
+      case 'unload':
+        this.front = Math.min(1, this.front + slide);
+        this.empty = bay.length ? 0 : this.empty + dt * rate;
+        if (this.front === 1 && this.empty > 0.1) this.go('close');
+        break;
+      case 'close':
+        if (bay.some(({ a }) => a > B.half - MR - 0.04)) { this.front = Math.min(1, this.front + slide); this.go('unload'); break; }
+        this.front = Math.max(0, this.front - slide);
+        if (this.front === 0) this.go('fall');
+        break;
+      case 'fall': {
+        const u = Math.min(1, this.clock / Rocket.FALL);
+        this.lift = (ROCKET.rise * (1 + Math.cos(Math.PI * u))) / 2;
+        if (this.clock > Rocket.FALL - Rocket.SHUT) this.back = Math.min(1, this.back + slide);
+        if (u >= 1) { this.lift = 0; this.go('open'); sim.emit({ type: 'land', piece: this.piece }); }
+        break;
+      }
+      case 'open':
+        this.back = Math.min(1, this.back + slide);
+        if (this.back === 1) this.go('ready');
+        break;
+    }
+    this.place(false);
+  }
+}
+
+/**
+ * The claw crane. A feeder drops one marble at a time into the pit; it rolls down to the hole in the middle and settles
+ * on its rim. The claw's head (a kinematic body the trolley moves) comes over wherever the marble is, goes down with its
+ * three fingers open, and closes them: the hooks at their tips meet under the marble and lift it off the rim, so it
+ * rests on the hooks, caged by the fingers, with room above it under the head. The claw rises, carries it to the prize
+ * funnel and opens. One grab in five, the claw's grip slips on the way, as arcade claws do: the fingers loosen over the
+ * pit, the marble drops back in, and the claw goes round and tries again (it never slips twice running). If the claw
+ * comes up empty for any other reason, it tries again from wherever the marble now is. Times are Earth seconds, scaled
+ * with the square root of gravity.
+ */
+export class Claw implements Machine {
+  readonly kind = 'claw';
+  readonly piece: number;
+  static readonly DOWN = 0.7;       // seconds to go down to a marble
+  static readonly CLOSE = 0.4;      // seconds to close the fingers (and to open them)
+  static readonly UP = 0.6;         // seconds to rise with it
+  static readonly CARRY = 1.4;      // seconds from over the hole to over the funnel
+  static readonly BACK = 1.0;       // seconds back to over the hole
+  static readonly SETTLE = 0.1;     // seconds a marble must have been still, or settled in the hole, before the claw goes for it
+  static readonly FINGERS = 3;
+  /** Hook height below the head when closed (the head's origin is the middle of its underside), and the hook's top. */
+  static readonly HINGE = 0.02;
+  feed: Feeder;
+  phase: 'home' | 'down' | 'close' | 'up' | 'carry' | 'open' | 'back' = 'home';
+  /** The head (its underside's middle), how far the fingers are open (0 shut, 1 open), seconds since the phase began (Earth time). */
+  head: Vec; open = 1; clock = 0;
+  /** Grabs tried, marbles won, slips. */
+  tries = 0; won = 0; slips = 0;
+  private from: Vec; private to: Vec;
+  private still = 0;
+  private slipping = false;
+  private carrying = false;
+  private dropped = false;
+  private bodyHead: RAPIER_NS.RigidBody;
+  private fingers: RAPIER_NS.RigidBody[] = [];
+
+  constructor(readonly spec: Extract<PlacedMachine, { kind: 'claw' }>, sim: Sim) {
+    this.piece = spec.piece; this.feed = new Feeder(spec, sim);
+    const R = sim.RAPIER, F = CLAW.finger;
+    this.head = { ...spec.hole, y: spec.top }; this.from = { ...this.head }; this.to = { ...this.head };
+    this.bodyHead = sim.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased());
+    sim.world.createCollider(R.ColliderDesc.cylinder(0.08, F.at + 0.06).setTranslation(0, 0.08, 0).setFriction(grip(0.4)).setRestitution(0.05), this.bodyHead);
+    // A finger, in its own frame: x out from the claw's axis, y up, z along its hinge. A shaft hanging from the hinge,
+    // and a hook at its foot pointing in.
+    for (let k = 0; k < Claw.FINGERS; k++) {
+      const body = sim.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased());
+      const part = (hx: number, hy: number, hz: number, x: number, y: number) =>
+        sim.world.createCollider(R.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, 0).setFriction(grip(0.5)).setRestitution(0.05), body);
+      part(0.025, F.len / 2, 0.05, 0, -F.len / 2);
+      part(F.hook / 2 + 0.01, 0.025, 0.05, -F.hook / 2 + 0.02, -F.len + 0.025);
+      this.fingers.push(body);
+    }
+    this.place(true);
+  }
+
+  adopt(old: Machine) {
+    if (!(old instanceof Claw)) return;
+    this.feed.adopt(old.feed);
+    // A rebuilt claw starts again over the hole, open (anything it held drops back into the pit).
+    Object.assign(this, { tries: old.tries, won: old.won, slips: old.slips });
+    this.place(true);
+  }
+  dispose(sim: Sim) { this.feed.dispose(sim); sim.world.removeRigidBody(this.bodyHead); for (const b of this.fingers) sim.world.removeRigidBody(b); }
+
+  /** How far a finger is swung out: `open` from 0 (shut) to 1, in radians. */
+  angle(open = this.open) { return CLAW.finger.open * open; }
+
+  /** Finger k's hinge, and its turn: about the vertical to face out along its spoke, then about its hinge. */
+  finger(k: number): { at: Vec; q: Q; phi: number } {
+    const phi = (k / Claw.FINGERS) * 2 * Math.PI + Math.PI / 2, F = CLAW.finger, a = this.angle();
+    const yq = { w: Math.cos(-phi / 2), x: 0, y: Math.sin(-phi / 2), z: 0 }, zq = { w: Math.cos(a / 2), x: 0, y: 0, z: Math.sin(a / 2) };
+    return { at: { x: this.head.x + Math.cos(phi) * F.at, y: this.head.y - Claw.HINGE, z: this.head.z + Math.sin(phi) * F.at }, q: qmul(yq, zq), phi };
+  }
+
+  private place(jump: boolean) {
+    moveBody(this.bodyHead, { ...this.head, q: { w: 1, x: 0, y: 0, z: 0 } }, jump);
+    this.fingers.forEach((b, k) => { const f = this.finger(k); moveBody(b, { ...f.at, q: f.q }, jump); });
+  }
+
+  /** Where the head goes to take a marble whose middle is at p: over it, low enough that the closed hooks' tops meet the marble well below its middle. */
+  static grabAt(p: Vec): Vec { const F = CLAW.finger; return { x: p.x, y: p.y - MR + F.below + F.len - 0.05 + Claw.HINGE, z: p.z }; }
+
+  /** Marbles in the claw: between the fingers, under the head. */
+  held(sim: Sim): Marble[] {
+    return sim.marbles.filter(m => {
+      const p = m.body.translation(), h = this.head;
+      return Math.hypot(p.x - h.x, p.z - h.z) < CLAW.finger.at && p.y < h.y && p.y > h.y - Claw.HINGE - CLAW.finger.len - 0.05;
+    });
+  }
+
+  /** Marbles lying in the pit (not in the claw), with the stillest first. */
+  inPit(sim: Sim, holding: Marble[]): Marble[] {
+    const s = this.spec, H = CLAW.cab;
+    return sim.marbles.filter(m => {
+      if (holding.includes(m)) return false;
+      const p = m.body.translation(), dx = p.x - s.hole.x, dz = p.z - s.hole.z, c = Math.cos(s.yaw), n = Math.sin(s.yaw), a = dx * c + dz * n, side = -dx * n + dz * c;
+      return a > -H.back && a < H.part && Math.abs(side) < H.half && p.y < s.hole.y + 0.5 && p.y > s.hole.y - 0.5;
+    });
+  }
+
+  private go(phase: Claw['phase'], to?: Vec) { this.phase = phase; this.clock = 0; this.from = { ...this.head }; if (to) this.to = to; }
+
+  step(sim: Sim, dt: number) {
+    const s = this.spec, rate = Math.sqrt(sim.g / G0);
+    for (const m of sim.marbles) if (m.at >= 0 && m.at < s.out && sim.pieceOf(m.at) === s.piece) m.held = true;    // queueing is not being stuck
+    const holding = this.held(sim), pit = this.inPit(sim, holding);
+    for (const m of holding) m.held = true;
+    for (const m of pit) m.held = true;
+    // The feeder lets the next marble go once the last is in the funnel (or on its way there, past where a grip can slip).
+    const ready = this.feed.update(sim, dt);
+    const clear = !pit.length && (this.phase === 'open' || this.phase === 'back' || this.phase === 'home' || (this.phase === 'carry' && !this.slipping && this.clock > 0.5 * Claw.CARRY)) && !this.dropped;
+    if (ready && clear) { this.feed.drop(ready); this.dropped = true; }
+    this.clock += dt * rate;
+    const ease = (u: number) => { const k = Math.min(1, Math.max(0, u)); return k * k * (3 - 2 * k); };
+    const move = (T: number) => {
+      const u = ease(this.clock / T), f = this.from, t = this.to;
+      this.head = { x: f.x + (t.x - f.x) * u, y: f.y + (t.y - f.y) * u, z: f.z + (t.z - f.z) * u };
+      return this.clock >= T;
+    };
+    const over = { ...s.prize, y: s.top };
+    switch (this.phase) {
+      case 'home': {
+        if (!pit.length) { this.still = 0; break; }
+        this.dropped = false;
+        // Go for a marble once it has stopped, or once it is rattling about in the hole (the hooks centre it).
+        const target = pit[0], p = target.body.translation(), v = target.body.linvel(), sp = Math.hypot(v.x, v.y, v.z) / rate;
+        const inHole = Math.hypot(p.x - s.hole.x, p.z - s.hole.z) < 0.06 && p.y < s.hole.y + MR;
+        this.still = sp < 0.14 || (inHole && sp < 0.4) ? this.still + dt * rate : 0;
+        if (this.still > Claw.SETTLE) {
+          // Over it and down, fingers open. (Over the hole, nearly always: that is where marbles settle.)
+          const at = inHole ? { ...s.hole, y: s.hole.y + Math.sqrt(MR * MR - CLAW.pit.hole * CLAW.pit.hole) } : p;
+          this.go('down', Claw.grabAt(at)); this.open = 1; sim.emit({ type: 'whirr', piece: this.piece });
+        }
+        break;
+      }
+      case 'down':
+        if (move(Claw.DOWN)) { this.go('close'); this.tries++; }
+        break;
+      case 'close':
+        this.open = 1 - ease(this.clock / Claw.CLOSE);
+        if (this.clock >= Claw.CLOSE) { this.open = 0; this.go('up', { ...this.head, y: s.top }); sim.emit({ type: 'grab', piece: this.piece }); }
+        break;
+      case 'up':
+        for (const m of holding) m.riding = true;
+        if (move(Claw.UP)) {
+          // One grab in five slips on the way over (never two running).
+          this.slipping = holding.length > 0 && this.tries % 5 === 3;
+          this.carrying = holding.length > 0;
+          this.go('carry', over); sim.emit({ type: 'whirr', piece: this.piece });
+        }
+        break;
+      case 'carry': {
+        for (const m of holding) m.riding = true;
+        const done = move(Claw.CARRY);
+        if (this.slipping) {
+          // The fingers loosen over the pit and the marble drops back in; they close again once it is clear, and the claw goes on.
+          const u = this.clock / Claw.CARRY, k = (u - 0.1) / 0.3;
+          this.open = k > 0 && k < 1 ? Math.sin(Math.PI * k) : 0;
+          if (k > 0 && this.carrying) { this.carrying = false; this.slips++; sim.emit({ type: 'slip', piece: this.piece }); }
+          if (k >= 1) { this.slipping = false; this.open = 0; }
+        }
+        if (done) { this.go('open'); sim.emit({ type: 'whirr', piece: this.piece }); }
+        break;
+      }
+      case 'open':
+        this.open = ease(this.clock / Claw.CLOSE);
+        if (this.carrying && !holding.length) { this.carrying = false; this.won++; sim.emit({ type: 'prize', piece: this.piece }); }
+        if (this.clock >= Claw.CLOSE + 0.15 && !holding.length) this.go('back', { ...s.hole, y: s.top });
+        break;
+      case 'back':
+        if (move(Claw.BACK)) this.go('home');
+        break;
+    }
+    this.place(false);
+  }
+}
+
 export function buildMachine(spec: PlacedMachine, sim: Sim): Machine {
   switch (spec.kind) {
     case 'toilet': return new Toilet(spec, sim);
@@ -2093,6 +2433,8 @@ export function buildMachine(spec: PlacedMachine, sim: Sim): Machine {
     case 'hole': return new Hole(spec, sim);
     case 'trebuchet': return new Trebuchet(spec, sim);
     case 'susan': return new Susan(spec, sim);
+    case 'rocket': return new Rocket(spec, sim);
+    case 'claw': return new Claw(spec, sim);
     case 'gate': return new Gate(spec, sim);
     case 'wheel': return new Wheel(spec, sim);
     case 'train': return new Trains(spec, sim);

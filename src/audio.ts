@@ -821,6 +821,38 @@ export class Sound {
   /** The feeder's drum turning a notch. */
   tick() { this.burst('bandpass', 1800, 0.18, 0.03, 4); this.tone('square', 300, 180, 0.05, 0.04); }
 
+  /** A rocket lifting off: a deep boom and a roar of rushing noise that swells and fades over `secs`. */
+  liftoff(secs = 1.7) {
+    const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
+    this.tone('sine', 90, 30, 0.8, 0.8);
+    const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = this.noise; src.loop = true; f.type = 'lowpass'; f.Q.value = 0.8;
+    f.frequency.setValueAtTime(400, t); f.frequency.exponentialRampToValueAtTime(1800, t + secs * 0.4); f.frequency.exponentialRampToValueAtTime(600, t + secs);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.7, t + 0.08); g.gain.setValueAtTime(0.7, t + secs * 0.45); g.gain.exponentialRampToValueAtTime(0.001, t + secs + 0.2);
+    src.connect(f).connect(g).connect(this.master); src.start(t, Math.random()); src.stop(t + secs + 0.25);
+  }
+
+  /** A rocket setting down on its pad: a soft whoosh of its landing burn and a thump. */
+  touchdown() {
+    const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
+    this.burst('lowpass', 700, 0.3, 0.35);
+    this.tone('sine', 120, 55, 0.5, 0.2, 0.05);
+  }
+
+  /** The claw's trolley motor: a short electric whirr. */
+  whirr() { this.tone('sawtooth', 140, 175, 0.06, 0.45); this.tone('square', 280, 350, 0.025, 0.4); }
+
+  /** The claw's fingers snapping shut. */
+  grab() { this.tone('square', 900, 500, 0.08, 0.05); this.burst('bandpass', 2400, 0.2, 0.05, 3); }
+
+  /** A prize won: a bright run of arcade notes. */
+  prize() {
+    [784, 988, 1175, 1568, 1976].forEach((f, i) => { this.tone('square', f, f, 0.07, 0.12, i * 0.07); this.tone('triangle', f, f, 0.18, i === 4 ? 0.5 : 0.15, i * 0.07); });
+  }
+
+  /** The claw letting go too soon: a sad "wah wah" sliding down. */
+  slip() { this.tone('sawtooth', 392, 370, 0.09, 0.35); this.tone('sawtooth', 349, 262, 0.09, 0.7, 0.38); }
+
   /**
    * Call every frame. The chosen ambient tune plays all the time. While `wheel` is true (a marble is
    * riding a Ferris wheel) the fairground waltz takes over: the ambient tune fades out and the waltz

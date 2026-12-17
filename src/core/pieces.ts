@@ -51,6 +51,10 @@ export type MachineSpec =
   | { kind: 'hole'; c: Vec; deep: number; exit: Vec; ahead: Vec; out: number }
   /** A trebuchet: a feeder drops each marble into the cup of an arm on an axle at `pivot` (along the track); it throws it into the funnel whose rim's middle is `funnel`. */
   | ({ kind: 'trebuchet'; pivot: Vec; funnel: Vec; gate: Vec; out: number } & Feed)
+  /** A rocket: a feeder drops each marble into its cargo bay (`pad` is the bay floor's middle, on the pad); it flies up `rise` and lets the marble out at the top. */
+  | ({ kind: 'rocket'; pad: Vec; rise: number; out: number } & Feed)
+  /** A claw crane: a feeder drops each marble into a pit, where it settles on the rim of a hole (`hole`); the claw lifts it out and drops it into the funnel `prize` (its throat's top); `top` is the claw head's height while it carries a marble. */
+  | ({ kind: 'claw'; hole: Vec; prize: Vec; top: number; out: number } & Feed)
   /** The pile-up gate: holds everyone in a covered pen until the whole field has caught up. */
   | ({ kind: 'pileup'; out: number } & Hold)
   /**
@@ -1174,6 +1178,142 @@ function coasterBuild(def: PieceDef, geom: PieceGeom, samples: RawPt[]): number 
   return low;
 }
 
+/**
+ * For the rocket and the claw crane: how much further on than usual their feeders stand from the end of the track. The
+ * feeder's flat floor then reaches back past the trough's end, so marbles pressed against the drum two abreast sit on the
+ * floor, low enough for a slot. Right at the trough's end they rode up its walls, pushed by the queue, perched against
+ * the drum above its slots, and the drum could not take either (a stream of 25 after a big drop, claw crane, Jupiter).
+ */
+export const FEED_LEAD = 0.25;
+
+/**
+ * A flat-floored chute from x0 to x1 (piece coordinates, heading +x), its floor falling from y0 to y1, `half` wide either
+ * side of z = 0, with walls `wall` high, and a back wall at x0 if `back`.
+ */
+function chute(x0: number, x1: number, y0: number, y1: number, half: number, wall: number, color: number, back: boolean): MeshData {
+  const verts: number[] = [], idx: number[] = [];
+  const quad = (a: number[], b: number[], c: number[], d: number[]) => { const n = verts.length / 3; verts.push(...a, ...b, ...c, ...d); idx.push(n, n + 1, n + 2, n, n + 2, n + 3); };
+  quad([x0, y0, -half], [x0, y0, half], [x1, y1, half], [x1, y1, -half]);
+  for (const z of [-half, half]) quad([x0, y0 - 0.05, z], [x1, y1 - 0.05, z], [x1, y1 + wall, z], [x0, y0 + wall, z]);
+  if (back) quad([x0, y0 - 0.05, -half], [x0, y0 - 0.05, half], [x0, y0 + wall, half], [x0, y0 + wall, -half]);
+  return { verts, idx, color };
+}
+
+/**
+ * The rocket. Marbles come in through an air brake to a feeder, which drops them one at a time onto a short chute into
+ * the rocket's cargo bay through its open back hatch. The bay's floor slopes forward, so the marble rolls to the front
+ * hatch and rests there. The back hatch slides up, a countdown, and the rocket (a solid moving body, with the marble
+ * riding in it) flies straight up `rise`, speeding up at `boost` times Earth's pull and slowing at `brake` (less than one,
+ * so the marble stays on the floor), and stops beside the top of its tower. The front hatch slides down and the marble
+ * rolls out onto a chute that leads into the track. The hatch closes, the rocket comes back down to its pad and opens
+ * its back hatch for the next one.
+ * `bay`: half its length, half its width, its height, and the floor's forward slope. `hull`: the body's radius (drawing,
+ * and room). `door`: hatch thickness; `gap`: between a hatch and the chute beyond it. `pad`: the chute in, from the
+ * feeder's waiting spot to the back hatch, and how far below the feeder's floor it starts. `out`: the chute out's length.
+ */
+export const ROCKET = { bay: { half: 0.62, wide: 0.3, high: 0.66, slope: 0.15 }, hull: 0.66, door: 0.04, gap: 0.03, rise: 5.5, boost: 1.2, brake: 0.6,
+  pad: { behind: 0.35, ahead: 0.42, below: 0.5, slope: 0.25 }, out: 0.8, wall: 0.5 };
+
+/** Where things are, relative to the end of the track in: the bay floor's middle on the pad, and the start of the track out (its trough's axis). */
+export function rocketLayout() {
+  const K = ROCKET, B = K.bay, wait = FEED.ahead + FEED_LEAD, floorY = -FEED.floor;
+  const x0 = wait - K.pad.behind, x1 = wait + K.pad.ahead, y0 = floorY - K.pad.below, y1 = y0 - K.pad.slope * (x1 - x0);
+  const back = B.half + K.door + K.gap;                                    // from the bay's middle to either chute's end
+  const pad = { x: x1 + back, y: y1 - 0.03 - B.slope * B.half };            // the chute ends just above the floor's back edge
+  const top = pad.y + K.rise - B.slope * B.half - 0.03, ox = pad.x + back;  // the chute out starts just below the floor's front edge
+  const exit = { x: ox + K.out, y: top - K.pad.slope * K.out - 0.02 + R };
+  return { chute: { x0, x1, y0, y1 }, pad, top, ox, exit };
+}
+
+function rocket(geom: PieceGeom, samples: RawPt[]): number {
+  const K = ROCKET, out = samples.findIndex(s => s.brk), E = samples[out - 1], X = samples[out], L = rocketLayout();
+  const floorY = E.y - FEED.floor, wait = { x: E.x + FEED.ahead + FEED_LEAD, y: floorY + FEED.rest, z: E.z }, wallAt = { ...wait, x: wait.x + 0.25 };
+  geom.extras.push(...feederShell({ ...E, x: E.x + FEED_LEAD }, 1, 0, floorY));
+  geom.blobs.push({ x: wait.x - FEED.dropAt, y: floorY + 0.5, z: E.z, r: 0.8 });
+  const c = L.chute, half = K.bay.wide;
+  geom.extras.push(chute(E.x + c.x0, E.x + c.x1, E.y + c.y0, E.y + c.y1, half, K.wall, 0xfdfdfd, true));
+  // The chute out, from beside the top of the tower into the track; it runs on a little way inside the trough.
+  const ox = E.x + L.ox, top = E.y + L.top, ex = X.x + 0.1, ey = top - K.pad.slope * (ex - ox);
+  geom.extras.push(chute(ox, ex, top, ey, half, K.wall, 0xfdfdfd, false));
+  const pad = { x: E.x + L.pad.x, y: E.y + L.pad.y, z: E.z };
+  // Room: the rocket's flight, its pad and engine below, and the tower beside it.
+  for (let h = -1.0; h <= K.rise + 1.6; h += 0.8) geom.blobs.push({ x: pad.x, y: pad.y + h, z: pad.z, r: K.hull + 0.3 });
+  for (let h = -0.6; h <= K.rise + 0.6; h += 1.0) geom.blobs.push({ x: pad.x, y: pad.y + h, z: pad.z - K.hull - 0.6, r: 0.5 });
+  geom.blobs.push({ x: (ox + X.x) / 2, y: top, z: E.z, r: 0.7 }, { x: (E.x + c.x0 + pad.x) / 2, y: E.y + c.y0, z: E.z, r: 0.7 });
+  geom.machine = { kind: 'rocket', pad, rise: K.rise, wait, wall: wallAt, floorY, out };
+  return pad.y - 1.5;
+}
+
+/**
+ * The claw crane: an arcade cabinet. A feeder drops each marble into the prize pit, a floor that slopes down from the
+ * cabinet's walls to a small hole in its middle, where the marble settles. The claw (three fingers, each with a hook at
+ * its tip, on a head that a trolley moves about) comes over it, goes down with its fingers open, and closes them: the
+ * hooks meet under the marble and lift it off the hole's rim. It rises, carries the marble over a low glass partition to
+ * the prize chute, a funnel in the cabinet's front compartment, and opens. The track starts again under the funnel.
+ * `pit`: from the feeder's waiting spot to the hole (`ahead`), the hole's radius, how far below the feeder's floor the
+ * pit floor is where the marble drops (`drop`), and the floor's slope. `prize`: from the hole to the funnel's middle,
+ * the funnel's throat radius (the trough's) and slope, and how far its throat starts below the hole's rim. `cab`: the
+ * cabinet, from the hole: how far back and forward, half its width, the partition's place and the glass heights.
+ * `finger`: from the head's axis to a finger's hinge, the finger's length, the hook's reach inward, how far the fingers
+ * swing out to open. `lift`: the head's height while it carries a marble, over the hole's rim.
+ */
+export const CLAW = {
+  pit: { ahead: 0.75, hole: 0.15, drop: 0.4, slope: 0.15, cup: 0.1 },
+  prize: { ahead: 1.6, slope: 0.3, below: 0.1, tube: 0.25 },
+  cab: { back: 1.05, front: 2.35, half: 1.15, part: 0.95, partHigh: 0.3, glass: 2.0 },
+  finger: { at: 0.26, len: 0.52, hook: 0.13, open: 0.45, below: 0.08 },
+  lift: 1.25,
+};
+
+/** Where things are, relative to the end of the track in: the hole (its rim's middle), the funnel's throat, and the start of the track out (its trough's axis). */
+export function clawLayout() {
+  const C = CLAW, wait = FEED.ahead + FEED_LEAD, floorY = -FEED.floor;
+  const hole = { x: wait + C.pit.ahead, y: floorY - C.pit.drop - C.pit.slope * (C.pit.ahead - C.pit.hole) };
+  const prize = { x: hole.x + C.prize.ahead, y: hole.y - C.prize.below };
+  return { hole, prize, start: prize.y - C.prize.tube - 0.1 };
+}
+
+/** A floor round a hole of radius r0 at (cx, y0), sloping up at `slope` out to the box x0..x1, z0..z1 (the box's edge is its outline). */
+function slopedFloor(cx: number, y0: number, r0: number, slope: number, x0: number, x1: number, z0: number, z1: number, color: number): MeshData {
+  const N = 64, M = 8, verts: number[] = [], idx: number[] = [];
+  for (let k = 0; k <= N; k++) {
+    const a = (k / N) * 2 * Math.PI, c = Math.cos(a), s = Math.sin(a);
+    // Where a ray from the middle leaves the box.
+    const d = Math.min(c > 1e-9 ? (x1 - cx) / c : c < -1e-9 ? (x0 - cx) / c : Infinity, s > 1e-9 ? z1 / s : s < -1e-9 ? z0 / s : Infinity);
+    for (let j = 0; j <= M; j++) { const r = r0 + ((d - r0) * j) / M; verts.push(cx + c * r, y0 + slope * (r - r0), s * r); }
+  }
+  for (let k = 0; k < N; k++) for (let j = 0; j < M; j++) { const a = k * (M + 1) + j, b = a + M + 1; idx.push(a, a + 1, b, a + 1, b + 1, b); }
+  return { verts, idx, color };
+}
+
+function claw(geom: PieceGeom, samples: RawPt[]): number {
+  const C = CLAW, out = samples.findIndex(s => s.brk), E = samples[out - 1], L = clawLayout();
+  const floorY = E.y - FEED.floor, wait = { x: E.x + FEED.ahead + FEED_LEAD, y: floorY + FEED.rest, z: E.z }, wallAt = { ...wait, x: wait.x + 0.25 };
+  geom.extras.push(...feederShell({ ...E, x: E.x + FEED_LEAD }, 1, 0, floorY));
+  geom.blobs.push({ x: wait.x - FEED.dropAt, y: floorY + 0.5, z: E.z, r: 0.8 });
+  const hole = { x: E.x + L.hole.x, y: E.y + L.hole.y, z: E.z }, prize = { x: E.x + L.prize.x, y: E.y + L.prize.y, z: E.z };
+  const H = C.cab, x0 = hole.x - H.back, xp = hole.x + H.part, x1 = hole.x + H.front;
+  // The pit's floor, and the cup under the hole (deeper than a marble sinks into it: the marble rests on the rim).
+  geom.extras.push(slopedFloor(hole.x, hole.y, C.pit.hole, C.pit.slope, x0, xp, -H.half, H.half, 0xfdfdfd));
+  geom.extras.push(revolve([[C.pit.hole, hole.y], [C.pit.hole, hole.y - C.pit.cup], [0.001, hole.y - C.pit.cup]], hole.x, hole.z, 0xfdfdfd));
+  // The prize compartment's floor, sloping steeply to the funnel, and the funnel's throat down into the clear tube the track out starts with.
+  geom.extras.push(slopedFloor(prize.x, prize.y, R, C.prize.slope, xp, x1, -H.half, H.half, 0xfdfdfd));
+  geom.extras.push(revolve([[R, prize.y], [R, E.y + L.start - 0.25]], prize.x, prize.z, 0xfdfdfd));
+  // The cabinet's glass: the sides and front full height, the back (where the feeder stands) only below the feeder and
+  // beside it; and the partition between the pit and the prize compartment, low enough for the claw to carry a marble over.
+  const top = hole.y + H.glass, low = hole.y - 0.2, floorAt = (x: number, z: number) => Math.max(0, Math.hypot(x - hole.x, z) - C.pit.hole) * C.pit.slope + hole.y;
+  for (const side of [-1, 1]) geom.extras.push({ ...box(x0 - 0.04, x1 + 0.04, low, top, side * H.half - (side > 0 ? 0 : 0.04), side * H.half + (side > 0 ? 0.04 : 0), 0xcfeaff), clear: true });
+  geom.extras.push({ ...box(x1, x1 + 0.04, prize.y - 0.2, top, -H.half, H.half, 0xcfeaff), clear: true });
+  geom.extras.push({ ...box(x0 - 0.04, x0, low, floorY - 0.1, -H.half, H.half, 0xcfeaff), clear: true });
+  for (const side of [-1, 1]) geom.extras.push({ ...box(x0 - 0.04, x0, low, top, side > 0 ? FEED.wallR + 0.12 : -H.half, side > 0 ? H.half : -FEED.wallR - 0.12, 0xcfeaff), clear: true });
+  geom.extras.push({ ...box(xp - 0.02, xp + 0.02, prize.y - 0.2, floorAt(xp, 0) + H.partHigh, -H.half, H.half, 0xcfeaff), clear: true });
+  // Room: the cabinet, its marquee on top, and its legs below.
+  for (let x = x0 + 0.5; x < x1; x += 0.9) for (const z of [-0.6, 0.6]) for (const dy of [0.2, 1.2, 2.2]) geom.blobs.push({ x, y: hole.y + dy, z: hole.z + z, r: 0.75 });
+  geom.blobs.push({ x: (x0 + x1) / 2, y: hole.y - 0.6, z: hole.z, r: 1.0 });
+  geom.machine = { kind: 'claw', hole, prize, top: hole.y + C.lift, wait, wall: wallAt, floorY, out };
+  return hole.y - 0.9;
+}
+
 export const PIECES: PieceDef[] = [
   { id: 'start', name: 'Start', role: 'start', icon: 'top', machine: 'gate', draw: t => { t.run(1.6); } },
   { id: 'straight', name: 'Straight', icon: 'top', draw: t => { t.run(5); } },
@@ -1353,6 +1493,26 @@ export const PIECES: PieceDef[] = [
   { id: 'hamster', name: 'Hamster wheel', icon: 'side', machine: 'wheel',
     glyph: '<circle class="line" cx="28" cy="24" r="18"/><circle class="line" cx="28" cy="24" r="14"/><ellipse class="dot" cx="28" cy="35" rx="7" ry="4"/><path class="line" d="M16 42l-6 10M40 42l6 10"/>',
     draw: wheelPath },
+  { id: 'rocket', name: 'Rocket', icon: 'side',
+    glyph: '<path class="line" d="M28 4c8 6 10 16 10 26v12H18V30c0-10 2-20 10-26zM18 34l-8 10v4h8M38 34l8 10v4h-8M23 48l-2 6M33 48l2 6"/><circle class="dot" cx="28" cy="22" r="4"/>',
+    draw: t => {
+      // In through an air brake (fast marbles are slowed to the speed of a slow lead-in), then a clear tube to the feeder.
+      t.tube = true; t.run(0.1); t.flow = FLOW_BRAKE; t.run(0.7); t.flow = FLOW_NONE; t.run(0.4).run(0.5, STD_SLOPE, 0.45); t.tube = false;
+      // The track starts again at the end of the chute out, beside the top of the tower, heading on the same way.
+      const L = rocketLayout();
+      t.jump(L.exit.x, L.exit.y, 0, 0.2).run(1.4);
+    },
+    build: (geom, samples) => rocket(geom, samples) },
+  { id: 'claw', name: 'Claw crane', icon: 'top',
+    glyph: '<path class="line" d="M6 6h44M28 6v16M20 30l8-8 8 8M20 30l-2 8 4 4M36 30l2 8-4 4"/><circle class="dot" cx="28" cy="38" r="4"/><path class="line" d="M6 50h44"/>',
+    draw: t => {
+      // In through an air brake (fast marbles are slowed to the speed of a slow lead-in), then a clear tube to the feeder.
+      t.tube = true; t.run(0.1); t.flow = FLOW_BRAKE; t.run(0.7); t.flow = FLOW_NONE; t.run(0.4).run(0.5, STD_SLOPE, 0.45); t.tube = false;
+      // The track starts again under the prize funnel, heading straight down in a clear tube, and turns to run on the way it came in.
+      const L = clawLayout();
+      t.jump(L.prize.x, L.start, 0, 0.3); t.tube = true; t.pitchArc(1.0, -HALF, P_STD).run(0.5); t.tube = false; t.run(1.4);
+    },
+    build: (geom, samples) => claw(geom, samples) },
   { id: 'finish', name: 'Finish', role: 'finish', icon: 'top', draw: t => { t.run(1.6); } },
   // Railway. The first station takes marbles off the track; the far station puts them back on.
   { id: 'station', name: 'Station', role: 'station', line: 'rail', icon: 'top',
