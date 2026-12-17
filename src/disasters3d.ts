@@ -10,6 +10,8 @@ import type { View } from './view';
 
 /** Rubble stays until Rebuild; past this many chunks the oldest go. */
 const MAX_CHUNKS = 900;
+/** Scenery props a disaster may take out of the instanced scenery to move: each one is a draw of its own. */
+const TAKE = 14;
 const Z_AXIS = new THREE.Vector3(0, 0, 1), ONE = new THREE.Vector3(1, 1, 1);
 /** Drawn-only hail: streaks in the air at once, and stones lying on the ground. */
 const STREAKS = 500, MAX_ICE = 500;
@@ -23,7 +25,7 @@ const FALL = 18;
  * longest direction, which ends up level.
  */
 interface Faller {
-  group: THREE.Group; pts: THREE.Vector3[]; axis: THREE.Vector3; mats: THREE.Material[];
+  group: THREE.Group; pts: THREE.Vector3[]; axis: THREE.Vector3; mats: THREE.Material[]; geos?: THREE.BufferGeometry[];
   phase: 'wait' | 'lift' | 'fly' | 'settle' | 'rest'; wait: number;
   v: THREE.Vector3; w: THREE.Vector3; dir: THREE.Vector3;
   qFrom: THREE.Quaternion; qTo: THREE.Quaternion; pFrom: THREE.Vector3; pTo: THREE.Vector3; k: number;
@@ -40,6 +42,9 @@ export class DisasterView {
   private group = new THREE.Group();
   private chunks: Chunk[] = [];
   private fallers: Faller[] = [];
+  /** Scenery props this disaster has taken (moved as fallers) or hidden; at most TAKE taken, each is its own draw. */
+  private gone = new Set<number>();
+  private taken = 0;
   private postGeo = new THREE.CylinderGeometry(0.06, 0.06, 1, 8);
   private postMat = new THREE.MeshStandardMaterial({ color: 0xf4f1e8, roughness: 0.6 });
   private chunkMesh: THREE.InstancedMesh;
@@ -143,6 +148,12 @@ export class DisasterView {
     else if (e.type === 'dark') { this.darkFor = e.secs; this.darkT = 0; }
     else if (e.type === 'strike') { this.strike(e.x, e.y, e.z); this.shake = Math.max(this.shake, 0.6); this.flash.position.set(e.x, e.y + 3, e.z); this.flash.intensity = 500; }
     else if (e.type === 'far') this.sheetT = 0;
+    else if (e.type === 'quake') {
+      // A few trees near the shaking topple, one after another.
+      const near = this.view.scenery.props().filter(pr => pr.group === 'tree')
+        .map(pr => ({ pr, k: Math.hypot(pr.x - this.view.target.x, pr.z - this.view.target.z) })).filter(o => o.k < 30).sort((a, b) => a.k - b.k);
+      near.slice(0, 5).forEach((o, i) => { const a = Math.random() * 2 * Math.PI; this.knock(o.pr.id, new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), 1 + i * 1.5, 0.3); });
+    }
     else if (e.type === 'hail') { this.iceMelt = -1; for (const p of this.streakAt) p.set(NaN, 0, 0); }
     else if (e.type === 'hailstone') {
       // A stone that lands near the ground leaves ice there, with a few drawn ones bouncing round it.
@@ -155,6 +166,13 @@ export class DisasterView {
       this.ring.position.set(e.x, Math.max(y + 0.05, e.y - 0.5), e.z); this.ringT = 0; this.ring.visible = true;
       this.shake = 1.2;
       this.crater(run, e.x, e.z, e.r + 0.8);
+      // Trees in the blast are knocked flat, away from the crater; anything small in it is gone.
+      for (const pr of this.view.scenery.props()) {
+        const dx = pr.x - e.x, dz = pr.z - e.z, dist = Math.hypot(dx, dz);
+        if (dist > e.r * 2.2 + pr.r) continue;
+        if (pr.group === 'tree') this.knock(pr.id, new THREE.Vector3(dx, 0, dz), 0, dist < e.r + 0.8 ? 3 : 1.2);
+        else if (pr.group !== 'rock' || dist < e.r + 0.8) this.vanish(pr.id);
+      }
       for (let i = 0; i < 10; i++) {
         const a = (i / 10) * 2 * Math.PI, mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshStandardMaterial({ color: 0x8a817a, transparent: true, opacity: 0.7, depthWrite: false, roughness: 1 }));
         mesh.position.set(e.x, e.y, e.z); mesh.scale.setScalar(0.8);
@@ -186,6 +204,55 @@ export class DisasterView {
       this.addFaller(g, [new THREE.Vector3(0, -half, 0), new THREE.Vector3(0, half, 0)], new THREE.Vector3(0, 1, 0), [], dir, wave, lift, 0.3);
     }
     if (d && !(d instanceof Meteor) && wave === 0 && !lift) this.debris(run, piece, 4);
+  }
+
+  /**
+   * Takes a scenery prop out to move it as a faller: knocked over toward `dir` after `wave` beats, or (with `lift`)
+   * whirled up a tornado. Past TAKE taken, the prop just goes.
+   */
+  private knock(id: number, dir: THREE.Vector3, wave: number, push: number, lift: TornadoStorm | null = null) {
+    if (this.gone.has(id)) return;
+    this.gone.add(id);
+    if (this.taken >= TAKE) { this.view.scenery.hide(id); return; }
+    const mesh = this.view.scenery.take(id);
+    if (!mesh) return;
+    this.taken++;
+    mesh.updateMatrixWorld(true);
+    const pos = mesh.geometry.getAttribute('position'), all: THREE.Vector3[] = [], step = Math.max(1, Math.floor(pos.count / 60));
+    for (let i = 0; i < pos.count; i += step) all.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld));
+    const mid = new THREE.Box3().setFromPoints(all).getCenter(new THREE.Vector3()), group = new THREE.Group();
+    group.position.copy(mid); mesh.position.sub(mid); group.add(mesh);
+    if (dir.lengthSq() < 1e-6) dir.set(1, 0, 0);
+    this.addFaller(group, all.map(p => p.sub(mid)), new THREE.Vector3(0, 1, 0), [mesh.material as THREE.Material], dir.normalize(), wave, lift, push);
+    this.fallers[this.fallers.length - 1].geos = [mesh.geometry];
+  }
+
+  /** A scenery prop is simply gone (blown away, eaten, burnt), with a puff of dust where it stood. */
+  private vanish(id: number) {
+    if (this.gone.has(id)) return;
+    this.gone.add(id); this.view.scenery.hide(id);
+  }
+
+  /** Each frame of a tornado: what its core passes over is taken up (trees and props) or blown away (the rest). */
+  private sweepScenery(d: TornadoStorm) {
+    if (d.done || d.level < 0.5) return;
+    const b = d.base, reach = TORNADO_STORM.core * 1.3;
+    for (const pr of this.view.scenery.props()) {
+      if (Math.abs(pr.x - b.x) > reach + pr.r || Math.abs(pr.z - b.z) > reach + pr.r || Math.hypot(pr.x - b.x, pr.z - b.z) > reach + pr.r) continue;
+      if (pr.group === 'rock' && pr.h > 1.5) continue;
+      if (pr.group === 'tree' || pr.group === 'other') this.knock(pr.id, new THREE.Vector3(pr.x - b.x, 0, pr.z - b.z), 0, 1, d);
+      else this.vanish(pr.id);
+    }
+  }
+
+  /** Each frame of a flood: trees and props the water reaches over halfway tip over; small things under it wash away. */
+  private floodScenery(d: Flood) {
+    const top = d.surface;
+    for (const pr of this.view.scenery.props()) {
+      if (pr.y + Math.min(pr.h * 0.5, 1.5) > top) continue;
+      if (pr.group === 'tree') this.knock(pr.id, new THREE.Vector3(pr.x - d.centre.x, 0, pr.z - d.centre.z), 0, 0.3);
+      else if (pr.group !== 'rock') this.vanish(pr.id);
+    }
   }
 
   /** Makes the whole-piece copy of a piece and sets it going. False if the piece has nothing drawn of its own. */
@@ -508,7 +575,10 @@ export class DisasterView {
     });
 
     // Debris: thrown, tumbling, a bounce on the ground, then it sinks away.
+    if (d instanceof TornadoStorm) this.sweepScenery(d);
+    else if (d instanceof Flood && !d.done) this.floodScenery(d);
     this.fall(dt, d);
+    this.view.sky?.setStorm(this.view.dark);
     // A tornado's chunks circle its funnel, closing in and climbing, then are flung out to fall.
     let k = 0;
     const storm = d instanceof TornadoStorm && !d.done ? d : null, base = storm?.base;
@@ -603,8 +673,10 @@ export class DisasterView {
   /** Takes everything away (Rebuild, or the run changed). */
   clear() {
     this.chunks = []; this.chunkMesh.count = 0;
-    for (const f of this.fallers) { this.group.remove(f.group); for (const m of f.mats) m.dispose(); }
+    for (const f of this.fallers) { this.group.remove(f.group); for (const m of f.mats) m.dispose(); for (const g of f.geos ?? []) g.dispose(); }
     this.fallers = [];
+    if (this.gone.size) this.view.scenery.restore();
+    this.gone.clear(); this.taken = 0;
     for (const c of this.craters) { this.group.remove(c); c.traverse(o => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose(); }); }
     this.craters = [];
     for (const p of this.puffs) { this.group.remove(p.mesh); p.mesh.geometry.dispose(); (p.mesh.material as THREE.Material).dispose(); }
