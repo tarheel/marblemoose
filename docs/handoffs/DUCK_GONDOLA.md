@@ -27,9 +27,11 @@ A rubber duck ferries marbles across a bath. It uses about 3.7 of height.
 - Anything sudden throws marbles out on the Moon. A bob that started part way up moved the duck 0.02 in one step and flung a marble over the bath wall; so did setting off while a marble was dropping in on top of the others.
 - Counting who is aboard: a marble resting on another in the hollow is aboard, not "falling". Counting it as falling kept the duck at the dock for good.
 
-## Feeder jam found on the way (not fixed for the drum set or lazy Susan)
+## Feeder jam found on the way (since fixed on main)
 
-With the drum set's way in (a clear tube on the standard slope, steepening into the feeder), a slow pack wedges in front of the drum: two marbles ride high on one beneath and none can reach a slot. `start, chute, drums, straight, finish` from a start height of 14 on Earth gets 1 of 10 home; the same with `susan`. The gondola and duck first used that way in and jammed the same way. Their queue tube is now on a 0.25 slope (`feedEntry`); a longer tube on the standard slope also cured it. The drum set and lazy Susan are untouched here; their way in (and the trampoline's and gumball's) could take the same change.
+With the drum set's way in (a clear tube on the standard slope, steepening into the feeder), a slow pack wedged in front of the drum: two marbles rode high on one beneath and none could reach a slot. `start, chute, drums, straight, finish` from a start height of 14 on Earth got 1 of 10 home; the same with `susan`. The gondola and duck avoid it with a 0.25-slope queue tube (`feedEntry`).
+
+The trebuchet stream's feeder change (waiting marbles counted out to 1.3, so the drum turns to one of a pair side by side) cured it for every feeder. Re-checked on main at 5e826bb with races of ten after 33 lead-ins, nothing else changed: drum set 569 races (Jupiter 12 heights, Earth and Moon 3 each), lazy Susan 576, trampoline 369, gumball 243, Ferris wheel 333, all clean; streams of 1 and 25 for the drum set and lazy Susan, 16 of 16. So the older feeders need neither the steeper tube nor the `mend` flag for now.
 
 ## Feeder `mend` flag (gondola and duck only)
 
