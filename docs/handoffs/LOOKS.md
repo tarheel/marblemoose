@@ -50,6 +50,61 @@ First real iPad numbers, for the record (before this breakdown existed): 2026-12
 
 Checked in headless Chrome (software GL, numbers say nothing about an iPad): idle was 127 to 232 ms against 2 to 9 ms of physics and drawing, as expected when the "GPU" is the CPU.
 
+### A3. Stalls: the stall log, and the cause of the 1.4 s freezes (2026-12-17)
+
+**What the iPads showed.** Two 8-core iPads, Chrome (WebKit), Graphics Best, version 98d0c51: 55 to 60 fps on average, per frame physics 0.3 to 0.6 ms, drawing 1.0 to 3.5 ms, idle 13 to 15 ms, yet the slowest frame was 1409 ms and 1396 ms in Medium, 616 ms and 609 ms in Large (1% low 7 and 11), and 163 ms and 20 ms in Small. A 4-core iPad at the older 16e2bdb: Medium slowest 24 to 50 ms, Large 620 ms at Best, 376 ms at Simple, 49 ms at Nice. The average hides these; a child sees them.
+
+**The stall log** (`StallLog`, `FrameNotes`, `probeAudio` in `src/perf.ts`; filled in `src/testScenes.ts` and the frame loop in `main.ts`). Each measured scene keeps its 8 longest frames over 100 ms in fixed storage (nothing made per frame). The result screen and Copy text have a third table:
+
+```
+Stalls (frames over 100 ms)
+Scene   at s  frame  phys  draw  other idle  busy  held by
+Large   17.5  350    2.0   56.4  0.6   291   364   page
+    2 new shaders; 7 new shapes
+```
+
+(that row is a real one, headless, before the fix). How to read it:
+
+- **at s**: seconds into the scene. **frame**: how long the picture stood still, ms.
+- **phys, draw, other**: the game's own work in the frame callback *before* the long gap. A frame's interval runs from one picture to the next, so it holds the callback before it, not its own; the log pairs them that way.
+- **idle**: the rest of the long frame.
+- **busy**: the longest gap between ticks of a 10 ms timer that runs while the scenes play. Near the frame's length means the page itself was held (the game, memory clean-up, sound being prepared); small means the page was free and the wait was on the graphics chip or the screen.
+- **held by**: `game` when phys + draw + other is at least half the frame, else `page` when busy is at least half, else `graphics`.
+- The line under a row: shaders, textures and shapes the renderer took on in that frame (`renderer.info` before and after `render`), sound work during the long frame (buffers made, recordings handed to the decoder and decodes finished, reverbs set up, ms spent inside those calls; counted by wrapping the browser's Web Audio calls once, no audio file changed), and the mechanism event types of that frame.
+- Under the table, how long each scene took to get ready (built, shaders prepared) before it was measured.
+
+The report's second line now says whether sound is on and which music is chosen ("Sound on, music: Matches the land"). Note: with sound off the music still runs, silent (`Sound.setMuted` only turns a gain down), so sound work happens either way.
+
+In headless Chrome every frame is "page" and over 100 ms: SwiftShader draws on the processor and holds the main thread. Only frames far longer than their neighbours mean anything there. On an iPad the column should separate the cases.
+
+**Cause 1, proven in headless: the first frame of a scene compiled its shaders and was counted.** three prepares a material's shader the first time something using it is drawn. The scene is built in one frame (not counted), drawn the next (not counted), and the next frame's interval holds that draw. The settling second was counted in real time, so a first draw longer than one second (`t += dt` jumps past `SETTLE_SECS` in one frame) became the scene's slowest frame. Headless at Best, before the fix: Medium's first draw prepared 12 new shader programs and the next frame was 967 to 1033 ms; Large's prepared 9 and was 1017 to 1283 ms. When it went past one second it was the report's "slowest" (Medium 1033 ms at Best, 1% low 1; Large 1017 ms at Simple, 1% low 1). This fits Medium's 1409/1396 ms on the iPads (inferred, not measured on an iPad): one fixed event per scene, the same on two iPads of the same kind, and absent when the first draw happens to stay under one second (which is why the 4-core iPad did not show it in Medium, and why it varied by level there: shaders prepared once stay cached for the session). No commit between 16e2bdb and 98d0c51 changed drawing; the recorded-instrument commit only changes sound. The Medium stall did not come with a commit.
+
+This one is also real in the game: opening or building a run with many mechanisms freezes for that long once, as the run appears.
+
+**Cause 2, proven in headless: shaders prepared mid-race.** Things that start hidden or outside the camera's view are prepared when they are first drawn. Headless at Best, before the fix: Large at 17.1 to 18.7 s, 1 to 4 new shaders and draw 56 to 147 ms in that frame (the volcano, first drawn as the camera's half turn brings it into view; identified by marking each object's first draw); Small at 9.9 s, 1 new shader (draw 21 ms), and new shaders in the passers-by group (`life3d.ts`, instanced meshes that stay hidden until one walks on) at about 8 s into Large and near the end of Medium in other runs. Software shader compiles are quicker than an iPad's, which prepares shaders slowly (WebKit turns them into Metal); a few at once plausibly make Large's 609 to 620 ms and Small's 163 ms. That last step is inferred, not measured.
+
+**The fix** (`View.warm`, `src/view.ts`). After anything new is built (`setRun`, `setMachines`, `setSkin`, `setQuality` ask for it), the next render first hands the whole scene to `renderer.compileAsync`, which takes every material, hidden and off-screen ones included, plus a never-drawn holder with one mesh per marble material (marbles are added later). The graphics chip prepares them together while the run is built, not one at a time during play. Cost on the main thread when nothing is new: about 6 ms for the Medium scene's 696 objects on this desktop (a few times that on an iPad), only after a build. The test scenes now wait for the warm-up (at most 5 s) before starting the race and the settling second, report that time on its own line, and count only frames that begin after the settling second.
+
+**Before and after, headless** (SwiftShader, 1024 x 768, ratio 1, sound on, music Matches the land; absolute times mean nothing for an iPad):
+
+| Run | Small slowest / 1% low | Medium | Large | new shaders mid-scene |
+|---|---|---|---|---|
+| Best, before | 267 ms / 4 | **1033 ms / 1** | 433 ms / 2 | Small 1 at 9.9 s; Large 1 + 2 at 17.1 and 17.5 s |
+| Best, after | 267 ms / 4 | 300 ms / 3 | 450 ms / 2 | none |
+| Simple, before | 217 ms / 5 | 217 ms / 5 | **1017 ms / 1** | |
+| Simple, after | 200 ms / 5 | 250 ms / 4 | 317 ms / 3 | none |
+
+After the fix, getting ready took Small 0.4 to 0.5 s, Medium 0.8 to 1.1 s, Large 1.2 to 1.3 s (building included). The other slow frames are the usual software-drawing frames, 1.2 to 1.5 times their neighbours.
+
+**Suspected, not proven:**
+
+- **Shapes uploaded on first view.** The camera's half turn on the Mountain still brings 10 to 27 new shapes (geometry buffers) into a frame at 16 to 18 s in Large; `compileAsync` prepares shaders, not geometry. Cheap in headless (no outlier); unknown on an iPad.
+- **Shadow depth shaders.** One shader program is still made on the first draw of each scene that `compile` does not foresee; most likely the shadow map's depth variant for the casters. Small.
+- **Sound (music thread, not changed here).** Each new studio song (the "Matches the land" playlist plays each once, then the next) builds a new desk in `StudioPlayer`'s constructor (`src/studio/engine.ts`): a reverb impulse made in JavaScript and handed to a ConvolverNode (10 to 16 ms in headless for the buffer set alone), and its recorded instruments start 50 to 200 `decodeAudioData` calls at once the first time they are used (`loadRec`, `src/studio/samples.ts`). Chrome decodes off the main thread and headless showed no outlier from it; whether WebKit on an iPad does the same is not known. The stall log will show it: "decodes N begun" or "reverb" under a row held by `page`. Proposed to the music thread if it shows: cache impulses by (length, brightness, sample rate), decode a few recordings at a time, and fetch the next playlist song's instruments a while before it starts.
+- **Garbage collection** from per-frame allocation (`[...sim.marbles]`, `sim.machines.map` for the wind) and **the camera's occlusion check**: no outlier in headless; on an iPad they would show as `page` with no notes.
+
+**Not verified:** nothing here ran on an iPad. Whether `KHR_parallel_shader_compile` exists in WebKit on iPad decides whether the warm-up overlaps with play or blocks once at build time; either way the cost moves to when the run is built.
+
 ### B. Scene light (Nice and Best)
 
 - The environment (`scene.environment`) is the RoomEnvironment the marbles already reflected, at intensity 0.35; the hemisphere light is cut from 1.9 to 0.6 to keep the brightness. Neutral tone mapping (ACES washed out the bright toy colors, the owner found). Shadow edges softer: `shadow.radius` 3. Track trough roughness 0.35 to 0.12, so the clear plastic shows highlights.
@@ -137,4 +192,4 @@ Load time (page open to first picture) 1.6 to 2.3 s. What stands out: the Medium
 ## Tools
 
 - `tools/dev/shots/looks_shot.cjs`: one view at several levels, and `variants` to try other light numbers without changing code (`View.LIGHT`).
-- `tools/dev/shots/test_scenes.cjs <level> [pixel ratio]`: plays the test scenes headless, prints the result text, and checks the player's run, save and camera come back.
+- `tools/dev/shots/test_scenes.cjs <level> [pixel ratio]`: plays the test scenes headless, prints the result text, and checks the player's run, save and camera come back. `SOUND=1 MUSIC=land` plays with sound and the default music; `LONGTASKS=1` lists the page's long tasks; `OUTLIERS=1` lists frames far longer than their neighbours.

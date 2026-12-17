@@ -207,7 +207,7 @@ export class View {
    */
   setQuality(q: Quality) {
     if (q === this.quality) return;
-    this.quality = q;
+    this.quality = q; this.warmWanted = true;
     const L = LIGHT[q];
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, L.pixelRatio));
     const sh = this.sun.shadow;
@@ -253,10 +253,30 @@ export class View {
     this.sky.setSkin(this.skin, meadow ? w.sky : p.fog);
   }
 
+  /**
+   * Shader warm-up. three prepares a material's shader the first time something using it is drawn, and on an iPad that
+   * can freeze the page for most of a second (a mechanism coming into view mid-race, a passer-by, an eruption's glow).
+   * After anything new is built (setRun, setMachines, setSkin, setQuality all ask for it) the next render first hands
+   * every material in the scene to `compileAsync`, hidden and off-screen ones too, plus the marbles' materials, so the
+   * graphics chip prepares them all at once while the run is being built instead of one by one during play.
+   */
+  private warmWanted = true;
+  /** One mesh per marble material, never drawn: only for warm-up, as marbles are added later. */
+  private marbleWarm = new THREE.Group();
+  /** Asks for a warm-up before the next frame. */
+  prepare() { this.warmWanted = true; }
+  /** Warms up now; resolves when every shader is ready (or as near as the browser can tell). */
+  warm(): Promise<void> {
+    this.warmWanted = false;
+    if (!this.marbleWarm.children.length) for (const m of this.marbleMats) { const o = new THREE.Mesh(this.marbleGeo, m); o.castShadow = true; this.marbleWarm.add(o); }
+    const r = this.renderer;
+    return Promise.all([r.compileAsync(this.scene, this.camera), r.compileAsync(this.marbleWarm, this.camera, this.scene)]).then(() => undefined);
+  }
+
   /** Changes the scenery skin: sky, lights, the ground's colors and the props. The run is not touched. */
   setSkin(id: SkinId) {
     if (id === this.skin) return;
-    this.skin = id;
+    this.skin = id; this.warmWanted = true;
     this.setWorld(this.world);
     if (this.terrain.grid) this.showGround(this.terrain, true);
     if (this.shownRun) { this.scenery.update(id, this.shownRun); this.life.update(id, this.shownRun); }
@@ -264,6 +284,7 @@ export class View {
 
   /** Rebuilds the drawn track from a run. */
   setRun(run: Run) {
+    this.warmWanted = true;
     for (const o of [...this.track.children]) {
       this.track.remove(o);
       const m = o as THREE.Mesh;
@@ -435,6 +456,7 @@ export class View {
 
   /** Rebuilds the moving parts of the mechanisms. Call after setRun, with the physics world's machines. */
   setMachines(machines: Machine[], run: Run) {
+    this.warmWanted = true;
     // Shapes and materials shared between mechanisms (looks.ts marks them `keep`) stay for the next ones.
     this.machineGroup.traverse(o => {
       const m = o as THREE.Mesh;
@@ -662,6 +684,7 @@ export class View {
     this.glass.sort((a, b) => b.at.distanceToSquared(this.camera.position) - a.at.distanceToSquared(this.camera.position));
     this.glass.forEach((g, i) => { g.mesh.renderOrder = i + 1; });
     if (this.cover) this.cover.renderOrder = this.glass.length + 2;
+    if (this.warmWanted) void this.warm();
     this.renderer.render(this.scene, this.camera);
   }
 }

@@ -115,15 +115,26 @@ export class TestScenes {
   private next() {
     this.k++;
     if (this.k >= TEST_SCENES.length) { this.finish(false); return; }
-    const sc = TEST_SCENES[this.k], v = this.host.view;
+    const sc = TEST_SCENES[this.k], v = this.host.view, k = this.k, t0 = performance.now();
     const run = this.host.show(sc.ids, makeTerrain(sc.map));
     v.frame(run);
     this.radius = v.cam.radius;
     this.t = 0; this.log = new FrameLog(); this.stalls = new StallLog(); this.hadPrev = false;
-    this.host.race(sc.marbles);
     this.label.textContent = `Test scene ${this.k + 1} of ${TEST_SCENES.length}: ${sc.about}`;
-    this.shownAt = -1;
+    // The scene is measured once it is ready: built, and its shaders prepared (see View.warm). That time is reported on
+    // its own; before, a long first frame could run past the settling second and count as a stall in the scene.
+    this.ready = false; this.shownAt = -1;
+    const go = () => {
+      if (!this.active || this.k !== k || this.ready) return;
+      this.readyMs = performance.now() - t0; this.ready = true;
+      this.host.race(sc.marbles);
+    };
+    v.warm().then(go, go);
+    setTimeout(go, 5000);           // never wait longer than this
   }
+  /** Whether the scene showing is ready to measure, and how long it took to get ready (ms). */
+  private ready = false;
+  private readyMs = 0;
 
   private beat() {
     const t = performance.now();
@@ -156,9 +167,10 @@ export class TestScenes {
   /** After a frame is drawn: counts it, and moves on when the scene's time is up. `dt` is the frame's real time in seconds. */
   after(dt: number, cost?: FrameCost) {
     if (!this.active) return;
-    if (this.shownAt < 0) { this.shownAt = 0; this.notes.clear(); return; }       // the frame the scene appeared in is not one of its frames
+    if (!this.ready) { this.notes.clear(); return; }
+    if (this.shownAt < 0) { this.shownAt = 0; this.notes.clear(); return; }       // the frame the race started in is not one of its frames
     this.t += dt;
-    if (this.t > SETTLE_SECS) {
+    if (this.t - dt >= SETTLE_SECS) {      // frames that began once the scene had settled
       const info = this.host.view.renderer.info.render;
       this.log.add(dt * 1000, info.calls, info.triangles, cost);
       if (this.hadPrev) this.stalls.add(this.t - SETTLE_SECS, dt * 1000, this.prevCost, this.prevNotes, this.gap, this.audioGap);
@@ -182,7 +194,7 @@ export class TestScenes {
   }
 
   private result(): SceneResult {
-    return { ...this.log.result(TEST_SCENES[this.k].name), stalls: this.stalls.list(), stallCount: this.stalls.count };
+    return { ...this.log.result(TEST_SCENES[this.k].name), stalls: this.stalls.list(), stallCount: this.stalls.count, readyMs: this.readyMs };
   }
 
   private async copy(b: HTMLButtonElement) {
