@@ -214,7 +214,7 @@ export class Run {
       brk: this.brk.slice(0, k), roll: this.roll.slice(0, k), qset: this.qset.slice(0, k),
       blobs: this.blobs.filter(b => b.piece < n),
       railPts: this.railPts.slice(0, 3 * rk), railPiece: this.railPiece.slice(0, rk), railFlags: this.railFlags.slice(0, rk),
-      sweptCache: null, startHeight: this.startHeight,
+      sweptCache: null, startHeight: this.startHeight, terrain: this.terrain,
     });
     return r;
   }

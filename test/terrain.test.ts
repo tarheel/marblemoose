@@ -76,6 +76,13 @@ describe('shaped ground', () => {
     expect(down(behind)).toEqual(onFlat);
   });
 
+  test('editing in the middle keeps the run on its ground', () => {
+    const t = handMade(() => 0.1), run = new Run(['start', 'long', 'curve-l', 'long'], undefined, [], t);
+    const r = run.removeAt(2);
+    expect(r.ok).toBe(true);
+    if (r.ok) { expect(r.run.terrain).toBe(t); expect(typeof r.run.check('long').ok).toBe('boolean'); }
+  });
+
   test('the camera stays above the ground and counts a hill as in the way', () => {
     const hill = handMade((x, z) => Math.max(0, 8 - Math.hypot(x - 20, z) * 0.6));
     const at = { x: 40, y: 1, z: 0 };
