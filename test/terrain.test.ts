@@ -3,8 +3,8 @@ import { rapier } from './helpers';
 import { Run, DEMO_RUN, WHY } from '../src/core/run';
 import { Sim, WATER } from '../src/core/sim';
 import { PIECES } from '../src/core/pieces';
-import { FLAT, REACH, CELL, MAPS, HILLS, makeTerrain, gridTerrain, gridHeight, checksum, mapOf, terrainOf, defaultSeed } from '../src/core/terrain';
-import { eyeAt, blocked } from '../src/core/vantage';
+import { FLAT, REACH, CELL, MAPS, HILLS, CANYON, makeTerrain, gridTerrain, gridHeight, checksum, mapOf, terrainOf, defaultSeed } from '../src/core/terrain';
+import { eyeAt, blocked, pickVantage } from '../src/core/vantage';
 import { along, STEP } from '../src/core/sim';
 import { Gate, Pileup, stillComing } from '../src/core/machines';
 import { WORLDS, G0 } from '../src/core/constants';
@@ -101,7 +101,7 @@ describe('shaped ground', () => {
  * Generation is frozen: a saved run is only valid on the ground it was built on. If one of these fails, the map's
  * shape changed. Do not update the number: give the changed map a new id instead (see terrain.ts).
  */
-const PINNED: Record<string, string> = { flat: 'flat', hills: 'f6528d62' };
+const PINNED: Record<string, string> = { flat: 'flat', hills: 'f6528d62', canyon: '186bdc70' };
 
 describe('Rolling hills', () => {
   const hills = makeTerrain('hills', defaultSeed('hills'));
@@ -274,4 +274,75 @@ describe('water', () => {
     expect({ dunked, home: sim.home, afloat: sim.afloat(m) }).toEqual({ dunked: true, home: 2, afloat: true });
     expect(sim.machines.some(x => x instanceof Pileup)).toBe(true);
   }, 120000);
+});
+
+/** Checks every shaped map shares: a level start pad, water never deeper than 3, the demo run fits. */
+function common(id: string, seeds: number[], water: (t: typeof FLAT) => void = () => {}) {
+  test('a level start pad, water at most 3 deep, the demo run fits, on a spread of seeds', () => {
+    for (const seed of seeds) {
+      const t = makeTerrain(id, seed), g = t.grid!;
+      expect(t.id).toBe(id);
+      for (let a = 0; a < 32; a++) for (const r of [0, 4, 8, 10]) expect(t.height(r * Math.cos(a / 5.1), r * Math.sin(a / 5.1)), `seed ${seed}`).toBe(0);
+      let lo = Infinity;
+      for (let k = 0; k < g.h.length; k++) lo = Math.min(lo, g.h[k]);
+      expect(t.water - Math.min(lo, t.outer), `seed ${seed}`).toBeLessThanOrEqual(3);
+      expect(t.height(REACH + 30, 3)).toBe(t.outer);
+      expect(new Run(DEMO_RUN, undefined, [], t).ids, `seed ${seed}`).toEqual(DEMO_RUN);
+      water(t);
+    }
+  });
+}
+
+/** A race of ten at the game's gravity on a run built on a map: everyone home. */
+async function raceHome(ids: string[], t: typeof FLAT) {
+  const run = new Run(ids, undefined, [], t);
+  expect(run.ids).toEqual(ids);
+  const R = await rapier(), sim = new Sim(R, t);
+  sim.setGravity(WORLDS.jupiter.g);
+  sim.setTrack(run.swept, run.extras, run.finish, run.machines);
+  (sim.machines.find(m => m instanceof Gate) as Gate).race(sim, 10);
+  for (let k = 0; k < 120 * 120 && sim.home < 10; k++) sim.step();
+  expect(sim.home).toBe(10);
+}
+
+describe('Canyon', () => {
+  const canyon = makeTerrain('canyon', defaultSeed('canyon'));
+  /** Out over the rim, down three spirals over the river, and a finish on the floor beside it. */
+  const DOWN = ['start', 'long', 'long', 'long', 'long', 'spiral-l', 'spiral-l', 'spiral-l', 'straight', 'finish'];
+  common('canyon', [defaultSeed('canyon'), 0, 1, 77, 4242], t => {
+    // About 19 deep, with a river on the floor.
+    let lo = Infinity;
+    for (let x = 20; x < 110; x += 1) lo = Math.min(lo, t.height(x, 0));
+    expect(lo).toBeLessThan(-CANYON.depth);
+    expect(lo).toBeGreaterThan(t.water - 3);
+    expect(t.water).toBe(CANYON.river);
+  });
+
+  test('a run can drop into the canyon and finish on its floor, beside the river', () => {
+    const run = new Run(DOWN, undefined, [], canyon);
+    expect(run.ids).toEqual(DOWN);
+    const f = run.finish!;
+    expect(canyon.height(f.x, f.z)).toBeLessThan(-17);
+    // Over the river the finish is refused.
+    const wet = new Run(DOWN.slice(0, -2), undefined, [], canyon);
+    expect(wet.check('finish')).toEqual({ ok: false, why: 'wet' });
+  });
+
+  test('the camera finds a clear view of a marble down in the canyon', () => {
+    const run = new Run(DOWN, undefined, [], canyon), sw = run.swept;
+    let tried = 0, clear = 0;
+    for (let i = 0; i < sw.n; i += 6) {
+      const at = { x: sw.P[3 * i], y: sw.P[3 * i + 1] - 0.3, z: sw.P[3 * i + 2] };
+      if (canyon.height(at.x, at.z) > -12 || at.y > -8) continue;
+      for (let k = 0; k < 8; k++) {
+        tried++;
+        const v = pickVantage(sw, run.occluders, at, i, { theta: k * 0.785, phi: 0.98 }, 30, canyon);
+        if (v && !blocked(sw, run.occluders, eyeAt(at, v, 30, canyon), at, i, canyon)) clear++;
+      }
+    }
+    expect(tried).toBeGreaterThan(40);
+    expect(clear).toBe(tried);
+  });
+
+  test('a race into the canyon gets everyone home', async () => { await raceHome(DOWN, canyon); });
 });

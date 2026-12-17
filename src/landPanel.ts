@@ -5,6 +5,7 @@ import { MAPS, MapId, Terrain, makeTerrain, defaultSeed } from './core/terrain';
 const ICON: Record<MapId, string> = {
   flat: '<path d="M4 34h48" class="ln"/><path d="M4 34h48v10H4z" class="soil"/>',
   hills: '<path d="M4 36c8-14 14-14 20-4s12 10 16-2 8-12 12-4v18H4z" class="soil"/><path d="M4 36c8-14 14-14 20-4s12 10 16-2 8-12 12-4" class="ln"/>',
+  canyon: '<path d="M4 22h14l4 6 2 12h8l2-12 4-6h14v24H4z" class="rock"/><path d="M24 40h8v6h-8z" class="wtr"/><path d="M4 22h14l4 6 2 12h8l2-12 4-6h14" class="ln"/>',
 };
 const DICE = '<rect x="7" y="7" width="42" height="42" rx="9" class="die"/><circle cx="18" cy="18" r="4"/><circle cx="28" cy="28" r="4"/><circle cx="38" cy="38" r="4"/><circle cx="38" cy="18" r="4"/><circle cx="18" cy="38" r="4"/>';
 
