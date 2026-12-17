@@ -98,12 +98,16 @@ test('the bullfrog carries mouthfuls round, croaking on every hop, and spits eve
   }
 }, 900000);
 
-test('pinball bumpers light up and ding when marbles hit them, and every marble gets home', async () => {
+test('pinball: bumpers ding, lanes light, flippers knock marbles back up the table, and every marble gets home', async () => {
+  let flips = 0;
   for (const w of Object.values(WORLDS)) {
     const out = await play(['start', 'chute', 'pinball', 'finish'], w.g, 6, 16);
     expect(clean(out), `${w.label}: ${JSON.stringify(out)}`).toEqual(CLEAN(6));
     expect(out.events.bumper, 'dings').toBeGreaterThanOrEqual(4);
+    expect(out.events.lane, 'lanes').toBeGreaterThanOrEqual(1);
+    flips += out.events.flip ?? 0;
   }
+  expect(flips, 'flips').toBeGreaterThanOrEqual(2);
 }, 600000);
 
 test('the volcano rumbles, erupts, and every marble lands on the cone and rolls round the moat home', async () => {

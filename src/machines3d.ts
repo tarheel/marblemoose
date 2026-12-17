@@ -1,14 +1,16 @@
 import * as THREE from 'three';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 import type { Machine, Feeder } from './core/machines';
-import { Toilet, Drums, Wheel, Trains, Gumball, Tornado, Susan, Gate, Frog, Bumpers, Volcano, Pileup, Dominoes, Pegs, Coaster, Trebuchet, Gondola, Duck, Jack } from './core/machines';
+import { Toilet, Drums, Wheel, Trains, Gumball, Tornado, Susan, Gate, Frog, Volcano, Pileup, Dominoes, Pegs, Coaster, Trebuchet, Gondola, Duck, Jack } from './core/machines';
 import { Rocket, Claw } from './core/machines';
 import { ROCKET, CLAW } from './core/pieces';
 import { trainsView } from './rails3d';
 import { coasterView } from './coaster3d';
 import { holeView } from './hole3d';
 import { Hole } from './core/hole';
-import { BUCKET, FEED, TANK, GUMBALL, SUSAN, FROG, PINBALL, VOLCANO, DOMINO, HOLD, TREB, Hold, GONDOLA, DUCK, gondolaPath, JACK, jackHat } from './core/pieces';
+import { Pinball } from './core/pinball';
+import { pinballView } from './pinball3d';
+import { BUCKET, FEED, TANK, GUMBALL, SUSAN, FROG, VOLCANO, DOMINO, HOLD, TREB, Hold, GONDOLA, DUCK, gondolaPath, JACK, jackHat } from './core/pieces';
 import { PAINTS, MR } from './core/constants';
 
 /** The moving and decorative parts of a mechanism. The fixed solid parts marbles touch are drawn with the track. */
@@ -529,20 +531,6 @@ function jackView(j: Jack, color: number, ground: Ground): MachineView {
       void clock;
     },
   };
-}
-
-/** Pinball bumper caps: a colored rim and a white top that lights up when hit. */
-function bumpersView(b: Bumpers): MachineView {
-  const group = new THREE.Group(), colors = [0xff3b30, 0x1e90ff, 0xffe14d, 0x2fd36b, 0xff7ad9, 0xff9f1a];
-  const tops = b.spec.at.map((p, k) => {
-    const rim = new THREE.Mesh(new THREE.CylinderGeometry(b.spec.r + 0.03, b.spec.r + 0.03, 0.1, 24), mat(colors[k % 6], { roughness: 0.3 }));
-    rim.position.set(p.x, p.y + PINBALL.high - 0.02, p.z); group.add(rim);
-    const m = mat(0xffffff, { emissive: colors[k % 6], emissiveIntensity: 0, roughness: 0.2 });
-    const top = new THREE.Mesh(new THREE.CylinderGeometry(b.spec.r * 0.75, b.spec.r * 0.85, 0.08, 24), m);
-    top.position.set(p.x, p.y + PINBALL.high + 0.06, p.z); group.add(top);
-    return m;
-  });
-  return { group, update() { tops.forEach((m, k) => { m.emissiveIntensity = 1.6 * b.lit[k] / Bumpers.GLOW; }); } };
 }
 
 /** Plinko's pegs, which slide from side to side to free a jam. */
@@ -1246,7 +1234,7 @@ export function buildMachineView(m: Machine, color: number, ground: Ground = () 
   if (m instanceof Pileup) return pileupView(m);
   if (m instanceof Dominoes) return dominoesView(m);
   if (m instanceof Frog) return frogView(m);
-  if (m instanceof Bumpers) return bumpersView(m);
+  if (m instanceof Pinball) return pinballView(m);
   if (m instanceof Volcano) return volcanoView(m);
   if (m instanceof Hole) return holeView(m);
   if (m instanceof Trebuchet) return trebuchetView(m, color, ground);

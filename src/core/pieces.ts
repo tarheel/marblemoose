@@ -67,8 +67,8 @@ export type MachineSpec =
   | ({ kind: 'dominoes'; hinge: Vec; deck: Vec; tiles: (Vec & { a: number })[]; out: number } & Hold)
   /** Plinko's pegs (their feet). Still, unless a marble on the board (from `top`, `long` along, falling `fall` a unit) has stopped: then they slide side to side until it goes. */
   | { kind: 'pegs'; pegs: Vec[]; r: number; high: number; top: Vec; long: number; fall: number; halfWide: number; out: number }
-  /** Pinball bumpers (their bodies are part of the board): they light up and ding when a marble hits one. */
-  | { kind: 'bumpers'; at: Vec[]; r: number; out: number }
+  /** The pinball table (its bumpers, lanes and slingshots are part of the board; the machine works its flippers and lights). `o`: the middle of the board where its slope starts; `slope`: its drop per unit. Layout in PINBALL. */
+  | { kind: 'pinball'; o: Vec; slope: number; out: number }
   /** A tornado round a rising spiral of tube: no moving parts (the air in the tube does the work), but it knows where it is, for the picture and the sound. */
   | { kind: 'tornado'; c: Vec; high: number; radius: number; out: number }
   /** A gumball machine: marbles wait on a spiral in a glass globe (`globe` is its middle and radius), and a feeder lets one go each time the hand turns the dial. */
@@ -883,23 +883,68 @@ function jack(geom: PieceGeom, samples: RawPt[]): number {
 }
 
 /**
- * Pinball: a covered board with round bumpers that kick marbles off at speed (restitution near 1, no friction),
- * set out so every gap, bumper to bumper and bumper to wall, is wider than a marble.
- * `at`: bumpers as [along from where the slope starts, across]. The first is off the middle line, which every marble arrives on, so even a fast one glances off it rather than bouncing straight back up the track.
+ * Pinball: a covered pinball table. Marbles land at the top, run through three rollover lanes (each lights when a
+ * marble rolls through it; light all three for a jackpot), bounce off three pop bumpers (springy: restitution 0.7, no
+ * friction; they shake from side to side, as Plinko's pegs do, if marbles ever stop among them), and come down to two flippers over the drain. Above each flipper a slingshot (a springy wedge) turns
+ * marbles running down the side wall in toward the middle.
+ * - The flippers (src/core/pinball.ts) lie across the table and slope down toward the drain between their tips, so a
+ *   marble on one rolls off its tip into the drain. Sometimes one swings up and knocks the marble back up the table;
+ *   each marble is knocked back at most twice, so every marble gets home.
+ * - Nothing can be pinched by a flipper: behind its pivot the slingshot and the filler under it meet the pivot's round
+ *   end, which a flipper turning never leaves; under a flipper at rest the filler's face opens away from it at `gape`,
+ *   too narrow there for a marble, so one that got in while it was up is squeezed out past the tip as it comes down.
+ * - Every gap, bumper to bumper, bumper to wall and between the lane posts, is about two marbles or more. The first
+ *   bumper is off the middle line every marble arrives on (a fast one bounced straight back up the track).
+ * All positions are [along from where the slope starts, across]; z > 0 is the right side, the left mirrors it.
+ * `flip`: pivot `u` along and `z` across, `len` pivot to tip, round ends `r0` and `r1`, `high` tall; at rest each
+ * points `rest` below straight across, and swings `swing` up. `sling`: the slingshot's corner on the wall and its
+ * point, along from the pivot. `gape`: the filler's face under a flipper, this much steeper than the flipper.
+ * `drain`: half the drain's width where the filler under the flippers ends.
  */
-export const PINBALL = { back: -0.3, start: 0.35, len: 4.8, slope: 0.42, below: 0.15, halfWide: 1.6, narrow: 2.6, wall: 0.6, lid: 0.58, r: 0.26, high: 0.4,
-  at: [[1.6, 0.35], [2.6, -0.7], [2.6, 0.7], [3.6, 0], [4.5, -0.75], [4.5, 0.75]] as number[][] };
+export const PINBALL = { back: -0.3, start: 0.35, len: 5.6, slope: 0.33, below: 0.15, halfWide: 1.8, narrow: 2.2, wall: 0.6, lid: 0.58,
+  r: 0.3, high: 0.4, at: [[2.1, -0.8], [2.1, 0.8], [3.05, 0.12], [4.25, -0.1]] as number[][],
+  lanes: { z: 0.62, u0: 0.6, u1: 1.3, half: 0.07, lights: [-1.21, 0, 1.21] },
+  flip: { u: 5.6, z: 1.45, len: 0.9, r0: 0.14, r1: 0.07, high: 0.3, rest: (27 * Math.PI) / 180, swing: (50 * Math.PI) / 180 },
+  sling: { top: [-1.6, 1.8], point: [-0.95, 1.12] }, gape: (18 * Math.PI) / 180, drain: 0.55 };
 const pinballLength = () => PINBALL.start + PINBALL.len + PINBALL.narrow;
 
+/** A pinball flipper's direction at rest, [along, across], from its pivot to its tip. `side` 1 is the right flipper (z > 0), -1 the left. */
+export const flipperRest = (side: number) => [Math.sin(PINBALL.flip.rest), -side * Math.cos(PINBALL.flip.rest)];
+
+/**
+ * The fixed parts of the table round one flipper, as outlines in plan ([along from the slope's start, across]):
+ * the slingshot, from the wall in to its point and back to the pivot's round end; and the filler under the flipper,
+ * from the pivot down to the drain and back up the narrowing wall. Each is convex.
+ */
+export function pinballSides(side: number) {
+  const P = PINBALL, F = P.flip, W = P.halfWide, u = F.u, z = F.z * side, ring = F.r0 + 0.005;
+  // Points on the pivot's round end that the flipper never sweeps (behind it at every angle it turns through).
+  const at = (deg: number) => [u + ring * Math.cos((deg * Math.PI) / 180), z + side * ring * Math.sin((deg * Math.PI) / 180)];
+  const B = at(120), C = at(40), wallAt = [u, side * W];
+  const slant = [Math.sin(F.rest + P.gape), -side * Math.cos(F.rest + P.gape)], k = (Math.abs(C[1]) - P.drain) / Math.cos(F.rest + P.gape);
+  const Fd = [C[0] + k * slant[0], C[1] + k * slant[1]], X = [u + P.narrow, side * R];
+  const sling = [[u + P.sling.top[0], side * P.sling.top[1]], [u + P.sling.point[0], side * P.sling.point[1]], B, wallAt];
+  const under = [wallAt, C, Fd, X];
+  return side > 0 ? { sling, under } : { sling: sling.reverse(), under: under.reverse() };
+}
+
 function pinball(geom: PieceGeom, samples: RawPt[]): number {
-  const P = PINBALL, { E, X, yB, out } = board(geom, samples, P), v: number[] = [], ix: number[] = [], at: Vec[] = [];
-  for (const [u, z] of P.at) {
-    const x = E.x + P.start + u;
-    prism(Array.from({ length: 14 }, (_, k) => [x + Math.cos((k / 14) * Math.PI * 2) * P.r, z - Math.sin((k / 14) * Math.PI * 2) * P.r]), q => yB(q) - 0.02, q => yB(q) + P.high, v, ix);
-    at.push({ x, y: yB(x), z });
-  }
-  geom.extras.push({ verts: v, idx: ix, color: 0x30343f, solid: true, kick: true });
-  geom.machine = { kind: 'bumpers', at, r: P.r, out };
+  const P = PINBALL, { E, X, yB, out } = board(geom, samples, P), v: number[] = [], ix: number[] = [];
+  const x0 = E.x + P.start, floor = (x: number) => yB(x) - 0.02, top = (x: number) => yB(x) + P.lid - 0.02;
+  const plan = (o: number[][]) => o.map(([u, z]) => [x0 + u, z]);
+  // (The pop bumpers belong to the machine, which shakes them if marbles jam among them.)
+  // Slingshots: springy wedges from the side walls to just behind the flippers.
+  for (const side of [-1, 1]) prism(plan(pinballSides(side).sling), floor, top, v, ix);
+  geom.extras.push({ verts: v, idx: ix, color: 0xff4f8b, solid: true, kick: true });
+  // The rollover lanes' posts: slim, pointed at both ends, floor to cover, slick.
+  const pv: number[] = [], pi: number[] = [], L = P.lanes;
+  for (const z of [-L.z, L.z]) prism(plan([[L.u0, z], [L.u0 + 0.15, z - L.half], [L.u1 - 0.15, z - L.half], [L.u1, z], [L.u1 - 0.15, z + L.half], [L.u0 + 0.15, z + L.half]]), floor, top, pv, pi);
+  geom.extras.push({ verts: pv, idx: pi, color: 0xffd23f, solid: true, slick: true });
+  // The fillers under the flippers, down to the drain.
+  const fv: number[] = [], fi: number[] = [];
+  for (const side of [-1, 1]) prism(plan(pinballSides(side).under), floor, top, fv, fi);
+  geom.extras.push({ verts: fv, idx: fi, color: 0x3b2f7a, solid: true });
+  geom.machine = { kind: 'pinball', o: { x: x0, y: yB(x0), z: 0 }, slope: P.slope, out };
   return yB(X.x) - 0.1;
 }
 
@@ -1728,7 +1773,7 @@ export const PIECES: PieceDef[] = [
     },
     build: (geom, samples) => jack(geom, samples) },
   { id: 'pinball', name: 'Pinball', icon: 'top',
-    glyph: '<path class="line" d="M8 6v30l14 14h12l14-14V6"/><circle class="line" cx="28" cy="14" r="5"/><circle class="line" cx="18" cy="26" r="5"/><circle class="line" cx="38" cy="26" r="5"/><path class="line" d="M28 6v3M24 10l-2-2M32 10l2-2"/>',
+    glyph: '<path class="line" d="M8 6v30l14 14h12l14-14V6"/><circle class="line" cx="20" cy="16" r="4"/><circle class="line" cx="36" cy="16" r="4"/><circle class="line" cx="28" cy="25" r="4"/><path class="line" d="M11 31l10 5M45 31l-10 5M8 26l5 3M48 26l-5 3"/>',
     draw: t => {
       const P = PINBALL, L = pinballLength();
       boardEntry(t).jump(L, -P.below - (L - P.start) * P.slope - 0.03, 0, 0.3); t.tube = true; t.run(1.0, 0.6, 0.35); t.tube = false; t.run(0.6, 0.35, STD_SLOPE);      // a short clear tube: a marble can leave the board hopping. Steep, or pairs stop in it

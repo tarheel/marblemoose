@@ -610,6 +610,10 @@ async function boot() {
       else if (e.type === 'wobble') sound.squeeze();
       else if (e.type === 'load' && sim.machines.some(m => m.piece === e.piece && m.kind === 'gondola')) sound.chime();
       else if (e.type === 'bumper') sound.bumper(e.which ?? 0);
+      else if (e.type === 'flip') sound.flip();
+      else if (e.type === 'sling') sound.sling();
+      else if (e.type === 'lane') sound.lane(e.which ?? 0);
+      else if (e.type === 'jackpot') sound.jackpot();
       else if (e.type === 'rumble') sound.rumble(Volcano.RUMBLE * Math.sqrt(G0 / sim.g));
       else if (e.type === 'erupt') sound.erupt();
       else if (e.type === 'warp') sound.warp();
