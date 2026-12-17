@@ -15,7 +15,7 @@ import type { Blob } from './pieces';
 import { G0, MR, R, WALL } from './constants';
 import { cutTrench, type Terrain } from './terrain';
 
-export type DisasterKind = 'meteor' | 'lightning' | 'earthquake' | 'tornado' | 'flood' | 'hail' | 'beavers';
+export type DisasterKind = 'meteor' | 'lightning' | 'earthquake' | 'tornado' | 'flood' | 'hail' | 'beavers' | 'wildfire';
 
 /** The picker's list, in the order shown. `breaks`: it needs something to hit. */
 export const DISASTERS: { id: DisasterKind; name: string; breaks: boolean }[] = [
@@ -26,6 +26,7 @@ export const DISASTERS: { id: DisasterKind; name: string; breaks: boolean }[] = 
   { id: 'flood', name: 'Flood', breaks: true },
   { id: 'hail', name: 'Hailstorm', breaks: false },
   { id: 'beavers', name: 'Beavers', breaks: true },
+  { id: 'wildfire', name: 'Wildfire', breaks: true },
 ];
 
 /** What a disaster did, for the drawing and the sounds. Emptied by the game every frame. */
@@ -41,6 +42,8 @@ export type DisasterEvent =
   | { type: 'flood'; secs: number }                                    // water starts to rise
   | { type: 'hailstone'; strength: number; x: number; y: number; z: number }  // a hailstone hit something
   | { type: 'hail'; secs: number }                                     // a hailstorm starts
+  | { type: 'fire'; secs: number }                                    // a wildfire starts; it burns about this long
+  | { type: 'ignite'; piece: number; burn: number }                  // a piece catches fire, and breaks `burn` seconds on
   | { type: 'chomp'; x: number; y: number; z: number }               // a beaver bites
   | { type: 'slap'; x: number; y: number; z: number }                // a beaver's tail slaps a marble up
   | { type: 'crack'; points: { x: number; z: number }[] }             // a fault line races across the ground
@@ -682,6 +685,66 @@ export class Beavers extends Disaster {
   }
 }
 
+/**
+ * Wildfire: a spark catches the target piece, and fire spreads from piece to piece. Each burning piece lights each
+ * neighbour (next along the run, or with a point within `near` of one of its own) with chance `spread`, `catchMin` to
+ * `catchMax` seconds after it caught; it burns `burn` seconds and breaks. At most half of what stands burns, and it
+ * is all over within `most` seconds. The whole fire is planned when it starts, from the seed; stepping carries it out,
+ * breaking in batches at most every `batch` seconds. Marbles are not touched.
+ */
+export const WILDFIRE = { spark: 0.6, spread: 0.75, near: 2.5, catchMin: 1.2, catchMax: 2.2, burn: 2.5, batch: 0.5, most: 14, after: 2 };
+
+export class Wildfire extends Disaster {
+  readonly kind = 'wildfire';
+  /** When each piece catches (seconds from the start), in order. */
+  readonly plan: { piece: number; at: number }[] = [];
+  private lit = 0;
+  private lastBreak = -9;
+  private due: number[] = [];
+  readonly target: number;
+  constructor(run: Run, random: () => number, broken?: ReadonlySet<number>) {
+    super(run, random);
+    const pool = breakable(run, broken), W = WILDFIRE;
+    this.target = pool.length ? pool[Math.floor(random() * pool.length)] : -1;
+    if (this.target < 0) { this.done = true; return; }
+    const pts = new Map(pool.map(p => [p, pointsOf(run, p)]));
+    const near = (a: number, b: number) => Math.abs(a - b) === 1 || pts.get(a)!.some(p => pts.get(b)!.some(q => (p.x - q.x) ** 2 + (p.y - q.y) ** 2 + (p.z - q.z) ** 2 < W.near * W.near));
+    const cap = Math.max(1, Math.floor(pool.length / 2)), at = new Map<number, number>([[this.target, W.spark]]);
+    // Spread in time order, like a fire: always take the earliest burning piece not yet spread from.
+    const spreadFrom = new Set<number>();
+    while (at.size < cap) {
+      let from = -1, t = Infinity;
+      for (const [p, when] of at) if (!spreadFrom.has(p) && when < t) { t = when; from = p; }
+      if (from < 0) break;
+      spreadFrom.add(from);
+      for (const q of pool) {
+        if (at.has(q) || at.size >= cap || !near(from, q) || random() >= W.spread) continue;
+        const when = t + W.catchMin + random() * (W.catchMax - W.catchMin);
+        if (when + W.burn <= W.most) at.set(q, when);
+      }
+    }
+    this.plan = [...at].map(([piece, when]) => ({ piece, at: when })).sort((a, b) => a.at - b.at);
+    this.events.push({ type: 'fire', secs: Math.min(W.most, this.plan[this.plan.length - 1].at + W.burn) + W.after });
+    this.events.push({ type: 'dark', secs: Math.min(W.most, this.plan[this.plan.length - 1].at + W.burn) + W.after });
+  }
+  get focus(): P3 | null { return this.done || this.target < 0 ? null : middleOf(this.run, this.target); }
+  step(sim: Sim, dt: number) {
+    this.t += dt;
+    const W = WILDFIRE;
+    while (this.lit < this.plan.length && this.plan[this.lit].at <= this.t) {
+      const { piece } = this.plan[this.lit++];
+      if (!sim.broken.has(piece)) { this.events.push({ type: 'ignite', piece, burn: W.burn }); this.due.push(piece); }
+    }
+    const ready = this.due.filter(p => this.plan.find(q => q.piece === p)!.at + W.burn <= this.t);
+    if (ready.length && this.t - this.lastBreak >= W.batch) {
+      this.lastBreak = this.t;
+      this.due = this.due.filter(p => !ready.includes(p));
+      this.breakNow(sim, ready.filter(p => !sim.broken.has(p)));
+    }
+    if (this.lit >= this.plan.length && !this.due.length && this.t >= (this.plan.at(-1)?.at ?? 0) + W.burn + W.after) this.done = true;
+  }
+}
+
 export function startDisaster(kind: DisasterKind, run: Run, seed = (Math.random() * 2 ** 32) >>> 0, broken?: ReadonlySet<number>): Disaster {
   const random = rng(seed);
   switch (kind) {
@@ -692,6 +755,7 @@ export function startDisaster(kind: DisasterKind, run: Run, seed = (Math.random(
     case 'flood': return new Flood(run, random, broken);
     case 'hail': return new Hail(run, random, broken);
     case 'beavers': return new Beavers(run, random, broken);
+    case 'wildfire': return new Wildfire(run, random, broken);
     default: throw new Error(`Not built yet: ${kind}`);
   }
 }

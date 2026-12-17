@@ -548,6 +548,16 @@ export class Sound {
     src.connect(f).connect(g).connect(this.master); src.start(t); src.stop(t + secs + 0.05); wob.start(t); wob.stop(t + secs + 0.05);
   }
 
+  /** Disasters: a wildfire for `secs`: a soft low roar with crackles and pops scattered through it. */
+  fire(secs = 12) {
+    const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
+    const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = this.noise; src.loop = true; f.type = 'lowpass'; f.frequency.value = 500;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + 2); g.gain.setValueAtTime(0.35, t + secs - 2); g.gain.exponentialRampToValueAtTime(0.001, t + secs);
+    src.connect(f).connect(g).connect(this.master); src.start(t); src.stop(t + secs + 0.05);
+    for (let k = 0; k < secs * 7; k++) this.tone('square', 900 + Math.random() * 1600, 300, 0.03 + Math.random() * 0.05, 0.02, 0.5 + Math.random() * (secs - 1));
+  }
+
   /** Disasters: a hailstorm's roar of patter for `secs`: bright noise, flickering, that swells in and dies away. */
   hailStorm(secs = 12) {
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;

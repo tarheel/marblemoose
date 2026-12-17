@@ -5,15 +5,17 @@
  */
 import * as THREE from 'three';
 import type { Run } from './core/run';
-import { BEAVERS, Beavers, Disaster, DisasterEvent, Earthquake, Flood, HAIL, Hail, METEOR, Meteor, TORNADO_STORM, TornadoStorm, groundAt, middleOf, pointsOf } from './core/disasters';
+import { BEAVERS, Beavers, Wildfire, Disaster, DisasterEvent, Earthquake, Flood, HAIL, Hail, METEOR, Meteor, TORNADO_STORM, TornadoStorm, groundAt, middleOf, pointsOf } from './core/disasters';
 import type { View } from './view';
 import type { Terrain } from './core/terrain';
 
 /** Rubble stays until Rebuild; past this many chunks the oldest go. */
 const MAX_CHUNKS = 900;
+/** Wildfire: flames (unlit cones) and burnt patches on the ground. */
+const MAX_FLAMES = 160, MAX_PATCHES = 60;
 /** Scenery props a disaster may take out of the instanced scenery to move: each one is a draw of its own. */
 const TAKE = 14;
-const Z_AXIS = new THREE.Vector3(0, 0, 1), ONE = new THREE.Vector3(1, 1, 1);
+const Y_AXIS = new THREE.Vector3(0, 1, 0), Z_AXIS = new THREE.Vector3(0, 0, 1), ONE = new THREE.Vector3(1, 1, 1);
 /** Drawn-only hail: streaks in the air at once, and stones lying on the ground. */
 const STREAKS = 500, MAX_ICE = 500;
 /** Debris falls faster than it would on Earth, so a wreck reads quickly. */
@@ -45,6 +47,14 @@ export class DisasterView {
   private fallers: Faller[] = [];
   /** The beavers, drawn in parts, each part one instanced mesh: body, head, tail, teeth, eyes (two each), nose, feet (four each), stick. */
   private beaverParts: THREE.InstancedMesh[] = [];
+  /** Wildfire: flames burning till `until` (on the fire's clock), burnt patches, pieces charring, and the clock. */
+  private flameMesh: THREE.InstancedMesh;
+  private flames: { p: THREE.Vector3; s: number; until: number; ph: number; c: number }[] = [];
+  private patchMesh: THREE.InstancedMesh;
+  private patches: THREE.Vector3[] = [];
+  private charring: { mats: THREE.MeshStandardMaterial[]; from: THREE.Color[]; t: number; burn: number; piece: number }[] = [];
+  private fireT = 0;
+  private smokeT = 0;
   private bt = 0;
   /** Scenery props this disaster has taken (moved as fallers) or hidden; at most TAKE taken, each is its own draw. */
   private gone = new Set<number>();
@@ -142,6 +152,11 @@ export class DisasterView {
     this.iceOnGround = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ color: 0xf4fbff, roughness: 0.3 }), MAX_ICE);
     this.iceOnGround.count = 0; this.iceOnGround.frustumCulled = false; this.iceOnGround.receiveShadow = true;
     this.group.add(this.streaks, this.iceOnGround);
+    this.flameMesh = new THREE.InstancedMesh(new THREE.ConeGeometry(0.5, 1, 7).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false }), MAX_FLAMES);
+    this.flameMesh.count = 0; this.flameMesh.frustumCulled = false;
+    this.patchMesh = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x2b2420, roughness: 1, polygonOffset: true, polygonOffsetFactor: -3 }), MAX_PATCHES);
+    this.patchMesh.count = 0; this.patchMesh.frustumCulled = false; this.patchMesh.receiveShadow = true;
+    this.group.add(this.flameMesh, this.patchMesh);
     const part = (geo: THREE.BufferGeometry, color: number, per = 1, rough = 0.8) => {
       const im = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color, roughness: rough, flatShading: true }), BEAVERS.most * per);
       im.count = 0; im.frustumCulled = false; im.castShadow = true; this.group.add(im); this.beaverParts.push(im);
@@ -169,6 +184,8 @@ export class DisasterView {
     else if (e.type === 'strike') { this.strike(e.x, e.y, e.z); this.shake = Math.max(this.shake, 0.6); this.flash.position.set(e.x, e.y + 3, e.z); this.flash.intensity = 500; }
     else if (e.type === 'far') this.sheetT = 0;
     else if (e.type === 'crack') this.faultLine(run, e.points);
+    else if (e.type === 'ignite') this.ignite(run, e.piece, e.burn);
+    else if (e.type === 'fire') this.fireT = 0;
     else if (e.type === 'chomp') {
       // Wood chips fly from the bite.
       for (let i = 0; i < 4; i++) {
@@ -379,6 +396,67 @@ export class DisasterView {
       dir: dir.clone(), qFrom: new THREE.Quaternion(), qTo: new THREE.Quaternion(), pFrom: new THREE.Vector3(), pTo: new THREE.Vector3(), k: 0,
       whirl: 2.5 + Math.random() * 2, orbit: b ? Math.hypot(group.position.x - b.x, group.position.z - b.z) : 0, at: b ? Math.atan2(group.position.z - b.z, group.position.x - b.x) : 0,
     });
+  }
+
+  /** A piece catches: flames all along it and on the grass under it, a burnt patch, and it starts to char. Trees nearby burn black. */
+  private ignite(run: Run, piece: number, burn: number) {
+    const pts = pointsOf(run, piece), step = Math.max(1, Math.floor(pts.length / 10)), T = this.fireT;
+    for (let i = 0; i < pts.length; i += step) {
+      const q = pts[i], g = groundAt(run, q.x, q.z);
+      if (this.flames.length < MAX_FLAMES) this.flames.push({ p: new THREE.Vector3(q.x, q.y - 0.4, q.z), s: 0.5 + Math.random() * 0.4, until: T + burn + 0.1, ph: Math.random() * 9, c: Math.random() });
+      if (i % (2 * step) === 0) {
+        if (this.flames.length < MAX_FLAMES) this.flames.push({ p: new THREE.Vector3(q.x + (Math.random() - 0.5) * 1.5, g, q.z + (Math.random() - 0.5) * 1.5), s: 0.8 + Math.random() * 0.6, until: T + burn + 2 + Math.random() * 2, ph: Math.random() * 9, c: Math.random() });
+        if (this.patches.length < MAX_PATCHES) this.patches.push(new THREE.Vector3(q.x, g + 0.03, q.z).setComponent(1, g + 0.03));
+      }
+      for (const pr of this.view.scenery.props()) {
+        if (this.gone.has(pr.id) || Math.hypot(pr.x - q.x, pr.z - q.z) > 3 + pr.r) continue;
+        if (pr.group === 'tree' && this.taken < TAKE) {
+          // A burnt tree: taken out, turned black, left standing where it was.
+          const mesh = this.view.scenery.take(pr.id);
+          this.gone.add(pr.id);
+          if (!mesh) continue;
+          this.taken++;
+          const mat = (mesh.material as THREE.MeshStandardMaterial); mat.color.setHex(0x2a2522); mat.vertexColors = false; mat.needsUpdate = true;
+          const g2 = new THREE.Group(); g2.add(mesh); this.group.add(g2);
+          this.addFaller(g2, [new THREE.Vector3()], new THREE.Vector3(0, 1, 0), [mat], new THREE.Vector3(1, 0, 0), 0, null, 0);
+          const f = this.fallers[this.fallers.length - 1]; f.phase = 'rest'; f.geos = [mesh.geometry];
+          if (this.flames.length < MAX_FLAMES) this.flames.push({ p: new THREE.Vector3(pr.x, pr.y + pr.h * 0.4, pr.z), s: pr.h * 0.5, until: T + 2.5, ph: Math.random() * 9, c: Math.random() });
+        } else if (pr.group !== 'rock') this.vanish(pr.id);
+      }
+    }
+    const mats = this.view.meshesOf(piece).map(m => m.material as THREE.MeshStandardMaterial);
+    this.charring.push({ mats, from: mats.map(m => m.color.clone()), t: 0, burn, piece });
+  }
+
+  /** The fire's flames flicker, smoke rises from what burns, pieces char. */
+  private burnOn(dt: number, d: Disaster | null) {
+    this.fireT += dt;
+    const T = this.fireT, v = new THREE.Vector3(), sc = new THREE.Vector3(), q = new THREE.Quaternion(), dark = new THREE.Color(0x1d1a18);
+    this.flames = this.flames.filter(f => f.until > T);
+    this.flames.forEach((f, i) => {
+      const k = Math.min(1, (f.until - T) / 0.6), w = 1 + 0.25 * Math.sin(T * 13 + f.ph), h = (1 + 0.35 * Math.sin(T * 9 + f.ph * 2)) * k;
+      this.m.compose(v.copy(f.p), q.setFromAxisAngle(Y_AXIS, f.ph + T * 2), sc.set(f.s * w * k, f.s * 1.8 * h, f.s * w * k));
+      this.flameMesh.setMatrixAt(i, this.m);
+      this.flameMesh.setColorAt(i, this.col.setHSL(0.05 + 0.08 * (0.5 + 0.5 * Math.sin(T * 7 + f.ph)) * f.c, 1, 0.55));
+    });
+    this.flameMesh.count = this.flames.length; this.flameMesh.instanceMatrix.needsUpdate = true;
+    if (this.flameMesh.instanceColor) this.flameMesh.instanceColor.needsUpdate = true;
+    this.patches.forEach((p, i) => { this.m.compose(p, q.identity(), sc.set(1.3, 1, 1.3)); this.patchMesh.setMatrixAt(i, this.m); });
+    this.patchMesh.count = this.patches.length; this.patchMesh.instanceMatrix.needsUpdate = true;
+    for (const c of this.charring) {
+      c.t += dt;
+      const k = Math.min(1, c.t / c.burn);
+      c.mats.forEach((m, i) => m.color.copy(c.from[i]).lerp(dark, k * 0.85));
+    }
+    // Smoke from the flames, every so often.
+    if (this.flames.length && (this.smokeT -= dt) < 0 && d instanceof Wildfire) {
+      this.smokeT = 0.25;
+      const f = this.flames[Math.floor(Math.random() * this.flames.length)];
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshStandardMaterial({ color: 0x55504c, transparent: true, opacity: 0.4, depthWrite: false, roughness: 1 }));
+      mesh.position.copy(f.p).y += f.s * 1.5; mesh.scale.setScalar(0.6);
+      this.group.add(mesh);
+      this.puffs.push({ mesh, v: new THREE.Vector3(0.5 + Math.random() * 0.4, 1.8 + Math.random(), (Math.random() - 0.5) * 0.4), t: 0, slow: true });
+    }
   }
 
   /**
@@ -699,6 +777,7 @@ export class DisasterView {
     else if (d instanceof Flood && !d.done) this.floodScenery(d);
     for (const f of this.faults) { f.t += dt; f.mesh.geometry.setDrawRange(0, Math.min(f.n, Math.ceil((f.t / 0.45) * f.n / 6) * 6)); }
     this.drawBeavers(dt, d instanceof Beavers ? d : null);
+    this.burnOn(dt, d);
     this.fall(dt, d);
     this.view.sky?.setStorm(this.view.dark);
     // A tornado's chunks circle its funnel, closing in and climbing, then are flung out to fall.
@@ -801,6 +880,7 @@ export class DisasterView {
     for (const f of this.faults) { this.group.remove(f.mesh); f.mesh.geometry.dispose(); (f.mesh.material as THREE.Material).dispose(); }
     this.faults = [];
     this.cut = null;
+    this.flames = []; this.patches = []; this.charring = []; this.flameMesh.count = 0; this.patchMesh.count = 0;
     this.gone.clear(); this.taken = 0;
     for (const c of this.craters) { this.group.remove(c); c.traverse(o => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose(); }); }
     this.craters = [];

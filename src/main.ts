@@ -375,7 +375,7 @@ async function boot() {
   const pickButtons = DISASTERS.map(d => {
     const b = document.createElement('button');
     b.className = 'toy'; b.type = 'button';
-    b.innerHTML = `<span class="big" aria-hidden="true">${{ meteor: '☄️', lightning: '⚡', earthquake: '🫨', tornado: '🌪️', flood: '🌊', hail: '🧊', beavers: '🦫' }[d.id]}</span>${d.name}`;
+    b.innerHTML = `<span class="big" aria-hidden="true">${{ meteor: '☄️', lightning: '⚡', earthquake: '🫨', tornado: '🌪️', flood: '🌊', hail: '🧊', beavers: '🦫', wildfire: '🔥' }[d.id]}</span>${d.name}`;
     b.addEventListener('click', () => {
       if (b.getAttribute('aria-disabled') === 'true') { say(breakable(run).length ? 'Nothing left standing. Press Rebuild.' : 'Build some track first.'); return; }
       pick.hidden = true;
@@ -390,6 +390,8 @@ async function boot() {
     if (disaster && !disaster.done) { say('Wait for this one to finish.'); return; }
     const nothing = breakable(run, sim.broken).length === 0;
     for (const { b, d } of pickButtons) b.setAttribute('aria-disabled', String(d.breaks && nothing));
+    // Some disasters only happen where they could: nothing burns on snow, the Moon or candy.
+    for (const { b, d } of pickButtons) b.hidden = d.id === 'wildfire' && settings.skin !== 'meadow' && settings.skin !== 'desert';
     pick.hidden = false;
   });
   $('disaster-close').addEventListener('click', () => { pick.hidden = true; });
@@ -685,6 +687,7 @@ async function boot() {
         else if (e.type === 'quake') sound.rumble(e.secs);
         else if (e.type === 'open') sound.boom();
         else if (e.type === 'chomp') sound.chomp();
+        else if (e.type === 'fire') sound.fire(e.secs);
         else if (e.type === 'slap') sound.slap();
         else if (e.type === 'funnel') { /* its roar is the wind, below */ }
         else if (e.type === 'flood') sound.flood(e.secs);
