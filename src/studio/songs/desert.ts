@@ -25,13 +25,13 @@ type F = (p: Span[]) => Ev[];
 const oom: F = p => bass(p, '1/4 r/4 5/4 1/4 r/4 5/4@0.6', 33, 0.9);
 const pahpah: F = p => comp(p, '....x-..x-..', n => voicing(n, 58, 4), 0.6);
 const squeeze: F = p => comp(p, 'x-----------', n => voicing(n, 64, 3), 0.5);
-const kit: F = p => drums({ kick: 'x...........', brush: '....3.......', rim: '........4...', shaker: '323232323232' }, p.reduce((a, s) => a + s.d, 0));
+const kit: F = p => drums({ kick: 'x...........', brush: '....1.......', rim: '........3...', shaker: '1.1.1.1.1.1.' }, p.reduce((a, s) => a + s.d, 0));
 const tune = (s: string, v: number): F => () => mel(s, 0, v);
 const twice = (s: string, v: number): F => () => [...mel(s, 0, v), ...mel(s, 8 * BAR, v * 0.95)];
 
 export const DESERT: StudioSong = {
   id: 'desert', name: 'Dust Mission', style: 'Desert waltz', bpm: 150, steps: total, swing: 0.03, swingUnit: 2,
-  reverb: { secs: 2.8, bright: 0.4 }, delay: { steps: 3, fb: 0.3 }, level: 0.762,
+  reverb: { secs: 2.8, bright: 0.4 }, delay: { steps: 3, fb: 0.3 }, level: 0.774,
   tracks: [
     { name: 'bass', inst: 'rec:upright', vol: 1.4, rev: 0.1, notes: part({ intro: oom, a: oom, b: oom, a2: oom, b2: oom, outro: oom }) },
     { name: 'guitar', inst: 'rec:nylon', vol: 0.45, pan: -0.3, rev: 0.25, notes: part({ intro: pahpah, a: pahpah, b: pahpah, a2: pahpah, b2: pahpah, outro: pahpah }) },
