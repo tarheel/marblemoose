@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import type { Machine, Feeder } from './core/machines';
-import { Toilet, Drums, Wheel, Trains, Gumball, Tornado, Susan, Gate, Frog, Bumpers, Volcano, Pileup, Dominoes, Pegs, Coaster, Trebuchet } from './core/machines';
+import { Toilet, Drums, Wheel, Trains, Gumball, Tornado, Susan, Gate, Frog, Bumpers, Volcano, Pileup, Dominoes, Pegs, Coaster, Trebuchet, Gondola, Duck } from './core/machines';
 import { Rocket, Claw } from './core/machines';
 import { ROCKET, CLAW } from './core/pieces';
 import { trainsView } from './rails3d';
 import { coasterView } from './coaster3d';
 import { holeView } from './hole3d';
 import { Hole } from './core/hole';
-import { BUCKET, FEED, TANK, GUMBALL, SUSAN, FROG, PINBALL, VOLCANO, DOMINO, HOLD, TREB, Hold } from './core/pieces';
+import { BUCKET, FEED, TANK, GUMBALL, SUSAN, FROG, PINBALL, VOLCANO, DOMINO, HOLD, TREB, Hold, GONDOLA, DUCK, gondolaPath } from './core/pieces';
 import { PAINTS, MR } from './core/constants';
 
 /** The moving and decorative parts of a mechanism. The fixed solid parts marbles touch are drawn with the track. */
@@ -987,6 +987,148 @@ function clawView(cl: Claw, color: number): MachineView {
   };
 }
 
+/** The see-through bucket a marble rides in (the Ferris wheel's), drawn with a solid outline. The -z side is `low` high. */
+function bucketMesh(B: { halfLen: number; halfWide: number; wall: number; floor: number }, tint: number, opacity = 0.38, low = B.wall): THREE.Group {
+  const b = new THREE.Group(), wy = B.wall / 2 - B.floor;
+  const m = mat(tint, { transparent: true, opacity, roughness: 0.15, depthWrite: false, side: THREE.DoubleSide });
+  const edge = new THREE.LineBasicMaterial({ color: new THREE.Color(tint).multiplyScalar(0.7) });
+  const add = (hx: number, hy: number, hz: number, x: number, y: number, z: number) => {
+    const box = new THREE.BoxGeometry(2 * hx, 2 * hy, 2 * hz), part = new THREE.Mesh(box, m), line = new THREE.LineSegments(new THREE.EdgesGeometry(box), edge);
+    part.position.set(x, y, z); line.position.set(x, y, z); part.renderOrder = 2; b.add(part, line);
+  };
+  add(B.halfLen + 0.05, 0.03, B.halfWide + 0.05, 0, -B.floor - 0.03, 0);
+  add(0.03, B.wall / 2, B.halfWide + 0.05, B.halfLen + 0.03, wy, 0);
+  add(0.03, B.wall / 2, B.halfWide + 0.05, -B.halfLen - 0.03, wy, 0);
+  add(B.halfLen + 0.05, B.wall / 2, 0.03, 0, wy, B.halfWide + 0.03);
+  add(B.halfLen + 0.05, low / 2, 0.03, 0, low / 2 - B.floor, -B.halfWide - 0.03);
+  return b;
+}
+
+/** A rod whose ends are moved every frame. */
+function rod(radius: number, material: THREE.Material): { mesh: THREE.Mesh; set(a: THREE.Vector3, b: THREE.Vector3): void } {
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 1, 8), material), d = new THREE.Vector3();
+  return { mesh, set(a, b) { d.subVectors(b, a); mesh.position.copy(a).addScaledVector(d, 0.5); mesh.scale.set(1, Math.max(1e-3, d.length()), 1); mesh.quaternion.setFromUnitVectors(UP, d.normalize()); } };
+}
+
+/**
+ * The gondola: a cable loop over two bullwheels, a pylon halfway up, roofs over both stations, and the cabins. The
+ * cable runs inside the cabins' path, so the hangers (out sideways, then up) stay clear of the feeder at the bottom.
+ */
+function gondolaView(g: Gondola, color: number, ground: Ground): MachineView {
+  const s = g.spec, G = GONDOLA, group = new THREE.Group(), paint = mat(color), steel = mat(0xe4e7ec, { metalness: 0.4, roughness: 0.3 }), dark = mat(INK);
+  const IN = 0.95, c = Math.cos(s.yaw), sn = Math.sin(s.yaw);
+  const world = (x: number, y: number, z: number) => new THREE.Vector3(s.o.x + x * c - z * sn, s.o.y + y, s.o.z + x * sn + z * c);
+  const cableAt = (u: number) => { const p = gondolaPath(u); return world(p.x + Math.sin(p.yaw) * IN, p.y + G.cable, p.z - Math.cos(p.yaw) * IN); };
+  const pts: THREE.Vector3[] = [];
+  for (let u = 0; u < g.length; u += 0.25) pts.push(cableAt(u));
+  const cable = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), pts.length * 2, 0.035, 6, true), dark);
+  group.add(cable);
+  // Bullwheels, each on a post down to the ground, under a roof in the piece's paint.
+  const rc = G.r - IN, tx = G.foot + G.climb + G.top;
+  for (const [x, y] of [[0, 0], [tx, G.rise]]) {
+    const hub = world(x, y + G.cable, 0), wheel = new THREE.Mesh(new THREE.CylinderGeometry(rc + 0.06, rc + 0.06, 0.1, 28), steel);
+    wheel.position.copy(hub); wheel.castShadow = true; group.add(wheel);
+    group.add(strut(world(x, y + G.cable + (x ? 0.55 : 0.1), 0), new THREE.Vector3(hub.x, ground(hub.x, hub.z), hub.z), 0.09, paint));
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 8), dark); cap.position.set(hub.x, hub.y + 0.08, hub.z); group.add(cap);
+  }
+  // The top station's roof: a little gable in the piece's paint, over the bullwheel and where the cabins tip.
+  const roof = new THREE.Group(), long = G.top + G.r + 0.4, wide = G.r + 0.5;
+  for (const side of [-1, 1]) {
+    const slope = new THREE.Mesh(new THREE.BoxGeometry(long, 0.08, wide / Math.cos(0.45)), paint);
+    slope.position.set(0, 0.5 * wide * Math.tan(0.45), side * wide / 2); slope.rotation.x = side * 0.45; slope.castShadow = true; roof.add(slope);
+  }
+  roof.position.copy(world(tx - G.top / 2 + G.r / 2, G.rise + G.cable + 0.6, 0)); roof.rotation.y = -s.yaw; group.add(roof);
+  // A pylon halfway up, holding both cables on a cross arm.
+  const mx = G.foot + G.climb / 2, my = G.rise / 2 + G.cable + 0.15, arm = world(mx, my, 0);
+  group.add(strut(new THREE.Vector3(arm.x, ground(arm.x, arm.z), arm.z), arm, 0.1, paint));
+  group.add(strut(world(mx, my, -rc - 0.1), world(mx, my, rc + 0.1), 0.06, paint));
+  // Cabins, each in its own paint, on a hanger: out from the cabin's inner side, then up to its grip on the cable.
+  const cabins: { box: THREE.Group; low: ReturnType<typeof rod>; high: ReturnType<typeof rod>; grip: THREE.Mesh }[] = [];
+  for (let k = 0; k < g.cabins; k++) {
+    const box = bucketMesh(BUCKET, PAINTS[k % PAINTS.length]), low = rod(0.03, steel), high = rod(0.03, steel);
+    const grip = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), dark);
+    group.add(box, low.mesh, high.mesh, grip);
+    cabins.push({ box, low, high, grip });
+  }
+  const feed = feederView(g.feed, s.floorY, color), qy = new THREE.Quaternion(), qx = new THREE.Quaternion(), edge = new THREE.Vector3(), elbow = new THREE.Vector3(), top = new THREE.Vector3();
+  group.add(feed.group);
+  return {
+    group,
+    update(clock) {
+      feed.update(clock);
+      cabins.forEach((cab, k) => {
+        const at = g.cabin(k), inX = Math.sin(at.yaw), inZ = -Math.cos(at.yaw);
+        cab.box.position.set(at.x, at.y, at.z);
+        cab.box.quaternion.copy(qy.setFromAxisAngle(UP, -at.yaw)).multiply(qx.setFromAxisAngle(X, at.tip));
+        edge.set(0, BUCKET.wall - BUCKET.floor, -BUCKET.halfWide - 0.05).applyQuaternion(cab.box.quaternion).add(cab.box.position);
+        elbow.set(at.x + inX * IN, at.y + 0.25, at.z + inZ * IN);
+        top.set(elbow.x, at.y + G.cable, elbow.z);
+        cab.low.set(edge, elbow); cab.high.set(elbow, top); cab.grip.position.copy(top);
+      });
+    },
+  };
+}
+
+/**
+ * The rubber duck: a yellow duck whose back is the clear hollow marbles ride in, on the water of a bath. It bobs as it
+ * paddles, its feet paddle under the water, and it leans over to its left to tip the marbles out.
+ */
+function duckView(d: Duck, color: number): MachineView {
+  const s = d.spec, D = DUCK, group = new THREE.Group(), duck = new THREE.Group(), body = new THREE.Group();
+  const yellow = mat(0xffd21f, { roughness: 0.35 }), orange = mat(0xff8a1c, { roughness: 0.4 }), black = mat(0x111111, { roughness: 0.2 }), white = mat(0xffffff, { roughness: 0.3 });
+  const ball = (r: number, m: THREE.Material, sx: number, sy: number, sz: number, x: number, y: number, z: number, parent: THREE.Object3D = body) => {
+    const b = new THREE.Mesh(new THREE.SphereGeometry(r, 28, 18), m); b.scale.set(sx, sy, sz); b.position.set(x, y, z); b.castShadow = true; parent.add(b); return b;
+  };
+  // The body sits low, so a marble in the hollow shows over its back; the hollow's walls are yellow glass.
+  ball(1, yellow, 0.88, 0.42, 0.7, -0.02, -0.46, 0);
+  ball(0.3, yellow, 1, 1.2, 1, -0.78, -0.12, 0).rotation.z = 0.6;                  // the tail, turned up
+  ball(0.36, yellow, 1, 0.55, 0.45, 0.62, -0.05, 0);                              // the chest, up to the neck
+  ball(0.34, yellow, 1, 1, 1, 0.74, 0.42, 0);                                     // the head
+  ball(0.14, orange, 1.5, 0.45, 1.05, 1.06, 0.36, 0);                             // the bill
+  for (const side of [-1, 1]) {
+    ball(0.07, white, 1, 1, 1, 0.95, 0.55, side * 0.16);
+    ball(0.045, black, 1, 1, 1, 1.0, 0.56, side * 0.17);
+    ball(0.3, yellow, 1.3, 0.55, 0.35, -0.1, -0.2, side * 0.62).rotation.z = 0.2;  // wings
+  }
+  body.add(bucketMesh(D, 0xffe27a, 0.42, D.lip));
+  const feet: THREE.Mesh[] = [];
+  for (const side of [-1, 1]) feet.push(ball(0.13, orange, 1.4, 0.3, 1, -0.1, -0.82, side * 0.25));
+  duck.add(body); group.add(duck);
+  // The water in the bath, from its back wall to where it narrows into the track, with a few soap bubbles on it.
+  const len = D.back + D.reach + D.ahead, water = new THREE.Mesh(new THREE.PlaneGeometry(len, 2 * D.half - 0.08),
+    mat(0x58b6ec, { transparent: true, opacity: 0.45, roughness: 0.05, depthWrite: false, side: THREE.DoubleSide }));
+  water.rotation.x = -Math.PI / 2; water.renderOrder = 3;
+  const bath = new THREE.Group(); bath.position.set(s.dock.x, s.dock.y - D.water, s.dock.z); bath.rotation.y = -s.yaw;
+  water.position.x = len / 2 - D.back; bath.add(water);
+  const foam = mat(0xffffff, { transparent: true, opacity: 0.85, roughness: 0.2 });
+  for (const [x, z, r] of [[-0.9, 1.3, 0.12], [-0.7, 1.4, 0.08], [1.4, -1.38, 0.1], [2.6, 1.35, 0.13], [2.8, 1.42, 0.07], [4.0, -1.3, 0.09]]) ball(r, foam, 1, 0.7, 1, x, 0, z, bath);
+  // A white rolled rim along the top of the bath's sides and back, so the clear bath reads as a bathtub.
+  const enamel = mat(0xfbfbf7, { roughness: 0.25 }), top = D.water - D.sink + 0.32 + D.side, run = D.back + D.reach + D.ahead, fall = D.slope * run;
+  for (const side of [-1, 1]) {
+    const rim = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, Math.hypot(run, fall), 4, 10), enamel);
+    rim.rotation.z = Math.PI / 2 - Math.atan2(fall, run); rim.position.set(run / 2 - D.back, top - fall / 2, side * (D.half + 0.02)); bath.add(rim);
+  }
+  const backRim = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 2 * D.half, 4, 10), enamel);
+  backRim.rotation.x = Math.PI / 2; backRim.position.set(-D.back, D.water - D.sink + 0.32 + 0.55, 0); bath.add(backRim);
+  group.add(bath);
+  const feed = feederView(d.feed, s.floorY, color);
+  group.add(feed.group);
+  const qy = new THREE.Quaternion().setFromAxisAngle(UP, -s.yaw), qx = new THREE.Quaternion();
+  return {
+    group,
+    update(clock) {
+      feed.update(clock);
+      const p = d.pivot();
+      duck.position.set(p.x, p.y, p.z);
+      duck.quaternion.copy(qy).multiply(qx.setFromAxisAngle(X, -d.roll));
+      // Drawing only: a gentle rock while it paddles, and its feet going round.
+      const moving = d.phase === 'out' || d.phase === 'back';
+      body.rotation.z = moving ? 0.04 * Math.sin(d.paddle * 5) : 0.03 * Math.sin(clock * 1.7);
+      feet.forEach((f, i) => { f.position.x = -0.1 + (moving ? 0.12 * Math.sin(d.paddle * 9 + i * Math.PI) : 0); });
+    },
+  };
+}
+
 export function buildMachineView(m: Machine, color: number, ground: Ground = () => 0): MachineView {
   if (m instanceof Toilet) return toiletView(m, color);
   if (m instanceof Drums) return drumsView(m, color, ground);
@@ -1006,5 +1148,7 @@ export function buildMachineView(m: Machine, color: number, ground: Ground = () 
   if (m instanceof Trebuchet) return trebuchetView(m, color, ground);
   if (m instanceof Rocket) return rocketView(m, color);
   if (m instanceof Claw) return clawView(m, color);
+  if (m instanceof Gondola) return gondolaView(m, color, ground);
+  if (m instanceof Duck) return duckView(m, color);
   return wheelView(m as Wheel, color, ground);
 }

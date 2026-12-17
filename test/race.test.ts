@@ -37,6 +37,8 @@ const RUNS: string[][] = [
   ['start', 'pileup', 'camelback', 'finish'],
   ['start', 'straight', 'helix-l', 'straight', 'finish'],
   ['start', 'helix-r', 'plinko', 'finish'],
+  ['start', 'straight', 'gondola', 'straight', 'finish'],
+  ['start', 'chute', 'duck', 'finish'],
   ['start', 'coaster', 'cst-lift', 'cst-drop', 'cst-loop', 'cst-end', 'straight', 'finish'],
   ['start', 'chute', 'coaster', 'cst-lift', 'cst-drop', 'cst-r', 'cst-end', 'pileup', 'finish'],
 ];

@@ -435,6 +435,30 @@ export class Sound {
     o.start(t); o.stop(t + 0.4); am.start(t); am.stop(t + 0.4);
   }
 
+  /** A rubber duck's quack: a nasal buzz, bent down in pitch, through a resonant band. */
+  quack() {
+    const ctx = this.ctx; if (!ctx || !this.master) return;
+    const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain(), f = ctx.createBiquadFilter();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(330, t); o.frequency.exponentialRampToValueAtTime(240, t + 0.18);
+    f.type = 'bandpass'; f.frequency.setValueAtTime(1300, t); f.frequency.exponentialRampToValueAtTime(900, t + 0.18); f.Q.value = 3;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.6, t + 0.02); g.gain.setValueAtTime(0.6, t + 0.1); g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+    o.connect(f).connect(g).connect(this.master);
+    o.start(t); o.stop(t + 0.25);
+  }
+
+  /** A squeeze toy's squeak, as the rubber duck wobbles over: a whistle that slides up and back down. */
+  squeeze() {
+    const ctx = this.ctx; if (!ctx || !this.master) return;
+    const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'triangle'; o.frequency.setValueAtTime(900, t); o.frequency.exponentialRampToValueAtTime(1500, t + 0.12); o.frequency.exponentialRampToValueAtTime(1100, t + 0.3);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.12, t + 0.03); g.gain.setValueAtTime(0.12, t + 0.22); g.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+    o.connect(g).connect(this.master);
+    o.start(t); o.stop(t + 0.36);
+  }
+
+  /** A cable car's cabin leaving the bottom station: a soft two-note chime. */
+  chime() { this.tone('sine', 1047, 1040, 0.08, 0.5); this.tone('sine', 784, 780, 0.07, 0.6, 0.18); }
+
   /** A volcano rumbling: low filtered noise swelling for `secs`. */
   rumble(secs = 1.4) {
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
