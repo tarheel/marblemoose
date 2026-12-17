@@ -750,6 +750,10 @@ export class Jack implements Machine {
     return { kick, all: kick + (v - v0) / a2, a1, a2 };
   }
   static pop(): number { return Jack.popTimes().all; }
+  /** The smooth pop's time on Earth (constant acceleration from rest), used when it pops anyway with a marble in the slot. */
+  static smooth(): number { return (2 * JACK.rise) / Jack.speed(); }
+  /** Is this pop the smooth one (see 'close')? */
+  gentle = false;
   /** How far up its line the hat is, `t` Earth seconds into the pop: a spring let go, not a smooth push. */
   static popRise(t: number): number {
     const { kick, a1, a2 } = Jack.popTimes(), v0 = Jack.BURST * Jack.speed();
@@ -824,7 +828,7 @@ export class Jack implements Machine {
 
   adopt(old: Machine) {
     if (!(old instanceof Jack)) return;
-    Object.assign(this, { phase: old.phase, rise: old.rise, lid: old.lid, clock: old.clock, pops: old.pops, thrown: old.thrown });
+    Object.assign(this, { gentle: old.gentle, phase: old.phase, rise: old.rise, lid: old.lid, clock: old.clock, pops: old.pops, thrown: old.thrown });
     this.setShut(old.shut);
     this.place(true);
   }
@@ -912,7 +916,9 @@ export class Jack implements Machine {
         // after a moment it goes anyway. The skirt holds the queue back while the hat is up; the slot's edge lifts a
         // marble lying in it up into the open air (the track's end is open above), where it falls back onto the track or
         // into the hat.
-        if ((this.shut && !this.between(sim, hat)) || this.clock > Jack.STUBBORN) { this.phase = 'lid'; this.clock = 0; sim.emit({ type: 'pop', piece: this.piece }); }
+        // A pop that goes anyway rises smoothly from rest (the old way): the burst's kick flicked a marble lying in the
+        // slot back over the end of the track into the empty box (1 of 136 streams).
+        if ((this.shut && !this.between(sim, hat)) || this.clock > Jack.STUBBORN) { this.gentle = !(this.shut && !this.between(sim, hat)); this.phase = 'lid'; this.clock = 0; sim.emit({ type: 'pop', piece: this.piece }); }
         break;
       case 'lid': {
         const u = Math.min(1, this.clock / Jack.LID);
@@ -921,9 +927,10 @@ export class Jack implements Machine {
         break;
       }
       case 'pop': {
-        this.rise = Jack.popRise(this.clock);
+        const all = this.gentle ? Jack.smooth() : Jack.pop();
+        this.rise = this.gentle ? J.rise * Math.min(1, this.clock / all) ** 2 : Jack.popRise(this.clock);
         for (const m of hat) m.riding = true;
-        if (this.clock >= Jack.pop()) { this.rise = J.rise; this.thrown += hat.length; this.phase = 'bob'; this.clock = 0; }
+        if (this.clock >= all) { this.rise = J.rise; this.thrown += hat.length; this.phase = 'bob'; this.clock = 0; }
         break;
       }
       case 'bob':
