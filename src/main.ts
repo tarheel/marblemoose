@@ -652,6 +652,7 @@ async function boot() {
       l.vx = v.x; l.vy = v.y; l.vz = v.z;
       if (!busy && m.at >= 0) rolling += Math.min(1, (Math.hypot(v.x, v.y, v.z) * slow) / 7);
       const floor = run.terrain.height(p.x, p.z), afloat = sim.afloat(m);
+      if (afloat) view.life.notice(p.x, p.z);                                                 // a shark may come and circle it (drawing only)
       // A marble in water floats and drifts (so it never sits still): it is out of the race as one on the ground is. A splash as it lands.
       if (afloat && l.wet === undefined && v.y < -1.5 * Math.sqrt(sim.g / G0)) sound.splash(Math.min(1, (-v.y * slow) / 8));
       l.wet = afloat ? (l.wet ?? 0) + dt : undefined;
