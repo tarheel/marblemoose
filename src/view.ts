@@ -17,7 +17,7 @@ import { SceneryView } from './scenery3d';
 import { SkyView } from './sky3d';
 import { LifeView } from './life3d';
 import type { Quality } from './perf';
-import { setLooksLevel, setLooksEnv } from './looks';
+import { setLooksLevel, setLooksEnv, plastic, lathe, ball, merged, type Piece } from './looks';
 
 const LOOK: Record<WorldName, { sky: number; ground: number; hemi: number; bounce: number }> = {
   earth: { sky: 0x8fd0ff, ground: 0x58b973, hemi: 0xffffff, bounce: 0x9fd8ae },
@@ -288,8 +288,8 @@ export class View {
     for (const o of [...this.track.children]) {
       this.track.remove(o);
       const m = o as THREE.Mesh;
-      m.geometry?.dispose();
-      (Array.isArray(m.material) ? m.material : [m.material]).forEach(mat => mat?.dispose());
+      if (!m.geometry?.userData.keep) m.geometry?.dispose();
+      (Array.isArray(m.material) ? m.material : [m.material]).forEach(mat => { if (!mat?.userData.keep) mat?.dispose(); });   // the looks kit's shared ones stay
     }
     const sw = run.swept;
     this.sw = sw; this.run = run; this.props = []; this.lineGroups = [];
@@ -351,8 +351,10 @@ export class View {
       this.glass.push({ mesh: m, at: g.boundingSphere!.center.clone(), piece: e.piece });
     }
 
-    // Support posts under the open track, skipping any that would spear something lower down.
+    // Support posts under the open track, skipping any that would spear something lower down. Each is a toy's post: a
+    // turned foot on the ground, the post, a collar at its top, and a saddle under the trough (see the drawing below).
     const dummy = new THREE.Object3D(), posts: THREE.Matrix4[] = [], rings: THREE.Matrix4[] = [], ringPiece: number[] = [], postPiece: number[] = [];
+    const feet: THREE.Matrix4[] = [], collars: THREE.Matrix4[] = [], saddles: THREE.Matrix4[] = [], basis = new THREE.Matrix4(), along = new THREE.Vector3(), side = new THREE.Vector3(), up = new THREE.Vector3();
     const zAxis = new THREE.Vector3(0, 0, 1), dir = new THREE.Vector3();
     let sinceRing = 0;
     for (let i = 4; i < sw.n; i++) {
@@ -373,6 +375,11 @@ export class View {
       if (h - foot < 0.3 || run.postBlocked(sw.P[c], sw.P[c + 2], h, i)) continue;
       dummy.position.set(sw.P[c], (h + foot) / 2, sw.P[c + 2]); dummy.quaternion.identity(); dummy.scale.set(1, h - foot, 1); dummy.updateMatrix();
       posts.push(dummy.matrix.clone()); postPiece.push(sw.piece[i]);
+      feet.push(new THREE.Matrix4().makeTranslation(sw.P[c], foot - 0.03, sw.P[c + 2]));      // sunk a little, for sloping ground
+      collars.push(new THREE.Matrix4().makeTranslation(sw.P[c], h, sw.P[c + 2]));
+      // The saddle hugs the trough's underside, square to the track: its local Z along the track, Y as near up as that allows.
+      along.set(sw.T[c], sw.T[c + 1], sw.T[c + 2]).normalize(); side.set(0, 1, 0).cross(along).normalize(); up.crossVectors(along, side);
+      saddles.push(basis.makeBasis(side, up, along).setPosition(sw.P[c], sw.P[c + 1], sw.P[c + 2]).clone());
     }
     const instanced = (geo: THREE.BufferGeometry, mat: THREE.Material, list: THREE.Matrix4[], piece: number[], tint?: (i: number) => number) => {
       if (!list.length) return;
@@ -381,7 +388,17 @@ export class View {
       im.castShadow = true; this.track.add(im);
       this.props.push({ mesh: im, piece, mats: list });
     };
-    instanced(new THREE.CylinderGeometry(0.06, 0.06, 1, 8), new THREE.MeshStandardMaterial({ color: 0xf4f1e8, roughness: 0.6 }), posts, postPiece);
+    // The post first (postsOf reads it): a round post stretched to length. Foot, collar and saddle keep their size, in
+    // the piece's paint; the post itself is cream plastic.
+    instanced(new THREE.CylinderGeometry(0.08, 0.08, 1, 12), plastic(0xf4f1e8), posts, postPiece);
+    const paintOf = (list: number[]) => (i: number) => run.colorOf(list[i]);
+    instanced(lathe([[0, 0], [0.21, 0], [0.22, 0.03], [0.2, 0.06], [0.14, 0.09], [0.1, 0.13], [0.085, 0.19], [0, 0.19]], 16), plastic(0xffffff), feet, postPiece, paintOf(postPiece));
+    instanced(lathe([[0, -0.16], [0.08, -0.16], [0.1, -0.13], [0.1, -0.05], [0.12, -0.03], [0.12, 0], [0, 0]], 12), plastic(0xffffff), collars, postPiece, paintOf(postPiece));
+    instanced(merged('support-saddle', () => {
+      // An arc round the trough's underside, stretched along the track into a band, with rounded ends.
+      const r = R + WALL + 0.04, t = 0.045, end = (a: number): Piece => ({ geo: ball(t, 8), at: [r * Math.cos(a), r * Math.sin(a), 0], size: [1, 1, 1.7] });
+      return [{ geo: new THREE.TorusGeometry(r, t, 6, 12, 1.5), turn: [0, 0, -Math.PI / 2 - 0.75], size: [1, 1, 1.7] }, end(-Math.PI / 2 - 0.75), end(-Math.PI / 2 + 0.75)];
+    }), plastic(0xffffff), saddles, postPiece, paintOf(postPiece));
     instanced(new THREE.TorusGeometry(R + WALL + 0.02, 0.05, 8, 28), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 }), rings, ringPiece, i => run.colors[ringPiece[i]] ?? 0x2ec4ff);
 
     this.railHits = [];
