@@ -4,12 +4,12 @@ Several Claude sessions and agents now work on this repo at once (owner's reques
 
 ## Streams
 
-Updated 2026-12-16, late afternoon. The main session's machine has two cores and is full, so it keeps only what it has started. Everything else is open to other sessions or project threads.
+Updated 2026-12-16, evening. The main session has finished and closed: nothing of its is in progress, and it owns nothing. Everything is open to other sessions or project threads.
 
 | Stream | Branch | Who | Notes file |
 |---|---|---|---|
 | Volcano screen takes room (a loop or corkscrew straight into a volcano stranded all ten) | `fix/volcano-screen` | merged 2026-12-16 | docs/HANDOFF.md |
-| Trebuchet and jack-in-the-box | `stream/pieces-a` | main session, in progress | docs/HANDOFF.md |
+| Trebuchet and jack-in-the-box | `stream/pieces-a` | merged 2026-12-16 | docs/HANDOFF.md |
 | Delete or swap a piece mid-run | `stream/editing` | merged 2026-12-16 | docs/HANDOFF.md |
 | Rocky road; marbles of three weights | `stream/racing` | merged 2026-12-16 | docs/HANDOFF.md |
 | Disasters | `stream/disasters` | project thread "Build disasters": all six merged | docs/handoffs/DISASTERS.md |
