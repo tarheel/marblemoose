@@ -125,7 +125,7 @@ function tub(e: MeshData, paint: number): THREE.Mesh {
   // The lip: a closed tube through the wall's top points, pushed out from the middle by its radius.
   const mid = P(0), lipR = 0.07, tops: THREE.Vector3[] = [];
   for (let k = 0; k < SEG; k++) { const p = P(at(k, ROWS)), out = p.clone().sub(mid).setY(0).normalize(); tops.push(p.addScaledVector(out, lipR)); }
-  const lip = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(tops, true), 144, lipR, 10, true), plastic(paint)); lip.castShadow = true;
+  const lip = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(tops, true), 72, lipR, 8, true), plastic(paint)); lip.castShadow = true;
   walls.add(lip);
   // The flag, behind the back (column 0 is the far side, the high one), on a pole from the floor's level to above the top.
   const back = P(at(0, ROWS)), out = back.clone().sub(mid).setY(0).normalize(), foot = P(at(0, 0)).addScaledVector(out, 0.2);

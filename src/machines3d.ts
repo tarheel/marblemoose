@@ -52,7 +52,7 @@ export function feederView(f: Feeder, floorY: number, color: number): MachineVie
   const lobeGeo = kept('feeder-lobe', () => {
     const mouth = Math.asin(F.slotHalf / F.drumR), lobe = new THREE.Shape();
     lobe.absarc(0, 0, F.drumR, mouth, Math.PI - mouth, false); lobe.closePath();
-    const g = new THREE.ExtrudeGeometry(lobe, { depth: low - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 2, curveSegments: 24 });
+    const g = new THREE.ExtrudeGeometry(lobe, { depth: low - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 1, curveSegments: 16 });
     g.rotateX(-Math.PI / 2); g.translate(0, b, 0);                                       // stand it up: the outline's Y runs toward -Z
     return g;
   });
@@ -60,9 +60,9 @@ export function feederView(f: Feeder, floorY: number, color: number): MachineVie
   drum.add(part(roundedBox(2 * (F.slotAt - 0.22), low, 2 * F.slotHalf, 0.03), body, 0, y0 + low / 2));
   // Upper half: a turned cap, its top edge rounded in. A cream stripe across it and a chrome boss in the middle.
   const R0 = F.drumR, top = F.high;
-  drum.add(part(lathe([[0, F.slotHigh], [R0 - 0.03, F.slotHigh], [R0, F.slotHigh + 0.03], [R0, top - 0.07], [R0 - 0.012, top - 0.025], [R0 - 0.05, top - 0.002], [R0 - 0.08, top], [0, top]], 48), body));
+  drum.add(part(lathe([[0, F.slotHigh], [R0 - 0.03, F.slotHigh], [R0, F.slotHigh + 0.03], [R0, top - 0.07], [R0 - 0.012, top - 0.025], [R0 - 0.05, top - 0.002], [R0 - 0.08, top], [0, top]], 32), body));
   drum.add(part(roundedBox(2 * R0 - 0.16, 0.05, 0.15, 0.022), plastic(0xfff6df), 0, top + 0.01));
-  drum.add(part(lathe([[0, 0], [0.15, 0], [0.155, 0.02], [0.13, 0.05], [0.07, 0.075], [0.05, 0.1], [0.07, 0.14], [0.06, 0.17], [0, 0.18]], 32), chrome(), 0, top));
+  drum.add(part(lathe([[0, 0], [0.15, 0], [0.155, 0.02], [0.13, 0.05], [0.07, 0.075], [0.05, 0.1], [0.07, 0.14], [0.06, 0.17], [0, 0.18]], 20), chrome(), 0, top));
   // The glass case: straight sides by the queue, a half round on the far side (unchanged), with chrome rims top and bottom.
   const outer = F.wallR + 0.03, back = F.ahead - F.dropAt + 0.45, pane = glass();
   const round = new THREE.Mesh(new THREE.CylinderGeometry(outer, outer, F.high, 24, 1, true, 0, Math.PI), pane); round.position.y = F.high / 2;
@@ -70,7 +70,7 @@ export function feederView(f: Feeder, floorY: number, color: number): MachineVie
   for (const z of [F.drumR + 0.03, -F.drumR - 0.03]) { const side = new THREE.Mesh(new THREE.PlaneGeometry(back - 0.17, F.high), pane); side.position.set(-(back + 0.17) / 2, F.high / 2, z); group.add(side); }
   // Each rim: a half ring over the round wall and a bar along each side wall, all inside the fixed walls' thickness.
   const rims = merged('feeder-rims', () => {
-    const t = 0.026, ring = new THREE.TorusGeometry(outer - 0.005, t, 8, 32, Math.PI), bar = new THREE.CylinderGeometry(t, t, back, 10), out: Piece[] = [];
+    const t = 0.026, ring = new THREE.TorusGeometry(outer - 0.005, t, 6, 24, Math.PI), bar = new THREE.CylinderGeometry(t, t, back, 6), out: Piece[] = [];
     for (const y of [0.02, F.high]) {
       out.push({ geo: ring, at: [0, y, 0], turn: [Math.PI / 2, 0, -Math.PI / 2] });                // the arc on the +X side, laid flat
       for (const z of [outer - 0.005, 0.005 - outer]) out.push({ geo: bar, at: [-back / 2, y, z], turn: [0, 0, Math.PI / 2] });   // from the ring's ends back
@@ -728,7 +728,7 @@ function dominoesView(d: Dominoes): MachineView {
   bit(0, -(up - D.high + paddle) / 2, 0, 0.09, paddle - up + D.high);
   bit(0, -paddle + 0.12, 0, 0.42, 0.24);                                                                  // the paddle
   // Dominoes, all in one draw each for bodies and pips.
-  const bodies = new THREE.InstancedMesh(roundedBox(D.thick, D.high, D.wide, 0.025, 2), plastic(0xffffff), n);
+  const bodies = new THREE.InstancedMesh(roundedBox(D.thick, D.high, D.wide, 0.025, 1), plastic(0xffffff), n);
   const spots: number[] = [], faces: number[] = [];
   const dot = (y: number, z: number, r: number, side: number) => {
     const at = spots.length / 3, K = 10; spots.push(side * (D.thick / 2 + 0.003), y, z);

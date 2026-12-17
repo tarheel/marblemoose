@@ -162,6 +162,41 @@ Shared materials and shapes are marked `keep`; `View.setMachines` no longer disp
 
 **Proof, the gumball machine** (`gumballView` in `src/machines3d.ts`): rounded body in glossy paint, the same size as the old box so it still hides the feeder and the top of the chute; a rounded plinth on four rubber feet; a domed lid with a chrome finial where the old cap was; a turned chrome collar; a chrome coin plate with four screws, a rounded coin slot, and a bevelled chrome dial with a rounded handle and a boss. The dial, hand and coin animations are the same code with the same pivots, and line up in the pictures. Pictures in `/mnt/project-files/looks/`: `kit-gumball-before-{simple,nice}.png`, `kit-gumball-after-{simple,nice}.png`, and close-ups `kit-gumball-{before,after}-close-{simple,nice}.png` (before at Nice is main's gumball under the new light).
 
+### G. Toy redraws, first batch (2026-12-17)
+
+Six things no other thread owns, worst-looking first, with the kit. Drawing only: nothing in `src/core` changed, every animation keeps its pivot and timing, see-through parts keep their render order, and no see-through area grew (two got smaller: the start pen's floor and the finish tub's floor are now opaque). Numbers are per piece, counted in the page as meshes drawn in the main pass (an instanced mesh counts once) and their triangles; shadows add a pass on top for shadow casters. Pictures in `/mnt/project-files/looks/`, named `toy-<piece>-{before,after}-<view>-{simple,nice}.png` (views: `wide` three-quarter, `close`, and `anim` mid-animation at Nice).
+
+| Piece | Draws before / after | Triangles before / after | What changed |
+|---|---|---|---|
+| Feeder (`feederView`, in ten pieces) | 10 / 11 | 788 / 3,768 | Drum in glossy paint with every edge rounded inward (the lower lobes are extruded with an inward bevel, so nothing reaches past the solid drum), a turned cap, a cream stripe and a chrome boss on top so its turning shows; chrome rims round the top and bottom of the glass case, running inside the fixed wall's thickness; the trapdoor a steel drawer. Glass unchanged. |
+| Supports (view.ts, instanced) | 1 / 4 for all posts of a run | 608 / 11,704 for 19 posts | A turned foot on the ground (sunk 0.03 for sloping ground), a thicker cream plastic post, a collar, and a saddle hugging the trough's underside square to the track; foot, collar and saddle in the piece's paint. The post is still the first prop and a stretched cylinder, so `postsOf` and the disasters read it as before. |
+| Toilet (`toiletView` and its fixed parts) | view 9 / 10; fixed 6 / 6 | view 1,652 / 4,368; fixed 1,524 / 2,484 | Bowl in smooth white porcelain, tank a porcelain box with rounded edges (same size), seat in the piece's paint, porcelain lid, chrome lever, plate and hatch rim. |
+| Start (`gateView` and the pen) | gate 11 / 10; pen 3 / 4 | gate 888 / 3,744; pen 582 / 2,442 | Pen floor an opaque molded tray with a thickness (marbles sit on it); walls still clear, lighter and smooth (no creases); a round rail in the track's color along the wall tops, outside the walls. Barrier rounded, red and white as two shapes (were six), on a chrome hub; painted post on a turned foot; rounded lamp housing with hoods. |
+| Finish (the tub) | 2 / 7 | 940 / 6,072 | Floor in glossy paint, walls clear and tinted (opacity 0.3, was 0.55), a round lip along the wall top outside it, and a chequered flag on a chrome pole behind the high back. |
+| Trebuchet (`trebuchetView`, with its feeder) | 60 / 35 | 3,849 / 15,413 | Varnished wood (`wood()`) frame and arm with rounded ends, steel axle, caps, hub, bands and hangers, cup and counterweight in glossy paint with rounded edges inside their physics shapes. The wheel is one shape (was 13), the target's striped rim two (was 16). |
+| Dominoes (`dominoesView`) | 29 / 29 | 5,700 / 14,232 | Tiles with rounded edges (inside their physics boxes) and the line across each face, wood rails, steel legs, rounded yellow flap on a painted frame, round red button in a chrome cup. |
+
+The game's own test scenes (headless, SwiftShader, Nice, ratio 1; draws and triangles a frame, shadow pass included; frame rates there mean nothing for an iPad): Small 68 draws and 121k triangles before, 85 and 152k after; Medium 926 and 342k before, 965 and 420k after; Large 315 and 854k before, 319 and 971k after. Most of the added draws are the supports' three new instanced parts and the finish, each also drawn into the shadow map; most of the added triangles are the supports (about 620 a post) and the rounded dominoes. Segment counts were trimmed once after the first measurement (Small was 160k, Medium 452k).
+
+How the fixed parts are drawn: `src/fixed3d.ts` has `fixedLook(id, k, extra, geometry, paint, trim)`, called from one place in `View.setRun`'s loop over the pieces' fixed parts; it returns a mesh for the start's pen, the finish's tub and the toilet's bowl and tank, or null for the usual tinted sheet. Each returned mesh keeps the solid's shape (or one inside it) in world coordinates, so taps, the see-through ordering and the disasters' toppling copies still work. Rails, lips and the flag are children of that mesh: hidden with it, but a toppling copy shows only the main mesh.
+
+Kit additions: `kept(key, make)` for a piece's own fixed-size shapes, `merged(key, parts)` to merge small static parts into one shape, `clear(color, opacity, both)` for a single clear sheet seen from both sides. `View.setRun` no longer disposes the kit's shared materials and shapes.
+
+Judgment calls:
+
+- **The toilet's tank is now opaque.** Before it was white at 0.55 opacity, so marbles in the bowl showed dimly through it from the tank's side. The follow camera already treats the tank as solid (its blobs in `core/pieces.ts` are what `pickVantage` steers round), and from every other side the bowl is open from above, so this was kept. The bowl is opaque porcelain too; marbles in it show from above and from the sides the camera uses (picture `toy-toilet-after-anim-nice.png`).
+- **The start pen's walls stay clear** (marbles line up behind them); only the floor is opaque.
+- **The finish tub's walls stay clear** (the winners are in it).
+
+Tried and dropped: a saddle as an open arc of a torus (its cut ends read as horns; now it has rounded ends); a first case rim whose side bars stopped short of the ring (gap at each end); a light steel trapdoor (it merged with the white floor beside it; now a darker steel).
+
+Not checked or not done:
+
+- Changing the graphics level redraws the mechanisms but not the track, so the supports' and fixed parts' kit materials stay as they were made: the finish pole's chrome keeps reflecting the room after a change from Simple to Nice until the run is rebuilt. Small; not fixed.
+- The disasters' fallen posts are still the old thin white sticks (`disasters3d.ts` has its own post shape; not changed here).
+- The pile-up's pen gate (`penGateView`, which the dominoes share) is not redrawn: it is shared with the pile-up.
+- Nothing ran on an iPad. The cost rules were followed (no new see-through surfaces, less see-through area, no clearcoat outside `paint()`), but the cost on an iPad is not measured.
+
 ## Measured numbers: desktop software rendering, not an iPad
 
 These were measured in headless Chrome on a 4-core Linux container drawing with SwiftShader (software, no graphics chip). They show only that the scenes run and that the levels differ in cost in the expected direction. **They say nothing about how any iPad will do.** Page 1024 by 768.
@@ -186,7 +221,7 @@ Load time (page open to first picture) 1.6 to 2.3 s. What stands out: the Medium
 - Run the test scenes on the owner's iPads (he will send screenshots). Auto's 45 frames a second floor is a guess until then.
 - The skins' skies as the environment (`setEnv`), by the scenery thread.
 - Shadow camera following the zoom (above).
-- Redraw more pieces with the kit, one thread per piece (claw, hamster, bullfrog, wishing well, volcano, trampoline, drums, gondola, jack and pinball belong to other threads).
+- Redraw more pieces with the kit, one thread per piece (claw, hamster, bullfrog, wishing well, volcano, trampoline, drums, gondola, jack and pinball belong to other threads). Done so far: gumball, feeder, supports, toilet, start, finish, trebuchet, dominoes (G above).
 - Draw calls in mechanisms: merging repeated parts would help the Medium scene most.
 
 ## Tools

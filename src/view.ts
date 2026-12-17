@@ -397,12 +397,12 @@ export class View {
     // the piece's paint; the post itself is cream plastic.
     instanced(new THREE.CylinderGeometry(0.08, 0.08, 1, 12), plastic(0xf4f1e8), posts, postPiece);
     const paintOf = (list: number[]) => (i: number) => run.colorOf(list[i]);
-    instanced(lathe([[0, 0], [0.21, 0], [0.22, 0.03], [0.2, 0.06], [0.14, 0.09], [0.1, 0.13], [0.085, 0.19], [0, 0.19]], 16), plastic(0xffffff), feet, postPiece, paintOf(postPiece));
+    instanced(lathe([[0, 0], [0.21, 0], [0.22, 0.03], [0.2, 0.06], [0.14, 0.09], [0.1, 0.13], [0.085, 0.19], [0, 0.19]], 12), plastic(0xffffff), feet, postPiece, paintOf(postPiece));
     instanced(lathe([[0, -0.16], [0.08, -0.16], [0.1, -0.13], [0.1, -0.05], [0.12, -0.03], [0.12, 0], [0, 0]], 12), plastic(0xffffff), collars, postPiece, paintOf(postPiece));
     instanced(merged('support-saddle', () => {
       // An arc round the trough's underside, stretched along the track into a band, with rounded ends.
       const r = R + WALL + 0.04, t = 0.045, end = (a: number): Piece => ({ geo: ball(t, 8), at: [r * Math.cos(a), r * Math.sin(a), 0], size: [1, 1, 1.7] });
-      return [{ geo: new THREE.TorusGeometry(r, t, 6, 12, 1.5), turn: [0, 0, -Math.PI / 2 - 0.75], size: [1, 1, 1.7] }, end(-Math.PI / 2 - 0.75), end(-Math.PI / 2 + 0.75)];
+      return [{ geo: new THREE.TorusGeometry(r, t, 6, 8, 1.5), turn: [0, 0, -Math.PI / 2 - 0.75], size: [1, 1, 1.7] }, end(-Math.PI / 2 - 0.75), end(-Math.PI / 2 + 0.75)];
     }), plastic(0xffffff), saddles, postPiece, paintOf(postPiece));
     instanced(new THREE.TorusGeometry(R + WALL + 0.02, 0.05, 8, 28), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 }), rings, ringPiece, i => run.colors[ringPiece[i]] ?? 0x2ec4ff);
 
