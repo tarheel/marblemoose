@@ -4,12 +4,12 @@ Several Claude sessions and agents now work on this repo at once (owner's reques
 
 ## Streams
 
-Updated 2026-12-16, late afternoon. The main session's machine has two cores and is full, so it keeps only what it has started. Everything else is open to other sessions or project threads.
+Updated 2026-12-16, evening. The main session has finished and closed: nothing of its is in progress, and it owns nothing. Everything is open to other sessions or project threads.
 
 | Stream | Branch | Who | Notes file |
 |---|---|---|---|
 | Volcano screen takes room (a loop or corkscrew straight into a volcano stranded all ten) | `fix/volcano-screen` | merged 2026-12-16 | docs/HANDOFF.md |
-| Trebuchet and jack-in-the-box | `stream/pieces-a` | main session, in progress | docs/HANDOFF.md |
+| Trebuchet and jack-in-the-box | `stream/pieces-a` | merged 2026-12-16 | docs/HANDOFF.md |
 | Delete or swap a piece mid-run | `stream/editing` | merged 2026-12-16 | docs/HANDOFF.md |
 | Rocky road; marbles of three weights | `stream/racing` | merged 2026-12-16 | docs/HANDOFF.md |
 | Disasters | `stream/disasters` | project thread "Build disasters": all six merged | docs/handoffs/DISASTERS.md |
@@ -18,7 +18,8 @@ Updated 2026-12-16, late afternoon. The main session's machine has two cores and
 | Black/white hole | `stream/pieces-hole` | project thread "Add black and white hole piece", done (merged 2026-12-17) | docs/HANDOFF.md pieces section (add a dated note per piece) |
 | Claw crane and rocket | `stream/pieces-crane-rocket` | project thread "Add claw crane and rocket pieces", done (merged 2026-12-17) | docs/HANDOFF.md pieces section (add a dated note per piece) | docs/HANDOFF.md pieces section (add a dated note per piece) |
 | Train hills | `stream/train-hills` | project thread "Build train hills", in progress | docs/HANDOFF.md section 6 |
-| Terrain | `stream/terrain` | project thread "Design terrain for approval": design approved 2026-12-16; steps 1 (ground read through terrain.ts), 2 (Rolling hills), 3 (water: ponds, floating marbles, finish on dry land), Canyon, Island and Mountain on main 2026-12-17; scenery skins on main 2026-12-17 from `stream/terrain-skins`; in progress: a checked dice | a new docs/handoffs/TERRAIN.md; skins: docs/handoffs/SCENERY.md |
+| Terrain | `stream/terrain` | project thread "Design terrain for approval": design approved 2026-12-16; steps 1 (ground read through terrain.ts), 2 (Rolling hills), 3 (water: ponds, floating marbles, finish on dry land), Canyon, Island, Mountain and a dice that offers only roomy lands on main 2026-12-17; scenery skins on main 2026-12-17 from `stream/terrain-skins`; next per the design: tunnels (not started) | a new docs/handoffs/TERRAIN.md; skins: docs/handoffs/SCENERY.md |
+| Pinball table: a fuller table (lanes, lights, slingshots) with flippers that sometimes knock a marble back up | `claude/project-thread-2g2gv1` | project thread "Make pinball a fuller game with flippers", in progress | docs/HANDOFF.md pieces section (dated note) |
 | Small leftovers: Ferris wheel throughput, wishing well roof and bucket, a rounder bullfrog | `stream/leftovers` | project thread "Finish the small leftovers" | docs/handoffs/LEFTOVERS.md |
 
 To take an open stream, change its "Who" cell in a commit to `main` before starting, so two sessions do not pick the same one. The agreed mechanisms for the new pieces, and the owner's decisions on terrain, are in docs/HANDOFF.md under "Decisions and queue, 2026-12-16". The brief the main session gives its piece-building agents (requirements, wide checks, what "done" means) is at the end of this file: use it.
@@ -44,6 +45,7 @@ If a stream needs a change in a file another stream owns, keep it small and addi
 
 One line per stream, newest first. Update it in the same commit as each merge to `main`.
 
+- 2026-12-17 terrain: the dice (Settings, Land, "Another") only offer roomy lands: no water and no rise over 2.5 in the half disc ahead of the start out to 40 (`roomy()`, `roll()` in terrain.ts). Default lands unchanged. Numbers and what they do and do not show in docs/handoffs/TERRAIN.md.
 - 2026-12-17 terrain: Mountain merged: the start on a ledge, a snowy summit 20 above and behind, the ground falling about 30 ahead to a valley with a lake. All five maps of the design are in. Next: a dice that only offers roomy lands.
 - 2026-12-17 terrain: Island merged: one island about 150 across, the start on its top 10 above the sea, beaches, two islets, sea all round; track may go out over the sea, the finish comes back to land. The shaped ground's light tops and deep hollows are now measured against the local average height (so they work on every map), and rock starts at steeper slopes (0.5 to 0.8). Next: Mountain.
 - 2026-12-16 main session: volcano screen fix merged. Its railway loading fix was NOT merged, because the train-hills stream fixed the same fault on main first (c8bc1de). The alternative is kept on branch `stream/fixes` (879b419) for the train-hills stream to compare if spills come back: it reuses the coaster station's chute, door and gate for railways, makes the door count the load, gives cars a thick floor and slick walls, and measured 640 of 640 races clean at Jupiter's and Earth's gravity on its own wide check (random lines of 1 to 4 rail pieces, about 30 lead-ins, races of ten), against 266 of 320 for main as of 64fe23c on the same check. It has not been compared with c8bc1de. The main session has no streams left in progress.

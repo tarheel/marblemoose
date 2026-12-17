@@ -3,7 +3,7 @@ import { rapier } from './helpers';
 import { Run, DEMO_RUN, WHY } from '../src/core/run';
 import { Sim, WATER } from '../src/core/sim';
 import { PIECES } from '../src/core/pieces';
-import { FLAT, REACH, CELL, MAPS, HILLS, CANYON, ISLAND, MOUNTAIN, makeTerrain, gridTerrain, gridHeight, checksum, mapOf, terrainOf, defaultSeed } from '../src/core/terrain';
+import { FLAT, REACH, CELL, MAPS, HILLS, roll, roomy, CANYON, ISLAND, MOUNTAIN, makeTerrain, gridTerrain, gridHeight, checksum, mapOf, terrainOf, defaultSeed } from '../src/core/terrain';
 import { eyeAt, blocked, pickVantage } from '../src/core/vantage';
 import { along, STEP } from '../src/core/sim';
 import { Gate, Pileup, stillComing } from '../src/core/machines';
@@ -421,4 +421,21 @@ describe('Mountain', () => {
   });
 
   test('a race down the mountain gets everyone home', async () => { await raceHome(DOWN, mountain); });
+});
+
+describe('the dice', () => {
+  test('offer only roomy lands of the same map, never the one showing', () => {
+    let s = 3;
+    const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+    for (const id of ['hills', 'canyon', 'island', 'mountain'] as const) for (let k = 0; k < 4; k++) {
+      const t = roll(id, defaultSeed(id), rnd);
+      expect(t.id).toBe(id);
+      expect(t.seed).not.toBe(defaultSeed(id));
+      expect(roomy(t), `${id} ${t.seed}`).toBe(true);
+    }
+    // The check turns some Rolling hills lands down: water or a rise ahead of the start.
+    let no = 0;
+    for (let seed = 0; seed < 12; seed++) if (!roomy(makeTerrain('hills', seed))) no++;
+    expect(no).toBeGreaterThan(3);
+  });
 });

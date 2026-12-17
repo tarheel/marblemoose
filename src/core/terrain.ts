@@ -109,6 +109,37 @@ export function dry(t: Terrain, x: number, z: number, r: number): boolean {
   return true;
 }
 
+/** The dice's check (see `roll`): ground ahead of the start this far out, and how high it may rise above the pad. */
+export const ROOMY = { reach: 40, rise: 2.5 };
+
+/**
+ * A quick check of a land for the dice: the half disc ahead of the start (out to ROOMY.reach, from 4 behind it) has no
+ * water and no ground more than ROOMY.rise above the start pad. Measured offline against a random builder (notes in
+ * docs/handoffs/TERRAIN.md): on Rolling hills it passes about a quarter of seeds, and those leave the builder without a
+ * fitting piece about as often as Flat does. Canyon, Island and Mountain pass nearly always. About 1 ms after generating.
+ */
+export function roomy(t: Terrain): boolean {
+  const R = ROOMY.reach;
+  for (let x = -4; x <= R; x += 2) for (let z = -R; z <= R; z += 2) {
+    if (x * x + z * z > R * R) continue;
+    const h = t.height(x, z);
+    if (h > ROOMY.rise || h < t.water + 0.3) return false;
+  }
+  return true;
+}
+
+/** Another land of a map for the dice: a random seed other than `not` whose land is roomy (first of up to 60 tries). */
+export function roll(id: MapId, not: number, random: () => number = Math.random): Terrain {
+  let last: Terrain = FLAT;
+  for (let k = 0; k < 60; k++) {
+    const seed = Math.floor(random() * 1e6);
+    if (seed === not) continue;
+    last = makeTerrain(id, seed);
+    if (roomy(last)) return last;
+  }
+  return last.grid ? last : makeTerrain(id, defaultSeed(id));
+}
+
 /** Twelve directions round a circle (written out, so every device gets the same verdicts). */
 const RIM: [number, number][] = [[1, 0], [0.86603, 0.5], [0.5, 0.86603], [0, 1], [-0.5, 0.86603], [-0.86603, 0.5], [-1, 0], [-0.86603, -0.5], [-0.5, -0.86603], [0, -1], [0.5, -0.86603], [0.86603, -0.5]];
 
