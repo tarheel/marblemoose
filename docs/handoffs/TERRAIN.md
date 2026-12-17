@@ -1,6 +1,6 @@
-# Terrain: design for approval
+# Terrain: design (approved 2026-12-16)
 
-Written 2026-12-16 (Pacific) by the project thread "Design terrain for approval". **Nothing is built.** This is the write-up the owner asked for before any terrain code. Statements are facts unless marked **(proposed)** or **(speculation)**. Section 9 lists the six things that need his answer; each has a recommendation, so "yes to all" is a complete answer.
+Written 2026-12-16 (Pacific) by the project thread "Design terrain for approval". This is the write-up the owner asked for before any terrain code. He approved it on 2026-12-16, with every recommendation in section 9; what is built is in Progress at the end. Statements are facts unless marked **(proposed)** or **(speculation)**; "proposed" in sections 2 to 8 now means approved but not yet built.
 
 Read README.md, docs/HANDOFF.md and docs/PARALLEL.md first. Progress notes go at the end of this file.
 
@@ -94,9 +94,11 @@ Each step merges on its own when tests pass. Implementation by Opus, per the mod
 4. Canyon, Island, Mountain, one at a time, each with its wide check.
 5. Scenery skins: a separate short write-up first (section 10).
 
-## 9. Needs the owner's answer
+## 9. The owner's answers (approved 2026-12-16)
 
-| # | Question | Recommendation |
+He approved every recommendation below.
+
+| # | Question | Decision |
 |---|---|---|
 | 1 | Where does a run start on a shaped map? | Always the same spot, as described in section 2: the map is built around the start (plateau rim, island top, mountain ledge). The alternative, letting the player pick a start spot, is a new kind of control and can wait |
 | 2 | What happens to the current run when the player picks another map? | It starts a new run on that map, after asking, as Clear does. The alternative is to re-lay the run on the new ground and cut it off at the first piece that no longer fits, which will usually destroy most of it |
@@ -121,3 +123,4 @@ Each step merges on its own when tests pass. Implementation by Opus, per the mod
 ## Progress
 
 - 2026-12-16: stream claimed, this design written. Waiting for the owner's answers to section 9.
+- 2026-12-16: the owner approved the design and every recommendation in section 9: (1) a fixed start spot, maps built around it; (2) picking another map starts a new run after asking, as Clear does; (3) one checked seed per map plus a dice button for another, the seed saved with the run; (4) mechanisms and stations may stand over water, only the finish needs land; (5) marbles in water float, drift and are out of the race; (6) the height cap of 40 stays measured from the start. Building steps 1 and 2 now (Opus).
