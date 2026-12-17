@@ -125,6 +125,20 @@ The drum pads sit where the engine actually lands a marble. `test/drums.test.ts`
 
 **Races.** Every run is a race: GO puts up to ten numbered marbles in the start pen, a light counts down, the barrier lifts, and the podium shows the finishing order.
 
+## Disasters
+
+The Disasters button opens a picker of six: meteor, lightning, earthquake, tornado, flood and hailstorm. Tapping one starts it at once, even mid-race. Design and the owner's decisions: [docs/handoffs/DISASTERS-DESIGN.md](docs/handoffs/DISASTERS-DESIGN.md).
+
+- A disaster picks a piece to hit at random and builds itself round it, so something is always hit. The start and the finish never break. A hit on any piece of a railway or coaster line wrecks the whole line.
+- A broken piece stops being solid: its stretch of track, its covers and its mechanism go, it falls apart into tumbling chunks (drawing only; they never touch a marble), and marbles on it drop. A race carries on for whoever survives.
+- **Meteor:** a glowing rock comes in on a slant for two seconds and lands on the target, breaking it, the pieces either side and anything within 3 of where it lands. The blast throws nearby marbles outward, and a scorched crater stays on the ground.
+- **Lightning:** the sky darkens, and a bolt strikes one of the three highest pieces, shatters it and jolts marbles near it. Thunder.
+- **Earthquake:** four seconds of shaking. The track is fixed to the ground, so marbles feel the shaking as a sideways push that sways back and forth; about a third of the pieces collapse in three waves.
+- **Tornado:** a funnel crosses the board in a straight line in eight seconds, through a random piece. Pieces under its core break; marbles near it are dragged toward its swirling, rising air, lifted and flung out.
+- **Flood:** water rises to just above one of the three lowest pieces, holds, and drains. Every piece whose lowest point it reaches washes out. Marbles under the surface float (real glass sinks; floating was chosen) and drift with the current.
+- **Hailstorm:** ten seconds of hailstones, real balls bigger than a marble, falling over the run and knocking marbles off open track. Each melts two seconds after it lands, so none clogs a mechanism. Nothing breaks.
+- **Rebuild** shows after a disaster. It lays the track again exactly as built and takes every marble off, ready for GO. Any change to the run also mends everything. The run and its save are never changed by a disaster.
+
 ## Railways
 
 A **Station** starts a railway line. The strip then holds only rail pieces (Rail, Long rail, Left, Right, Station) until the far station ends the line, and then the ordinary pieces again. The player builds the middle of the line; the game lays two tracks along it and a turnaround loop in each station, and steam trains go round: out on one track, back on the other, stopping at each station.
@@ -168,6 +182,7 @@ Marbles ride a coaster train (design and progress notes in [docs/COASTER.md](doc
 | Path | What it holds |
 |---|---|
 | `src/core/` | No rendering. Pieces, run layout and rules, track sweep (frames, speed forecast, banking, covers), mechanisms, and the Rapier physics world. Runs in Node for tests. |
+| `src/core/disasters.ts`, `src/disasters3d.ts` | Disasters: what they hit and do to marbles (no drawing; tests run it), and how they are drawn. Breaking is `Sim.breakPieces` and `Sim.rebuild`. |
 | `src/core/vantage.ts` | Works out whether built pieces hide the followed marble from the camera, and which nearby angle is clear. |
 | `src/view.ts` | three.js scene: ground, see-through track, marbles, camera. |
 | `src/machines3d.ts` | The moving and decorative parts of mechanisms. |
