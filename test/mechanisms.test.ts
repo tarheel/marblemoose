@@ -117,3 +117,18 @@ test('the volcano rumbles, erupts, and every marble lands on the cone and rolls 
     expect(out.events.erupt, 'eruptions').toBeGreaterThanOrEqual(1);
   }
 }, 900000);
+
+test('rebuilding the track (what adding or changing a piece does) keeps every mechanism working', async () => {
+  // Machines adopt their old selves' state. Asking an old barrier, whose collider went with the old track, crashed
+  // Rapier ("unreachable") for the bullfrog, trebuchet and jack-in-the-box, and for any feeder's meter.
+  for (const id of ['frog', 'trebuchet', 'jack', 'drums', 'susan', 'wheel', 'gumball', 'rocket', 'claw', 'gondola', 'duck']) {
+    const R = await rapier(), run = new Run(['start', 'straight', id, 'straight', 'finish'], 22), sim = new Sim(R);
+    sim.setGravity(WORLDS.earth.g);
+    sim.setTrack(run.swept, run.extras, run.finish, run.machines);
+    sim.spawn();
+    for (let t = 0; t < 4; t += STEP) sim.step();
+    sim.setTrack(run.swept, run.extras, run.finish, run.machines);
+    for (let t = 0; t < 60 && sim.home < 1; t += STEP) sim.step();
+    expect(sim.home, id).toBe(1);
+  }
+});

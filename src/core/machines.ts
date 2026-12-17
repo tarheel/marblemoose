@@ -126,10 +126,11 @@ export class Feeder {
     this.place(true);
   }
 
-  /** The meter is down across the queue. */
-  get metering() { return this.meter?.isEnabled() ?? false; }
+  /** The meter is down across the queue. (Kept here: when the track is rebuilt the old barrier is gone before the new
+   *  feeder adopts the old one's state, and asking a removed collider crashes Rapier.) */
+  metering = false;
 
-  adopt(old: Feeder) { this.phase = this.rest = Math.round(old.phase / Math.PI) * Math.PI; this.aim = this.base = 0; this.place(true); this.meter?.setEnabled(old.metering); }
+  adopt(old: Feeder) { this.phase = this.rest = Math.round(old.phase / Math.PI) * Math.PI; this.aim = this.base = 0; this.place(true); this.metering = old.metering; this.meter?.setEnabled(this.metering); }
   dispose(sim: Sim) { sim.world.removeRigidBody(this.drum); }
 
   private place(jump: boolean) {
@@ -157,8 +158,9 @@ export class Feeder {
         if (Math.abs(along) < MR + 0.12) at = true;
         else if (along > 0 && along < Feeder.METER + F.ahead + 0.3) past++;
       }
-      if (past >= 3 && !at) this.meter.setEnabled(true);
-      else if (past <= 1) this.meter.setEnabled(false);
+      if (past >= 3 && !at) this.metering = true;
+      else if (past <= 1) this.metering = false;
+      this.meter.setEnabled(this.metering);
     }
     let seated = false, caught = false, below = false, far: Marble | null = null, ready: Marble | null = null, next = NaN, nearest = 1.3, crowd = false;
     for (const m of sim.marbles) {
