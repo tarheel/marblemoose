@@ -8,11 +8,19 @@ import type { Run } from './core/run';
 import { Disaster, DisasterEvent, Earthquake, Flood, HAIL, Hail, METEOR, Meteor, TORNADO_STORM, TornadoStorm, groundAt, pointsOf } from './core/disasters';
 import type { View } from './view';
 
-const MAX_CHUNKS = 320;
+/** Rubble stays until Rebuild; past this many chunks the oldest go. */
+const MAX_CHUNKS = 900;
+const Z_AXIS = new THREE.Vector3(0, 0, 1), ONE = new THREE.Vector3(1, 1, 1);
+/** Drawn-only hail: streaks in the air at once, and stones lying on the ground. */
+const STREAKS = 500, MAX_ICE = 500;
 /** Debris falls faster than it would on Earth, so a wreck reads quickly. */
 const FALL = 18;
 
-interface Chunk { p: THREE.Vector3; v: THREE.Vector3; axis: THREE.Vector3; spin: number; angle: number; size: number; life: number; landed: boolean; color: number }
+interface Chunk {
+  p: THREE.Vector3; v: THREE.Vector3; axis: THREE.Vector3; spin: number; angle: number; size: number; life: number; landed: boolean; color: number;
+  /** A tornado's: seconds left whirling up round the funnel, the radius and angle it circles at, and how long it is (a length of tube, not a lump). */
+  whirl?: number; orbit?: number; at?: number; long?: number;
+}
 
 export class DisasterView {
   private group = new THREE.Group();
@@ -23,7 +31,7 @@ export class DisasterView {
   private flash = new THREE.PointLight(0xffb060, 0, 60, 1.5);
   private ring: THREE.Mesh;
   private ringT = -1;
-  private puffs: { mesh: THREE.Mesh; v: THREE.Vector3; t: number }[] = [];
+  private puffs: { mesh: THREE.Mesh; v: THREE.Vector3; t: number; slow?: boolean }[] = [];
   private craters: THREE.Object3D[] = [];
   private shake = 0;
   /** A storm: how long the sky stays dark and how far into it we are; the bolt and how long it has shown. */
@@ -38,7 +46,17 @@ export class DisasterView {
   /** The flood's water, and the hailstones. */
   private water: THREE.Mesh;
   private hail: THREE.InstancedMesh;
+  /** Hail that is only drawn: streaks falling all round the camera's view, and ice lying on the ground where stones landed. */
+  private streaks: THREE.InstancedMesh;
+  private streakAt: THREE.Vector3[] = [];
+  private iceOnGround: THREE.InstancedMesh;
+  private ice: { p: THREE.Vector3; s: number }[] = [];
+  private iceMelt = -1;
   private boltT = 0;
+  private sheetT = -1;
+  /** Storm clouds overhead while the sky is dark: flattened gray puffs, more see-through the lighter the sky. */
+  private clouds = new THREE.Group();
+  private cloudMat = new THREE.MeshStandardMaterial({ color: 0x4a4f5a, transparent: true, opacity: 0, depthWrite: false, roughness: 1 });
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
   private col = new THREE.Color();
@@ -63,6 +81,14 @@ export class DisasterView {
     this.ring.visible = false;
     this.group.add(this.ring);
 
+    for (let i = 0; i < 26; i++) {
+      const a = Math.random() * 2 * Math.PI, r = Math.sqrt(Math.random()) * 45, puff = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), this.cloudMat);
+      puff.position.set(Math.cos(a) * r, (Math.random() - 0.5) * 3, Math.sin(a) * r); puff.scale.set(9 + Math.random() * 8, 2.5 + Math.random() * 2, 9 + Math.random() * 8);
+      this.clouds.add(puff);
+    }
+    this.clouds.visible = false;
+    this.group.add(this.clouds);
+
     this.funnel = new THREE.Group();
     const H = TORNADO_STORM.top, bandMat = (k: number) => new THREE.MeshStandardMaterial({ color: k % 2 ? 0x8f949c : 0xb7bcc4, transparent: true, opacity: 0.55, depthWrite: false, roughness: 1 });
     for (let i = 0; i < 18; i++) {
@@ -84,15 +110,28 @@ export class DisasterView {
     this.hail = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(HAIL.r, 1), new THREE.MeshStandardMaterial({ color: 0xeaf6ff, roughness: 0.25, transparent: true, opacity: 0.9 }), HAIL.most);
     this.hail.count = 0; this.hail.frustumCulled = false; this.hail.castShadow = true;
     this.group.add(this.hail);
+    this.streaks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.06, 1.1, 0.06), new THREE.MeshBasicMaterial({ color: 0xf2f8ff, transparent: true, opacity: 0.55, depthWrite: false }), STREAKS);
+    this.streaks.count = 0; this.streaks.frustumCulled = false;
+    for (let i = 0; i < STREAKS; i++) this.streakAt.push(new THREE.Vector3());
+    this.iceOnGround = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ color: 0xf4fbff, roughness: 0.3 }), MAX_ICE);
+    this.iceOnGround.count = 0; this.iceOnGround.frustumCulled = false; this.iceOnGround.receiveShadow = true;
+    this.group.add(this.streaks, this.iceOnGround);
   }
 
   /** Reacts to what the disaster just did. */
   private run: Run | null = null;
-  handle(e: DisasterEvent, run: Run) {
+  handle(e: DisasterEvent, run: Run, d: Disaster | null = null) {
     this.run = run;
-    if (e.type === 'break') this.debris(run, e.piece);
+    if (e.type === 'break') { if (d instanceof TornadoStorm) this.lifted(run, e.piece, d); else this.debris(run, e.piece); }
     else if (e.type === 'dark') { this.darkFor = e.secs; this.darkT = 0; }
-    else if (e.type === 'strike') { this.strike(e.x, e.y, e.z); this.flashK = 1; this.shake = Math.max(this.shake, 0.4); this.flash.position.set(e.x, e.y + 3, e.z); this.flash.intensity = 300; }
+    else if (e.type === 'strike') { this.strike(e.x, e.y, e.z); this.shake = Math.max(this.shake, 0.6); this.flash.position.set(e.x, e.y + 3, e.z); this.flash.intensity = 500; }
+    else if (e.type === 'far') this.sheetT = 0;
+    else if (e.type === 'hail') { this.iceMelt = -1; for (const p of this.streakAt) p.set(NaN, 0, 0); }
+    else if (e.type === 'hailstone') {
+      // A stone that lands near the ground leaves ice there, with a few drawn ones bouncing round it.
+      const g = groundAt(run, e.x, e.z);
+      if (e.y - g < 1.2 && this.ice.length < MAX_ICE) for (let k = 0; k < 3; k++) this.ice.push({ p: new THREE.Vector3(e.x + (Math.random() - 0.5) * 1.6, g + 0.05, e.z + (Math.random() - 0.5) * 1.6), s: 0.12 + Math.random() * 0.14 });
+    }
     else if (e.type === 'impact') {
       const y = groundAt(run, e.x, e.z);
       this.flash.position.set(e.x, e.y + 2, e.z); this.flash.intensity = 400;
@@ -105,6 +144,25 @@ export class DisasterView {
         this.group.add(mesh);
         this.puffs.push({ mesh, v: new THREE.Vector3(Math.cos(a) * 3.5, 2 + Math.random() * 2, Math.sin(a) * 3.5), t: 0 });
       }
+    }
+  }
+
+  /**
+   * The tornado tears a piece up: lengths of tube in its paint, and bits of its posts, caught in the funnel. They whirl up
+   * round it for a few seconds (in update) and then fly out and fall, landing as rubble.
+   */
+  private lifted(run: Run, piece: number, d: TornadoStorm) {
+    const pts = pointsOf(run, piece), color = run.colorOf(piece), n = Math.min(14, Math.max(7, Math.round(pts.length / 2))), b = d.base;
+    for (let i = 0; i < n; i++) {
+      if (this.chunks.length >= MAX_CHUNKS) this.chunks.shift();
+      const at = pts[Math.floor((i + Math.random()) * pts.length / n) % pts.length], post = i % 4 === 3;
+      this.chunks.push({
+        p: new THREE.Vector3(at.x, at.y, at.z), v: new THREE.Vector3(),
+        axis: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(),
+        spin: 2 + Math.random() * 4, angle: Math.random() * 6, size: post ? 0.12 : 0.28 + Math.random() * 0.22, life: 0, landed: false,
+        color: post ? 0xe8e4da : color,
+        whirl: 2.5 + Math.random() * 2.5, orbit: Math.hypot(at.x - b.x, at.z - b.z), at: Math.atan2(at.z - b.z, at.x - b.x), long: post ? 5 : 2 + Math.random() * 1.5,
+      });
     }
   }
 
@@ -123,24 +181,56 @@ export class DisasterView {
     }
   }
 
-  /** A jagged bolt from high in the sky down to the point, with a couple of forks, drawn as a bright core in a glow. */
+  /**
+   * A lightning bolt from the cloud base down to the point. Its path is made by splitting a straight line again and again
+   * and nudging each new midpoint sideways (so it is jagged at every scale), and forks branch off it, thinner, ending in
+   * mid-air. It is drawn as a thin white-hot core in a blue-white glow. It grows down from the cloud in a blink (the
+   * leader), then flashes full and flickers a few times (return strokes) and fades.
+   */
   private strike(x: number, y: number, z: number) {
     this.clearBolt();
-    const g = new THREE.Group(), core = new THREE.MeshBasicMaterial({ color: 0xffffff }), glow = new THREE.MeshBasicMaterial({ color: 0x9fc8ff, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false });
-    const branch = (from: THREE.Vector3, to: THREE.Vector3, steps: number, jag: number, r: number) => {
-      const path = new THREE.CurvePath<THREE.Vector3>(); let a = from.clone();
-      const pts: THREE.Vector3[] = [];
-      for (let i = 1; i <= steps; i++) {
-        const b = from.clone().lerp(to, i / steps);
-        if (i < steps) b.add(new THREE.Vector3((Math.random() - 0.5) * jag, (Math.random() - 0.5) * jag * 0.3, (Math.random() - 0.5) * jag));
-        path.add(new THREE.LineCurve3(a, b)); pts.push(b); a = b;
+    const g = new THREE.Group();
+    const jagged = (a: THREE.Vector3, b: THREE.Vector3, depth: number, rough: number) => {
+      let pts = [a.clone(), b.clone()];
+      for (let d = 0; d < depth; d++) {
+        const next: THREE.Vector3[] = [pts[0]];
+        for (let i = 1; i < pts.length; i++) {
+          const p = pts[i - 1], q = pts[i], len = p.distanceTo(q), m = p.clone().lerp(q, 0.4 + Math.random() * 0.2);
+          m.add(new THREE.Vector3((Math.random() - 0.5) * len * rough, (Math.random() - 0.5) * len * rough * 0.4, (Math.random() - 0.5) * len * rough));
+          next.push(m, q);
+        }
+        pts = next;
       }
-      g.add(new THREE.Mesh(new THREE.TubeGeometry(path, steps * 2, r, 5, false), core), new THREE.Mesh(new THREE.TubeGeometry(path, steps * 2, r * 4, 6, false), glow));
       return pts;
     };
-    const top = new THREE.Vector3(x + (Math.random() - 0.5) * 8, y + 40, z + (Math.random() - 0.5) * 8), end = new THREE.Vector3(x, y, z);
-    const main = branch(top, end, 14, 3.5, 0.09);
-    for (const k of [4, 8]) { const s = main[k]; branch(s, s.clone().add(new THREE.Vector3((Math.random() - 0.5) * 12, -8 - Math.random() * 6, (Math.random() - 0.5) * 12)), 6, 2.5, 0.05); }
+    const tube = (pts: THREE.Vector3[], r: number, glowR: number) => {
+      const path = new THREE.CurvePath<THREE.Vector3>();
+      for (let i = 1; i < pts.length; i++) path.add(new THREE.LineCurve3(pts[i - 1], pts[i]));
+      const n = pts.length - 1;
+      const core = new THREE.Mesh(new THREE.TubeGeometry(path, n, r, 4, false), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true }));
+      const halo = new THREE.Mesh(new THREE.TubeGeometry(path, n, glowR, 6, false), new THREE.MeshBasicMaterial({ color: 0xdde8ff, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }));
+      g.add(core, halo);
+      return [core, halo];
+    };
+    const top = new THREE.Vector3(x + (Math.random() - 0.5) * 10, y + 42, z + (Math.random() - 0.5) * 10), end = new THREE.Vector3(x, y, z);
+    const main = jagged(top, end, 7, 0.55);
+    const parts = [tube(main, 0.05, 0.16)];
+    // Forks: off the upper two thirds, heading down and out, a third to a half as long as what is left below them.
+    const forks = 4 + Math.floor(Math.random() * 4);
+    for (let k = 0; k < forks; k++) {
+      const i = Math.floor((0.05 + 0.6 * Math.random()) * main.length), s0 = main[i], left = s0.y - y;
+      const dir = new THREE.Vector3((Math.random() - 0.5) * 1.6, -1, (Math.random() - 0.5) * 1.6).normalize();
+      const pts = jagged(s0, s0.clone().addScaledVector(dir, left * (0.3 + Math.random() * 0.25)), 5, 0.6);
+      parts.push(tube(pts, 0.022, 0.08));
+      if (Math.random() < 0.5) { const j = Math.floor(pts.length * (0.3 + Math.random() * 0.4)), d2 = new THREE.Vector3((Math.random() - 0.5) * 2, -1, (Math.random() - 0.5) * 2).normalize(); parts.push(tube(jagged(pts[j], pts[j].clone().addScaledVector(d2, left * 0.15), 4, 0.6), 0.014, 0.05)); }
+    }
+    // Sparks where it lands.
+    for (let i = 0; i < 14; i++) {
+      const spark = new THREE.Mesh(new THREE.SphereGeometry(0.06, 4, 3), new THREE.MeshBasicMaterial({ color: 0xfff4c0 }));
+      spark.position.copy(end); spark.userData.v = new THREE.Vector3((Math.random() - 0.5) * 8, 2 + Math.random() * 6, (Math.random() - 0.5) * 8);
+      g.add(spark);
+    }
+    g.userData.parts = parts; g.userData.top = top.y; g.userData.end = end.y;
     this.bolt = g; this.boltT = 0;
     this.group.add(g);
   }
@@ -152,15 +242,79 @@ export class DisasterView {
     this.bolt = null;
   }
 
+  /**
+   * A crater draped over the ground: a bowl inside a raised, ragged rim (the ground itself cannot be dug, so the bowl's
+   * floor sits at ground level and the rim stands up round it), scorched rays of thrown dirt fading out into the grass,
+   * the meteor half buried in the middle still glowing, and smoke that keeps rising for a while.
+   */
   private crater(run: Run, x: number, z: number, r: number) {
-    const y = groundAt(run, x, z), g = new THREE.Group();
-    const pit = new THREE.Mesh(new THREE.CircleGeometry(r, 40).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x3a2b22, roughness: 1 }));
-    const rim = new THREE.Mesh(new THREE.RingGeometry(r, r * 1.35, 40).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x6b5644, roughness: 1, transparent: true, opacity: 0.85 }));
-    const glow = new THREE.Mesh(new THREE.CircleGeometry(r * 0.45, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff6a20, transparent: true, opacity: 0.8 }));
-    pit.position.y = 0.03; rim.position.y = 0.025; glow.position.y = 0.04;
-    g.add(pit, rim, glow); g.position.set(x, y, z); g.userData.glow = glow;
-    pit.receiveShadow = rim.receiveShadow = true;
+    const g = new THREE.Group(), RINGS = 26, SEG = 72, OUT = 2.8, rimH = 0.28 * r;
+    const wob: number[] = [], rays: number[] = [];
+    const ph = [0, 1, 2, 3].map(() => Math.random() * 2 * Math.PI);
+    for (let s = 0; s <= SEG; s++) {
+      const a = (s / SEG) * 2 * Math.PI;
+      wob.push(1 + 0.09 * Math.sin(3 * a + ph[0]) + 0.06 * Math.sin(7 * a + ph[1]) + 0.04 * Math.sin(13 * a + ph[2]));
+      rays.push(Math.max(0, Math.sin(9 * a + ph[3])) ** 4 * 0.7 + Math.max(0, Math.sin(5 * a + ph[1])) ** 6 * 0.5 + 0.25);
+    }
+    const pos: number[] = [], col: number[] = [], idx: number[] = [], c = new THREE.Color();
+    const char = new THREE.Color(0x231c19), soil = new THREE.Color(0x5b4534), rim = new THREE.Color(0x8c7459), scorch = new THREE.Color(0x3b322b), dust = new THREE.Color(0xa39280);
+    for (let i = 0; i <= RINGS; i++) {
+      const u0 = (i / RINGS) ** 1.3 * OUT;
+      for (let s = 0; s <= SEG; s++) {
+        const a = (s / SEG) * 2 * Math.PI, u = u0 / wob[s], ray = rays[s];
+        let h: number, alpha = 1;
+        if (u < 1) { h = rimH * u ** 2.2 + 0.02; c.copy(char).lerp(soil, Math.min(1, u * 1.3)); if (u > 0.75) c.lerp(rim, (u - 0.75) * 4); }
+        else if (u < 1.55) { const k = (u - 1) / 0.55; h = rimH * (1 - k * k * (3 - 2 * k)) * (0.85 + 0.3 * ray) + 0.03; c.copy(rim).lerp(dust, k * 0.6); }
+        else { const k = (u - 1.55) / (OUT - 1.55); h = 0.03; c.copy(scorch).lerp(dust, ray * 0.6); alpha = Math.max(0, Math.min(1, (ray * 1.3 - k) * 1.6)) * (1 - k); }
+        const px = Math.cos(a) * u0 * r, pz = Math.sin(a) * u0 * r;
+        pos.push(px, groundAt(run, x + px, z + pz) + h, pz); col.push(c.r, c.g, c.b, alpha);
+      }
+    }
+    for (let i = 0; i < RINGS; i++) for (let s = 0; s < SEG; s++) {
+      const a = i * (SEG + 1) + s, b = a + SEG + 1;
+      idx.push(a, a + 1, b, a + 1, b + 1, b);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+    geo.setIndex(idx); geo.computeVertexNormals();
+    const bowl = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, roughness: 1, flatShading: true, polygonOffset: true, polygonOffsetFactor: -2 }));
+    bowl.receiveShadow = true; bowl.castShadow = false;
+    // The meteor, half sunk in the middle, its cracks glowing and cooling.
+    const y0 = groundAt(run, x, z);
+    const stone = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55 + 0.15 * r / 3, 0), new THREE.MeshStandardMaterial({ color: 0x2b2522, roughness: 0.9, emissive: 0xff5a10, emissiveIntensity: 1.6, flatShading: true }));
+    stone.position.set(0, 0.12, 0); stone.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3); stone.castShadow = true;
+    const glow = new THREE.Mesh(new THREE.CircleGeometry(r * 0.5, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff6a20, transparent: true, opacity: 0.8, depthWrite: false }));
+    glow.position.y = 0.06;
+    const mid = new THREE.Group(); mid.position.y = y0; mid.add(stone, glow);
+    // Rocks thrown out onto the rim and beyond.
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x6e6258, roughness: 1, flatShading: true });
+    for (let k = 0; k < 18; k++) {
+      const a = Math.random() * 2 * Math.PI, d = r * (1.1 + Math.random() * 1.4), sz = 0.1 + Math.random() * 0.22;
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(sz, 0), rockMat);
+      rock.position.set(Math.cos(a) * d, groundAt(run, x + Math.cos(a) * d, z + Math.sin(a) * d) + sz * 0.4 + (d < r * 1.55 ? rimH * 0.5 : 0), Math.sin(a) * d);
+      rock.rotation.set(Math.random() * 3, Math.random() * 3, 0); rock.castShadow = true;
+      g.add(rock);
+    }
+    g.add(bowl, mid); g.position.set(x, 0, z);
+    g.userData = { glow, stone, age: 0, smoke: 0, r, y: y0 };
     this.group.add(g); this.craters.push(g);
+  }
+
+  /** A crater cools: the glow and the stone's cracks fade, and smoke keeps rising from it for a while. */
+  private cool(c: THREE.Object3D, dt: number) {
+    const u = c.userData; u.age += dt;
+    const k = Math.max(0, 1 - u.age / 25);
+    (u.glow.material as THREE.MeshBasicMaterial).opacity = 0.1 + 0.7 * k;
+    (u.stone.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.15 + 1.45 * k;
+    if (u.age < 18 && (u.smoke -= dt) < 0) {
+      u.smoke = 0.7;
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshStandardMaterial({ color: u.age < 4 ? 0x5a5450 : 0x9a948e, transparent: true, opacity: 0.4, depthWrite: false, roughness: 1 }));
+      mesh.position.set(c.position.x + (Math.random() - 0.5) * u.r, u.y + 0.5, c.position.z + (Math.random() - 0.5) * u.r);
+      mesh.scale.setScalar(0.6);
+      this.group.add(mesh);
+      this.puffs.push({ mesh, v: new THREE.Vector3(0.6 + Math.random() * 0.4, 1.6 + Math.random(), (Math.random() - 0.5) * 0.4), t: 0, slow: true });
+    }
   }
 
   /** Moves everything on by `dt` seconds of screen time. */
@@ -183,9 +337,26 @@ export class DisasterView {
       this.view.dark = Math.min(up, down);
       if (this.darkT >= this.darkFor) { this.darkFor = 0; this.view.dark = 0; }
     }
+    this.clouds.visible = this.view.dark > 0.01;
+    if (this.clouds.visible) { this.clouds.position.set(this.view.target.x, this.view.target.y + 30, this.view.target.z); this.clouds.rotation.y += dt * 0.02; this.cloudMat.opacity = 0.85 * this.view.dark; }
     this.flashK *= Math.exp(-dt * 6);
-    this.view.flash = this.flashK > 0.01 ? this.flashK * (0.6 + 0.4 * Math.sin(this.boltT * 60)) : 0;
-    if (this.bolt) { this.boltT += dt; this.bolt.visible = this.boltT < 0.08 || (this.boltT > 0.14 && this.boltT < 0.45); if (this.boltT > 0.5) this.clearBolt(); }
+    this.view.flash = this.flashK > 0.01 ? this.flashK : 0;
+    if (this.bolt) {
+      // The leader grows down for 0.1 s, then return strokes: full, dim, full, dim, full, fading by 0.7 s.
+      this.boltT += dt;
+      const t = this.boltT, grow = Math.min(1, t / 0.1);
+      const strokes = t < 0.1 ? 0.5 : t < 0.18 ? 1 : t < 0.24 ? 0.25 : t < 0.32 ? 1 : t < 0.4 ? 0.3 : Math.max(0, 1 - (t - 0.4) / 0.3);
+      for (const [core, halo] of this.bolt.userData.parts as THREE.Mesh[][]) {
+        const n = core.geometry.index!.count;
+        core.geometry.setDrawRange(0, Math.ceil(n * grow)); halo.geometry.setDrawRange(0, Math.ceil(halo.geometry.index!.count * grow));
+        (core.material as THREE.MeshBasicMaterial).opacity = strokes; (halo.material as THREE.MeshBasicMaterial).opacity = 0.4 * strokes;
+      }
+      if (t > 0.1 && this.flashK < strokes) this.flashK = strokes;
+      for (const o of this.bolt.children) if (o.userData.v) { const v = o.userData.v as THREE.Vector3; v.y -= 20 * dt; o.position.addScaledVector(v, dt); o.visible = t > 0.1 && t < 0.9; }
+      if (t > 1) this.clearBolt();
+    }
+    // Sheet lightning: a faint flicker inside the clouds with the distant thunder.
+    if (this.sheetT >= 0) { this.sheetT += dt; const t = this.sheetT; this.view.flash = Math.max(this.view.flash, t < 0.08 ? 0.25 : t > 0.15 && t < 0.22 ? 0.18 : 0); if (t > 0.3) this.sheetT = -1; }
     if (this.ringT >= 0) {
       this.ringT += dt;
       const k = this.ringT / 0.9;
@@ -193,30 +364,47 @@ export class DisasterView {
       (this.ring.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.8 * (1 - k));
       if (k >= 1) { this.ringT = -1; this.ring.visible = false; }
     }
-    for (const c of this.craters) { const glow = c.userData.glow as THREE.Mesh, mat = glow.material as THREE.MeshBasicMaterial; mat.opacity = Math.max(0.15, mat.opacity - dt * 0.12); }
+    for (const c of this.craters) this.cool(c, dt);
     this.puffs = this.puffs.filter(p => {
-      p.t += dt; p.v.multiplyScalar(Math.exp(-dt * 1.2));
-      p.mesh.position.addScaledVector(p.v, dt); p.mesh.scale.setScalar(0.8 + p.t * 1.6);
-      const mat = p.mesh.material as THREE.MeshStandardMaterial; mat.opacity = Math.max(0, 0.7 * (1 - p.t / 2.5));
-      if (p.t < 2.5) return true;
+      p.t += dt; const life = p.slow ? 6 : 2.5;
+      if (!p.slow) p.v.multiplyScalar(Math.exp(-dt * 1.2));
+      p.mesh.position.addScaledVector(p.v, dt); p.mesh.scale.setScalar(p.slow ? 0.6 + p.t * 0.7 : 0.8 + p.t * 1.6);
+      const mat = p.mesh.material as THREE.MeshStandardMaterial; mat.opacity = Math.max(0, (p.slow ? 0.35 : 0.7) * (1 - p.t / life));
+      if (p.t < life) return true;
       this.group.remove(p.mesh); p.mesh.geometry.dispose(); mat.dispose();
       return false;
     });
 
     // Debris: thrown, tumbling, a bounce on the ground, then it sinks away.
+    // A tornado's chunks circle its funnel, closing in and climbing, then are flung out to fall.
     let k = 0;
+    const storm = d instanceof TornadoStorm && !d.done ? d : null, base = storm?.base;
     for (const c of this.chunks) {
+      if (!c.whirl) continue;
+      c.whirl -= dt;
+      if (!base || c.whirl <= 0) {
+        const out = new THREE.Vector3(-Math.sin(c.at!), 0, Math.cos(c.at!)).multiplyScalar(7 + Math.random() * 5).add(new THREE.Vector3(Math.cos(c.at!), 0, Math.sin(c.at!)).multiplyScalar(3));
+        c.v.set(out.x, 2 + Math.random() * 3, out.z); c.whirl = 0; c.landed = false;
+        continue;
+      }
+      const ground = base.y, top = 6 + c.size * 20;
+      c.orbit! += ((1.2 + (c.p.y - ground) * 0.18) - c.orbit!) * Math.min(1, dt * 2);
+      c.at! += dt * (TORNADO_STORM.swirl / Math.max(1, c.orbit!)) * 1.2;
+      c.p.set(base.x + Math.cos(c.at!) * c.orbit!, Math.min(ground + top, c.p.y + dt * (3 + c.size * 4)), base.z + Math.sin(c.at!) * c.orbit!);
+      c.angle += c.spin * 2 * dt;
+    }
+    for (const c of this.chunks) {
+      if (c.whirl) continue;
       c.life -= dt;
       const floor = (this.run ? groundAt(this.run, c.p.x, c.p.z) : 0) + c.size * 0.6;
       if (!c.landed) {
         c.v.y -= FALL * dt; c.p.addScaledVector(c.v, dt); c.angle += c.spin * dt;
         if (c.p.y < floor) { c.p.y = floor; if (c.v.y < -3) { c.v.y *= -0.3; c.v.x *= 0.5; c.v.z *= 0.5; c.spin *= 0.5; } else c.landed = true; }
-      } else if (c.life < 1) c.p.y -= dt * c.size * 1.5;
+      }
     }
-    this.chunks = this.chunks.filter(c => c.life > 0);
     for (const c of this.chunks) {
       this.q.setFromAxisAngle(c.axis, c.angle);
-      this.m.compose(c.p, this.q, new THREE.Vector3(c.size, c.size * 0.7, c.size));
+      this.m.compose(c.p, this.q, new THREE.Vector3(c.size * (c.long ?? 1), c.size * 0.7, c.size));
       this.chunkMesh.setColorAt(k, this.col.setHex(c.color));
       this.chunkMesh.setMatrixAt(k++, this.m);
     }
@@ -248,11 +436,31 @@ export class DisasterView {
     // Hailstones, where the physics has them; a melting one shrinks.
     let n = 0;
     if (d instanceof Hail) for (const h of d.stones) {
-      const p = h.body.translation(), r = h.body.rotation(), s = h.hit >= 0 ? Math.max(0.2, 1 - (h.age - h.hit) / HAIL.melt) : 1;
+      const p = h.body.translation(), r = h.body.rotation(), s = (h.r / HAIL.r) * (h.hit >= 0 ? Math.max(0.2, 1 - (h.age - h.hit) / HAIL.melt) : 1);
       this.m.compose(new THREE.Vector3(p.x, p.y, p.z), this.q.set(r.x, r.y, r.z, r.w), new THREE.Vector3(s, s, s));
       this.hail.setMatrixAt(n++, this.m);
     }
     this.hail.count = n; this.hail.instanceMatrix.needsUpdate = true;
+    // The drawn hail: streaks round the camera's target while it falls, on the same slant as the real stones.
+    const storming = d instanceof Hail && d.t < HAIL.secs;
+    if (storming) {
+      const c = this.view.target, R = 32, top = c.y + 30, fall = 26 * dt;
+      this.streakAt.forEach((p, i) => {
+        if (!(p.x === p.x) || p.y < groundAt(this.run!, p.x, p.z)) {
+          const a = Math.random() * 2 * Math.PI, r = Math.sqrt(Math.random()) * R;
+          p.set(c.x + Math.cos(a) * r, (p.x === p.x ? top : c.y - 5 + Math.random() * 35), c.z + Math.sin(a) * r);
+        } else { p.y -= fall; p.x += fall * 0.28; }
+        this.q.setFromAxisAngle(Z_AXIS, 0.27);
+        this.m.compose(p, this.q, ONE); this.streaks.setMatrixAt(i, this.m);
+      });
+      this.streaks.count = STREAKS; this.streaks.instanceMatrix.needsUpdate = true;
+    } else this.streaks.count = 0;
+    if (d instanceof Hail && d.done && this.iceMelt < 0) this.iceMelt = 0;
+    if (this.iceMelt >= 0) this.iceMelt += dt;
+    const melt = this.iceMelt < 0 ? 1 : Math.max(0, 1 - this.iceMelt / 20);
+    this.ice.forEach((c, i) => { this.m.compose(c.p, this.q.identity(), new THREE.Vector3(c.s * melt, c.s * 0.6 * melt, c.s * melt)); this.iceOnGround.setMatrixAt(i, this.m); });
+    this.iceOnGround.count = melt > 0 ? this.ice.length : 0; this.iceOnGround.instanceMatrix.needsUpdate = true;
+    if (melt <= 0 && this.ice.length) { this.ice = []; this.iceMelt = -1; }
 
     this.shake *= Math.exp(-dt * 3);
     const quake = d instanceof Earthquake ? d.level * 0.7 : d instanceof TornadoStorm ? d.level * 0.12 : 0;
@@ -268,7 +476,7 @@ export class DisasterView {
     this.puffs = [];
     this.rock.visible = this.trail.visible = this.ring.visible = false; this.ringT = -1; this.flash.intensity = 0;
     this.shake = 0; this.view.shake = 0;
-    this.funnel.visible = false; this.water.visible = false; this.hail.count = 0;
-    this.clearBolt(); this.darkFor = 0; this.flashK = 0; this.view.dark = 0; this.view.flash = 0;
+    this.funnel.visible = false; this.water.visible = false; this.hail.count = 0; this.streaks.count = 0; this.ice = []; this.iceOnGround.count = 0; this.iceMelt = -1;
+    this.clearBolt(); this.sheetT = -1; this.darkFor = 0; this.flashK = 0; this.view.dark = 0; this.view.flash = 0;
   }
 }

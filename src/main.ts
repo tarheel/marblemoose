@@ -60,7 +60,7 @@ async function boot() {
   function endDisaster() { disaster?.dispose(sim); disaster = null; fx.clear(); $('rebuild').hidden = true; }
   /** How long the swap strip's verdicts took last time (for checking on a slow device). */
   const stats = { verdictMs: 0, verdicts: 0, slices: 0 };
-  if (import.meta.env.DEV) (window as unknown as { marblemoose: unknown }).marblemoose = { view, sim, sound, stats, get run() { return run; } };      // for poking at it while developing; not in the built site
+  if (import.meta.env.DEV) (window as unknown as { marblemoose: unknown }).marblemoose = { view, sim, sound, stats, get run() { return run; }, get fx() { return fx; } };      // for poking at it while developing; not in the built site
   const settings = loadSettings();
   sound.muted = !settings.sound; sound.setVolumes(settings.musicVol, settings.sfxVol); sound.setSong(settings.music);
   // Browsers only allow sound after a touch, so touches switch it on (see Sound.unlock for why so many kinds).
@@ -364,9 +364,9 @@ async function boot() {
     b.className = 'toy'; b.type = 'button';
     b.innerHTML = `<span class="big" aria-hidden="true">${{ meteor: '☄️', lightning: '⚡', earthquake: '🫨', tornado: '🌪️', flood: '🌊', hail: '🧊' }[d.id]}</span>${d.name}`;
     b.addEventListener('click', () => {
-      if (b.getAttribute('aria-disabled') === 'true') { say('Build some track first.'); return; }
+      if (b.getAttribute('aria-disabled') === 'true') { say(breakable(run).length ? 'Nothing left standing. Press Rebuild.' : 'Build some track first.'); return; }
       pick.hidden = true;
-      disaster = startDisaster(d.id, run);
+      disaster = startDisaster(d.id, run, undefined, sim.broken);
       $('rebuild').hidden = false;
       if (disaster.focus) view.zoomTo(Math.max(view.cam.radius, 30));
     });
@@ -375,13 +375,22 @@ async function boot() {
   });
   $('disasters').addEventListener('click', () => {
     if (disaster && !disaster.done) { say('Wait for this one to finish.'); return; }
-    const nothing = breakable(run).length === 0;
+    const nothing = breakable(run, sim.broken).length === 0;
     for (const { b, d } of pickButtons) b.setAttribute('aria-disabled', String(d.breaks && nothing));
     pick.hidden = false;
   });
   $('disaster-close').addEventListener('click', () => { pick.hidden = true; });
   pick.addEventListener('click', e => { if (e.target === pick) pick.hidden = true; });
+  // Rebuild asks first (as Clear does): a second tap within a few seconds does it.
+  let rebuildTimer = 0;
   $('rebuild').addEventListener('click', () => {
+    const b = $('rebuild');
+    if (!b.classList.contains('ask')) {
+      b.classList.add('ask'); b.textContent = 'Sure?';
+      rebuildTimer = window.setTimeout(() => { b.classList.remove('ask'); b.textContent = 'Rebuild'; }, 2500);
+      return;
+    }
+    clearTimeout(rebuildTimer); b.classList.remove('ask'); b.textContent = 'Rebuild';
     dropAllMarbles(); sim.home = 0; sim.finished = []; results.length = 0; showResults(); setPaused(false);
     rebuilt(false);
   });
@@ -573,15 +582,17 @@ async function boot() {
     if (disaster) {
       let broke = false, hailNoise = 0;
       for (const e of disaster.events) {
-        fx.handle(e, run);
+        fx.handle(e, run, disaster);
         if (e.type === 'fall') sound.whoosh(METEOR.fall);
         else if (e.type === 'impact') sound.boom();
         else if (e.type === 'strike') sound.thunder();
+        else if (e.type === 'far') sound.thunderFar();
         else if (e.type === 'quake') sound.rumble(e.secs);
         else if (e.type === 'funnel') { /* its roar is the wind, below */ }
         else if (e.type === 'flood') sound.flood(e.secs);
+        else if (e.type === 'hail') sound.hailStorm(e.secs);
         else if (e.type === 'dark') { /* drawing only */ }
-        else if (e.type === 'hailstone') { if (hailNoise++ < 3) sound.hail(e.strength); }
+        else if (e.type === 'hailstone') { if (hailNoise++ < 4) sound.hail(e.strength); }
         else if (e.type === 'break') broke = true;
       }
       disaster.events.length = 0;

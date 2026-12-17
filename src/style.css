@@ -175,3 +175,4 @@ button.done{min-width:120px;justify-content:center;background:var(--sun)}
 .disaster-grid button .big{font-size:42px;line-height:1}
 .disaster-grid button[aria-disabled="true"]{opacity:.4}
 #rebuild{background:#ffd23f}
+#rebuild.ask{background:var(--go);color:#fff}

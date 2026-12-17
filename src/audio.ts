@@ -507,11 +507,28 @@ export class Sound {
     src.connect(f).connect(g).connect(this.master); src.start(t); src.stop(t + 2.3);
   }
 
-  /** Disasters: thunder right overhead, a sharp crack and then a long low roll. */
+  /** Disasters: thunder far away, a soft low roll with no crack. */
+  thunderFar() {
+    const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
+    const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = this.noise; src.loop = true; f.type = 'lowpass'; f.frequency.value = 160; f.Q.value = 0.7;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + 0.6); g.gain.exponentialRampToValueAtTime(0.2, t + 1.3);
+    g.gain.exponentialRampToValueAtTime(0.3, t + 1.7); g.gain.exponentialRampToValueAtTime(0.001, t + 3);
+    src.connect(f).connect(g).connect(this.master); src.start(t, Math.random()); src.stop(t + 3.1);
+  }
+
+  /** Disasters: lightning right here: a tearing crackle, a deafening crack, then a heavy boom that rolls away. */
   thunder() {
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
-    this.burst('highpass', 2500, 0.9, 0.25, 0.7);
-    this.burst('bandpass', 700, 0.6, 0.5, 0.8);
+    for (let i = 0; i < 7; i++) {
+      const t0 = ctx.currentTime + i * 0.018 + Math.random() * 0.01, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+      src.buffer = this.noise; f.type = 'highpass'; f.frequency.value = 1800 + Math.random() * 3000;
+      g.gain.setValueAtTime(0.9, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.04);
+      src.connect(f).connect(g).connect(this.master); src.start(t0, Math.random()); src.stop(t0 + 0.05);
+    }
+    this.burst('highpass', 1200, 1.4, 0.35, 0.5);
+    this.burst('bandpass', 500, 1.0, 0.7, 0.6);
+    this.tone('sine', 70, 28, 1.2, 1.4, 0.05);
     const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     src.buffer = this.noise; src.loop = true; f.type = 'lowpass'; f.frequency.setValueAtTime(400, t); f.frequency.exponentialRampToValueAtTime(70, t + 3);
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.9, t + 0.15);
@@ -527,6 +544,16 @@ export class Sound {
     wob.frequency.value = 0.7; depth.gain.value = 250; wob.connect(depth).connect(f.frequency);
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + secs * 0.3); g.gain.setValueAtTime(0.5, t + secs * 0.7); g.gain.exponentialRampToValueAtTime(0.001, t + secs);
     src.connect(f).connect(g).connect(this.master); src.start(t); src.stop(t + secs + 0.05); wob.start(t); wob.stop(t + secs + 0.05);
+  }
+
+  /** Disasters: a hailstorm's roar of patter for `secs`: bright noise, flickering, that swells in and dies away. */
+  hailStorm(secs = 12) {
+    const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
+    const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(), am = ctx.createGain(), flick = ctx.createOscillator(), depth = ctx.createGain();
+    src.buffer = this.noise; src.loop = true; f.type = 'highpass'; f.frequency.value = 2200;
+    flick.type = 'square'; flick.frequency.value = 23; depth.gain.value = 0.35; am.gain.value = 0.65; flick.connect(depth).connect(am.gain);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.4, t + 1.5); g.gain.setValueAtTime(0.4, t + secs - 1.5); g.gain.exponentialRampToValueAtTime(0.001, t + secs + 0.5);
+    src.connect(f).connect(am).connect(g).connect(this.master); src.start(t); src.stop(t + secs + 0.6); flick.start(t); flick.stop(t + secs + 0.6);
   }
 
   /** Disasters: a hailstone landing, a hard icy tick. */

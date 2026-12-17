@@ -33,10 +33,12 @@ export type DisasterEvent =
   | { type: 'break'; piece: number }
   | { type: 'dark'; secs: number }                                     // the sky darkens for `secs`
   | { type: 'strike'; x: number; y: number; z: number }               // a lightning bolt hits here
+  | { type: 'far' }                                                    // distant thunder and a flicker in the clouds
   | { type: 'quake'; secs: number }                                    // the ground starts shaking for `secs`
   | { type: 'funnel'; secs: number }                                   // a tornado comes down and starts across
   | { type: 'flood'; secs: number }                                    // water starts to rise
-  | { type: 'hailstone'; strength: number };                           // a hailstone hit something
+  | { type: 'hailstone'; strength: number; x: number; y: number; z: number }  // a hailstone hit something
+  | { type: 'hail'; secs: number };                                    // a hailstorm starts
 
 /** Height of the ground under a run at a point. */
 export function groundAt(run: Run, x: number, z: number): number { return run.terrain ? run.terrain.height(x, z) : 0; }
@@ -56,9 +58,9 @@ export function rng(seed: number): () => number {
 type P3 = { x: number; y: number; z: number };
 
 /** The pieces a disaster may break: everything but the start and the finish. */
-export function breakable(run: Run): number[] {
+export function breakable(run: Run, broken?: ReadonlySet<number>): number[] {
   const out: number[] = [];
-  run.placements.forEach((p, i) => { const role = p.geom.def.role; if (role !== 'start' && role !== 'finish') out.push(i); });
+  run.placements.forEach((p, i) => { const role = p.geom.def.role; if (role !== 'start' && role !== 'finish' && !broken?.has(i)) out.push(i); });
   return out;
 }
 
@@ -129,9 +131,9 @@ export class Meteor extends Disaster {
   readonly at: P3;
   readonly from: P3;
   private landed = false;
-  constructor(run: Run, random: () => number) {
+  constructor(run: Run, random: () => number, broken?: ReadonlySet<number>) {
     super(run, random);
-    const pool = breakable(run);
+    const pool = breakable(run, broken);
     this.target = pool.length ? pool[Math.floor(random() * pool.length)] : -1;
     this.at = this.target >= 0 ? middleOf(run, this.target) : { x: run.end.x, y: 0, z: run.end.z };
     const a = random() * 2 * Math.PI;
@@ -169,20 +171,21 @@ export class Meteor extends Disaster {
 }
 
 /**
- * Lightning: the sky darkens, and after LIGHTNING.wait seconds a bolt strikes one of the three highest pieces (by their
+ * Lightning: the sky darkens, thunder rolls in the distance with a flicker in the clouds, and after LIGHTNING.wait seconds a bolt strikes one of the three highest pieces (by their
  * highest point) and shatters it. Marbles near the strike are jolted (a small impulse, up and away).
  */
-export const LIGHTNING = { wait: 1.6, dark: 3.2, jolt: 4, reach: 3 };
+export const LIGHTNING = { wait: 2.4, far: 0.5, dark: 4.2, jolt: 4, reach: 3 };
 
 export class Lightning extends Disaster {
   readonly kind = 'lightning';
   readonly target: number;
   readonly at: P3;
   private struck = false;
-  constructor(run: Run, random: () => number) {
+  private far = false;
+  constructor(run: Run, random: () => number, broken?: ReadonlySet<number>) {
     super(run, random);
     const top = (i: number) => pointsOf(run, i).reduce((a, q) => (q.y > a.y ? q : a));
-    const pool = breakable(run).sort((a, b) => top(b).y - top(a).y).slice(0, 3);
+    const pool = breakable(run, broken).sort((a, b) => top(b).y - top(a).y).slice(0, 3);
     this.target = pool.length ? pool[Math.floor(random() * pool.length)] : -1;
     this.at = this.target >= 0 ? top(this.target) : { x: run.end.x, y: 0, z: run.end.z };
     this.events.push({ type: 'dark', secs: LIGHTNING.dark });
@@ -190,6 +193,7 @@ export class Lightning extends Disaster {
   get focus(): P3 | null { return this.done ? null : this.at; }
   step(sim: Sim, dt: number) {
     this.t += dt;
+    if (!this.far && this.t >= LIGHTNING.far) { this.far = true; this.events.push({ type: 'far' }); }
     if (!this.struck && this.t >= LIGHTNING.wait) {
       this.struck = true;
       this.events.push({ type: 'strike', ...this.at });
@@ -220,9 +224,9 @@ export class Earthquake extends Disaster {
   readonly doomed: number[][];
   private wave = 0;
   private heading: number;
-  constructor(run: Run, random: () => number) {
+  constructor(run: Run, random: () => number, broken?: ReadonlySet<number>) {
     super(run, random);
-    const pool = breakable(run);
+    const pool = breakable(run, broken);
     for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
     const take = pool.slice(0, pool.length ? Math.max(1, Math.round(pool.length * QUAKE.share)) : 0);
     this.doomed = QUAKE.waves.map((_, w) => take.filter((_, k) => k % QUAKE.waves.length === w));
@@ -266,9 +270,9 @@ export class TornadoStorm extends Disaster {
   readonly dir: { x: number; z: number };
   readonly speed: number;
   private points = new Map<number, P3[]>();
-  constructor(run: Run, random: () => number) {
+  constructor(run: Run, random: () => number, broken?: ReadonlySet<number>) {
     super(run, random);
-    const pool = breakable(run);
+    const pool = breakable(run, broken);
     this.target = pool.length ? pool[Math.floor(random() * pool.length)] : -1;
     this.mid = this.target >= 0 ? middleOf(run, this.target) : { x: run.end.x, y: 0, z: run.end.z };
     const a = random() * 2 * Math.PI;
@@ -328,9 +332,9 @@ export class Flood extends Disaster {
   readonly centre: P3;
   readonly extent: number;
   private lows = new Map<number, number>();
-  constructor(run: Run, random: () => number) {
+  constructor(run: Run, random: () => number, broken?: ReadonlySet<number>) {
     super(run, random);
-    const pool = breakable(run);
+    const pool = breakable(run, broken);
     for (const i of pool) this.lows.set(i, Math.min(...pointsOf(run, i).map(q => q.y)));
     const low3 = [...pool].sort((a, b) => this.lows.get(a)! - this.lows.get(b)!).slice(0, 3);
     this.target = low3.length ? low3[Math.floor(random() * low3.length)] : -1;
@@ -383,9 +387,9 @@ export class Flood extends Disaster {
  * a slot, drain or feeder), and knock marbles about. Each melts away `melt` seconds after it first hits anything, so none
  * can clog a mechanism. They are not marbles: they never finish, count, or set off a mechanism. Nothing breaks.
  */
-export const HAIL = { secs: 10, rate: 6, most: 30, r: 0.3, above: 14, melt: 2 };
+export const HAIL = { secs: 12, rate: 16, most: 60, r: 0.3, big: 0.45, above: 14, fall: 14, melt: 2.5 };
 
-export interface Hailstone { body: RAPIER_NS.RigidBody; age: number; hit: number; vy: number }
+export interface Hailstone { body: RAPIER_NS.RigidBody; r: number; age: number; hit: number; vy: number }
 
 export class Hail extends Disaster {
   readonly kind = 'hail';
@@ -393,12 +397,12 @@ export class Hail extends Disaster {
   private spots: P3[];
   private top: number;
   private due = 0;
-  constructor(run: Run, random: () => number) {
+  constructor(run: Run, random: () => number, broken?: ReadonlySet<number>) {
     super(run, random);
-    this.spots = breakable(run).flatMap(i => pointsOf(run, i));
+    this.spots = breakable(run, broken).flatMap(i => pointsOf(run, i));
     if (!this.spots.length) this.spots = pointsOf(run, 0);
     this.top = Math.max(...this.spots.map(q => q.y)) + HAIL.above;
-    this.events.push({ type: 'dark', secs: HAIL.secs + 1.5 });
+    this.events.push({ type: 'dark', secs: HAIL.secs + 1.5 }, { type: 'hail', secs: HAIL.secs });
   }
   step(sim: Sim, dt: number) {
     this.t += dt;
@@ -408,18 +412,19 @@ export class Hail extends Disaster {
       while (this.due >= 1) {
         this.due -= 1;
         if (this.stones.length >= HAIL.most) continue;
-        const s = this.spots[Math.floor(this.random() * this.spots.length)];
-        const body = sim.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(s.x + (this.random() - 0.5) * 1.2, this.top + this.random() * 4, s.z + (this.random() - 0.5) * 1.2)
-          .setLinvel((this.random() - 0.5) * 2, -6 * sim.scale, (this.random() - 0.5) * 2).setCcdEnabled(true));
-        sim.world.createCollider(R.ColliderDesc.ball(HAIL.r).setDensity(0.9).setRestitution(0.4).setFriction(0.3), body);
-        this.stones.push({ body, age: 0, hit: -1, vy: -6 });
+        const s = this.spots[Math.floor(this.random() * this.spots.length)], r = HAIL.r + (HAIL.big - HAIL.r) * this.random() ** 2, vy = -HAIL.fall * sim.scale;
+        // Wind-driven: they come in on a slant, all from the same side.
+        const body = sim.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(s.x - 4 + (this.random() - 0.5) * 1.5, this.top + this.random() * 4, s.z + (this.random() - 0.5) * 1.5)
+          .setLinvel(4 * sim.scale + (this.random() - 0.5) * 2, vy, (this.random() - 0.5) * 2).setAngvel({ x: this.random() * 6, y: 0, z: this.random() * 6 }).setCcdEnabled(true));
+        sim.world.createCollider(R.ColliderDesc.ball(r).setDensity(0.9).setRestitution(0.45).setFriction(0.3), body);
+        this.stones.push({ body, r, age: 0, hit: -1, vy });
       }
     }
     this.stones = this.stones.filter(h => {
       h.age += dt;
       const v = h.body.linvel();
       // A sudden change in its fall is a hit: the melting clock starts.
-      if (h.hit < 0 && v.y - h.vy > 2.5) { h.hit = h.age; this.events.push({ type: 'hailstone', strength: Math.min(1, (v.y - h.vy) / 12) }); }
+      if (h.hit < 0 && v.y - h.vy > 2.5) { h.hit = h.age; const p = h.body.translation(); this.events.push({ type: 'hailstone', strength: Math.min(1, (v.y - h.vy) / 12), x: p.x, y: p.y, z: p.z }); }
       h.vy = v.y;
       const p = h.body.translation();
       if ((h.hit >= 0 && h.age - h.hit > HAIL.melt) || h.age > 12 || p.y < -5) { sim.world.removeRigidBody(h.body); return false; }
@@ -430,16 +435,16 @@ export class Hail extends Disaster {
   dispose(sim: Sim) { for (const h of this.stones) sim.world.removeRigidBody(h.body); this.stones = []; }
 }
 
-/** Starts a disaster on a run that has been laid in `sim`. */
-export function startDisaster(kind: DisasterKind, run: Run, seed = (Math.random() * 2 ** 32) >>> 0): Disaster {
+/** Starts a disaster on a run laid in a sim. Pieces in `broken` (already down) are not aimed at. */
+export function startDisaster(kind: DisasterKind, run: Run, seed = (Math.random() * 2 ** 32) >>> 0, broken?: ReadonlySet<number>): Disaster {
   const random = rng(seed);
   switch (kind) {
-    case 'meteor': return new Meteor(run, random);
-    case 'lightning': return new Lightning(run, random);
-    case 'earthquake': return new Earthquake(run, random);
-    case 'tornado': return new TornadoStorm(run, random);
-    case 'flood': return new Flood(run, random);
-    case 'hail': return new Hail(run, random);
+    case 'meteor': return new Meteor(run, random, broken);
+    case 'lightning': return new Lightning(run, random, broken);
+    case 'earthquake': return new Earthquake(run, random, broken);
+    case 'tornado': return new TornadoStorm(run, random, broken);
+    case 'flood': return new Flood(run, random, broken);
+    case 'hail': return new Hail(run, random, broken);
     default: throw new Error(`Not built yet: ${kind}`);
   }
 }

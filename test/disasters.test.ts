@@ -78,6 +78,18 @@ describe('disasters', () => {
     }
   }, 600000);
 
+  it('one disaster after another always hits a piece still standing', async () => {
+    const { run, sim } = await laid(RUNS[1]);
+    const kinds: DisasterKind[] = ['meteor', 'lightning', 'tornado', 'flood', 'earthquake', 'meteor', 'lightning'];
+    for (const [k, kind] of kinds.entries()) {
+      if (!breakable(run, sim.broken).length) break;
+      const before = sim.broken.size, d = startDisaster(kind, run, 30 + k, sim.broken);
+      for (let t = 0; !d.done && t < 60; t += STEP) { sim.step(); d.step(sim, STEP); sim.events.length = 0; }
+      d.dispose(sim);
+      expect(sim.broken.size, `${kind} after ${before} broken`).toBeGreaterThan(before);
+    }
+  }, 120000);
+
   it('hail breaks nothing and leaves no hailstone behind', async () => {
     const { run, sim } = await laid(RUNS[1]);
     gate(sim).race(sim, 10);
