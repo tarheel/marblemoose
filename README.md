@@ -1,6 +1,6 @@
 # marblemoose
 
-A 3D marble run builder for the browser. Pick a piece from the strip and it snaps onto the end of the run. Press GO to drop marbles, and switch between Earth, Moon, and Jupiter gravity.
+A 3D marble run builder for the browser. Pick a piece from the strip and it snaps onto the end of the run. Tap a built piece to delete it, swap it, or add a piece after it. Press GO to drop marbles, and switch between Earth, Moon, and Jupiter gravity.
 
 Status: early. Tested a little on an iPad.
 
@@ -31,6 +31,35 @@ Two promises, kept by different parts of the code:
 | Room: a piece may not pass through anything already built; crossing over needs 1.5 of clearance | no room | Turn, or build elsewhere |
 | A finish tub ends the run, and it needs about 2.2 of height under it | done / too low | Delete, or lift first |
 | Speed: a loop or a corkscrew only works if marbles arrive fast enough. One chute is not enough; two are, or a big drop | too slow | Add a chute or a big drop first |
+
+## Changing a piece in the middle
+
+Tap a piece to choose it. It glows yellow and the camera stays put. Only a short press that hardly moves chooses; a drag turns the camera as before. A bar takes the place of GO with big buttons for that piece:
+
+- **Delete** takes it out, and everything after it moves up to join the piece before.
+- **Swap** turns the strip into the pieces that could take its place. Each is tagged before it is tapped: no tag means it fits; "too low" means it does not fit there itself; "loop too slow" means it fits, but a later piece (here, a loop) would not. Choosing one puts it in that piece's place, in that piece's paint.
+- **Add after** does the same for a new piece after it (in the chosen pot's paint).
+- **Paint** paints it with the chosen pot. Tapping a pot while a piece is chosen does the same.
+- **Done**, or a tap on empty ground, lets go of it.
+
+Everything after the change is laid again by the same rules as adding. If a later piece no longer fits, nothing changes: the hint names it ("The loop after it would be too slow.") and it blinks red.
+
+Rules, kept few:
+
+| Piece | Delete | Swap | Add after |
+|---|---|---|---|
+| Start | no | no | yes |
+| Ordinary piece, Finish | yes | for any ordinary piece or the Finish | ordinary pieces |
+| Station (either end of a railway or coaster) | the whole line goes, after "Delete the whole railway?" (or coaster) | no | that line's pieces (after the first station), ordinary pieces (after the last) |
+| Rail or coaster piece | yes | for another piece of the same line | that line's pieces |
+
+Deleting the Finish leaves the run unfinished. The Delete button at the top still takes off the last piece. **Undo** goes back one step for any change: adding, deleting, swapping, painting, Clear, opening a save (up to 50 steps, not saved).
+
+Marbles: a change in the middle during a race sends every marble back to the start (as Reset does), and the mechanisms start afresh, because everything after the change has moved. Adding to or deleting from the end keeps marbles and mechanisms going, as before. Saves are unchanged: a run is its list of pieces and colors, and paint stays with its piece. (Pieces left on the automatic rainbow take their color from their place in the run, so their color changes when they move up.)
+
+The logic is in `Run` (`src/core/run.ts`): `edit`, `removeAt`, `replaceAt`, `insertAfter`, which return a new run or the first piece that no longer fits and why; `deleteSpan`, `swapChoices`, `insertChoices` for the rules above. The run they are called on never changes. `test/edit.test.ts` covers them, and races edited runs.
+
+Checking every candidate for the swap strip means laying the rest of the run again for each one. In headless Chrome on the build machine that took up to about 0.4 s for 35 candidates in front of a full coaster line, and 1 to 25 ms for ordinary runs. The strip works it out in slices of at most 12 ms, so the page never stalls; a tag shows "…" until its answer is in, and tapping such a piece just tries it.
 
 ## Settings and music
 
@@ -65,7 +94,7 @@ What to expect: notes are snapped to sixteenths, each MIDI track becomes one to 
 
 ## Paint
 
-Pick a paint pot on the left, then add a piece or tap any piece already built. The rainbow pot puts a piece back on the automatic color cycle. Colors are saved with the run.
+Pick a paint pot on the left, then add a piece; or tap a piece already built to choose it, then tap a pot. The rainbow pot puts a piece back on the automatic color cycle. Colors are saved with the run.
 
 ## Pieces
 
@@ -169,7 +198,7 @@ Marbles ride a coaster train (design and progress notes in [docs/COASTER.md](doc
 
 ## Known limits
 
-- Only the last piece can be removed (Delete). No swapping or inserting in the middle yet.
+- Stations cannot be swapped, only deleted with their whole line. Unpainted (rainbow) pieces change color when they move up after a delete.
 - Sound and music were written without being heard; the mix and the tunes need a listen on a real device.
 - Feeders take one marble at a time (about one every 1.5 seconds on Earth; the Ferris wheel one per bucket, about every 2), so a burst of marbles queues behind them. A long queue backs up along the track, and marbles arriving fast into the back of it can be knocked off open track. A queue that backs up into a loop falls out of the loop.
 - The Ferris wheel and the feeders are motor-driven, and their motors run faster on heavier worlds, so each run plays out the same way on every world, only faster or slower.
