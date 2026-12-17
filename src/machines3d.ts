@@ -3,6 +3,8 @@ import type { Machine, Feeder } from './core/machines';
 import { Toilet, Drums, Wheel, Trains, Gumball, Tornado, Susan, Gate, Frog, Bumpers, Volcano, Pileup, Dominoes, Pegs, Coaster } from './core/machines';
 import { trainsView } from './rails3d';
 import { coasterView } from './coaster3d';
+import { holeView } from './hole3d';
+import { Hole } from './core/hole';
 import { BUCKET, FEED, TANK, GUMBALL, SUSAN, FROG, PINBALL, VOLCANO, DOMINO, HOLD, Hold } from './core/pieces';
 import { PAINTS } from './core/constants';
 
@@ -721,5 +723,6 @@ export function buildMachineView(m: Machine, color: number): MachineView {
   if (m instanceof Frog) return frogView(m);
   if (m instanceof Bumpers) return bumpersView(m);
   if (m instanceof Volcano) return volcanoView(m);
+  if (m instanceof Hole) return holeView(m);
   return wheelView(m as Wheel, color);
 }

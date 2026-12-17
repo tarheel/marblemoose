@@ -112,6 +112,7 @@ A track piece is a centerline drawn with a small turtle (`src/core/pieces.ts`). 
 | Wishing well | The track runs in through a short clear tube over the rim of a wide funnel; marbles circle, bump and spiral down to a hole in the middle. The biggest shuffler. | Uses about 3 |
 | Split lanes | A divider sends marbles into a steep fast lane or a shallow bumpy one that ends in a step; the lanes merge again. Leads change hands. | Uses about 4 |
 | Volcano | Marbles drop into the crater; it rumbles and smokes, then erupts, throwing them out onto the cone to roll round the moat. | Uses about 4.5 |
+| Black hole | Marbles circle down a dark, swirling funnel and drop into the black hole. A moment later each pops out of a glowing white hole further on, one at a time, and rolls off down a tray into the track. The one piece where marbles jump from place to place: it is make-believe. | Uses about 1.3 |
 | Pinball | A covered board of bumpers that light up and ding as they knock marbles about. | Uses about 3 |
 | Pile-up | A covered pen with a gate and a traffic light. It holds everyone until the whole field has caught up (or ten are in), then lets them go together, so leads are wiped out. | Uses about 2.5 |
 | Dominoes | The first marble in swings a flap that tips the first of a row of dominoes standing on a glass deck. Each knocks over the next, and the last one lands on a button that opens the pen's gate. Then they stand up again. | Uses about 2.5 |
