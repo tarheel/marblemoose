@@ -169,7 +169,7 @@ The drum pads sit where the engine actually lands a marble. `test/drums.test.ts`
 
 ## Disasters
 
-The Disasters button opens a picker of eight: meteor, lightning, earthquake, tornado, flood, hailstorm, beavers and wildfire (on the Meadow and Desert looks only). Tapping one starts it at once, even mid-race. Design and the owner's decisions: [docs/handoffs/DISASTERS-DESIGN.md](docs/handoffs/DISASTERS-DESIGN.md).
+The Disasters button opens a picker of nine: meteor, lightning, earthquake, tornado, flood, hailstorm, beavers, wildfire (on the Meadow and Desert looks only) and tsunami (on the Island only). Tapping one starts it at once, even mid-race. Design and the owner's decisions: [docs/handoffs/DISASTERS-DESIGN.md](docs/handoffs/DISASTERS-DESIGN.md).
 
 - A disaster picks a piece to hit at random and builds itself round it, so something is always hit. The start and the finish never break. A hit on any piece of a railway or coaster line wrecks the whole line.
 - A broken piece stops being solid: its stretch of track, its covers and its mechanism go, it comes down whole (see Falling; drawing only, it never touches a marble), and marbles on it drop. A race carries on for whoever survives.
@@ -181,6 +181,7 @@ The Disasters button opens a picker of eight: meteor, lightning, earthquake, tor
 - **Hailstorm:** twelve seconds of hailstones, real balls bigger than a marble, falling over the run and knocking marbles off open track. Each melts two seconds after it lands, so none clogs a mechanism. Nothing breaks.
 - **Beavers:** a few beavers waddle in, gnaw through posts and low track (three bites each), and go home with a stick. A marble rolling on the ground next to one gets its tail slapped and pops up.
 - **Wildfire:** a spark catches one piece and fire spreads along the run and to pieces close by. Each burning piece blackens and breaks after two and a half seconds; at most half the run burns, and it is out within fourteen seconds. Trees near it burn black and the grass is left with burnt patches.
+- **Tsunami:** a wall of water with a white crest rolls in from the sea, crosses the whole run in four seconds, stays two and drains back out over three. Every piece the water reaches breaks; marbles float, are swept along hard at the front, and are pulled back out as it drains.
 - **Falling:** a broken piece tips over and lies on the ground whole (only the meteor's direct hit smashes into bits), and a piece left with no posts and nothing standing to hold it falls too. The earthquake also opens a crack in the ground that pieces, trees and marbles fall into. Trees are knocked flat, lifted, or toppled.
 - **Rebuild** shows after a disaster. It lays the track again exactly as built and takes every marble off, ready for GO. Any change to the run also mends everything. The run and its save are never changed by a disaster.
 

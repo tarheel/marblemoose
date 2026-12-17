@@ -15,7 +15,7 @@ import type { Blob } from './pieces';
 import { G0, MR, R, WALL } from './constants';
 import { cutTrench, type Terrain } from './terrain';
 
-export type DisasterKind = 'meteor' | 'lightning' | 'earthquake' | 'tornado' | 'flood' | 'hail' | 'beavers' | 'wildfire';
+export type DisasterKind = 'meteor' | 'lightning' | 'earthquake' | 'tornado' | 'flood' | 'hail' | 'beavers' | 'wildfire' | 'tsunami';
 
 /** The picker's list, in the order shown. `breaks`: it needs something to hit. */
 export const DISASTERS: { id: DisasterKind; name: string; breaks: boolean }[] = [
@@ -27,6 +27,7 @@ export const DISASTERS: { id: DisasterKind; name: string; breaks: boolean }[] = 
   { id: 'hail', name: 'Hailstorm', breaks: false },
   { id: 'beavers', name: 'Beavers', breaks: true },
   { id: 'wildfire', name: 'Wildfire', breaks: true },
+  { id: 'tsunami', name: 'Tsunami', breaks: true },
 ];
 
 /** What a disaster did, for the drawing and the sounds. Emptied by the game every frame. */
@@ -42,6 +43,7 @@ export type DisasterEvent =
   | { type: 'flood'; secs: number }                                    // water starts to rise
   | { type: 'hailstone'; strength: number; x: number; y: number; z: number }  // a hailstone hit something
   | { type: 'hail'; secs: number }                                     // a hailstorm starts
+  | { type: 'wave'; secs: number }                                    // a tsunami rolls in from the sea
   | { type: 'fire'; secs: number }                                    // a wildfire starts; it burns about this long
   | { type: 'ignite'; piece: number; burn: number }                  // a piece catches fire, and breaks `burn` seconds on
   | { type: 'chomp'; x: number; y: number; z: number }               // a beaver bites
@@ -745,6 +747,85 @@ export class Wildfire extends Disaster {
   }
 }
 
+/**
+ * Tsunami (Island only, where there is a sea): a wall of water rolls in from the sea on one side, crosses the whole run
+ * in `come` seconds, leaves it under water for `hold`, then drains back out over `back`. The water behind the front
+ * stands `over` above the lowest point of one of the three lowest pieces, with a crest `crest` higher at the front.
+ * Every piece the water reaches breaks. Marbles in it float (as in the flood), are swept along with the wave, hard at
+ * the front, and pulled back out to sea as it drains. The sim's own water line is not used: it is one height
+ * everywhere, and this water has a front.
+ */
+export const TSUNAMI = { come: 4, hold: 2, back: 3, over: 0.6, crest: 1.8, from: 40, past: 20, push: 7, front: 10, out: 3.5, drag: 2.5, float: 1.25 };
+
+export class Tsunami extends Disaster {
+  readonly kind = 'tsunami';
+  readonly target: number;
+  /** The way the wave travels, the run's middle, the water's height once in, and the sea's. */
+  readonly dir: { x: number; z: number };
+  readonly centre: P3;
+  readonly line: number;
+  readonly sea: number;
+  private lows = new Map<number, P3[]>();
+  constructor(run: Run, random: () => number, broken?: ReadonlySet<number>) {
+    super(run, random);
+    const pool = breakable(run, broken);
+    const low = (i: number) => Math.min(...pointsOf(run, i).map(q => q.y));
+    for (const i of pool) this.lows.set(i, pointsOf(run, i));
+    const low3 = [...pool].sort((a, b) => low(a) - low(b)).slice(0, 3);
+    this.target = low3.length ? low3[Math.floor(random() * low3.length)] : -1;
+    const all = run.placements.flatMap((_, i) => pointsOf(run, i));
+    this.centre = all.reduce((c, q) => ({ x: c.x + q.x / all.length, y: 0, z: c.z + q.z / all.length }), { x: 0, y: 0, z: 0 });
+    this.sea = Number.isFinite(run.terrain.water) ? run.terrain.water : 0;
+    this.line = Math.max(this.sea + 2, this.target >= 0 ? low(this.target) + TSUNAMI.over : this.sea + 2);
+    // It comes from the sea: the side of the run nearest the island's edge, give or take.
+    const away = Math.hypot(this.centre.x, this.centre.z) > 1 ? Math.atan2(this.centre.z, this.centre.x) : random() * 2 * Math.PI, a = away + Math.PI + (random() - 0.5);
+    this.dir = { x: Math.cos(a), z: Math.sin(a) };
+    if (this.target < 0) this.done = true;
+    this.events.push({ type: 'wave', secs: TSUNAMI.come + TSUNAMI.hold + TSUNAMI.back });
+  }
+  /** Where the front is, along `dir` from the centre. */
+  get front() {
+    const T = TSUNAMI, k = Math.min(1, this.t / T.come);
+    return -T.from + (T.from + T.past) * (1 - (1 - k) ** 1.6);
+  }
+  /** How full the water is behind the front, 1 until it drains, then down to 0. */
+  get full() {
+    const T = TSUNAMI, t = this.t - T.come - T.hold;
+    return t <= 0 ? 1 : Math.max(0, 1 - t / T.back);
+  }
+  get draining() { return this.t > TSUNAMI.come + TSUNAMI.hold; }
+  /** The water's height at (x, z), or -Infinity where it has not reached. */
+  levelAt(x: number, z: number): number {
+    const u = (x - this.centre.x) * this.dir.x + (z - this.centre.z) * this.dir.z - this.front;
+    if (u > 0 || this.full <= 0) return -Infinity;
+    const crest = this.t < TSUNAMI.come ? TSUNAMI.crest * Math.exp(-((u / 3) ** 2)) : 0;
+    return this.sea + (this.line - this.sea) * this.full + crest;
+  }
+  get focus(): P3 | null { return this.done ? null : { x: this.centre.x, y: this.line, z: this.centre.z }; }
+  step(sim: Sim, dt: number) {
+    this.t += dt;
+    const T = TSUNAMI;
+    if (!this.draining) {
+      const hit: number[] = [];
+      for (const [i, pts] of this.lows) if (!sim.broken.has(i) && pts.some(q => q.y < this.levelAt(q.x, q.z))) hit.push(i);
+      if (hit.length) this.breakNow(sim, hit);
+    }
+    const k = T.drag * sim.scale, f = 1 - Math.exp(-k * dt);
+    for (const m of sim.marbles) {
+      if (m.home) continue;
+      const p = m.body.translation(), level = this.levelAt(p.x, p.z), wet = Math.min(1, Math.max(0, (level - p.y) / (2 * MR) + 0.5));
+      if (!(wet > 0)) continue;
+      // Swept along: hard at the front, gently behind it, back out to sea as it drains. And it floats.
+      const u = (p.x - this.centre.x) * this.dir.x + (p.z - this.centre.z) * this.dir.z - this.front;
+      const speed = this.draining ? -T.out : u > -T.front ? T.push : T.push * 0.3;
+      const v = m.body.linvel(), cx = this.dir.x * speed, cz = this.dir.z * speed;
+      const lift = (T.float - 1) * sim.g * dt * wet + (0 - v.y) * f * wet * 0.5;
+      m.body.setLinvel({ x: v.x + (cx - v.x) * f * wet, y: v.y + lift + sim.g * dt * wet, z: v.z + (cz - v.z) * f * wet }, true);
+    }
+    if (this.t >= T.come + T.hold + T.back) this.done = true;
+  }
+}
+
 export function startDisaster(kind: DisasterKind, run: Run, seed = (Math.random() * 2 ** 32) >>> 0, broken?: ReadonlySet<number>): Disaster {
   const random = rng(seed);
   switch (kind) {
@@ -756,6 +837,7 @@ export function startDisaster(kind: DisasterKind, run: Run, seed = (Math.random(
     case 'hail': return new Hail(run, random, broken);
     case 'beavers': return new Beavers(run, random, broken);
     case 'wildfire': return new Wildfire(run, random, broken);
+    case 'tsunami': return new Tsunami(run, random, broken);
     default: throw new Error(`Not built yet: ${kind}`);
   }
 }

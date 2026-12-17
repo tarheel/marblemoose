@@ -5,12 +5,14 @@
  */
 import * as THREE from 'three';
 import type { Run } from './core/run';
-import { BEAVERS, Beavers, Wildfire, Disaster, DisasterEvent, Earthquake, Flood, HAIL, Hail, METEOR, Meteor, TORNADO_STORM, TornadoStorm, groundAt, middleOf, pointsOf } from './core/disasters';
+import { BEAVERS, Beavers, TSUNAMI, Tsunami, Wildfire, Disaster, DisasterEvent, Earthquake, Flood, HAIL, Hail, METEOR, Meteor, TORNADO_STORM, TornadoStorm, groundAt, middleOf, pointsOf } from './core/disasters';
 import type { View } from './view';
 import type { Terrain } from './core/terrain';
 
 /** Rubble stays until Rebuild; past this many chunks the oldest go. */
 const MAX_CHUNKS = 900;
+/** The tsunami's grid: squares from the front back toward the sea, and across. */
+const WAVE_U = 48, WAVE_V = 36, WAVE_BACK = 80, WAVE_WIDE = 110;
 /** Wildfire: flames (unlit cones) and burnt patches on the ground. */
 const MAX_FLAMES = 160, MAX_PATCHES = 60;
 /** Scenery props a disaster may take out of the instanced scenery to move: each one is a draw of its own. */
@@ -54,6 +56,8 @@ export class DisasterView {
   private patches: THREE.Vector3[] = [];
   private charring: { mats: THREE.MeshStandardMaterial[]; from: THREE.Color[]; t: number; burn: number; piece: number }[] = [];
   private fireT = 0;
+  /** The tsunami's water: a grid laid out from its front back toward the sea, its heights set every frame. */
+  private wave: THREE.Mesh;
   private smokeT = 0;
   private bt = 0;
   /** Scenery props this disaster has taken (moved as fallers) or hidden; at most TAKE taken, each is its own draw. */
@@ -157,6 +161,12 @@ export class DisasterView {
     this.patchMesh = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x2b2420, roughness: 1, polygonOffset: true, polygonOffsetFactor: -3 }), MAX_PATCHES);
     this.patchMesh.count = 0; this.patchMesh.frustumCulled = false; this.patchMesh.receiveShadow = true;
     this.group.add(this.flameMesh, this.patchMesh);
+    {
+      const g = new THREE.PlaneGeometry(1, 1, WAVE_U, WAVE_V), n = g.getAttribute('position').count;
+      g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(n * 3), 3));
+      this.wave = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.8, roughness: 0.15, metalness: 0.1, side: THREE.DoubleSide, depthWrite: false }));
+      this.wave.visible = false; this.wave.frustumCulled = false; this.group.add(this.wave);
+    }
     const part = (geo: THREE.BufferGeometry, color: number, per = 1, rough = 0.8) => {
       const im = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color, roughness: rough, flatShading: true }), BEAVERS.most * per);
       im.count = 0; im.frustumCulled = false; im.castShadow = true; this.group.add(im); this.beaverParts.push(im);
@@ -457,6 +467,27 @@ export class DisasterView {
       this.group.add(mesh);
       this.puffs.push({ mesh, v: new THREE.Vector3(0.5 + Math.random() * 0.4, 1.8 + Math.random(), (Math.random() - 0.5) * 0.4), t: 0, slow: true });
     }
+  }
+
+  /** The tsunami: a wall of water with a white crest at its front, rolling in; then it sinks back to the sea. */
+  private drawWave(d: Tsunami | null) {
+    this.wave.visible = !!d;
+    if (!d) return;
+    const g = this.wave.geometry, pos = g.getAttribute('position') as THREE.BufferAttribute, col = g.getAttribute('color') as THREE.BufferAttribute;
+    const F = d.front, dx = d.dir.x, dz = d.dir.z, c = d.centre, water = new THREE.Color(0x2f86c8), foam = new THREE.Color(0xf2fbff), k = new THREE.Color();
+    const coming = d.t < TSUNAMI.come, behind = d.sea + (d.line - d.sea) * d.full;
+    for (let j = 0, i = 0; j <= WAVE_V; j++) for (let q = 0; q <= WAVE_U; q++, i++) {
+      // q = 0 at the far back, WAVE_U at the very lip of the front (3 past the crest).
+      const u = -WAVE_BACK + (WAVE_BACK + 3) * (q / WAVE_U) ** 0.6, v = (j / WAVE_V - 0.5) * WAVE_WIDE;
+      const x = c.x + dx * (F + u) - dz * v, z = c.z + dz * (F + u) + dx * v;
+      const crest = coming ? TSUNAMI.crest * Math.exp(-(((u + 0.8) / 2.6) ** 2)) * (1 + 0.15 * Math.sin(v * 0.7 + d.t * 3)) : 0;
+      let y = behind + crest;
+      if (u > 0) y = behind + crest - (u / 3) ** 1.5 * (behind + crest - d.sea + 1.5);
+      pos.setXYZ(i, x, y, z);
+      const f = coming ? Math.max(0, 1 - Math.abs(u + 0.5) / 2.2) : 0;
+      k.copy(water).lerp(foam, f); col.setXYZ(i, k.r, k.g, k.b);
+    }
+    pos.needsUpdate = true; col.needsUpdate = true; g.computeVertexNormals();
   }
 
   /**
@@ -778,6 +809,7 @@ export class DisasterView {
     for (const f of this.faults) { f.t += dt; f.mesh.geometry.setDrawRange(0, Math.min(f.n, Math.ceil((f.t / 0.45) * f.n / 6) * 6)); }
     this.drawBeavers(dt, d instanceof Beavers ? d : null);
     this.burnOn(dt, d);
+    this.drawWave(d instanceof Tsunami && !d.done ? d : null);
     this.fall(dt, d);
     this.view.sky?.setStorm(this.view.dark);
     // A tornado's chunks circle its funnel, closing in and climbing, then are flung out to fall.
