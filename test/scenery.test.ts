@@ -230,3 +230,21 @@ describe('hooks for disasters', () => {
     mesh.geometry.dispose();
   });
 });
+
+describe('skies', () => {
+  test('every skin has a sky; the sun is drawn where the light comes from; Meadow keeps its light', async () => {
+    const { SKY_LOOKS } = await import('../src/sky3d');
+    for (const s of SKINS) {
+      const L = SKY_LOOKS[s.id];
+      expect(L, s.id).toBeDefined();
+      // The light comes from above, and the sun is drawn low enough for the orbit camera to see (it never sees above about 17 degrees).
+      expect(L.sunAt[1]).toBeGreaterThan(20);
+      expect(L.sunUp).toBeGreaterThan(0.05); expect(L.sunUp).toBeLessThan(0.3);
+      expect(L.clouds).toBeLessThanOrEqual(26);
+      expect(L.cloudColors.length > 0 || L.clouds === 0).toBe(true);
+    }
+    expect(SKY_LOOKS.meadow.sunAt).toEqual([22, 60, 26]);
+    expect(SKY_LOOKS.moon.planet && SKY_LOOKS.moon.meteors && SKY_LOOKS.moon.ufo).toBe(true);
+    expect(SKY_LOOKS.snow.snow && SKY_LOOKS.candy.rainbow).toBe(true);
+  });
+});

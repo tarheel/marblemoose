@@ -33,6 +33,7 @@ const jobs = JSON.parse(process.argv[2]), scale = +(process.argv[3] || 1);
       const r0 = v.machineViews; v.machineViews = [];
       let out = null;
       if (j.pre) out = await (new (Object.getPrototypeOf(async function () {}).constructor)('M', 'v', 'sim', 'run', j.pre))(M, v, sim, run);
+      v.render(0.001, 0);
       if (j.advance && v.advance) v.advance(j.advance);
       v.render(0.001, 0);
       if (j.post) out = await (new (Object.getPrototypeOf(async function () {}).constructor)('M', 'v', 'sim', 'run', j.post))(M, v, sim, run) ?? out;
