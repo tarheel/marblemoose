@@ -560,7 +560,7 @@ async function boot() {
       const stray = !m.home && m.at < 0, busy = m.held;
       // A sudden change of speed is a knock. Steady speed in the track is the rolling rumble.
       const jolt = Math.hypot(v.x - l.vx, v.y - l.vy, v.z - l.vz) * slow;
-      if (steps > 0 && jolt > 1.6 && clacks < 4) { sound.clack((jolt - 1.2) / 7); clacks++; }
+      if (steps > 0 && jolt > 1.6 && clacks < 4) { sound.clack((jolt - 1.2) / 7, m.racer >= 0 ? RACERS[m.racer % RACERS.length].kind : 'glass'); clacks++; }
       l.vx = v.x; l.vy = v.y; l.vz = v.z;
       if (!busy && m.at >= 0) rolling += Math.min(1, (Math.hypot(v.x, v.y, v.z) * slow) / 7);
       const floor = run.terrain.height(p.x, p.z);

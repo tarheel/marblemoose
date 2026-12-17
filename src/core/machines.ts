@@ -243,7 +243,7 @@ export class Toilet implements Machine {
       const draining = this.swirling > 0 ? 0 : 1 - this.flushing * rate / Toilet.DRAIN;     // 0 as the drain opens .. 1 when it shuts
       const want = Toilet.WATER * rate * Math.min(1, 0.4 + d) * (1 - 0.8 * Math.min(1, draining * 2.5));
       const wantOut = this.swirling > 0 ? 0.6 * rate : -1.4 * rate;
-      const kt = (want - vt) * pull, kr = (wantOut - vr) * pull * 0.5;
+      const kt = (want - vt) * pull / m.heft, kr = (wantOut - vr) * pull * 0.5 / m.heft;     // the water pushes a light marble round faster than a heavy one
       m.body.setLinvel({ x: v.x + tx * kt + dx * kr, y: v.y, z: v.z + tz * kt + dz * kr }, true);
     }
   }
@@ -485,7 +485,8 @@ export class Volcano implements Machine {
           let ox = (r > 0.05 ? dx / r : 0) + 0.5 * fx, oz = (r > 0.05 ? dz / r : 0) + 0.5 * fz; const k = Math.hypot(ox, oz) || 1; ox /= k; oz /= k;
           // Pushed up to a set speed and no faster, so a marble shoved by others under it can't be thrown wild.
           const top = Volcano.TOP * rate, side = Volcano.SIDE * rate, vo = v.x * ox + v.z * oz;
-          const up = Math.max(0, Math.min(Volcano.UP * sim.g * dt, top - v.y)), out = Math.max(0, Math.min(Volcano.OUT * sim.g * dt, side - vo));
+          // Steam pushes every marble alike, so it speeds a heavy one up less.
+          const up = Math.max(0, Math.min((Volcano.UP * sim.g * dt) / m.heft, top - v.y)), out = Math.max(0, Math.min((Volcano.OUT * sim.g * dt) / m.heft, side - vo));
           m.body.setLinvel({ x: v.x + ox * out, y: v.y + up, z: v.z + oz * out }, true);
         }
         if (this.clock > Volcano.BLOW) { this.phase = 'rest'; this.clock = 0; }

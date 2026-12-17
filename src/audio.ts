@@ -565,11 +565,23 @@ export class Sound {
     const ng = ctx.createGain(); ng.gain.value = 0.3; src.connect(bp).connect(ng).connect(out); src.start(t); src.stop(t + len + 0.05);
   }
 
-  /** A marble hitting something. strength 0..1. */
-  clack(strength: number) {
+  /**
+   * A marble hitting something. strength 0..1. A steel marble clanks lower and rings a little; a bubble marble gives a
+   * light, high tick; a glass one the usual clack.
+   */
+  clack(strength: number, kind: 'steel' | 'glass' | 'bubble' = 'glass') {
     const s = Math.max(0.05, Math.min(1, strength));
-    this.burst('bandpass', 2600 + Math.random() * 1400, 0.35 * s, 0.035, 2);
-    this.tone('sine', 1900 + Math.random() * 500, 1500, 0.12 * s, 0.03);
+    if (kind === 'steel') {
+      this.burst('bandpass', 1300 + Math.random() * 500, 0.4 * s, 0.04, 2.5);
+      this.tone('sine', 1150 + Math.random() * 250, 1080, 0.14 * s, 0.11);
+      this.tone('sine', 2870 + Math.random() * 300, 2800, 0.05 * s, 0.08);
+    } else if (kind === 'bubble') {
+      this.burst('bandpass', 4300 + Math.random() * 1500, 0.22 * s, 0.02, 3);
+      this.tone('sine', 3300 + Math.random() * 600, 2900, 0.07 * s, 0.018);
+    } else {
+      this.burst('bandpass', 2600 + Math.random() * 1400, 0.35 * s, 0.035, 2);
+      this.tone('sine', 1900 + Math.random() * 500, 1500, 0.12 * s, 0.03);
+    }
   }
 
   /** The drum kit, in the order a marble plays it: floor tom, snare, high tom, mid tom, hi-hat, crash. `strength` 0..1 is how hard the hit was. */

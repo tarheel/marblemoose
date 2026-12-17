@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Run } from './core/run';
 import { troughMesh, coverMesh, Swept } from './core/sweep';
 import { R, WALL, MR, WorldName, RACERS } from './core/constants';
@@ -15,7 +16,6 @@ const LOOK: Record<WorldName, { sky: number; ground: number; hemi: number; bounc
   moon: { sky: 0x0a0d1c, ground: 0x9097a6, hemi: 0xd5dcff, bounce: 0x555b6a },
   jupiter: { sky: 0xe6c49c, ground: 0xb9674b, hemi: 0xffe9cf, bounce: 0xb9774a },
 };
-const MARBLE_COLORS = RACERS.map(r => r.color);
 const INK = 0x1b2238;
 const TROUGH_OPACITY = 0.4;
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
@@ -113,7 +113,15 @@ export class View {
     x.fillStyle = 'rgba(0,0,0,0.4)';
     x.beginPath(); x.moveTo(0, 18); x.bezierCurveTo(40, -4, 88, 66, 128, 38); x.lineTo(128, 54); x.bezierCurveTo(88, 82, 40, 12, 0, 34); x.fill();
     const swirl = new THREE.CanvasTexture(mt); swirl.colorSpace = THREE.SRGBColorSpace;
-    this.marbleMats = MARBLE_COLORS.map(color => new THREE.MeshStandardMaterial({ color, map: swirl, roughness: 0.2, metalness: 0.05 }));
+    // Each racer looks like what it is made of: steel shines like a ball bearing (it reflects a soft room, its color a
+    // tint over the metal), glass has the swirl, and bubble glass is clear, its color only a tint.
+    const pmrem = new THREE.PMREMGenerator(this.renderer), room = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+    this.marbleMats = RACERS.map(({ color, kind }) => kind === 'steel'
+      ? new THREE.MeshStandardMaterial({ color: new THREE.Color(color).lerp(new THREE.Color(0xc9d0d8), 0.55), roughness: 0.16, metalness: 1, envMap: room, envMapIntensity: 1.3 })
+      : kind === 'bubble'
+        ? new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.18, roughness: 0.03, metalness: 0, transparent: true, opacity: 0.62, envMap: room, envMapIntensity: 1.2 })
+        : new THREE.MeshStandardMaterial({ color, map: swirl, roughness: 0.2, metalness: 0.05 }));
 
     this.marker = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.9, 20), new THREE.MeshStandardMaterial({ color: INK, roughness: 0.5 }));
     this.scene.add(this.track, this.machineGroup, this.marker, this.marks.sel, this.marks.warn);

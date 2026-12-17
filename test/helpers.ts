@@ -1,7 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Run } from '../src/core/run';
 import { Sim, STEP } from '../src/core/sim';
-import { G0, START_HEIGHT } from '../src/core/constants';
+import { G0, START_HEIGHT, RACERS, MARBLE_KINDS } from '../src/core/constants';
 import { Gate } from '../src/core/machines';
 
 let ready: Promise<void> | null = null;
@@ -24,7 +24,8 @@ export async function play(ids: string[], g: number, marbles = 6, startHeight = 
   let t = 0, spawned = 0, maxSpeed = 0, bad = false, strays = 0;
   const seen = new Set<object>(), events: Record<string, number> = {};
   while (t < limit && sim.home < marbles) {
-    if (spawned < marbles && t >= spawned * gap && sim.spawn()) spawned++;          // waits while the top of the track is occupied
+    // Marbles of every kind, in the racers' order (so steel, glass and bubble ones), waiting while the top of the track is occupied.
+    if (spawned < marbles && t >= spawned * gap && sim.spawn(MARBLE_KINDS[RACERS[spawned % RACERS.length].kind].heft)) spawned++;
     sim.step(); t += STEP;
     for (const e of sim.events) { const k = e.type + (e.type === 'drum' || e.type === 'boing' ? e.which : ''); events[k] = (events[k] ?? 0) + 1; }
     sim.events.length = 0;
