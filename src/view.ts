@@ -8,8 +8,8 @@ import { Coaster, type Machine } from './core/machines';
 import { buildMachineView, MachineView } from './machines3d';
 import { buildRails } from './rails3d';
 import { buildCoaster, COASTER_PAINT } from './coaster3d';
-import { Terrain, FLAT } from './core/terrain';
-import { EYE_CLEAR } from './core/vantage';
+import { Terrain, FLAT, REACH, surface } from './core/terrain';
+import { EYE_CLEAR, groundHit, zoomAbout } from './core/vantage';
 import { buildGround } from './terrain3d';
 import { skinOf, DEFAULT_SKIN, type SkinId } from './core/scenery';
 import { SceneryView } from './scenery3d';
@@ -416,7 +416,24 @@ export class View {
   }
 
   orbit(dx: number, dy: number) { this.goal = null; this.cam.theta -= dx * 0.006; this.cam.phi = clamp(this.cam.phi - dy * 0.005, 0.12, 1.5); }
-  zoom(factor: number) { this.radiusGoal = null; this.cam.radius = clamp(this.cam.radius * factor, 6, 160); }
+  /**
+   * Moves the camera nearer (factor below 1) or further. Given a point on the screen, it zooms toward the ground under
+   * that point, so what is under the fingers stays there; otherwise toward the middle of the view.
+   */
+  zoom(factor: number, at?: { x: number; y: number }) {
+    this.radiusGoal = null;
+    const r0 = this.cam.radius, r1 = clamp(r0 * factor, 6, 160), f = r1 / r0;
+    this.cam.radius = r1;
+    if (!at || f === 1 || this.ride || this.rideBlend > 0) return;
+    const r = this.canvas.getBoundingClientRect();
+    this.ray.setFromCamera(new THREE.Vector2(((at.x - r.left) / r.width) * 2 - 1, -((at.y - r.top) / r.height) * 2 + 1), this.camera);
+    const hit = groundHit(this.camera.position, this.ray.ray.direction, this.terrain);
+    if (!hit) return;
+    for (const p of [this.focus, this.target]) {
+      const q = zoomAbout(p, hit, f), d = Math.hypot(q.x, q.z), k = d > REACH ? REACH / d : 1;
+      p.set(q.x * k, Math.max(q.y, surface(this.terrain, q.x * k, q.z * k)), q.z * k);
+    }
+  }
   /** Eases the camera to this distance. */
   zoomTo(radius: number) { this.radiusGoal = clamp(radius, 6, 160); }
   twist(angle: number) { this.goal = null; this.cam.theta += angle; }

@@ -57,6 +57,8 @@ async function boot() {
   // Disasters (core/disasters.ts): the one happening now, if any, and its drawing. Rebuild shows while anything is broken.
   const fx = new DisasterView(view);
   let disaster: Disaster | null = null;
+  /** Whether the camera is following a marble or watching a disaster this frame (then zooming keeps that in the middle). */
+  let tracking = false;
   function endDisaster() { disaster?.dispose(sim); disaster = null; fx.clear(); $('rebuild').hidden = true; }
   /** How long the swap strip's verdicts took last time (for checking on a slow device). */
   const stats = { verdictMs: 0, verdicts: 0, slices: 0 };
@@ -520,7 +522,7 @@ async function boot() {
     else if (touches.size === 2) {
       const g1 = gesture();
       if (g0) {
-        view.zoom(g0.dist / Math.max(1, g1.dist));
+        view.zoom(g0.dist / Math.max(1, g1.dist), tracking ? undefined : { x: g1.cx, y: g1.cy });   // toward the fingers, unless the camera is following something
         let da = g1.ang - g0.ang; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI;
         view.twist(da);
         if (Math.hypot(g1.cx - g0.cx, g1.cy - g0.cy) > 0.5) { view.pan(g1.cx - g0.cx, g1.cy - g0.cy); if (follow) setFollow(false); }
@@ -539,7 +541,7 @@ async function boot() {
   });
   canvas.addEventListener('pointerup', lift);
   canvas.addEventListener('pointercancel', lift);
-  canvas.addEventListener('wheel', e => { view.zoom(Math.exp(e.deltaY * 0.001)); e.preventDefault(); }, { passive: false });
+  canvas.addEventListener('wheel', e => { view.zoom(Math.exp(e.deltaY * 0.001), tracking ? undefined : { x: e.clientX, y: e.clientY }); e.preventDefault(); }, { passive: false });
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   window.addEventListener('resize', () => view.resize());
 
@@ -663,6 +665,7 @@ async function boot() {
     if (follow && lead) { const p = lead.body.translation(); view.focus.set(p.x, p.y, p.z); }
     const watch = disaster?.focus;                                  // while a disaster is happening, watch it
     if (watch) view.focus.set(watch.x, watch.y, watch.z);
+    tracking = !!(watch || (follow && lead));
     // The ride view, if it is on and the followed marble is riding a coaster; otherwise (or if anything is odd) the usual camera.
     const riding = riddenCoaster(lead);
     if (riding && rideEye(riding, eye)) { rideAt.eye.fromArray(eye.eye); rideAt.look.fromArray(eye.look); rideAt.up.fromArray(eye.up); view.ride = rideAt; }
