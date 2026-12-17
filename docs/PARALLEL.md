@@ -24,6 +24,7 @@ Updated 2026-12-16, evening. The main session has finished and closed: nothing o
 | Piece menu in two steps: category tabs above the strip, a `cat` field on each piece | `claude/project-thread-fxgziz` | project thread "Group pieces into a two-step menu", in progress | docs/handoffs/MENU.md |
 | Trampoline and drum set apart: one big backyard trampoline that bounces marbles on the spot then flings them; the drum set as a real kit round a stool, marbles bouncing in a curve | `claude/project-thread-d39gg6` | project thread "Make the trampoline distinct from drums", in progress | docs/HANDOFF.md pieces section (dated note) |
 | Small leftovers: Ferris wheel throughput, wishing well roof and bucket, a rounder bullfrog | `stream/leftovers` | project thread "Finish the small leftovers" | docs/handoffs/LEFTOVERS.md |
+| Volcano looks: a rugged mountain, not a smooth cone (owner, 2026-12-17: "looks more like an upside down filter") | `stream/volcano-looks` | project thread "Add black and white hole piece", in progress | docs/HANDOFF.md |
 
 To take an open stream, change its "Who" cell in a commit to `main` before starting, so two sessions do not pick the same one. The agreed mechanisms for the new pieces, and the owner's decisions on terrain, are in docs/HANDOFF.md under "Decisions and queue, 2026-12-16". The brief the main session gives its piece-building agents (requirements, wide checks, what "done" means) is at the end of this file: use it.
 
