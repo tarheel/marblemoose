@@ -121,7 +121,15 @@ He tried step 1 with `?trains` and an air lift into a station; marbles fell to t
 
 Later on 2026-12-14: the camera follows marbles riding a train (`along` in sim.ts ranks a marble off the track just past the furthest track sample it reached, `Marble.reach`); engines chuff (two beats a wheel turn, synthesized), puff steam from the chimney, and whistle as a train pulls out, at most every 9 s, only while marbles are waiting, riding, or just off (`Trains.active`, `TRAIN.linger`). Real recorded sounds could replace the synthesized ones if he supplies files (the workspace cannot download them).
 
-Still to do on trains: step 3 (hills). Not checked on an iPad.
+Still to do on trains: not checked on an iPad.
+
+### Progress (2026-12-17): step 3, hills
+
+- **Pieces.** Hill up (`rail-up`) and Hill down (`rail-down`): 0.3 level, the grade easing from 0 to 1 in 4 over 2, 4 straight at 1 in 4, easing back over 2, 0.3 level (`RAIL.hill`). Each rises or falls 1.5. No new machinery: `Loop` and `Trains.pose` were already 3D, so cars pitch on the climb by themselves. Ties now pitch with the rails. Engines chuff louder climbing and softer coming down (`TRAIN.climb`).
+- **Height.** A flat line costs about 3.8 from the marble track into the first station to the track out of the far one. Three Hill ups more than pay that back (+0.7), so a line is a third way to gain height.
+- **Tests:** rise and grade, the ground rule on the way down, curve radius on a hilly line, ten marbles over a hilly line on all three worlds.
+- **Wide check** (`tools/dev/checks/train_lines.test.ts`; 60 random lines each after about 25 lead-ins, from a start height of 22, ten marbles, one race in 20 with 1 and one with 25). Hills lose no more than flat lines: clean races were 39 of 60 with hills against 46 flat on Jupiter, 27 against 28 on Earth (different random lines, so noisy). **The railway itself loses marbles in both, and this predates hills.** Most losses are at the first station: the car's floor holds only two marbles (0.84 inside, a marble is 0.44 across), the rest stack above the 0.82 rim and roll off as the train pulls out. Some are at the far station, flung while the car tips. Not seen in the suite's ride tests (gentle lead-ins, start height 16-20).
+- **Tried and dropped** for the first station: a car 0.96 wide (two abreast) and 0.7 deep with a shorter chute fixed many first-station losses but made far-station losses much worse (the taller side sweeps lower as the car tips); 0.96 wide alone made both worse. Not yet tried: a longer car (single file, second layer nested lower), a lower load per car, or a different unloading. Next step in this stream.
 
 The owner's brief: a train station is a piece; the player then builds a rail line from rail pieces until it ends at another station; a steam engine is waiting to carry the marble; the destination station connects back to ordinary pieces.
 

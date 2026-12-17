@@ -43,6 +43,7 @@ If a stream needs a change in a file another stream owns, keep it small and addi
 
 One line per stream, newest first. Update it in the same commit as each merge to `main`.
 
+- 2026-12-17 train hills: Hill up and Hill down merged. Wide checks show railways lose marbles at the stations (predates hills); fixing that next on `stream/train-hills`.
 - 2026-12-17 terrain: step 1 merged. `src/core/terrain.ts` (`makeTerrain`, `FLAT`, `terrain.height(x, z)`, `terrain.water`, `terrain.outer`); `Run` (fourth constructor argument), `Sim` (`new Sim(R, terrain)` or `setTerrain`), supports and camera read the ground through it. Flat only, nothing visible changed. Next: Rolling hills.
 - 2026-12-17 black/white hole: merged. Piece "Black hole" (id `hole`): a dark funnel; marbles come out one at a time from a white hole further on. Wide check clean (700 races, 100 streams). Notes in docs/HANDOFF.md, pieces section.
 - 2026-12-16 main: coaster finished (ride, looks, sounds, polish); settings and music; MIDI song import; branch testing on. Next: racing pieces, train hills, delete/swap, new pieces.
