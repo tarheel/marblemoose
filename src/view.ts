@@ -49,7 +49,7 @@ export class View {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(42, 1, 0.1, 2600);
-  cam = { theta: 0.65, phi: 0.98, radius: 30 };
+  cam = { theta: 0.65, phi: 1.35, radius: 30 };
   readonly target = new THREE.Vector3(0, 6, 0);
   readonly focus = new THREE.Vector3(0, 6, 0);
 
