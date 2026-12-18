@@ -38,6 +38,9 @@ export class Voice {
   private seq = 0;
   private last = { key: '', at: 0 };
 
+  /** Called as each line starts, with how long it lasts in seconds (a face can move its mouth: bot.talk). */
+  onTalk: (secs: number) => void = () => {};
+
   constructor(private out: VoiceOut) {}
 
   /** Fetches the list of recorded lines (once; again later if it failed). */
@@ -100,7 +103,7 @@ export class Voice {
     this.cut();
     try { globalThis.speechSynthesis?.cancel(); } catch { /* none */ }
     const src = o.ctx.createBufferSource(); src.buffer = buf; src.connect(o.bus);
-    this.src = src; this.out.duck(true);
+    this.src = src; this.out.duck(true); this.onTalk(buf.duration);
     await new Promise<void>(done => {
       src.onended = () => { if (this.src === src) { this.src = null; this.out.duck(false); } done(); };
       src.start();
@@ -136,7 +139,7 @@ export class Voice {
     return new Promise(done => {
       const end = () => { if (n === this.seq) this.out.duck(false); done(); };
       u.onend = end; u.onerror = end;
-      synth.speak(u);
+      synth.speak(u); this.onTalk(Math.max(0.6, text.split(/\s+/).length * 0.36));
     });
   }
 }
