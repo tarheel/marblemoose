@@ -18,9 +18,10 @@ import { STUDIO_SONGS, LAND_SONG } from './studio/songs';
 import { loadSettings, saveSettings } from './settings';
 import { SettingsPanel } from './settingsPanel';
 import { CoasterSounds, rideEye, rideEyeBuf } from './coasterRide';
-import { DISASTERS, Disaster, METEOR, TornadoStorm, breakable, startDisaster } from './core/disasters';
+import { DISASTERS, Disaster, DisasterKind, METEOR, TornadoStorm, breakable, offered, startDisaster } from './core/disasters';
 import { DisasterView } from './disasters3d';
 import { startCloud, Cloud } from './cloud';
+import { parentCorner } from './parent/corner';
 import { Terrain, terrainOf, mapOf, MAPS } from './core/terrain';
 import { landSection } from './landPanel';
 import { scenerySection } from './sceneryPanel';
@@ -33,7 +34,8 @@ import { ask } from './ask';
 import { wheelZoomFactor } from './wheelZoom';
 import { GAME_VERSION } from './cloud/config';
 import type { Graphics } from './settings';
-import { Challenges } from './challengePanel';
+import { Challenges, openChallengeLevel } from './challengePanel';
+import { Splash } from './splash';
 import { levelTerrain, spent, price } from './core/challenge';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -62,6 +64,8 @@ function icon(id: string): string {
 }
 
 async function boot() {
+  // The splash screen shows at once, while the game loads behind it (splash.ts).
+  const splash = new Splash();
   await RAPIER.init();
   const canvas = $<HTMLCanvasElement>('scene');
   const saved = loadCurrent();
@@ -77,7 +81,7 @@ async function boot() {
   function endDisaster() { disaster?.dispose(sim); disaster = null; fx.clear(); $('rebuild').hidden = true; if (sim.terrain !== run.terrain) { sim.setTerrain(run.terrain); view.setGround(run.terrain); } }
   /** How long the swap strip's verdicts took last time (for checking on a slow device). */
   const stats = { verdictMs: 0, verdicts: 0, slices: 0 };
-  if (import.meta.env.DEV) (window as unknown as { marblemoose: unknown }).marblemoose = { view, sim, sound, stats, get run() { return run; }, select: (i: number) => select(i), get fx() { return fx; } };      // for poking at it while developing; not in the built site
+  if (import.meta.env.DEV) (window as unknown as { marblemoose: unknown }).marblemoose = { view, sim, sound, stats, get run() { return run; }, select: (i: number) => select(i), get fx() { return fx; }, startDisaster };      // for poking at it while developing; not in the built site
   const settings = loadSettings();
   // Graphics (Settings): Auto draws at 'nice' until the first seconds of a race show this device is slow (see AutoGraphics).
   const auto = new AutoGraphics();
@@ -462,23 +466,39 @@ async function boot() {
   const pickButtons = DISASTERS.map(d => {
     const b = document.createElement('button');
     b.className = 'toy'; b.type = 'button';
-    b.innerHTML = `<span class="big" aria-hidden="true">${{ meteor: '☄️', lightning: '⚡', earthquake: '🫨', tornado: '🌪️', flood: '🌊', hail: '🧊', beavers: '🦫', wildfire: '🔥', tsunami: '🏄' }[d.id]}</span>${d.name}`;
+    b.innerHTML = `<span class="big" aria-hidden="true">${{ meteor: '☄️', lightning: '⚡', earthquake: '🫨', tornado: '🌪️', flood: '🌊', hail: '🧊', beavers: '🦫', wildfire: '🔥', tsunami: '🏄', eruption: '🌋' }[d.id]}</span>${d.name}`;
     b.addEventListener('click', () => {
       if (b.getAttribute('aria-disabled') === 'true') { say(breakable(run).length ? 'Nothing left standing. Press Rebuild.' : 'Build some track first.'); return; }
       pick.hidden = true;
-      disaster = startDisaster(d.id, run, undefined, sim.broken);
-      $('rebuild').hidden = false;
-      if (disaster.focus) view.zoomTo(Math.max(view.cam.radius, 30));
+      if (d.aims) { aiming = d.id; $('aim-text').textContent = `Tap a piece for the ${d.name.toLowerCase()} to hit`; $('aim-bar').hidden = false; }
+      else launchDisaster(d.id);
     });
     pickList.appendChild(b);
     return { b, d };
   });
+  /** Aiming: the disaster chosen waits for a tap on a piece (or Anywhere, for its own random choice). */
+  let aiming: DisasterKind | null = null;
+  function launchDisaster(id: DisasterKind, aim = -1) {
+    aiming = null; $('aim-bar').hidden = true;
+    disaster = startDisaster(id, run, undefined, sim.broken, aim);
+    $('rebuild').hidden = false;
+    // Move the camera to a good view of it: its own distance and height, and for some, looking toward where it comes from.
+    const f = disaster.focus, shot = disaster.shot;
+    if (f) {
+      view.focus.set(f.x, f.y, f.z);
+      if (shot.toward) view.goal = { theta: Math.atan2(f.x - shot.toward.x, f.z - shot.toward.z), phi: shot.phi };
+      else view.goal = { theta: view.cam.theta, phi: shot.phi };
+      view.zoomTo(shot.radius);
+    }
+  }
+  $('aim-random').addEventListener('click', () => { if (aiming) launchDisaster(aiming); });
+  $('aim-cancel').addEventListener('click', () => { aiming = null; $('aim-bar').hidden = true; });
   $('disasters').addEventListener('click', () => {
     if (disaster && !disaster.done) { say('Wait for this one to finish.'); return; }
     const nothing = breakable(run, sim.broken).length === 0;
     for (const { b, d } of pickButtons) b.setAttribute('aria-disabled', String(d.breaks && nothing));
     // Some disasters only happen where they could: nothing burns on snow, the Moon or candy.
-    for (const { b, d } of pickButtons) b.hidden = (d.id === 'wildfire' && settings.skin !== 'meadow' && settings.skin !== 'desert') || (d.id === 'tsunami' && run.terrain.id !== 'island');
+    for (const { b, d } of pickButtons) b.hidden = !offered(d.id, run.terrain.id, settings.skin);
     pick.hidden = false;
   });
   $('disaster-close').addEventListener('click', () => { pick.hidden = true; });
@@ -736,6 +756,8 @@ async function boot() {
     current: () => ({ ids: [...run.ids], colors: [...run.colors], world, count, map: mapOf(terrain), start: run.startHeight }),
     say, panel, redrawSaves: () => { if (!sheet.hidden) drawSlots(); },
   });
+  // The parent corner (src/parent): the last section of Settings, behind the grown-ups question.
+  parentCorner({ panel, cloud, racing: () => sim.marbles.length > 0 });
 
   /* Camera: one finger turns it; two fingers pinch, twist and slide. */
   const touches = new Map<number, { x: number; y: number }>();
@@ -786,7 +808,12 @@ async function boot() {
   const lift = (e: PointerEvent) => { touches.delete(e.pointerId); g0 = null; };
   canvas.addEventListener('pointerup', e => {
     // A quick touch that did not drag chooses the piece under it; on empty ground it lets go of the chosen one.
-    if (tap && tap.moved < 10 && performance.now() - tap.t < 450) {
+    if (tap && tap.moved < 10 && performance.now() - tap.t < 450 && aiming) {
+      // Aiming a disaster: a tap on a piece it can hit starts it there.
+      const ix = view.pick(e.clientX, e.clientY);
+      if (ix >= 0 && breakable(run, sim.broken).includes(ix)) launchDisaster(aiming, ix);
+      else say(ix >= 0 ? 'That one cannot break. Tap another piece.' : 'Tap a piece of the track.');
+    } else if (tap && tap.moved < 10 && performance.now() - tap.t < 450) {
       const ix = view.pick(e.clientX, e.clientY);
       if (ix !== sel || mode !== 'add') select(ix);
       // Move the camera to a newly chosen piece (and stop following a marble, which would pull it away again).
@@ -863,6 +890,9 @@ async function boot() {
         else if (e.type === 'slap') sound.slap();
         else if (e.type === 'funnel') { /* its roar is the wind, below */ }
         else if (e.type === 'flood') sound.flood(e.secs);
+        else if (e.type === 'rise') sound.rumble(e.secs);
+        else if (e.type === 'erupt') { sound.erupt(); sound.boom(); }
+        else if (e.type === 'bomb') sound.boom();
         else if (e.type === 'hail') sound.hailStorm(e.secs);
         else if (e.type === 'dark') { /* drawing only */ }
         else if (e.type === 'hailstone') { if (hailNoise++ < 4) sound.hail(e.strength); }
@@ -1080,6 +1110,9 @@ async function boot() {
   load(run.ids, world, count, run.colors, terrain, run.startHeight);
   if (!touched) say('Press GO! To build your own, tap My runs, then New run.', 0);
   else if (run.ids.length < 2) say('Add a piece.', 0);
+  // "Show me how" opens challenge mode's first level, which Marblebot guides step by step.
+  splash.ready({ play: () => {}, tutorial: () => openChallengeLevel(1) });
+  $('help-open').addEventListener('click', () => splash.show());
   requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
 }
 

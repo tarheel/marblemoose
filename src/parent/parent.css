@@ -1,0 +1,13 @@
+/* The parent corner and the play timer's break screen. */
+.panel.parent .note{line-height:1.4}
+.choices.timer{grid-template-columns:repeat(auto-fill,minmax(90px,1fr))}
+.break-cover{position:fixed;inset:0;z-index:50;background:rgba(27,34,56,.82);display:grid;place-items:center;padding:16px}
+.break-card{max-width:460px;padding:24px;text-align:center;display:grid;gap:10px;justify-items:center}
+.break-card h2{margin:0;font-family:var(--display);font-weight:400;font-size:40px}
+.break-card p{margin:0;font-size:20px}
+.break-moon{font-size:72px;line-height:1}
+.break-card .row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+/* Controls that do nothing right now (music while all sound is off) are dimmed and cannot be tapped. */
+.set button:disabled,.set input:disabled,.panel.parent button:disabled{opacity:.4;pointer-events:none}
+.set .slide:has(input:disabled){opacity:.5}
+#gate{z-index:60;position:fixed}
