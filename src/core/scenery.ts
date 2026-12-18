@@ -201,6 +201,7 @@ export function placeProps(skinId: string, terrain: Terrain): Prop[] {
     for (const [dx, dz] of under) { const h = terrain.height(x + dx, z + dz); lo = Math.min(lo, h); hi = Math.max(hi, h); }
     if (lo < terrain.water + 0.3) return null;                      // in or at the edge of water
     if (hi - lo > 2 * r * k.slope) return null;                     // too steep here
+    if (terrain.snow !== undefined && hi > terrain.snow && (PROP_GROUP[k.id] === 'tree' || k.id === 'flowers' || k.id === 'hay')) return null;   // no trees, flowers or hay on a map's snow
     for (const p of props) {
       const q = skin.kinds[p.kind], dx = p.x - x, dz = p.z - z, room = q.r * p.size + r * 0.85;
       if (dx * dx + dz * dz < room * room) return null;

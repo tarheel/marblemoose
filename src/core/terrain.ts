@@ -11,16 +11,20 @@
  * Math.sin, Math.exp or Math.pow, whose last bits differ between browsers.
  */
 
-export type MapId = 'flat' | 'hills' | 'canyon' | 'island' | 'mountain';
+export type MapId = 'flat' | 'hills' | 'canyon' | 'island' | 'summit' | 'mountain';
 
-export interface MapInfo { id: MapId; name: string; seed: number }
-/** The maps a player can pick, each with the seed it opens on (checked: the demo run and random runs fit). */
+/** `hidden`: still loads (old saves, shared runs, test scenes) but is not offered in the Terrain picker. */
+export interface MapInfo { id: MapId; name: string; seed: number; hidden?: boolean }
+/** The maps, each with the seed it opens on (checked: the demo run and random runs fit). */
 export const MAPS: MapInfo[] = [
   { id: 'flat', name: 'Flat', seed: 0 },
   { id: 'hills', name: 'Rolling hills', seed: 0 },
   { id: 'canyon', name: 'Canyon', seed: 9 },
   { id: 'island', name: 'Island', seed: 0 },
-  { id: 'mountain', name: 'Mountain', seed: 0 },
+  // The Mountain with the start on its summit (2026-12-18).
+  { id: 'summit', name: 'Mountain', seed: 3 },
+  // The first Mountain, the start on a ledge on its side: kept so runs built on it load on the same ground.
+  { id: 'mountain', name: 'Old mountain', seed: 0, hidden: true },
 ];
 
 /** Heights on a square grid. Point (ix, iz) is at (x0 + ix * cell, z0 + iz * cell); `h` is row by row along x. */
@@ -39,6 +43,8 @@ export interface Terrain {
   height(x: number, z: number): number;
   /** The highest the ground gets within `r` of here (cautious: it may overshoot a little, never undershoot by much). */
   highest(x: number, z: number, r: number): number;
+  /** Where snow starts (a height; full 3 higher), if the map sets its own. Missing: 12 above the start (SNOW_FROM in terrain3d.ts). */
+  readonly snow?: number;
 }
 
 /** Half the grid's width, from the start. */
@@ -74,6 +80,7 @@ export function makeTerrain(id: MapId | string = 'flat', seed = defaultSeed(id a
     if (id === 'hills') t = gridTerrain(id, seed, 0, HILLS.pond, rollingHills(seed));
     else if (id === 'canyon') t = gridTerrain(id, seed, 0, CANYON.river, canyon(seed));
     else if (id === 'island') t = gridTerrain(id, seed, ISLAND.bed, ISLAND.sea, island(seed));
+    else if (id === 'summit') t = gridTerrain(id, seed, SUMMIT.valley, SUMMIT.lake, summit(seed), SUMMIT.snow);
     else t = gridTerrain(id, seed, MOUNTAIN.valley, MOUNTAIN.lake, mountain(seed));
     cache.set(key, t);
   }
@@ -81,7 +88,7 @@ export function makeTerrain(id: MapId | string = 'flat', seed = defaultSeed(id a
 }
 
 /** A terrain from a grid of heights (the maps use it; tests can build their own ground with it). */
-export function gridTerrain(id: MapId, seed: number, outer: number, water: number, h: Float32Array): Terrain {
+export function gridTerrain(id: MapId, seed: number, outer: number, water: number, h: Float32Array, snow?: number): Terrain {
   const n = 2 * REACH / CELL + 1, grid: Grid = { n, cell: CELL, x0: -REACH, z0: -REACH, h };
   const height = (x: number, z: number) => gridHeight(grid, outer, x, z);
   const highest = (x: number, z: number, r: number) => {
@@ -96,7 +103,7 @@ export function gridTerrain(id: MapId, seed: number, outer: number, water: numbe
     }
     return top;
   };
-  return Object.freeze({ id, seed, water, outer, grid, height, highest });
+  return Object.freeze(snow === undefined ? { id, seed, water, outer, grid, height, highest } : { id, seed, water, outer, grid, height, highest, snow });
 }
 /** The top of the ground or of the water over it, whichever is higher: what a piece must clear and a marble lands on. */
 export const surface = (t: Terrain, x: number, z: number) => Math.max(t.height(x, z), t.water);
@@ -124,7 +131,7 @@ export function cutTrench(terrain: Terrain, points: { x: number; z: number }[], 
   const n = 2 * REACH / CELL + 1, src = terrain.grid;
   const h = src ? Float32Array.from(src.h) : new Float32Array(n * n).fill(terrain.outer);
   const half = Math.max(TRENCH.minWidth, width) / 2, floor = Math.max(1, half * 0.35), T = TRENCH;
-  if (!(depth > 0) || points.length === 0) return gridTerrain(terrain.id, terrain.seed, terrain.outer, terrain.water, h);
+  if (!(depth > 0) || points.length === 0) return gridTerrain(terrain.id, terrain.seed, terrain.outer, terrain.water, h, terrain.snow);
   // Only grid points near the line's bounding box are looked at.
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (const p of points) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }
@@ -144,7 +151,7 @@ export function cutTrench(terrain: Terrain, points: { x: number; z: number }[], 
     const cut = d <= floor ? 1 : 1 - (d - floor) / (half - floor);
     h[j * n + i] -= depth * cut * smooth(T.pad, T.padOut, Math.sqrt(x * x + z * z));
   }
-  return gridTerrain(terrain.id, terrain.seed, terrain.outer, terrain.water, h);
+  return gridTerrain(terrain.id, terrain.seed, terrain.outer, terrain.water, h, terrain.snow);
 }
 
 /** The dice's check (see `roll`): ground ahead of the start this far out, and how high it may rise above the pad. */
@@ -154,7 +161,8 @@ export const ROOMY = { reach: 40, rise: 2.5 };
  * A quick check of a land for the dice: the half disc ahead of the start (out to ROOMY.reach, from 4 behind it) has no
  * water and no ground more than ROOMY.rise above the start pad. Measured offline against a random builder (notes in
  * docs/handoffs/TERRAIN.md): on Rolling hills it passes about a quarter of seeds, and those leave the builder without a
- * fitting piece about as often as Flat does. Canyon, Island and Mountain pass nearly always. About 1 ms after generating.
+ * fitting piece about as often as Flat does. Canyon, Island and both Mountains pass nearly always (the summit Mountain
+ * always: nothing is above its pad and its lake is over 100 away). About 1 ms after generating.
  */
 export function roomy(t: Terrain): boolean {
   const R = ROOMY.reach;
@@ -369,7 +377,7 @@ function island(seed: number): Float32Array {
   return h;
 }
 
-/** Mountain's sizes. */
+/** The first Mountain's sizes (id 'mountain': hidden from the picker since 2026-12-18, still loaded by old saves). */
 export const MOUNTAIN = {
   /** The summit: this far behind the start (along -x), this high above it. */
   back: 45, top: 20,
@@ -406,6 +414,61 @@ function mountain(seed: number): Float32Array {
     const ld = Math.sqrt((x - lx) * (x - lx) + (z - lz) * (z - lz)) / M.lakeR, lake = M.lakeDeep * (1 - smooth(0.2, 1, ld));
     y = Math.max(y, floor) - lake * (1 - smooth(M.valley + 2, M.valley + 6, y));
     h[k] = M.valley + (y - M.valley) * fade;
+  }
+  return h;
+}
+
+/** The summit Mountain's sizes. */
+export const SUMMIT = {
+  /** The valley floor (a height: the start is on the summit, this far above it), and how far out the slopes reach it. */
+  valley: -46, foot: 132,
+  /** Below the top the slopes ease in over `shoulder`, then fall at about 0.54 (rise over run) to about 70 out, then gentler to the foot. */
+  shoulder: 10, steep: 1.5,
+  /** Ridges and gullies running down the slopes, at most about this much either way; and smaller bumps. */
+  ridge: 4.5, bump: 1.2,
+  /** The lake: its middle this far from the start (in one of a few directions near ahead), its radius, how far it is dug below the valley floor; its water stands here (a height). */
+  lakeAt: 134, lakeR: 24, lakeDeep: 2.9, lake: -46.5,
+  /** Snow from here up to the top (a height), full 3 higher. */
+  snow: -8,
+  pad: 10, padOut: 26, edge: 150, edgeOut: 176,
+};
+
+/** The start on the summit of a mountain: the ground falling away on every side, ridges and gullies, to a valley with a lake. */
+function summit(seed: number): Float32Array {
+  const M = SUMMIT, rnd = random(seed ^ 0x53554d54), n1 = noise2(rnd), n2 = noise2(rnd), n3 = noise2(rnd), n4 = noise2(rnd);
+  const off = [rnd() * 200, rnd() * 200, rnd() * 200, rnd() * 200, rnd() * 200, rnd() * 200, rnd() * 200, rnd() * 200];
+  // The lake: in the valley, in one of five directions between 11 and 56 degrees off straight ahead, either side.
+  const L = [[0.98079, 0.19509], [0.92388, 0.38268], [0.83147, 0.55557], [0.70711, 0.70711], [0.55557, 0.83147]];
+  const ld = L[Math.floor(rnd() * 5)], side = rnd() < 0.5 ? -1 : 1, far = M.lakeAt + (rnd() - 0.5) * 12;
+  const lx = ld[0] * far, lz = side * ld[1] * far;
+  // The slope's shape: how far down (0 at the top, 1 at the foot) at a distance `e` along the slope, where `e` eases in
+  // over the shoulder so the ground leaves the level pad without a crease.
+  const r0 = M.pad + 1.5 * CELL, W = M.shoulder;
+  const along = (r: number) => { if (r >= r0 + W) return r - r0 - W / 2; const t = Math.max(0, (r - r0) / W); return W * t * t * t * (1 - t / 2); };
+  const E = along(M.foot), a = M.steep, b = 3 - 2 * a, c = a - 2;
+  const n = 2 * REACH / CELL + 1, h = new Float32Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = -REACH + i * CELL, z = -REACH + j * CELL, k = j * n + i;
+    const r = Math.sqrt(x * x + z * z), edge = Math.max(Math.abs(x), Math.abs(z));
+    const fade = 1 - smooth(M.edge, M.edgeOut, edge);
+    // Down from the top: a cubic, steepest a third of the way down, level at the foot.
+    const s = Math.min(1, along(r) / E);
+    let y = M.valley * s * (a + s * (b + s * c));
+    // Ridges and gullies running down the slopes: noise read across the way round the mountain (the direction from the
+    // start) and slowly along the way down, folded so the ridges are sharper than the gullies. Nothing on the top, full
+    // on the middle slopes, gone at the foot.
+    const ux = r > 0 ? x / r : 1, uz = r > 0 ? z / r : 0;
+    const v = n1(ux * 2.6 + r / 90 + off[0], uz * 2.6 + off[1]) + 0.5 * n2(ux * 6 + r / 45 + off[2], uz * 6 + off[3]);
+    const ridge = M.ridge * (0.55 - Math.abs(v)) * smooth(r0 + 4, 55, r) * (1 - smooth(M.foot - 40, M.foot, r));
+    const bump = M.bump * n3(x / 14 + off[4], z / 14 + off[5]) * smooth(r0 + 8, 45, r) * (1 - smooth(M.foot - 25, M.foot, r));
+    y += ridge + bump;
+    // The valley floor, a little uneven but never below its level, and the lake's hollow in it.
+    const floor = M.valley + 1.2 * Math.max(0, n4(x / 30 + off[6], z / 30 + off[7]));
+    const lr = Math.sqrt((x - lx) * (x - lx) + (z - lz) * (z - lz)) / M.lakeR, lake = M.lakeDeep * (1 - smooth(0.2, 1, lr));
+    y = Math.max(y, floor) - lake * (1 - smooth(M.valley + 2, M.valley + 6, y));
+    y = M.valley + (y - M.valley) * fade;
+    // Nothing rises above the top: the start pad is the summit.
+    h[k] = r <= r0 ? 0 : Math.min(y, 0);
   }
   return h;
 }

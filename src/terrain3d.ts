@@ -11,7 +11,7 @@ import type { Palette } from './core/scenery';
 
 /** Slopes (rise over run) where grass gives way to rock. */
 const ROCK_FROM = 0.5, ROCK_FULL = 0.8;
-/** Sand by the water's edge (up to this far above it), snow up high (from this height above the start, full 3 higher). */
+/** Sand by the water's edge (up to this far above it), snow up high (from this height above the start, full 3 higher; a map may set its own: terrain.snow). */
 const SAND_UP = 0.6, SNOW_FROM = 12;
 /** Light tops and deep hollows: height above or below the ground's average within BLUR grid points, for full color. */
 const RELIEF = 3, BLUR = 10;
@@ -50,7 +50,7 @@ export function buildGround(terrain: Terrain, tile: THREE.Texture, palette: Pale
   // For the realistic ground: a shade per point (light tops, deep hollows, the bed under water) and the weights of rock
   // and of sand or snow, which pick the photos.
   const tint = real ? new Float32Array(n * n * 3) : null, splat = real ? new Float32Array(n * n * 4) : null;
-  const c = new THREE.Color(), near = blur(h, n, BLUR);
+  const c = new THREE.Color(), near = blur(h, n, BLUR), snowAt = terrain.snow ?? SNOW_FROM;
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const k = j * n + i, x = g.x0 + i * g.cell, z = g.z0 + j * g.cell, y = h[k];
     pos[3 * k] = x; pos[3 * k + 1] = y; pos[3 * k + 2] = z;
@@ -68,17 +68,18 @@ export function buildGround(terrain: Terrain, tile: THREE.Texture, palette: Pale
     if (y < terrain.water + SAND_UP) c.lerp(SAND, 1 - smooth(terrain.water + SAND_UP * 0.15, terrain.water + SAND_UP, y));
     // Under the water the bed darkens with depth, so the water looks deeper in the middle.
     if (y < terrain.water) c.lerp(BED, 0.75 * smooth(0, 1.6, terrain.water - y));
-    if (y > SNOW_FROM) c.lerp(SNOW, smooth(SNOW_FROM, SNOW_FROM + 3, y) * (1 - smooth(ROCK_FULL, ROCK_FULL + 0.4, slope)));
+    if (y > snowAt) c.lerp(SNOW, smooth(snowAt, snowAt + 3, y) * (1 - smooth(ROCK_FULL, ROCK_FULL + 0.4, slope)));
     c.multiplyScalar(1 + speckle(i, j) * 0.08);
     col[3 * k] = c.r; col[3 * k + 1] = c.g; col[3 * k + 2] = c.b;
     if (tint && splat) {
       const rock = smooth(ROCK_FROM, ROCK_FULL, slope);
       const sand = y < terrain.water + SAND_UP ? 1 - smooth(terrain.water + SAND_UP * 0.15, terrain.water + SAND_UP, y) : 0;
-      const snow = y > SNOW_FROM ? smooth(SNOW_FROM, SNOW_FROM + 3, y) * (1 - smooth(ROCK_FULL, ROCK_FULL + 0.4, slope)) : 0;
+      const snow = y > snowAt ? smooth(snowAt, snowAt + 3, y) * (1 - smooth(ROCK_FULL, ROCK_FULL + 0.4, slope)) : 0;
       // Tops a little lighter and drier, hollows a little darker and lusher; darker with depth under water.
       const bed = y < terrain.water ? 1 - 0.6 * smooth(0, 1.6, terrain.water - y) : 1, s0 = (1 + 0.1 * up - 0.16 * down) * bed;
       tint[3 * k] = s0 * (1 + 0.05 * up); tint[3 * k + 1] = s0; tint[3 * k + 2] = s0 * (1 - 0.06 * up);
-      splat[4 * k] = rock; splat[4 * k + 1] = Math.max(sand, snow);
+      // The third weight says which photo the second is: snow from a little below the snow line (no accent there), else sand.
+      splat[4 * k] = rock; splat[4 * k + 1] = Math.max(sand, snow); splat[4 * k + 2] = y > snowAt - 8 ? 1 : 0;
     }
   }
   // Each cell as two triangles split along (i, j + 1)-(i + 1, j), as terrain.ts's gridHeight and Rapier's heightfield do.
@@ -203,7 +204,7 @@ export function realGround(maps: { [K in keyof GroundMaps]: { value: THREE.Textu
         rgCol = mix(rgCol, r, vRgSplat.x);
       }
       if (vRgSplat.y > 0.003) {
-        vec3 a = rgP.y > RG_SNOW_FROM ? textureGrad(snowMap, rgP.xz * RG_SNOW, rgDx.xz * RG_SNOW, rgDy.xz * RG_SNOW).rgb
+        vec3 a = vRgSplat.z > 0.5 ? textureGrad(snowMap, rgP.xz * RG_SNOW, rgDx.xz * RG_SNOW, rgDy.xz * RG_SNOW).rgb
                                       : textureGrad(sandMap, rgP.xz * RG_SAND, rgDx.xz * RG_SAND, rgDy.xz * RG_SAND).rgb;
         rgCol = mix(rgCol, a, vRgSplat.y);
       }

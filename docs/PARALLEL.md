@@ -52,6 +52,7 @@ If a stream needs a change in a file another stream owns, keep it small and addi
 
 ## Where conflicts come from
 
+- 2026-12-18 terrain (branch `stream/terrain`, merged): the Mountain now starts on its summit (new map id `summit`, default layout 3): a level pad on top in snow, the ground falling about 46 on every side to a valley with a lake. The first Mountain keeps its id and ground for old saves and the Large test scene, and is hidden from the picker.
 - Lists that everyone appends to: `PIECES` in `src/core/pieces.ts`, the `buildMachine` switch and `MachineEvent` types in `src/core/machines.ts`, event wiring in `src/main.ts`, the Pieces table in README.md. Add your entry next to related ones, change no neighboring lines, and do not reformat.
 - Notes: write progress in your own notes file, not in docs/HANDOFF.md. The main session folds decisions the owner makes into HANDOFF.md.
 - `package.json` and the lockfile: say in the commit message when you add a dependency.
