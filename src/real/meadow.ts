@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three';
 import { PLANTS, CUT_OUT, SHADOW_STAND_INS, fullCardPlant } from '../plants3d';
+import { meadowRigs, meadowBird } from './meadowLife';
 import type { RealSkin, RealProp } from './types';
 
 export const MEADOW: RealSkin = {
@@ -61,7 +62,12 @@ export const MEADOW: RealSkin = {
     }
     return out;
   },
-  // Passers-by stay toys for now; the clouds give way to the photo's own (the default), everything else stays.
+  // Passers-by: smooth, naturally colored deer, rabbits, butterflies, sharks and fish on today's rigs (src/real/meadowLife.ts).
+  rigs: () => meadowRigs(),
+  // The sharks and fish carry their own colors (gray with a pale belly; olive, silver and rose): no tint over them.
+  tints: { shark: 0xffffff, fish: 0xffffff },
+  // The flock's birds get swept wings and a tail; the clouds give way to the photo's own (the default), everything else stays.
+  extras: { bird: () => meadowBird() },
   parts: [
     { name: 'All on', parts: {} },
     { name: 'Props cast no shadows', parts: { shadows: 'none' } },
