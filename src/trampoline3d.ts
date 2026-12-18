@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { MachineView } from './machines3d';
 import { feederView, mat, strut } from './machines3d';
+import { bakeInto } from './looks';
 import { Trampoline } from './core/trampoline';
 import { TRAMP } from './core/pieces';
 
@@ -23,11 +24,12 @@ export function trampolineView(t: Trampoline, color: number, ground: Ground): Ma
   const moving = new THREE.Group(); frame.add(moving);
   const matR = r * 0.78, mesh = new THREE.Mesh(new THREE.CylinderGeometry(matR, matR, 0.02, 48), black); mesh.position.y = -0.012; mesh.receiveShadow = true; moving.add(mesh);
   const stripe = new THREE.Mesh(new THREE.RingGeometry(matR * 0.55, matR * 0.6, 48), mat(0xf4f4f4)); stripe.rotation.x = -Math.PI / 2; stripe.position.y = 0.0; moving.add(stripe);
-  const springs: THREE.Mesh[] = [], SPR = 40;
+  // The springs all ride up and down together: one group, its springs one mesh.
+  const springs = new THREE.Group(), SPR = 40; springs.position.y = -0.015; frame.add(springs);
   for (let k = 0; k < SPR; k++) {
     const a = (k / SPR) * Math.PI * 2, len = r * 0.9 - matR + 0.03, sp = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, len, 6), steel);
-    sp.rotation.z = Math.PI / 2; sp.rotation.y = -a; sp.position.set(Math.cos(a) * (matR + len / 2 - 0.01), -0.015, Math.sin(a) * (matR + len / 2 - 0.01));
-    frame.add(sp); springs.push(sp);
+    sp.rotation.z = Math.PI / 2; sp.rotation.y = -a; sp.position.set(Math.cos(a) * (matR + len / 2 - 0.01), 0, Math.sin(a) * (matR + len / 2 - 0.01));
+    springs.add(sp);
   }
   // Legs: four bent W legs, in pairs, down to the ground.
   for (let k = 0; k < 4; k++) {
@@ -51,6 +53,9 @@ export function trampolineView(t: Trampoline, color: number, ground: Ground): Ma
   const lines = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.CylinderGeometry(r + 0.11, r + 0.11, s.net, 36, 6, true), 1), new THREE.LineBasicMaterial({ color: 0x1b1d24, transparent: true, opacity: 0.45 }));
   lines.position.y = s.net / 2; frame.add(lines);
   const band = new THREE.Mesh(new THREE.TorusGeometry(r + 0.1, 0.035, 6, 48), pad); band.rotation.x = Math.PI / 2; band.position.y = s.net; frame.add(band);
+  // Everything else on the frame is still: one mesh per look (the net's lines are not a mesh and stay as they are).
+  bakeInto(springs, [...springs.children]);
+  bakeInto(frame, frame.children.filter(o => o !== moving && o !== springs && o !== lines));
   const feed = feederView(t.feed, s.floorY, color);
   group.add(feed.group);
   const lean = new THREE.Vector3(Math.sin(T.tilt), Math.cos(T.tilt), 0);
@@ -64,7 +69,7 @@ export function trampolineView(t: Trampoline, color: number, ground: Ground): Ma
       moving.rotation.z = -T.tilt * t.lean;
       // Springs stretch toward the mat as it dips or lifts.
       const dy = moving.position.y;
-      for (const sp of springs) sp.position.y = -0.015 + dy * 0.5;
+      springs.position.y = -0.015 + dy * 0.5;
     },
   };
 }

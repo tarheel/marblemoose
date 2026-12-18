@@ -315,24 +315,26 @@ const CLEAR = () => new THREE.MeshStandardMaterial({ color: 0xcfeaff, transparen
 export function coasterView(m: Coaster, color: number): { group: THREE.Group; update(clock?: number): void } {
   const group = new THREE.Group(), bodyMat = vertexMat({ roughness: 0.38, metalness: 0.15 }), steel = vertexMat({ roughness: 0.4, metalness: 0.45 }), people = vertexMat({ roughness: 0.75, metalness: 0 });
   const chassisGeo = chassis(), bogieGeo = bogie(shade(color, 0.55)), linkGeo = link(), clear = CLEAR(), screenGeo = carScreen(), screen = CLEAR();
+  // Parts that repeat (both cars' frames, the four wheel sets and links, both screens, the four lap bars) are instanced
+  // shapes; each is placed through a stand-in object as its mesh was, and the stand-in's matrix written to its instance.
+  const frames = new THREE.InstancedMesh(chassisGeo, steel, 2), bogies = new THREE.InstancedMesh(bogieGeo, steel, 4), linkSet = new THREE.InstancedMesh(linkGeo, steel, 4);
+  const screens = new THREE.InstancedMesh(screenGeo, screen, 2);
+  frames.castShadow = bogies.castShadow = true;
   const cars = [0, 1].map(k => {
     const body = new THREE.Mesh(carBody(color, k === 0), bodyMat); body.castShadow = true; body.receiveShadow = true;
-    body.add(new THREE.Mesh(screenGeo, screen));                 // the tall walls' upper part, clear
     const r = riders(k), seat = new THREE.Group(); seat.position.set(SEAT.x, SEAT.y, 0); body.add(seat);
     const folk = new THREE.Mesh(r.body, people), arms = new THREE.Mesh(r.arms, people), hair = new THREE.Mesh(r.hair, people);
     arms.position.y = ARMS.y; hair.position.set(HAIR.x, HAIR.y, 0);
     for (const o of [folk, arms, hair]) { o.castShadow = true; seat.add(o); }
-    const frameMesh = new THREE.Mesh(chassisGeo, steel), wheels = [new THREE.Mesh(bogieGeo, steel), new THREE.Mesh(bogieGeo, steel)], links = [new THREE.Mesh(linkGeo, steel), new THREE.Mesh(linkGeo, steel)];
-    for (const o of [frameMesh, ...wheels]) o.castShadow = true;
-    group.add(body, frameMesh, ...wheels, ...links);
+    const frameMesh = new THREE.Object3D(), wheels = [new THREE.Object3D(), new THREE.Object3D()], links = [new THREE.Object3D(), new THREE.Object3D()];
+    group.add(body);
     return { body, seat, arms, hair, frameMesh, wheels, links, cheer: 0, lean: 0 };
   });
   // The harness on each car: two flaps, dressed as padded lap bars, clear so the marbles under them show.
-  const fl = flap(color), bars = [0, 1, 2, 3].map(() => {
-    const g = new THREE.Group(), pad = new THREE.Mesh(fl.frame, bodyMat), plate = new THREE.Mesh(fl.clear, clear);
-    pad.castShadow = true; g.add(pad, plate); return g;
-  });
-  group.add(...bars);
+  const fl = flap(color), bars = [0, 1, 2, 3].map(() => new THREE.Object3D());
+  const pads = new THREE.InstancedMesh(fl.frame, bodyMat, 4), plates = new THREE.InstancedMesh(fl.clear, clear, 4); pads.castShadow = true;
+  const sets = [frames, bogies, linkSet, screens, pads, plates], hid = new THREE.Matrix4(), none = new THREE.Vector3(0, 0, 0);
+  group.add(frames, bogies, linkSet, pads, plates, screens);
   group.userData.coaster = true;                    // for finding it from a browser script while developing
   // The gate: a red plate across the end of the marble track in, under a housing.
   const g = m.spec.gate, ux = Math.cos(m.spec.yaw), uz = Math.sin(m.spec.yaw);
@@ -379,6 +381,17 @@ export function coasterView(m: Coaster, color: number): { group: THREE.Group; up
       car.hair.rotation.z = HAIR.rest + (HAIR.blown - HAIR.rest) * blow + Math.sin(clock * 21 + k) * 0.15 * blow;
     });
     m.barPoses(ps).forEach((p, k) => { bars[k].position.set(p.x, p.y, p.z); bars[k].quaternion.set(p.q.x, p.q.y, p.q.z, p.q.w); });
+    // The instanced parts take their stand-ins' places (a hidden link shrinks to nothing where it is).
+    cars.forEach((car, k) => {
+      car.body.updateMatrix(); screens.setMatrixAt(k, car.body.matrix);
+      car.frameMesh.updateMatrix(); frames.setMatrixAt(k, car.frameMesh.matrix);
+      for (let e = 0; e < 2; e++) {
+        car.wheels[e].updateMatrix(); bogies.setMatrixAt(2 * k + e, car.wheels[e].matrix);
+        car.links[e].updateMatrix(); linkSet.setMatrixAt(2 * k + e, car.links[e].visible ? car.links[e].matrix : hid.copy(car.links[e].matrix).scale(none));
+      }
+    });
+    bars.forEach((b, k) => { b.updateMatrix(); pads.setMatrixAt(k, b.matrix); plates.setMatrixAt(k, b.matrix); });
+    for (const set of sets) { set.instanceMatrix.needsUpdate = true; set.computeBoundingSphere(); }
     gate.position.y = g.y + m.edge + 0.6;
   };
   update();

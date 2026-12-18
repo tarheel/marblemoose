@@ -234,8 +234,9 @@ export function bake(root: THREE.Object3D): THREE.Group {
   for (const set of sets.values()) {
     const tint = set.mats.size > 1, first = [...set.mats][0];
     const geos = set.parts.map(({ mesh, color }) => {
-      const g = new THREE.BufferGeometry();
+      const g = new THREE.BufferGeometry(), own = (mesh.material as THREE.Material).vertexColors && mesh.geometry.getAttribute('color');
       for (const n of ['position', 'normal', 'uv']) { const a = mesh.geometry.getAttribute(n); if (a) g.setAttribute(n, a.clone()); }
+      if (own) g.setAttribute('color', own.clone());
       if (mesh.geometry.index) g.setIndex(mesh.geometry.index.clone());
       let flat = g.index ? g.toNonIndexed() : g;
       if (flat !== g) g.dispose();
@@ -247,9 +248,14 @@ export function bake(root: THREE.Object3D): THREE.Group {
           for (let i = 0; i < a.count; i += 3) for (let c = 0; c < a.itemSize; c++) { const t = a.array[(i + 1) * a.itemSize + c]; a.array[(i + 1) * a.itemSize + c] = a.array[(i + 2) * a.itemSize + c]; a.array[(i + 2) * a.itemSize + c] = t; }
         }
       }
-      if (tint) {
-        const n = flat.getAttribute('position').count, c = new Float32Array(n * 3);
-        for (let i = 0; i < n; i++) { c[3 * i] = color.r; c[3 * i + 1] = color.g; c[3 * i + 2] = color.b; }
+      // The shape's own vertex colors (a material with vertexColors), times the material's color when colors are merged.
+      if (tint || first.vertexColors) {
+        const n = flat.getAttribute('position').count, c = new Float32Array(n * 3), was = flat.getAttribute('color');
+        const k = tint ? color : new THREE.Color(1, 1, 1);
+        for (let i = 0; i < n; i++) {
+          const r = was ? was.getX(i) : 1, gg = was ? was.getY(i) : 1, b = was ? was.getZ(i) : 1;
+          c[3 * i] = r * k.r; c[3 * i + 1] = gg * k.g; c[3 * i + 2] = b * k.b;
+        }
         flat.setAttribute('color', new THREE.BufferAttribute(c, 3));
       }
       return flat;
@@ -262,6 +268,11 @@ export function bake(root: THREE.Object3D): THREE.Group {
     if (tint) {
       material = first.clone(); material.userData = {};
       (material as THREE.MeshStandardMaterial).color?.set(0xffffff); material.vertexColors = true;
+      // A copy of the kit's chrome or steel still follows the environment (setLooksEnv), until it is thrown away.
+      if (metals.includes(first as THREE.MeshStandardMaterial)) {
+        const m = material as THREE.MeshStandardMaterial; metals.push(m);
+        m.addEventListener('dispose', () => { const i = metals.indexOf(m); if (i >= 0) metals.splice(i, 1); });
+      }
     }
     const mesh = new THREE.Mesh(geo, material);
     mesh.castShadow = set.cast; mesh.receiveShadow = set.receive; mesh.renderOrder = set.order;
@@ -281,4 +292,26 @@ export function dropBaked(root: THREE.Object3D, baked: THREE.Object3D) {
     const mt = m.material as THREE.Material;
     if (!Array.isArray(mt) && !mt.userData.keep && !used.has(mt)) mt.dispose();
   });
+}
+
+/**
+ * bake() for some of the meshes under `root` (at any depth; nothing among them may move relative to root afterward):
+ * they, or the groups given, are taken out, and the baked meshes are added to root, in root's own frame. For a moving part
+ * whose children all move with it, or for the still parts of a piece among moving ones. Every mesh given must be visible.
+ * Call it while building, before anything is drawn (nothing old is disposed: it was never sent to the graphics card).
+ */
+export function bakeInto(root: THREE.Object3D, parts: Iterable<THREE.Object3D>): THREE.Mesh[] {
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), tmp = new THREE.Group(), list = [...parts];
+  for (const p of list) p.traverse(o => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || (m as THREE.InstancedMesh).isInstancedMesh) return;
+    const copy = new THREE.Mesh(m.geometry, m.material);
+    copy.castShadow = m.castShadow; copy.receiveShadow = m.receiveShadow; copy.renderOrder = m.renderOrder; copy.visible = m.visible;
+    copy.matrixAutoUpdate = false; copy.matrix.multiplyMatrices(inv, m.matrixWorld); tmp.add(copy);
+  });
+  for (const p of list) p.removeFromParent();
+  const out = bake(tmp).children as THREE.Mesh[];
+  for (const m of [...out]) root.add(m);
+  return out;
 }

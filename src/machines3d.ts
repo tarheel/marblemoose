@@ -16,7 +16,7 @@ import { Pinball } from './core/pinball';
 import { pinballView } from './pinball3d';
 import { BUCKET, FEED, TANK, GUMBALL, SUSAN, FROG, VOLCANO, DOMINO, HOLD, TREB, Hold, GONDOLA, DUCK, gondolaPath, JACK, jackHat } from './core/pieces';
 import { PAINTS, MR } from './core/constants';
-import { chrome, paint, paint as kitPaint, plastic, rubber, steel, wood, clear, lathe, roundedBox, dome, ball, post, part, kept, merged, bake, dropBaked, rod as kitRod, type Piece } from './looks';
+import { chrome, paint, paint as kitPaint, plastic, rubber, steel, wood, clear, lathe, roundedBox, dome, ball, post, part, kept, merged, bake, bakeInto, dropBaked, rod as kitRod, type Piece } from './looks';
 
 /** The moving and decorative parts of a mechanism. The fixed solid parts marbles touch are drawn with the track. */
 export interface MachineView { group: THREE.Group; update(clock: number): void }
@@ -63,12 +63,14 @@ export function feederView(f: Feeder, floorY: number, color: number): MachineVie
   const R0 = F.drumR, top = F.high;
   drum.add(part(lathe([[0, F.slotHigh], [R0 - 0.03, F.slotHigh], [R0, F.slotHigh + 0.03], [R0, top - 0.07], [R0 - 0.012, top - 0.025], [R0 - 0.05, top - 0.002], [R0 - 0.08, top], [0, top]], 32), body));
   drum.add(part(roundedBox(2 * R0 - 0.16, 0.05, 0.15, 0.022), plastic(0xfff6df), 0, top + 0.01));
-  drum.add(part(lathe([[0, 0], [0.15, 0], [0.155, 0.02], [0.13, 0.05], [0.07, 0.075], [0.05, 0.1], [0.07, 0.14], [0.06, 0.17], [0, 0.18]], 20), chrome(), 0, top));
+  // The boss is round about the drum's axis, so it is drawn still, with the rims (it looks the same turning or not).
+  const boss = part(lathe([[0, 0], [0.15, 0], [0.155, 0.02], [0.13, 0.05], [0.07, 0.075], [0.05, 0.1], [0.07, 0.14], [0.06, 0.17], [0, 0.18]], 20), chrome(), 0, top);
   // The glass case: straight sides by the queue, a half round on the far side (unchanged), with chrome rims top and bottom.
   const outer = F.wallR + 0.03, back = F.ahead - F.dropAt + 0.45, pane = glass();
   const round = new THREE.Mesh(new THREE.CylinderGeometry(outer, outer, F.high, 24, 1, true, 0, Math.PI), pane); round.position.y = F.high / 2;
-  group.add(drum, round);
-  for (const z of [F.drumR + 0.03, -F.drumR - 0.03]) { const side = new THREE.Mesh(new THREE.PlaneGeometry(back - 0.17, F.high), pane); side.position.set(-(back + 0.17) / 2, F.high / 2, z); group.add(side); }
+  group.add(drum, round, boss);
+  const panes: THREE.Mesh[] = [round];
+  for (const z of [F.drumR + 0.03, -F.drumR - 0.03]) { const side = new THREE.Mesh(new THREE.PlaneGeometry(back - 0.17, F.high), pane); side.position.set(-(back + 0.17) / 2, F.high / 2, z); group.add(side); panes.push(side); }
   // Each rim: a half ring over the round wall and a bar along each side wall, all inside the fixed walls' thickness.
   const rims = merged('feeder-rims', () => {
     const t = 0.026, ring = new THREE.TorusGeometry(outer - 0.005, t, 6, 24, Math.PI), bar = new THREE.CylinderGeometry(t, t, back, 6), out: Piece[] = [];
@@ -78,7 +80,10 @@ export function feederView(f: Feeder, floorY: number, color: number): MachineVie
     }
     return out;
   });
-  group.add(part(rims, chrome()));
+  const rimMesh = part(rims, chrome()); group.add(rimMesh);
+  // Drawn in a few meshes: the drum one per material (paint, cream), the still glass one, the rims and boss one.
+  bakeInto(drum, [...drum.children]);
+  bakeInto(group, [...panes, rimMesh, boss]);
   // The trapdoor: the far half of the floor. It slides away forward, like a drawer.
   const door = part(roundedBox(0.6, 0.05, 2 * F.wallR, 0.02), steel(0x7d8696));
   door.rotation.z = -F.tip; group.add(door);
@@ -249,6 +254,8 @@ function gumballView(g: Gumball, color: number): MachineView {
   const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 1, 14), body); sleeve.castShadow = true; sleeve.visible = false; group.add(sleeve);
   const hand = glove(); hand.group.scale.setScalar(1.1); hand.group.visible = false; group.add(hand.group);
   const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.02, 20), mat(0xc9ccd2, { metalness: 0.6, roughness: 0.3 })); coin.rotation.z = Math.PI / 2; group.add(coin);
+  // The still parts one mesh per look, and the dial (disc, handle, boss) one.
+  bakeInto(group, group.children.filter(o => o !== dial && o !== sleeve && o !== hand.group && o !== coin)); bakeInto(dial, [...dial.children]);
   const ease = (u: number) => { const k = Math.min(1, Math.max(0, u)); return k * k * (3 - 2 * k); };
   const slotAt = new THREE.Vector3(-0.3, (top + bottom) / 2 + 0.4, z1 + 0.05);
   // Inside, the wrist waits behind the hatch with the fingers pointing out of it; just outside, it has come clear of it.
@@ -584,6 +591,9 @@ function trebuchetView(t: Trebuchet, color: number, ground: Ground): MachineView
     for (let k = red ? 0 : 1; k < 16; k += 2) out.push({ geo: new THREE.TorusGeometry(F.r + 0.06, 0.08, 10, 8, (Math.PI * 2) / 16), turn: [Math.PI / 2, 0, (k / 16) * Math.PI * 2] });
     return out;
   }), plastic(red ? 0xff3b30 : 0xffffff)));
+  // One mesh per look for the still frame, the arm, the counterweight and the rim (the flag waves on its own).
+  bakeInto(frame, frame.children.filter(o => o !== arm && o !== wheel && o !== cw && o !== flag));
+  bakeInto(arm, [...arm.children]); bakeInto(cw, [...cw.children]); bakeInto(rimRing, [...rimRing.children]);
   const feed = feederView(t.feed, s.floorY, color);
   group.add(frame, feed.group, rimRing);
   return {
@@ -633,6 +643,7 @@ function jackView(j: Jack, color: number, ground: Ground): MachineView {
     const dot = new THREE.Mesh(new THREE.CircleGeometry(0.17, 20), mat(dots[k], { roughness: 0.4 }));
     dot.position.set(x0 + (x1 - x0) * u, y0 + (y1 - y0) * v, z * (zw + 0.045)); dot.rotation.y = z > 0 ? 0 : Math.PI; group.add(dot);
   }
+  const still = [...group.children];
   // The crank, on the right side: a disc and a handle.
   const crank = new THREE.Group(); crank.position.set((x0 + x1) / 2, (y0 + y1) / 2, zw + 0.06); group.add(crank);
   const hubM = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.08, 18), trim); hubM.rotation.x = Math.PI / 2; crank.add(hubM);
@@ -682,6 +693,10 @@ function jackView(j: Jack, color: number, ground: Ground): MachineView {
   const coilPts: THREE.Vector3[] = [];
   for (let i = 0; i <= 160; i++) { const a = (i / 160) * Math.PI * 2 * 7; coilPts.push(new THREE.Vector3(Math.cos(a) * 0.3, i / 160, Math.sin(a) * 0.3)); }
   const coil = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(coilPts), 320, 0.035, 6), mat(0xc9ccd2, { metalness: 0.5, roughness: 0.3 })); group.add(coil);
+  // Drawn in few meshes: the box, legs, trim and dots one per look, and each moving part (crank, lid, the hat with its
+  // floor and brim, the head with its ruff) one per material.
+  bakeInto(group, still); bakeInto(crank, [...crank.children]); bakeInto(lid, [...lid.children]);
+  bakeInto(head, [...head.children]); bakeInto(clown, clown.children.filter(o => o !== head));
   const neck = new THREE.Vector3(), base = new THREE.Vector3(0.1, y0 + 0.02, 0);
   return {
     group,
@@ -739,6 +754,7 @@ function penGateView(s: Hold & { yaw: number }, isOpen: () => boolean): MachineV
     return out;
   });
   board.add(part(roundedBox(0.08, 0.44, wide, 0.035, 2), plastic(0xffffff), 0, 0.25), part(red, plastic(0xe63946)));
+  bakeInto(board, [...board.children]);         // white and red: one mesh, the colors in it
   const z = s.halfWide + 0.08;
   group.add(part(merged(`pen-posts:${Math.round(z * 1000)}`, () => [-1, 1].map(side => ({ geo: roundedBox(0.16, 1.25, 0.1, 0.04, 2), at: [0, 0.02, side * z] as [number, number, number] }))), paint(0x30343f)));
   group.add(part(merged(`pen-caps:${Math.round(z * 1000)}`, () => [-1, 1].map(side => ({ geo: ball(0.075, 12), at: [0, 0.67, side * z] as [number, number, number] }))), chrome()));
@@ -819,6 +835,8 @@ function dominoesView(d: Dominoes): MachineView {
   for (let k = 0; k < n; k++) bodies.setColorAt(k, c.setHSL((k / n) * 0.85, 0.85, 0.6));
   bodies.castShadow = true; bodies.frustumCulled = pips.frustumCulled = false;
   group.add(bodies, pips);
+  // The deck, rails, legs and button's cup, the flap's frame, and the flap: one mesh per look each.
+  bakeInto(fixed, fixed.children.filter(o => o !== button)); bakeInto(hinge, hinge.children.filter(o => o !== flap)); bakeInto(flap, [...flap.children]);
   const m4 = new THREE.Matrix4(), at = new THREE.Vector3(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
   return {
     group,
@@ -916,6 +934,11 @@ function frogView(f: Frog): MachineView {
   }
   box(0.06, F.lip / 2 - 0.04, F.wide + 0.1, -F.long - 0.04, F.lip / 2 - 0.04, 0, skin);
   rail(2 * F.wide + 0.1, -F.long - 0.04, F.lip - 0.04, 0, false);
+  // The same shapes and materials, merged: what moves with the body one mesh per look (the throat, legs and jaw move on
+  // their own), each hind leg and the jaw one per material.
+  bakeInto(frog, frog.children.filter(o => o !== sac && o !== jaw && !legs.includes(o as THREE.Group)));
+  for (const l of legs) bakeInto(l, [...l.children]);
+  bakeInto(jaw, [...jaw.children]);
   return {
     group,
     update(clock) {
@@ -1028,13 +1051,15 @@ function susanView(su: Susan, color: number, ground: Ground): MachineView {
     group.add(part(lathe([[0, 0], [0.2, 0], [0.24, 0.04], [0.38, 0.08], [0.42, 0.13], [0.42, 0.16], [0, 0.16]], 32), dark, 0, -0.3 - 0.16));
     group.add(part(lathe([[0, 0], [0.62, 0], [0.64, 0.03], [0.6, 0.08], [0.44, 0.14], [0.34, 0.2], [0.3, 0.26], [0, 0.26]], 32), body, 0, -0.3 - h - 0.02));
   }
+  // The turning table with its fruit, and the still pedestal: one mesh per look each.
+  bakeInto(table, [...table.children]); bakeInto(group, group.children.filter(o => o !== table));
   const feed = feederView(su.feed, s.floorY, color);
   const all = new THREE.Group(); all.add(group, feed.group);
   return { group: all, update(clock) { feed.update(clock); table.rotation.y = -s.yaw + su.angle; } };
 }
 
 function drumsView(d: Drums, color: number, ground: Ground): MachineView {
-  const s = d.spec, group = new THREE.Group(), heads: THREE.Object3D[] = [];
+  const s = d.spec, group = new THREE.Group(), heads: THREE.Object3D[] = [], still: THREE.Object3D[] = [];
   const steel = mat(0xdfe3ea, { metalness: 0.3, roughness: 0.3 }), brass = mat(0xe8c14a, { metalness: 0.45, roughness: 0.3 });
   const finish = { wood: mat(0xa0582c, { roughness: 0.45 }), chrome: mat(0xe9edf3, { metalness: 0.35, roughness: 0.15 }), paint: mat(color, { roughness: 0.25 }), pearl: mat(0xf7f2e6, { roughness: 0.2 }) };
   s.pads.forEach((p, i) => {
@@ -1070,13 +1095,14 @@ function drumsView(d: Drums, color: number, ground: Ground): MachineView {
       part.add(cymbal, bell);
       bottom = 0.05;
     }
+    bakeInto(part, [...part.children]);     // each drum or cymbal moves as one: one mesh per material
     stand.add(part); group.add(stand); heads.push(part);
     // A stand down to the ground: tripod legs for the hi-hat and crash, a single post for the drums.
     const g0 = ground(p.x, p.z), foot = new THREE.Vector3(p.x, g0, p.z), under = new THREE.Vector3(p.x, p.y - bottom, p.z);
-    group.add(strut(foot, under, kit.kind === 'drum' ? 0.07 : 0.04, steel));
+    still.push(strut(foot, under, kit.kind === 'drum' ? 0.07 : 0.04, steel));
     if (kit.kind !== 'drum') for (let k = 0; k < 3; k++) {
       const a = (k / 3) * Math.PI * 2 + 0.4, ox = p.x + Math.cos(a) * 0.45, oz = p.z + Math.sin(a) * 0.45, out = new THREE.Vector3(ox, ground(ox, oz), oz);
-      group.add(strut(out, new THREE.Vector3(p.x, g0 + Math.min(0.9, (p.y - g0) * 0.3), p.z), 0.03, steel));
+      still.push(strut(out, new THREE.Vector3(p.x, g0 + Math.min(0.9, (p.y - g0) * 0.3), p.z), 0.03, steel));
     }
   });
   // The rest of the kit, for looks: a kick drum under the two toms, its front head facing out with a big dot in the piece's
@@ -1112,6 +1138,8 @@ function drumsView(d: Drums, color: number, ground: Ground): MachineView {
     kit.add(strut(new THREE.Vector3(sx, seatY - 0.08, sz), new THREE.Vector3(sx, gs, sz), 0.05, steel));
     for (let k = 0; k < 3; k++) { const ang = (k / 3) * Math.PI * 2, fx = sx + Math.cos(ang) * 0.4, fz = sz + Math.sin(ang) * 0.4; kit.add(strut(new THREE.Vector3(sx, gs + Math.min(0.5, (seatY - gs) * 0.25), sz), new THREE.Vector3(fx, groundAt(fx, fz), fz), 0.03, steel)); }
   }
+  // The stands and the rest of the kit never move: baked into one mesh per look.
+  group.add(...still); bakeInto(group, [...still, kit]);
   const feed = feederView(d.feed, s.floorY, color);
   group.add(feed.group);
   return {
@@ -1229,6 +1257,8 @@ function wheelView(w: Wheel, color: number, ground: Ground): MachineView {
     legs.push(limb(-0.18, 0.2, 0.17, 0.16, 0.06, 0.1), limb(-0.18, 0.2, -0.17, 0.16, 0.06, 0.1));
     arms.push(limb(0.22, 0.24, 0.16, 0.14, 0.045, 0.06), limb(0.22, 0.24, -0.16, 0.14, 0.045, 0.06));
     pet.add(torso);
+    // What moves with the torso (body, and the head's face, eyes, cheeks, nose, whiskers and mouth): one mesh per look.
+    bakeInto(torso, [...torso.children.filter(o => o !== head && !legs.includes(o) && !arms.includes(o)), ...head.children.filter(o => o !== tongue && !ears.includes(o))]);
     // Speed streaks behind, dust puffs off its feet and sweat flying off its head.
     const streakM = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false });
     for (let k = 0; k < 4; k++) { const st = new THREE.Mesh(new THREE.BoxGeometry(1, 0.025, 0.025), streakM.clone()); st.position.set(-0.8, 0.25 + k * 0.17, (k % 2 ? 1 : -1) * (0.15 + 0.04 * k)); pet.add(st); streaks.push(st); }
@@ -1297,6 +1327,8 @@ function rocketView(r: Rocket, color: number): MachineView {
   }
   // An arm from the tower to the chute out at the top.
   base.add(strut(new THREE.Vector3(0.25, K.rise - 0.4, tz + 0.25), new THREE.Vector3(H + 0.5, K.rise - 0.4, -0.2), 0.035, tower));
+  // The pad and the tower never move: baked into one mesh per look (the lamps, which light one by one, stay apart).
+  bakeInto(base, [...base.children]);
   const lamps = [0, 1, 2].map(k => {
     const m = new THREE.MeshStandardMaterial({ color: 0x333333, emissive: k < 2 ? 0xff3b30 : 0xffc94d, emissiveIntensity: 0, roughness: 0.3 });
     add(base, new THREE.SphereGeometry(0.1, 14, 10), m, 0.3, 0.9 - k * 0.28, tz + 0.3);
@@ -1330,6 +1362,8 @@ function rocketView(r: Rocket, color: number): MachineView {
     fin.position.set(Math.cos(a) * (H + 0.2), -1.0, Math.sin(a) * (H + 0.2)); fin.rotation.y = -a; fin.castShadow = true; ship.add(fin);
   }
   add(ship, new THREE.CylinderGeometry(0.22, 0.38, 0.3, 20, 1, true), steel, 0, -1.3, 0);
+  // Everything on the rocket that moves only with it is one mesh per material (the hatches slide, so they stay apart).
+  bakeInto(ship, ship.children.filter(o => o !== back && o !== front));
   // Flame and smoke.
   const flameMat = new THREE.MeshStandardMaterial({ color: 0xffb020, emissive: 0xff6a00, emissiveIntensity: 1.6, transparent: true, opacity: 0.85, depthWrite: false });
   const flame = new THREE.Mesh(new THREE.ConeGeometry(0.36, 1.7, 16, 1, true), flameMat); flame.rotation.x = Math.PI; ship.add(flame);
@@ -1338,7 +1372,15 @@ function rocketView(r: Rocket, color: number): MachineView {
   const glowMat = new THREE.MeshBasicMaterial({ color: 0xff8a1f, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
   const glow = new THREE.Mesh(new THREE.SphereGeometry(0.9, 16, 12), glowMat); glow.position.y = -1.6; glow.scale.set(1, 0.6, 1); ship.add(glow);
   const smokeMat = new THREE.MeshStandardMaterial({ color: 0xdedede, transparent: true, opacity: 0.6, depthWrite: false, roughness: 1 });
-  const puffs = Array.from({ length: 16 }, (_, k) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), smokeMat.clone()); m.visible = false; base.add(m); const a = (k / 16) * Math.PI * 2; return { m, t: 99, vx: Math.cos(a), vz: Math.sin(a) }; });
+  // The puffs are instanced: they start together, so they share one age and one fading material. Two sets, the puffs
+  // beyond the flame's glow and those before it, so the glow lies over the far ones and under the near ones as it did.
+  const puffGeo = new THREE.SphereGeometry(0.3, 10, 8), far = new THREE.InstancedMesh(puffGeo, smokeMat, 16), near = new THREE.InstancedMesh(puffGeo, smokeMat, 16);
+  far.visible = near.visible = false; base.add(far, near);
+  const puffs = Array.from({ length: 16 }, (_, k) => { const a = (k / 16) * Math.PI * 2; return { t: 99, vx: Math.cos(a), vz: Math.sin(a) }; });
+  const pp = new THREE.Vector3(), ps = new THREE.Vector3(), pq = new THREE.Quaternion(), gone = new THREE.Matrix4().makeScale(0, 0, 0);
+  // Drawn farthest first, as separate see-through meshes are sorted, from where the camera was at the last picture.
+  const eye = new THREE.Vector3(), look = new THREE.Vector3(0, 0, -1), wp = new THREE.Vector3(), order: { k: number; d: number; m: THREE.Matrix4 }[] = puffs.map((_, k) => ({ k, d: 0, m: new THREE.Matrix4() }));
+  far.onBeforeRender = near.onBeforeRender = (_r, _s, cam) => { cam.getWorldPosition(eye); cam.getWorldDirection(look); };
   let last = 0, wasPhase = r.phase;
   return {
     group,
@@ -1360,13 +1402,26 @@ function rocketView(r: Rocket, color: number): MachineView {
       // A cloud of smoke rolls out over the pad at lift-off and touchdown.
       if (r.phase !== wasPhase && (r.phase === 'rise' || r.phase === 'open')) for (const p of puffs) p.t = 0;
       wasPhase = r.phase;
-      for (const p of puffs) {
-        p.t += dt; p.m.visible = p.t < 2.2;
-        if (!p.m.visible) continue;
+      let shown = false;
+      puffs.forEach((p, k) => {
+        p.t += dt; const o = order[k]; o.k = k;
+        if (!(p.t < 2.2)) { o.m.copy(gone); o.d = -Infinity; return; }
+        shown = true;
         const d = 0.4 + 1.6 * (1 - Math.exp(-p.t * 2));
-        p.m.position.set(p.vx * d, low + 0.15 + p.t * 0.35, p.vz * d);
-        p.m.scale.setScalar(0.7 + p.t * 0.9);
-        (p.m.material as THREE.MeshStandardMaterial).opacity = 0.6 * (1 - p.t / 2.2);
+        pp.set(p.vx * d, low + 0.15 + p.t * 0.35, p.vz * d);
+        o.m.compose(pp, pq, ps.setScalar(0.7 + p.t * 0.9));
+        o.d = wp.copy(pp).applyMatrix4(base.matrixWorld).sub(eye).dot(look);
+        smokeMat.opacity = 0.6 * (1 - p.t / 2.2);
+      });
+      far.visible = near.visible = false;
+      if (shown) {
+        const g = wp.setFromMatrixPosition(glow.matrixWorld).sub(eye).dot(look);
+        far.count = near.count = 0;
+        for (const o of [...order].sort((a, b) => b.d - a.d)) {
+          if (o.d === -Infinity) continue;
+          const set = o.d > g ? far : near; set.setMatrixAt(set.count++, o.m);
+        }
+        for (const set of [far, near]) if (set.count) { set.visible = true; set.instanceMatrix.needsUpdate = true; set.computeBoundingSphere(); }
       }
     },
   };
@@ -1615,15 +1670,19 @@ function bucketMesh(B: { halfLen: number; halfWide: number; wall: number; floor:
   const b = new THREE.Group(), wy = B.wall / 2 - B.floor;
   const m = mat(tint, { transparent: true, opacity, roughness: 0.15, depthWrite: false, side: THREE.DoubleSide });
   const edge = new THREE.LineBasicMaterial({ color: new THREE.Color(tint).multiplyScalar(0.7) });
+  // The five sides as one shape and their edges as one set of lines (two draws).
+  const boxes: THREE.BufferGeometry[] = [], edges: THREE.BufferGeometry[] = [];
   const add = (hx: number, hy: number, hz: number, x: number, y: number, z: number) => {
-    const box = new THREE.BoxGeometry(2 * hx, 2 * hy, 2 * hz), part = new THREE.Mesh(box, m), line = new THREE.LineSegments(new THREE.EdgesGeometry(box), edge);
-    part.position.set(x, y, z); line.position.set(x, y, z); part.renderOrder = 2; b.add(part, line);
+    const box = new THREE.BoxGeometry(2 * hx, 2 * hy, 2 * hz);
+    edges.push(new THREE.EdgesGeometry(box).translate(x, y, z)); boxes.push(box.translate(x, y, z));
   };
   add(B.halfLen + 0.05, 0.03, B.halfWide + 0.05, 0, -B.floor - 0.03, 0);
   add(0.03, B.wall / 2, B.halfWide + 0.05, B.halfLen + 0.03, wy, 0);
   add(0.03, B.wall / 2, B.halfWide + 0.05, -B.halfLen - 0.03, wy, 0);
   add(B.halfLen + 0.05, B.wall / 2, 0.03, 0, wy, B.halfWide + 0.03);
   add(B.halfLen + 0.05, low / 2, 0.03, 0, low / 2 - B.floor, -B.halfWide - 0.03);
+  const part = new THREE.Mesh(mergeGeometries(boxes)!, m); part.renderOrder = 2;
+  b.add(part, new THREE.LineSegments(mergeGeometries(edges)!, edge));
   return b;
 }
 
@@ -1814,9 +1873,13 @@ function duckView(d: Duck, color: number): MachineView {
     ball(0.045, black, 1, 1, 1, 1.0, 0.56, side * 0.17);
     ball(0.3, yellow, 1.3, 0.55, 0.35, -0.1, -0.2, side * 0.62).rotation.z = 0.2;  // wings
   }
-  body.add(bucketMesh(D, 0xffe27a, 0.42, D.lip));
+  const bucket = bucketMesh(D, 0xffe27a, 0.42, D.lip); body.add(bucket);
+  bakeInto(body, body.children.filter(o => o !== bucket));          // the body, head, bill, eyes and wings: one mesh per material
+  // The feet paddle each on its own: one instanced shape, each foot's place written from its stand-in every frame.
   const feet: THREE.Mesh[] = [];
   for (const side of [-1, 1]) feet.push(ball(0.13, orange, 1.4, 0.3, 1, -0.1, -0.82, side * 0.25));
+  const paddles = new THREE.InstancedMesh(feet[0].geometry, orange, 2); paddles.castShadow = true; body.add(paddles);
+  feet.forEach((f, i) => { body.remove(f); f.updateMatrix(); paddles.setMatrixAt(i, f.matrix); });
   duck.add(body); group.add(duck);
   // The water in the bath, from its back wall to where it narrows into the track, with a few soap bubbles on it.
   const len = D.back + D.reach + D.ahead, water = new THREE.Mesh(new THREE.PlaneGeometry(len, 2 * D.half - 0.08),
@@ -1834,6 +1897,7 @@ function duckView(d: Duck, color: number): MachineView {
   }
   const backRim = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 2 * D.half, 4, 10), enamel);
   backRim.rotation.x = Math.PI / 2; backRim.position.set(-D.back, D.water - D.sink + 0.32 + 0.55, 0); bath.add(backRim);
+  bakeInto(bath, [...bath.children]);
   group.add(bath);
   const feed = feederView(d.feed, s.floorY, color);
   group.add(feed.group);
@@ -1848,7 +1912,8 @@ function duckView(d: Duck, color: number): MachineView {
       // Drawing only: a gentle rock while it paddles, and its feet going round.
       const moving = d.phase === 'out' || d.phase === 'back';
       body.rotation.z = moving ? 0.04 * Math.sin(d.paddle * 5) : 0.03 * Math.sin(clock * 1.7);
-      feet.forEach((f, i) => { f.position.x = -0.1 + (moving ? 0.12 * Math.sin(d.paddle * 9 + i * Math.PI) : 0); });
+      feet.forEach((f, i) => { f.position.x = -0.1 + (moving ? 0.12 * Math.sin(d.paddle * 9 + i * Math.PI) : 0); f.updateMatrix(); paddles.setMatrixAt(i, f.matrix); });
+      paddles.instanceMatrix.needsUpdate = true; paddles.computeBoundingSphere();
     },
   };
 }

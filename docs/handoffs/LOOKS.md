@@ -331,6 +331,34 @@ About 19 of each after is the standard feeder (11 meshes, untouched). Simple cou
 
 **Known gaps.** The instanced cabins are culled all together (any part of the loop in view draws all 16), where before each cabin was culled on its own; triangles drawn in a close-up of the gondola are a little higher (about 165k for the piece whenever any of it is in view). The claw's fingers and knuckles are never culled (frustumCulled off; tiny). Triangles were not reduced (the plush toys' spheres are most of the claw's). Best was not looked at. Nothing ran on an iPad.
 
+### L. Batch 6: draw calls of the mid-sized pieces (2026-12-18)
+
+Drawing only: nothing in `src/core` changed, nothing a marble touches or rides in moved or changed size, every moving part keeps its pivot, rotation order and timing (the update functions are unchanged apart from writing instance matrices from stand-in objects placed by the old code). Measured as in J and K: a `start long <id> long finish` run (the coaster: `start long coaster cst-track cst-lift cst-drop cst-l cst-loop cst-track cst-end long finish`), Nice, ratio 1, headless, camera 45 from the run's middle, `renderer.info` with the piece's view shown minus hidden (main and shadow passes, its feeder included). Simple counts the same.
+
+| Piece | Draws before / after | Meshes before / after (casting) | What was merged |
+|---|---|---|---|
+| Feeder (shared, in about ten pieces) | 19 / 9 | 11 (8) / 5 (4) | drum one mesh per material (paint, cream stripe); the three glass panes one; rims and the chrome boss one |
+| Drums | 131 / 44 | 90 (38) / 30 (13) | each drum or cymbal (shell, head, hoops, lugs) one mesh per material in its moving group; stands, kick drum, pedal, stool one per look |
+| Rocket | 130 / 34 | 84 (62) / 21 (16) | pad and tower one per look; the rocket (body, stripes, fins, nose, porthole, ring, floor, glass band) one per look; the 16 smoke puffs two instanced shapes (beyond and before the flame's glow, sorted far to near each frame as the separate meshes were) |
+| Jack-in-the-box | 112 / 31 | 71 (25) / 20 (9) | box, legs, trim, dots; crank; lid; hat walls, stripes, band, floor and brim; head with face and ruff |
+| Hamster wheel | 103 / 62 | 60 (39) / 38 (22) | the hamster's torso and the still parts of its head one per look (limbs, ears, tongue, streaks, dust and sweat untouched) |
+| Bullfrog | 95 / 22 | 56 (39) / 15 (7) | body, head, eyes, arms one per look (the mottled skin's own vertex colors kept); each hind leg; the jaw. Throat and pad as they were. Not restyled |
+| Trampoline | 91 / 21 | 74 (12) / 13 (5) | frame, legs, shoes, pad, poles, net one per look; the 40 springs one mesh moved as their group (they all moved by the same amount) |
+| Duck | 80 / 28 | 39 (27) / 14 (10) | body, head, bill, eyes, wings; the bucket's five clear sides one mesh and its edges one set of lines; the two feet one instanced shape; bath water, foam, rims |
+| Trebuchet | 69 / 31 | 35 (31) / 16 (14) | still frame (oak and dark wood one mesh, colors in vertices), arm, counterweight, the striped rim (red and white one) |
+| Lazy Susan | 68 / 30 | 34 (31) / 15 (14) | the turning table with its fruit one per look; the pedestal |
+| Coaster cars | 45 / 28 | 31 (18) / 17 (11) | instanced: both frames, the four wheel sets, the four links (a hidden link shrunk to nothing), both clear screens, the four lap bars' pads and plates |
+| Dominoes | 45 / 25 | 23 (21) / 13 (11) | deck, rails, legs, cup and rod; flap frame; flap; the pen gate's board (white and red one, shared with the pile-up) |
+| Gumball | 42 / 14 | 31 (28) / 17 (14) | lid, finial, collar, body, plinth, feet, plate, screws, slot, hatch one per look; the dial one (the hand, sleeve and coin untouched) |
+
+Triangles are unchanged (the coaster about 130 more: hidden links drawn at zero size). Medium test scene (its ids built as a run, camera 70 from the middle, Nice, everything drawn): **766 draws and 494k triangles before, 453 and 494k after** (the mechanisms alone 512 before, 199 after).
+
+**How.** `bakeInto(root, parts)` in looks.ts: `bake()` for meshes at any depth under a root that do not move relative to it, baked into the root's own frame (for a rigid moving part, its children; for a piece's still parts, a list). `bake` now keeps a shape's own vertex colors (the frog's and the fruit's mottled skins) and multiplies in the material's color when colors are merged; a copy of the kit's chrome or steel made for merged colors follows the environment like the kit's own. Nothing old is disposed (it was never drawn).
+
+**Looks and motion.** Before and after from the same cameras at the same tick of a seeded race, at rest and mid-motion (drum just hit, rocket lifting off in its smoke, jack popped, frog spitting and hopping, trampoline bouncing a marble and throwing, duck out and wobbling, coaster under way and tipping, trebuchet throwing, Susan turning, dominoes falling, hamster running): pixel differences under 0.06% of the picture above a level of 24 in all but the duck (0.03%), mostly single-pixel edges and the order in which see-through parts overlap (the feeder's glass over a glass marble, the coaster's clear plates). Known differences: the feeder's chrome boss no longer turns with the drum (it is round about the axis; only its faint faceted reflection would show it); the rocket's smoke is sorted per frame from the camera at the last picture. Shadows: none turned off, none added.
+
+**Checked.** Picking selects each changed piece; a meteor on the drums (machines rebuilt after the break) and an earthquake under the frog draw their pieces' falling copies; Simple builds and counts the same with no errors; `tsc`, build, and the drums, mechanisms, throwers, coaster, coaster looks, hold and pen tests. Pictures: `/mnt/project-files/looks/toy-batch6-before-after.jpg` (before above after). Not checked: Best; an iPad. Left: the hamster's limbs, ears and effects (about 30 draws; the effects each fade on their own), the gumball's glove (four fingers, shown only during a coin), the rocket's three lamps.
+
 ## Measured numbers: desktop software rendering, not an iPad
 
 These were measured in headless Chrome on a 4-core Linux container drawing with SwiftShader (software, no graphics chip). They show only that the scenes run and that the levels differ in cost in the expected direction. **They say nothing about how any iPad will do.** Page 1024 by 768.
