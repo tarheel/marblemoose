@@ -19,7 +19,7 @@ import { SkyView } from './sky3d';
 import { LifeView } from './life3d';
 import type { Quality } from './perf';
 import { setLooksLevel, setLooksEnv, relook, plastic, lathe, ball, merged, kept, type Piece } from './looks';
-import { MeadowLook } from './meadow3d';
+import { RealLook } from './real3d';
 
 const LOOK: Record<WorldName, { sky: number; ground: number; hemi: number; bounce: number }> = {
   earth: { sky: 0x8fd0ff, ground: 0x58b973, hemi: 0xffffff, bounce: 0x9fd8ae },
@@ -107,8 +107,8 @@ export class View {
   private skyLook = new THREE.Vector3();
   /** Passers-by: animals and figures that wander past, never touching the run (life3d.ts, core/wander.ts). */
   readonly life = new LifeView();
-  /** The realistic Meadow (Meadow at Nice and Best): real sky, ground and props, fetched once the game is playable (meadow3d.ts). */
-  readonly real: MeadowLook;
+  /** The realistic looks (a skin with one, at Nice and Best): real sky, ground and props, fetched once the game is playable (real3d.ts). */
+  readonly real: RealLook;
   private realOn = false;
   private shownRun: Run | null = null;
   /** Angles the camera is easing toward, when it is moving itself to a clearer view. */
@@ -204,7 +204,7 @@ export class View {
     }
     this.scene.add(this.selArrow);
     this.scene.add(this.track, this.machineGroup, this.marker, this.marks.sel, this.marks.warn, this.scenery.group, this.sky.group, this.sky.world, this.life.group);
-    this.real = new MeadowLook(this.renderer, this.camera, this.scene, this.sky.photoMaterial, () => this.applyReal());
+    this.real = new RealLook(this.renderer, this.camera, this.scene, () => this.applyReal());
     this.setWorld('earth');
     this.setQuality('simple');
   }
@@ -274,14 +274,16 @@ export class View {
     this.stars.visible = meadow ? name === 'moon' : p.stars;
     // The sky dome's horizon is the fog's color.
     this.sky.setSkin(this.skin, meadow ? w.sky : p.fog);
-    // A real sky (the realistic Meadow) brings its own horizon for the fog and its sunlight's color.
-    const env = this.sky.env();
-    if (env) { (this.scene.fog as THREE.Fog).color.copy(env.horizon); this.sun.color.copy(env.sunColor); }
+    // A real sky (a realistic look) brings its own horizon for the fog and its sunlight's color, and maybe its own fog and no stars.
+    const env = this.sky.env(), fog = this.scene.fog as THREE.Fog, rf = this.realOn ? this.real.fog() : null;
+    if (env) { fog.color.copy(env.horizon); this.sun.color.copy(env.sunColor); }
+    fog.near = rf?.near ?? 140; fog.far = rf?.far ?? 560; if (rf?.color !== undefined) fog.color.setHex(rf.color);
+    if (this.realOn && this.real.hidesStars()) this.stars.visible = false;
   }
 
   /**
-   * Turns the realistic Meadow on or off, as the skin, the level and its files allow (meadow3d.ts): the sky photo and
-   * its light (setEnv), the ground's photos, and the realistic props. Its shaders are prepared before it says it is ready.
+   * Turns a realistic look on or off, as the skin, the level and its files allow (real3d.ts): the sky photo and its
+   * light (setEnv), the ground's photos and water, the realistic props and passers-by. Its shaders are prepared before it says it is ready.
    */
   private applyReal() {
     const on = this.real.want(this.skin, this.quality) && !this.noReal, key = on ? this.real.key() : '';
@@ -291,9 +293,10 @@ export class View {
     this.setWorld(this.world);
     const light = on ? this.real.light() : null;
     this.setEnv(light || null);
-    if (light === false && this.quality !== 'simple') this.scene.environment = null;   // "Meadow parts": no surrounding light
+    if (light === false && this.quality !== 'simple') this.scene.environment = null;   // "Scenery parts": no surrounding light
     this.showGround(this.terrain, true);
     this.scenery.setReal(on ? this.real : null, true);
+    this.life.setReal(on ? this.real.life() : null);
     this.scenery.group.visible = !(on && this.real.parts.props === 'none');
   }
   private realKey = '';
@@ -553,7 +556,7 @@ export class View {
     }
     this.plane.visible = !t.grid; this.life.ground = t;
     this.plane.material = (this.realOn && this.real.ground(true)) || this.groundMat;
-    if (t.grid) { this.shaped = buildGround(t, this.tile, skinOf(this.skin).palette, this.realOn ? this.real.ground(false) : null); this.scene.add(this.shaped); }
+    if (t.grid) { this.shaped = buildGround(t, this.tile, skinOf(this.skin).palette, this.realOn ? this.real.ground(false) : null, this.realOn ? this.real.water() : null); this.scene.add(this.shaped); }
   }
 
   /** Rebuilds the moving parts of the mechanisms. Call after setRun, with the physics world's machines. */

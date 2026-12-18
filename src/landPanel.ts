@@ -7,6 +7,7 @@ const ICON: Record<MapId, string> = {
   hills: '<path d="M4 36c8-14 14-14 20-4s12 10 16-2 8-12 12-4v18H4z" class="soil"/><path d="M4 36c8-14 14-14 20-4s12 10 16-2 8-12 12-4" class="ln"/>',
   island: '<path d="M4 38h48v8H4z" class="wtr"/><path d="M10 38c4-14 10-18 18-18s14 6 18 18z" class="soil"/><path d="M10 38c4-14 10-18 18-18s14 6 18 18" class="ln"/><path d="M48 38c1-3 3-4 5-4" class="ln"/>',
   mountain: '<path d="M4 46l18-32 8 10 6-6 16 28z" class="rock"/><path d="M17 23l5-9 5 7-3 2-3-2-2 3z" class="snw"/><path d="M34 42h16v4H34z" class="wtr"/><path d="M4 46l18-32 8 10 6-6 16 28" class="ln"/>',
+  summit: '<path d="M4 46l24-26 24 26z" class="rock"/><path d="M14 35l14-15 14 15-4 3-3-3-4 4-3-4-4 4-3-4-4 3z" class="snw"/><path d="M40 43h12v3H40z" class="wtr"/><path d="M4 46l24-26 24 26" class="ln"/><path d="M28 19V5" class="ln"/><path d="M29 5l12 4-12 4z" class="flag"/>',
   canyon: '<path d="M4 22h14l4 6 2 12h8l2-12 4-6h14v24H4z" class="rock"/><path d="M24 40h8v6h-8z" class="wtr"/><path d="M4 22h14l4 6 2 12h8l2-12 4-6h14" class="ln"/>',
 };
 const DICE = '<rect x="7" y="7" width="42" height="42" rx="9" class="die"/><circle cx="18" cy="18" r="4"/><circle cx="28" cy="28" r="4"/><circle cx="38" cy="38" r="4"/><circle cx="38" cy="18" r="4"/><circle cx="18" cy="38" r="4"/>';
@@ -44,7 +45,8 @@ export function landSection(panel: SettingsPanel, now: () => Terrain, built: () 
     into.appendChild(b); buttons.push(b);
     return b;
   };
-  for (const m of MAPS) {
+  // Hidden maps (the old Mountain) still load from saves but are not offered; on one, no terrain button is pressed.
+  for (const m of MAPS.filter(m => !m.hidden)) {
     const b = button(ICON[m.id], m.name, m.id);
     // The map already showing, on its own seed, is left alone.
     b.addEventListener('click', () => { const t = now(); if (t.id !== m.id || t.seed !== defaultSeed(m.id)) confirm(b, () => choose(makeTerrain(m.id, defaultSeed(m.id)))); });

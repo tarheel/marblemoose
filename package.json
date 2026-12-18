@@ -9,7 +9,9 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "levels": "node tools/levels.mjs"
+    "levels": "node tools/levels.mjs",
+    "chaos": "vitest run --config tools/chaos/vitest.config.ts physics",
+    "monkey": "node tools/chaos/monkey.cjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

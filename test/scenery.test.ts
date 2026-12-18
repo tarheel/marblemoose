@@ -264,28 +264,33 @@ describe('the realistic Meadow', () => {
 
   test('its files are all there, as listed, and within the budget: sky at most 1k, ground photos 512 to 1k', async () => {
     const fs = await import('node:fs');
-    const { MEADOW_FILES, MEADOW_DIR, MEADOW_BUDGET } = await import('../src/meadowAssets');
-    const dir = 'public/' + MEADOW_DIR;
+    const { MEADOW } = await import('../src/real/meadow');
+    const { REAL_BUDGET } = await import('../src/real/index');
+    const MEADOW_FILES = MEADOW.files, dir = 'public/' + MEADOW.dir;
     let total = 0;
     for (const [name, f] of Object.entries(MEADOW_FILES)) {
-      const b = fs.readFileSync(dir + f.file);
+      expect(f.file.startsWith(MEADOW.dir), name).toBe(true);
+      const b = fs.readFileSync('public/' + f.file);
       expect(b.length, name).toBe(f.bytes);
       expect(webpSize(b), name).toEqual([f.w, f.h]);
       total += b.length;
-      if (name === 'sky') expect(Math.max(f.w, f.h)).toBeLessThanOrEqual(1024);
-      else if (name !== 'props') { expect(f.w, name).toBeGreaterThanOrEqual(512); expect(f.w, name).toBeLessThanOrEqual(1024); expect(f.h).toBe(f.w); }
+      if (name === 'sky') expect(Math.max(f.w!, f.h!)).toBeLessThanOrEqual(1024);
+      else if (name !== 'props') { expect(f.w!, name).toBeGreaterThanOrEqual(512); expect(f.w!, name).toBeLessThanOrEqual(1024); expect(f.h).toBe(f.w); }
     }
-    expect(total).toBeLessThanOrEqual(MEADOW_BUDGET);
+    expect(total).toBeLessThanOrEqual(REAL_BUDGET);
     // Nothing in the folder that the game does not list (and so never fetches).
-    expect(fs.readdirSync(dir).sort()).toEqual(Object.values(MEADOW_FILES).map(f => f.file).sort());
+    expect(fs.readdirSync(dir).sort()).toEqual(Object.values(MEADOW_FILES).map(f => f.file.slice(MEADOW.dir.length)).sort());
   });
 
   test('only Meadow at Nice and Best wants it; Simple fetches nothing; Best adds only its normal maps', async () => {
-    const { wantsReal, filesFor, MEADOW_FILES } = await import('../src/meadowAssets');
+    const { wantsReal, filesFor } = await import('../src/real/index');
+    const { MEADOW } = await import('../src/real/meadow');
     for (const s of SKINS) for (const q of ['simple', 'nice', 'best'] as const) expect(wantsReal(s.id, q), `${s.id} ${q}`).toBe(s.id === 'meadow' && q !== 'simple');
-    expect(filesFor('simple')).toEqual([]);
-    const nice = filesFor('nice'), best = filesFor('best');
-    for (const n of nice) expect(MEADOW_FILES[n].from).toBe('nice');
+    expect(filesFor(MEADOW, 'simple')).toEqual([]);
+    const nice = filesFor(MEADOW, 'nice'), best = filesFor(MEADOW, 'best');
+    // The order they were always fetched in: the sky and ground first.
+    expect(nice).toEqual(['sky', 'grass', 'rock', 'sand', 'snow', 'props']);
+    for (const n of nice) expect(MEADOW.files[n].from).toBe('nice');
     expect(best.filter(n => !nice.includes(n)).sort()).toEqual(['grassN', 'rockN']);
     expect(nice).toContain('sky'); expect(nice).toContain('grass'); expect(nice).toContain('props');
   });
@@ -413,7 +418,8 @@ describe('the realistic Meadow, cost (2026-12-18)', () => {
   });
 
   test('the Meadow parts measurement: All on first, Everything old last, one name each, only known parts', async () => {
-    const { PARTS_RUN, ALL_PARTS } = await import('../src/meadowAssets');
+    const { ALL_PARTS } = await import('../src/real/index');
+    const PARTS_RUN = (await import('../src/real/meadow')).MEADOW.parts;
     expect(PARTS_RUN[0]).toEqual({ name: 'All on', parts: {} });
     expect(PARTS_RUN[PARTS_RUN.length - 1].parts).toEqual({ real: false });
     expect(new Set(PARTS_RUN.map(p => p.name)).size).toBe(PARTS_RUN.length);

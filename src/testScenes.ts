@@ -2,7 +2,8 @@ import type { View, Probe } from './view';
 import type { Run } from './core/run';
 import { makeTerrain, type Terrain } from './core/terrain';
 import { FrameLog, FrameCost, FrameNotes, StallLog, audioCount, probeAudio, formatReport, thousands, wrap, type SceneResult, type ReportInfo, type Quality } from './perf';
-import { PARTS_RUN, type MeadowParts } from './meadowAssets';
+import { PARTS_FALLBACK, type RealParts, type RealSkin } from './real/index';
+import { skinOf, type SkinId } from './core/scenery';
 
 /**
  * Test scenes: three fixed runs played one after another, 20 seconds each, with a race and a camera that moves the same
@@ -44,7 +45,7 @@ export const COSTS: { name: string; probe: Probe }[] = [
 ];
 /** The name of the cost test's plain plays (everything on), one before and one after every play with a thing left out. */
 export const COST_BASE = 'Everything on';
-interface Step { scene: TestScene; name: string; about: string; secs: number; probe: Probe; parts?: Partial<MeadowParts> }
+interface Step { scene: TestScene; name: string; about: string; secs: number; probe: Probe; parts?: Partial<RealParts> }
 
 /**
  * The cost test's result. A device's speed drifts by itself (an iPad that has warmed up slows its chip), by more than
@@ -101,22 +102,22 @@ export interface TestHost {
 }
 
 /**
- * Seconds each play of the Meadow parts measurement is measured: the Small scene's camera path, sped up to fit (as the
- * cost test does). 17 plays (each part between two with everything on), about three minutes with the getting ready.
+ * Seconds each play of the Scenery parts measurement is measured: the Small scene's camera path, sped up to fit (as the
+ * cost test does). Meadow's: 17 plays (each part between two with everything on), about three minutes with the getting ready.
  * Added by the terrain and scenery thread (2026-12-18).
  */
 export const PARTS_SECS = 8;
-const PARTS_BASE = PARTS_RUN[0].name;
+const PARTS_BASE = PARTS_FALLBACK[0].name;
 
 /**
- * The Meadow parts report: each part's frame rate against the plays with everything on just before and after it (the
+ * The Scenery parts report (for the skin named `skin`): each part's frame rate against the plays with everything on just before and after it (the
  * same reading as the cost test), then any shaders prepared while measuring and the longest stalls.
  */
-export function formatParts(rows: SceneResult[], info: ReportInfo, cancelled: boolean, loaded: boolean, compiles: number[] = []): string {
+export function formatParts(rows: SceneResult[], info: ReportInfo, cancelled: boolean, loaded: boolean, compiles: number[] = [], skin = 'Meadow'): string {
   const pad = (t: string, n: number) => (t.length >= n ? t : t + ' '.repeat(n - t.length));
   const lines = [
-    `marblemoose Meadow parts, Small scene at Nice${cancelled ? ' (stopped early)' : ''}`,
-    ...(loaded ? [] : ['The realistic Meadow did not arrive within 60 s: every row is the old look.']),
+    `marblemoose ${skin} parts, Small scene at Nice${cancelled ? ' (stopped early)' : ''}`,
+    ...(loaded ? [] : [`The realistic ${skin} did not arrive within 60 s: every row is the old look.`]),
     `${pad('Changed', 25)}${pad('fps', 5)}${pad('all on', 8)}${pad('gain', 6)}${pad('idle', 6)}${pad('draws', 6)}triangles`,
   ];
   rows.forEach((r, i) => {
@@ -129,7 +130,7 @@ export function formatParts(rows: SceneResult[], info: ReportInfo, cancelled: bo
   if (first) lines.push(`${pad(PARTS_BASE, 25)}${pad(String(Math.round(first.fps)), 5)}${pad('', 14)}${pad(first.idleMs.toFixed(1), 6)}${pad(String(Math.round(first.calls)), 6)}${thousands(first.tris)}`);
   const plain = rows.filter(r => r.name === PARTS_BASE).map(r => Math.round(r.fps));
   if (plain.length) lines.push(`All on, each time it was played: ${plain.join(' ')}`);
-  lines.push(...wrap('How to read it: the Small scene at Nice, played with one part of the realistic Meadow changed, and with everything on just before and after (all on: those two frame rates). Gain is the frame rate won by the change, so the biggest gain is the part that costs most on this device. "Everything old" is the look before the trial; "Props as merged" is the props as the trial first drew them. If the all-on numbers differ a lot from each other, the device itself was speeding up and slowing down, and smaller gains mean nothing. idle: ms a frame waited on the graphics chip or the screen.', 66));
+  lines.push(...wrap(`How to read it: the Small scene at Nice, played with one part of the realistic ${skin} changed, and with everything on just before and after (all on: those two frame rates). Gain is the frame rate won by the change, so the biggest gain is the part that costs most on this device. "Everything old" is the look before the trial; "Props as merged" is the props as the trial first drew them. If the all-on numbers differ a lot from each other, the device itself was speeding up and slowing down, and smaller gains mean nothing. idle: ms a frame waited on the graphics chip or the screen.`, 66));
   const late = rows.map((r, i) => compiles[i] ? `${r.name} ${compiles[i]}` : '').filter(Boolean);
   lines.push('', late.length ? `Shaders prepared while measuring: ${late.join(', ')}.` : 'No shader was prepared while measuring.');
   const stalls = rows.filter(r => r.stalls?.length && r.name !== PARTS_BASE);
@@ -239,31 +240,38 @@ export class TestScenes {
     this.next();
   }
 
-  /* ---------- Meadow parts (added by the terrain and scenery thread, 2026-12-18; see docs/handoffs/SCENERY.md). ---------- */
+  /* ---------- Scenery parts (added by the terrain and scenery thread, 2026-12-18; see docs/handoffs/SCENERY.md). ---------- */
   private parts = false;
-  /** The graphics level before the Meadow parts run, put back afterward; and whether the realistic Meadow had arrived when it was measured. */
+  /** The graphics level before the Scenery parts run, put back afterward; and whether the realistic look had arrived when it was measured. */
   private levelBefore: Quality = 'simple';
   private partsLoaded = true;
+  /** The skin measured, by name. */
+  private partsSkin = 'Meadow';
 
   /**
-   * "Meadow parts": the Small scene at Nice with one part of the realistic Meadow changed each time (PARTS_RUN in
-   * meadowAssets.ts), with everything on just before and after each, as the cost test does, so the device's own drift
-   * cannot pass for a cost. Waits (up to 60 s) for the Meadow's files first. Each play's shaders are prepared before it
-   * is measured, and the report says if any were prepared while measuring.
+   * "Scenery parts": the Small scene at Nice, on the skin shown (`skin`), with one part of its realistic look changed
+   * each time (the `parts` list in its src/real/<skin>.ts), with everything on just before and after each, as the cost
+   * test does, so the device's own drift cannot pass for a cost. Waits (up to 60 s) for the look's files first. Each
+   * play's shaders are prepared before it is measured, and the report says if any were prepared while measuring.
    */
-  startParts() {
+  startParts(skin: SkinId = 'meadow') {
     if (this.active) return;
     const v = this.host.view, S = TEST_SCENES[0];
-    this.costs = false; this.parts = true; this.levelBefore = v.graphics;
+    this.costs = false; this.parts = true; this.levelBefore = v.graphics; this.partsSkin = skinOf(skin).name;
     v.setQuality('nice');
-    const step = (i: number): Step => ({ scene: S, name: PARTS_RUN[i].name, about: PARTS_RUN[i].name.toLowerCase(), secs: PARTS_SECS, probe: 'none', parts: PARTS_RUN[i].parts });
-    this.steps = [step(0), ...PARTS_RUN.slice(1).flatMap((_, i) => [step(i + 1), step(0)])];
+    const step = (run: RealSkin['parts'], i: number): Step => ({ scene: S, name: run[i].name, about: run[i].name.toLowerCase(), secs: PARTS_SECS, probe: 'none', parts: run[i].parts });
     this.begin0();
-    this.label.textContent = 'Getting the Meadow look ready';
+    this.label.textContent = `Getting the ${this.partsSkin} look ready`;
     const t0 = performance.now();
     const wait = () => {
       if (!this.active) return;
-      if (v.real.settled() || performance.now() - t0 > 60000) { this.partsLoaded = v.real.on; this.next(); return; }
+      if (v.real.settled() || performance.now() - t0 > 60000) {
+        this.partsLoaded = v.real.on;
+        // The skin's own list, known once its look has loaded.
+        const run = v.real.partsRun();
+        this.steps = [step(run, 0), ...run.slice(1).flatMap((_, i) => [step(run, i + 1), step(run, 0)])];
+        this.next(); return;
+      }
       setTimeout(wait, 250);
     };
     wait();
@@ -293,7 +301,7 @@ export class TestScenes {
     v.frame(run);
     this.radius = v.cam.radius;
     this.t = 0; this.log = new FrameLog(); this.stalls = new StallLog(); this.hadPrev = false; this.compiled = 0;
-    this.label.textContent = `${this.costs ? 'Cost test' : this.parts ? 'Meadow parts' : 'Test scene'} ${this.k + 1} of ${this.steps.length}: ${step.about}`;
+    this.label.textContent = `${this.costs ? 'Cost test' : this.parts ? `${this.partsSkin} parts` : 'Test scene'} ${this.k + 1} of ${this.steps.length}: ${step.about}`;
     // The scene is measured once it is ready: built, and its shaders prepared (see View.warm). That time is reported on
     // its own; before, a long first frame could run past the settling second and count as a stall in the scene.
     this.ready = false; this.shownAt = -1;
@@ -373,7 +381,7 @@ export class TestScenes {
     const info = this.host.info();
     if (this.parts) { this.host.view.real.setParts({}); this.host.view.setQuality(this.levelBefore); }
     this.host.restore();
-    this.text.textContent = (this.costs ? formatCosts(this.results, info, cancelled) : this.parts ? formatParts(this.results, info, cancelled, this.partsLoaded, this.compiles) : formatReport(this.results, info, cancelled)) + '\n' + this.timeline().join('\n');
+    this.text.textContent = (this.costs ? formatCosts(this.results, info, cancelled) : this.parts ? formatParts(this.results, info, cancelled, this.partsLoaded, this.compiles, this.partsSkin) : formatReport(this.results, info, cancelled)) + '\n' + this.timeline().join('\n');
     this.sheet.hidden = false;
   }
 

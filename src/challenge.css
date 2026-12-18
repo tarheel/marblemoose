@@ -1,0 +1,73 @@
+/* Challenge mode: the goal bar, the sheets (level map, goal card, result), Marblebot's bubble and hand, coin prices. */
+.tab[hidden]{display:none}
+body.challenge #saves-open,body.challenge #disasters,body.challenge .stepper,body.challenge #challenges-open,
+body.challenge .set[data-section="land"]{display:none}
+
+.challenge-bar{position:fixed;left:max(90px,calc(env(safe-area-inset-left) + 76px));top:calc(max(14px,env(safe-area-inset-top)) + 72px);z-index:5;
+  display:flex;flex-wrap:wrap;gap:6px;align-items:center;max-width:max(300px,calc(100% - 520px));pointer-events:none}
+.challenge-bar>*{pointer-events:auto}
+.challenge-bar[hidden]{display:none}
+.challenge-bar .toy{padding:3px 10px;font-size:15px;display:flex;align-items:center;gap:6px}
+
+.challenge-bar .ch-title{font-family:var(--display);font-size:19px;background:var(--sun)}
+.ch-chips{display:contents}
+.challenge-bar>.toy{flex:none}
+
+.ch-chip{border-width:2px!important;box-shadow:0 3px 0 var(--ink)!important;border-radius:14px!important}
+.ch-chip.bonus{background:#fff3c4}
+.ch-chip.met{background:#bff2c8}
+.ch-coins b{font-family:var(--display);font-weight:400;font-size:21px;font-variant-numeric:tabular-nums}
+.ch-coins.broke{background:#ffd0c6}
+.icon{font-size:1.1em;line-height:1}
+/* When the hint shows, it sits under the bar. */
+body.challenge .hint{top:160px}
+
+/* A piece's price on its card, in a level. */
+.piece[data-price]::after{content:"🪙" attr(data-price);position:absolute;left:-6px;top:-9px;background:var(--sun);border:2px solid var(--ink);
+  border-radius:9px;font-size:11.5px;font-weight:700;padding:0 5px;line-height:1.35}
+
+.challenge-sheet .panel{width:min(560px,100%)}
+.ch-head{display:flex;gap:12px;align-items:center;margin-bottom:6px}
+.ch-head .face{width:76px;height:76px;flex:none}
+.ch-head h2{margin:0}
+.ch-blurb{margin:2px 0 8px;color:var(--mute)}
+.challenge-sheet h3{margin:12px 0 6px;font-size:19px}
+.ch-goals li{font-size:19px;gap:10px!important}
+.ch-goals li.missed{color:var(--mute)}
+.ch-coinline{margin:12px 0}
+.ch-total{margin:-4px 0 6px;font-weight:700}
+.ch-chapter{border-top:3px dashed #d7d2c4;padding-top:6px}
+.ch-levels{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:6px 0 12px}
+.ch-level{position:relative;display:flex;flex-direction:column;align-items:flex-start;padding:8px 10px;text-align:left;min-height:84px}
+.ch-level b{font-family:var(--display);font-weight:400;font-size:22px}
+.ch-level.here{background:#fff3c4}
+.ch-level.locked{background:#c9ccd6;color:var(--mute)}
+.ch-level .lock{position:absolute;right:10px;top:10px;width:16px;height:14px;border:3px solid currentColor;border-radius:3px}
+.ch-level .lock::before{content:"";position:absolute;left:1px;top:-11px;width:8px;height:9px;border:3px solid currentColor;border-bottom:none;border-radius:7px 7px 0 0}
+.star{font-style:normal;color:#c9ccd6;font-size:20px;-webkit-text-stroke:1px var(--ink)}
+.star.on{color:var(--sun)}
+.ch-soon{color:var(--mute);font-size:15px}
+.ch-bigstars{display:flex;justify-content:center;gap:10px;margin:6px 0 8px}
+.ch-bigstars .star{font-size:58px;-webkit-text-stroke:2px var(--ink)}
+.ch-bigstars .star.on{animation:star-in .5s both}
+@keyframes star-in{0%{transform:scale(0) rotate(-40deg);opacity:0}70%{transform:scale(1.3)}100%{transform:scale(1);opacity:1}}
+
+/* Marblebot's speech bubble, and the hand that points. */
+.guide-bubble{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--strip) + 130px + env(safe-area-inset-bottom));z-index:20;
+  width:min(600px,calc(100% - 200px));display:flex;gap:12px;align-items:center;padding:10px 14px}
+.guide-bubble[hidden]{display:none}
+.guide-bubble .face{width:64px;height:64px;flex:none}
+.guide-bubble .words{flex:1}
+.guide-bubble p{margin:0 0 6px;font-size:19px;line-height:1.3}
+.guide-bubble p.done{font-family:var(--display);font-size:24px;color:#1f8f3a}
+.guide-bubble .btns{display:flex;gap:8px;justify-content:flex-end}
+.guide-bubble .btns .toy{padding:4px 14px;font-size:16px}
+.guide-bubble .next{background:var(--sun)}
+.guide-bubble .skip{background:#e9e6dc}
+.guide-hand{position:fixed;left:0;top:0;width:68px;height:68px;z-index:21;pointer-events:none;transition:transform .25s ease-out}
+.guide-hand[hidden],.guide-ring[hidden]{display:none}
+.guide-hand svg{width:100%;height:100%;animation:guide-bob .8s ease-in-out infinite alternate}
+@keyframes guide-bob{from{transform:translateY(0)}to{transform:translateY(10px)}}
+.guide-ring{position:fixed;left:0;top:0;z-index:19;pointer-events:none;border:4px solid var(--sun);border-radius:20px;
+  box-shadow:0 0 0 4px rgba(255,210,63,.4),0 0 18px var(--sun);animation:guide-glow 1s ease-in-out infinite alternate}
+@keyframes guide-glow{from{opacity:.55}to{opacity:1}}

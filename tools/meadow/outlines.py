@@ -5,7 +5,7 @@ src/plants3d.ts (corners from the square's top left, 0 to 1). Run again whenever
 
   python3 tools/meadow/outlines.py            # needs numpy and Pillow
 
-The squares must match ATLAS in src/meadowAssets.ts. Each polygon is the pixels' convex hull with corners taken off one
+The squares must match ATLAS in src/plants3d.ts. Each polygon is the pixels' convex hull with corners taken off one
 at a time where that adds the least area (the two neighboring edges extended to meet), never cutting into the hull.
 """
 import os

@@ -3,11 +3,12 @@ import { rapier } from './helpers';
 import { Run, DEMO_RUN, WHY } from '../src/core/run';
 import { Sim, WATER } from '../src/core/sim';
 import { PIECES } from '../src/core/pieces';
-import { FLAT, REACH, CELL, MAPS, HILLS, roll, roomy, cutTrench, TRENCH, CANYON, ISLAND, MOUNTAIN, makeTerrain, gridTerrain, gridHeight, checksum, mapOf, terrainOf, defaultSeed } from '../src/core/terrain';
+import { FLAT, REACH, CELL, MAPS, HILLS, roll, roomy, cutTrench, TRENCH, CANYON, ISLAND, MOUNTAIN, SUMMIT, makeTerrain, gridTerrain, gridHeight, checksum, mapOf, terrainOf, defaultSeed } from '../src/core/terrain';
 import { eyeAt, blocked, pickVantage } from '../src/core/vantage';
 import { along, STEP } from '../src/core/sim';
 import { Gate, Pileup, stillComing } from '../src/core/machines';
 import { WORLDS, G0 } from '../src/core/constants';
+import { placeProps, skinOf, PROP_GROUP } from '../src/core/scenery';
 
 const N = 2 * REACH / CELL + 1;
 /** A ground made by hand: level at 0 except what `shape` says. */
@@ -101,7 +102,7 @@ describe('shaped ground', () => {
  * Generation is frozen: a saved run is only valid on the ground it was built on. If one of these fails, the map's
  * shape changed. Do not update the number: give the changed map a new id instead (see terrain.ts).
  */
-const PINNED: Record<string, string> = { flat: 'flat', hills: 'f6528d62', canyon: '186bdc70', island: '7d6664ed', mountain: 'b671b484' };
+const PINNED: Record<string, string> = { flat: 'flat', hills: 'f6528d62', canyon: '186bdc70', island: '7d6664ed', summit: '6c876878', mountain: 'b671b484' };
 
 describe('Rolling hills', () => {
   const hills = makeTerrain('hills', defaultSeed('hills'));
@@ -423,11 +424,93 @@ describe('Mountain', () => {
   test('a race down the mountain gets everyone home', async () => { await raceHome(DOWN, mountain); });
 });
 
+describe('Mountain (the start on the summit)', () => {
+  const peak = makeTerrain('summit', defaultSeed('summit'));
+  /** A long run down the mountain, through mechanisms, to a finish far below the start. */
+  const DOWN = ['start', 'long', 'long', 'drop', 'long', 'drums', 'long', 'drop', 'spiral-l', 'long', 'drop', 'spiral-r', 'long', 'finish'];
+  common('summit', [defaultSeed('summit'), 0, 1, 77, 4242], t => {
+    const g = t.grid!;
+    // Nothing anywhere is higher than the start pad: it is the summit.
+    let hi = -Infinity, lo = Infinity;
+    for (let k = 0; k < g.h.length; k++) { hi = Math.max(hi, g.h[k]); lo = Math.min(lo, g.h[k]); }
+    expect(hi, `seed ${t.seed}`).toBeLessThanOrEqual(0);
+    // The ground falls away on every side, to the valley floor about 46 below, level beyond the grid.
+    expect(t.outer).toBe(SUMMIT.valley);
+    for (let a = 0; a < 16; a++) {
+      const c = Math.cos(a * Math.PI / 8), s = Math.sin(a * Math.PI / 8), at = (r: number) => t.height(r * c, r * s);
+      expect(at(30), `seed ${t.seed} dir ${a}`).toBeLessThan(-3);
+      expect(at(60)).toBeLessThan(at(30) - 8);
+      expect(at(100)).toBeLessThan(at(60) - 8);
+      expect(at(165)).toBeLessThan(-44);
+      expect(at(165)).toBeGreaterThan(-50);
+    }
+    // A lake in the valley: at most 2.5 deep, and well away from the start.
+    expect(t.water).toBe(SUMMIT.lake);
+    expect(t.water - lo, `seed ${t.seed}`).toBeLessThanOrEqual(2.5);
+    let wet = 0, near = Infinity;
+    for (let k = 0; k < g.h.length; k++) if (g.h[k] < t.water) { wet++; near = Math.min(near, Math.hypot(g.x0 + (k % g.n) * g.cell, g.z0 + Math.floor(k / g.n) * g.cell)); }
+    expect(wet, `seed ${t.seed}`).toBeGreaterThan(100);
+    expect(near, `seed ${t.seed}`).toBeGreaterThan(105);
+    // Snow from its own line, below the start: the start pen stands in snow.
+    expect(t.snow).toBe(SUMMIT.snow);
+    expect(t.snow!).toBeLessThan(-3);
+  });
+
+  test('is the Mountain in the picker; the first Mountain is hidden there but still loads, on the same ground', () => {
+    const shown = MAPS.filter(m => !m.hidden);
+    expect(shown.find(m => m.id === 'summit')?.name).toBe('Mountain');
+    expect(shown.some(m => m.id === 'mountain')).toBe(false);
+    // An old save or shared run on the first Mountain gets its own ground back.
+    const old = terrainOf(JSON.parse(JSON.stringify({ id: 'mountain', seed: 0 })));
+    expect(old.id).toBe('mountain');
+    expect(checksum(old)).toBe('b671b484');
+    expect(terrainOf(mapOf(peak))).toBe(peak);
+    // Only the summit Mountain sets its own snow line; every other map keeps the usual one.
+    for (const m of MAPS) if (m.id !== 'summit') expect(makeTerrain(m.id, m.seed).snow, m.id).toBeUndefined();
+  });
+
+  test('a long run down finishes far below the start', () => {
+    const run = new Run(DOWN, undefined, [], peak);
+    expect(run.ids).toEqual(DOWN);
+    expect(run.finish!.y).toBeLessThan(-30);
+    // Its supports stay a sensible length: never more than 20 above the ground under the track.
+    const sw = run.swept;
+    let tallest = 0;
+    for (let i = 0; i < sw.n; i++) tallest = Math.max(tallest, sw.P[3 * i + 1] - peak.height(sw.P[3 * i], sw.P[3 * i + 2]));
+    expect(tallest).toBeLessThan(20);
+  });
+
+  test('no trees on the snow', () => {
+    for (const skin of ['meadow', 'snow']) {
+      const kinds = skinOf(skin).kinds, props = placeProps(skin, peak);
+      expect(props.length).toBeGreaterThan(50);
+      for (const p of props) if (PROP_GROUP[kinds[p.kind].id] === 'tree') expect(p.y, `${skin} ${kinds[p.kind].id}`).toBeLessThan(peak.snow!);
+    }
+  });
+
+  test('the camera finds a clear view of a marble on the way down the slope', () => {
+    const run = new Run(DOWN, undefined, [], peak), sw = run.swept;
+    let tried = 0, clear = 0;
+    for (let i = 0; i < sw.n; i += 8) {
+      const at = { x: sw.P[3 * i], y: sw.P[3 * i + 1] - 0.3, z: sw.P[3 * i + 2] };
+      for (let k = 0; k < 8; k++) {
+        tried++;
+        const v = pickVantage(sw, run.occluders, at, i, { theta: k * 0.785, phi: 0.98 }, 30, peak);
+        if (v && !blocked(sw, run.occluders, eyeAt(at, v, 30, peak), at, i, peak)) clear++;
+      }
+    }
+    expect(tried).toBeGreaterThan(80);
+    expect(clear / tried).toBeGreaterThan(0.97);
+  });
+
+  test('a race down from the summit gets everyone home', async () => { await raceHome(DOWN, peak); });
+});
+
 describe('the dice', () => {
   test('offer only roomy lands of the same map, never the one showing', () => {
     let s = 3;
     const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
-    for (const id of ['hills', 'canyon', 'island', 'mountain'] as const) for (let k = 0; k < 4; k++) {
+    for (const id of ['hills', 'canyon', 'island', 'summit', 'mountain'] as const) for (let k = 0; k < 4; k++) {
       const t = roll(id, defaultSeed(id), rnd);
       expect(t.id).toBe(id);
       expect(t.seed).not.toBe(defaultSeed(id));

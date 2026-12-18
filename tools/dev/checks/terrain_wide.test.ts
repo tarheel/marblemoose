@@ -1,6 +1,7 @@
 // @ts-nocheck
 // Wide check for the terrain maps (docs/handoffs/TERRAIN.md). Copy into test/ to run, remove afterward. Settings by
-// environment: MAPS="hills:0,hills:1,flat:0" RUNS=40 RACE=1 OUT=/tmp/terrain_wide.txt.
+// environment: MAPS="hills:0,hills:1,flat:0" RUNS=40 RACE=1 OUT=/tmp/terrain_wide.txt. Map ids are terrain.ts's, hidden ones
+// included: the summit Mountain is "summit:3,summit:0,summit:1,summit:77,summit:4242", the first Mountain "mountain:0".
 // For each map and seed: random runs built the way a player would (only pieces the rules allow, coaster lines
 // included), the share of builder steps where no piece fits (steps before it starts looking for a place to finish), and with RACE=1 a race of ten at Jupiter's gravity on
 // each run, counting marbles home, lost to the ground, lost to water and stranded (anything else not home).

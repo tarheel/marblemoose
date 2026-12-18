@@ -175,7 +175,7 @@ button.switch{min-width:120px;justify-content:center}
 button.switch[aria-pressed="false"]{background:#c9ccd6;color:var(--mute)}
 .land button.choice{flex-direction:column;justify-content:center;gap:2px;min-height:100px;padding:6px 8px;line-height:1.1}
 .land svg{width:56px;height:44px;flex:none}
-.land .ln{fill:none;stroke:#2f8a4a;stroke-width:4;stroke-linecap:round}.land .soil{fill:#7fd08c}.land .die{fill:#fff;stroke:var(--ink);stroke-width:3}.land circle{fill:var(--ink)}.land .wtr{fill:#4aa8e0}.land .rock{fill:#c9b79c}.land .snw{fill:#fff;stroke:#2f8a4a;stroke-width:2.5;stroke-linejoin:round}
+.land .ln{fill:none;stroke:#2f8a4a;stroke-width:4;stroke-linecap:round}.land .soil{fill:#7fd08c}.land .die{fill:#fff;stroke:var(--ink);stroke-width:3}.land circle{fill:var(--ink)}.land .wtr{fill:#4aa8e0}.land .rock{fill:#c9b79c}.land .snw{fill:#fff;stroke:#2f8a4a;stroke-width:2.5;stroke-linejoin:round}.land .flag{fill:#e0453a;stroke:#2f8a4a;stroke-width:2;stroke-linejoin:round}
 .land button.ask{background:var(--go);color:#fff}
 /* Terrain and Scenery each have five choices: keep them on one line (three across on a narrow phone). */
 .choices.land,.choices.scenery{grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
