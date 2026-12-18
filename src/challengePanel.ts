@@ -79,7 +79,7 @@ export class Challenges {
     current = this;
     this.view = new ChallengeView(g.scene);
     this.guide = new Guide({
-      ids: () => g.run().ids, ended: () => g.run().ended, racing: g.racing, home: g.home, tab: g.tab, card: g.card, tabEl: g.tabEl,
+      level: () => this.level, state: () => ({ run: g.run(), racing: g.racing(), home: g.home() }), tab: g.tab, card: g.card, tabEl: g.tabEl,
       spot: p => this.spot(p),
     });
     const bar = this.bar = el('div', 'challenge-bar'); bar.hidden = true;

@@ -37,6 +37,23 @@ Chapter 1 is the tutorial: Marblebot (the owner's robot with a giant marble for 
 - While a level is open the player's own run is put aside, unsaved changes are kept with the level instead, and the run
   comes back on Exit. Saves, Disasters, the marble count and the Terrain setting are hidden; races use ten marbles.
 
+## Praise and the race agree (2026-12-18)
+The owner built 1-2 as Left, Right, Long, Finish: the guide cheered "You made it around!" (its step waited only for a
+finish), then the race failed the run for not finishing in the circle. Now:
+- Guide steps that end a build wait for `{ goals: true }`: every main goal about the run met (`buildDone`). The old
+  `{ finished: true }` is gone. A finished run that misses one gets Marblebot's "not quite" line for that goal
+  (`missText`, red in the bubble, the hand on Undo) instead of a cheer. The step rules live in core (`stepDone`).
+- A ring counts only when the track's middle crosses the ring's disk inside its hole less the track's half width
+  (`RING_HOLE`), so a counted track is drawn inside the ring; passing near it no longer counts.
+- `test/challengeAgree.test.ts`: for every level, every run one change from the solution (a piece swapped, added or
+  removed) plus 150 random runs from the level's pieces, built as the strip allows: the guide's cheer, its "not quite"
+  line, the goal chips and the stars of a perfect race must all agree; green rings and circles must look right. Then a
+  few other passing runs and a failing one per level are raced. The owner's 1-2 run is pinned.
+- `tools/chaos/challenge.cjs` (on demand, like the monkey): plays every level in a real browser through the buttons,
+  the solution (chips green, three stars) and wrong runs (Marblebot says what is wrong, no stars), and checks Exit gives
+  the player's run back. 29 of 29 checks passed on 2026-12-18.
+- New guide lines were recorded with tools/voice (Kokoro "Alice", little robot), as docs/handoffs/VOICE.md says.
+
 ## Times
 Race times are game seconds at play gravity, from the gate opening to the winner reaching the finish tub. Measured for
 the solutions (six races each): 1-1 about 2.7 s, 2-3 about 7.4 s, 2-5 about 14.4 s. Set a time goal with a margin over
@@ -44,5 +61,4 @@ the solution's slowest race.
 
 ## Not done yet
 - Rewards (marble designs and colors, trophies), lead-change and long-race goals, chapters 3 to 8.
-- The final Marblebot drawing (the face in `guide.ts` is a stand-in until the splash thread's `src/brand.ts` lands).
 - Not checked on a real iPad.
