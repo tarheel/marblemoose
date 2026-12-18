@@ -243,32 +243,49 @@ float fbm3(vec3 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += 
 
 /**
  * The tornado's funnel as a turning column of cloud: a lathed shell (narrow at the ground, flaring into the cloud base)
- * whose density is moving noise, wound round it and climbing, thicker where you look through more of it (the sides),
- * fading out at the foot and the top. `dirt` browns the lower part (the debris it carries). One draw per shell.
+ * whose density is moving noise, wound round it and climbing. The vertex shader bulges it in and out with the same
+ * noise and lets the column snake a little, so its outline is never a clean turned shape; the fragment shader thins it
+ * where you see it edge on, with ragged noisy edges, browns the lower part (`dirt`, the debris it carries), and melts
+ * the top into the cloud. `uReach` (0 to 1) is how far down from the cloud it has come, with a ragged tip, so it can
+ * reach down to the ground as it forms. One draw per shell.
  */
 export function funnelMaterial(color: number, dirt: number, opacity: number, speed: number): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uLight: { value: 1 }, uLevel: { value: 1 }, uColor: { value: new THREE.Color(color) }, uDirt: { value: new THREE.Color(dirt) }, uOpacity: { value: opacity }, uSpeed: { value: speed } },
-    vertexShader: /* glsl */`
+    uniforms: { uTime: { value: 0 }, uLight: { value: 1 }, uLevel: { value: 1 }, uReach: { value: 1 }, uColor: { value: new THREE.Color(color) }, uDirt: { value: new THREE.Color(dirt) }, uOpacity: { value: opacity }, uSpeed: { value: speed } },
+    vertexShader: NOISE3 + /* glsl */`
+      uniform float uTime, uSpeed;
       varying vec2 vUv; varying vec3 vN; varying vec3 vV;
       void main() {
         vUv = uv;
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        float k = uv.y, a = uv.x * 6.2831853 + uTime * uSpeed;
+        vec3 radial = normalize(vec3(position.x, 0.0, position.z) + vec3(1e-4, 0.0, 0.0));
+        float bulge = (vnoise(vec3(cos(a) * 1.5, sin(a) * 1.5, k * 9.0 - uTime * 1.1)) - 0.5) * (0.5 + 1.6 * k);
+        vec3 p = position + radial * bulge;
+        // The column snakes: each height is pushed sideways a little, most at mid height, slowly changing.
+        float s = k * (1.0 - k) * 4.0;
+        p.x += s * 1.6 * sin(k * 4.0 + uTime * 0.6); p.z += s * 1.2 * cos(k * 3.3 + uTime * 0.45);
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
         vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz);
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: NOISE3 + /* glsl */`
-      uniform float uTime, uLight, uLevel, uOpacity, uSpeed; uniform vec3 uColor, uDirt;
+      uniform float uTime, uLight, uLevel, uReach, uOpacity, uSpeed; uniform vec3 uColor, uDirt;
       varying vec2 vUv; varying vec3 vN; varying vec3 vV;
       void main() {
         float a = vUv.x * 6.2831853 + uTime * uSpeed - vUv.y * 5.0, R = 1.6 + vUv.y * 1.2;
         vec3 p = vec3(cos(a) * R * 1.6, sin(a) * R * 1.6, vUv.y * 4.0 - uTime * 1.3);
         float n = fbm3(p), streak = fbm3(vec3(cos(a) * 4.0, sin(a) * 4.0, vUv.y * 2.0 - uTime * 0.6));
         float dens = smoothstep(0.22, 0.6, n * 0.7 + streak * 0.4);
-        float side = 1.0 - abs(dot(vN, vV));
-        float alpha = (0.35 + 0.65 * dens) * uOpacity * mix(0.6, 1.0, side) * smoothstep(0.0, 0.06, vUv.y) * (1.0 - smoothstep(0.82, 1.0, vUv.y)) * uLevel;
+        // Soft, ragged edges: thin where the shell is seen edge on, eaten into by the noise.
+        float face = abs(dot(vN, vV));
+        float edge = smoothstep(0.02, 0.5, face + (n - 0.5) * 0.45);
+        // How far down it reaches, with a ragged tip; and the top melting into the cloud.
+        float tip = 1.0 - uReach + (n - 0.5) * 0.12;
+        float reach = smoothstep(tip - 0.04, tip + 0.08, vUv.y);
+        float top = 1.0 - smoothstep(0.45 + 0.15 * n, 0.95, vUv.y);
+        float alpha = (0.3 + 0.7 * dens) * uOpacity * edge * reach * top * smoothstep(0.0, 0.05, vUv.y) * uLevel;
         if (alpha < 0.004) discard;
-        vec3 col = mix(uDirt, uColor, smoothstep(0.0, 0.35, vUv.y)) * (0.55 + 0.7 * n) * (0.75 + 0.35 * vUv.y) * uLight;
+        vec3 col = mix(uDirt, uColor, smoothstep(0.0, 0.35, vUv.y)) * (0.55 + 0.7 * n) * (0.7 + 0.4 * face) * uLight;
         gl_FragColor = vec4(col, alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -277,15 +294,15 @@ export function funnelMaterial(color: number, dirt: number, opacity: number, spe
   });
 }
 
-/** The funnel's shape: radius by height (0 at the ground, 1 at the cloud base), narrow, then flaring into the cloud. */
+/** The funnel's shape: radius by height (0 at the ground, 1 at the cloud base), narrow, then flaring wide into the cloud. */
 export function funnelGeometry(height: number, foot: number, top: number): THREE.BufferGeometry {
   const pts: THREE.Vector2[] = [];
-  for (let i = 0; i <= 40; i++) {
-    const k = i / 40, y = k * height;
-    const r = foot * (1 + 0.6 * Math.exp(-k * 30)) + (top - foot) * Math.pow(k, 2.6) + (k > 0.85 ? (k - 0.85) * top * 3 : 0);
+  for (let i = 0; i <= 80; i++) {
+    const k = i / 80, y = k * height;
+    const r = foot * (1 + 0.6 * Math.exp(-k * 30)) + (top - foot) * Math.pow(k, 2.6) + (k > 0.7 ? Math.pow((k - 0.7) / 0.3, 2) * top * 1.6 : 0);
     pts.push(new THREE.Vector2(r, y));
   }
-  return new THREE.LatheGeometry(pts, 48);
+  return new THREE.LatheGeometry(pts, 96);
 }
 
 /** A lumpy rock (meteor, hailstone, ice): an icosahedron pushed in and out by smooth bumps, `rough` of its radius. */

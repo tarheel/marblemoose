@@ -4,6 +4,7 @@ import { placeProps, type Built, type SkinId } from './core/scenery';
 import { Wander, MAX, passersOf, newPose, ease, type Pose } from './core/wander';
 import { FLAT, type Terrain } from './core/terrain';
 import type { RealRigPart } from './real/types';
+import { unicornBody, unicornLeg, UNICORN } from './candyUnicorn3d';
 
 /**
  * Drawing the passers-by (src/core/wander.ts decides where they go). Each kind is a small rig of rigid low-poly parts
@@ -410,6 +411,16 @@ const RIGS: Record<string, Rig> = {
         move: (k, p, o) => leg(GINGER, p, o, BIPED[k]) },
     ],
     body: (p, o) => walker(GINGER, p, o, 0.06, 0.04),
+  },
+  unicorn: {
+    // Candy's unicorn (src/candyUnicorn3d.ts): a body with neck, head, horn, mane and tail, and four legs that trot.
+    parts: [
+      { geo: unicornBody, n: 1, at: [[0, 0, 0]], shadow: true,
+        move: (_k, p, o) => { o.rx = p.pause === 'graze' ? 0.12 : 0; } },
+      { geo: unicornLeg, n: 4, at: UNICORN.legs, shadow: true,
+        move: (k, p, o) => { o.rx = swing(p, 4.2, 0.55, k === 0 || k === 3 ? 0 : Math.PI); } },
+    ],
+    body: (p, o) => { o.y = p.moving ? Math.abs(Math.sin(p.walked * 4.2)) * 0.05 : 0; },
   },
   shark: {
     sink: 1.1,

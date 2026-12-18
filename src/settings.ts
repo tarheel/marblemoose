@@ -1,5 +1,6 @@
 import { LAND_SONG } from './studio/songs';
 import { DEFAULT_SKIN, isSkinId, type SkinId } from './core/scenery';
+import { TALKS, type Talk } from './voice';
 
 /**
  * The player's settings, kept on the device under their own key, apart from the saved runs.
@@ -22,6 +23,8 @@ export interface Settings {
    * session, if the first seconds of a race draw slowly.
    */
   graphics: Graphics;
+  /** How much Marblebot says aloud (src/voice.ts): 'all' (also names buttons and pieces as they are tapped), 'guide' (its lines and messages only), 'off'. */
+  talk: Talk;
   /** A small frame rate readout in a corner, for a grown-up checking how well the game runs. */
   showFps: boolean;
   /** What one finger dragging does to the camera: turn round the run (the first way) or move it, as a map does. */
@@ -36,7 +39,7 @@ export const SETTINGS_KEY = 'marblemoose.settings';
 /** Before there were settings, the sound switch was kept on its own under this key ('on' or 'off'). */
 const OLD_SOUND_KEY = 'marblemoose.sound';
 
-export const DEFAULT_SETTINGS: Settings = { v: 1, sound: true, music: LAND_SONG, musicVol: 0.5, sfxVol: 1, skin: DEFAULT_SKIN, graphics: 'auto', showFps: false, oneFinger: 'turn' };
+export const DEFAULT_SETTINGS: Settings = { v: 1, sound: true, music: LAND_SONG, musicVol: 0.5, sfxVol: 1, skin: DEFAULT_SKIN, graphics: 'auto', talk: 'all', showFps: false, oneFinger: 'turn' };
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 const storage = (): Store | null => { try { return globalThis.localStorage ?? null; } catch { return null; } };
@@ -55,6 +58,7 @@ export function loadSettings(store: Store | null = storage()): Settings {
       s.musicVol = unit(raw.musicVol, s.musicVol); s.sfxVol = unit(raw.sfxVol, s.sfxVol);
       if (isSkinId(raw.skin)) s.skin = raw.skin;
       if (isGraphics(raw.graphics)) s.graphics = raw.graphics;
+      if (TALKS.includes(raw.talk)) s.talk = raw.talk;
       if (typeof raw.showFps === 'boolean') s.showFps = raw.showFps;
       if (raw.oneFinger === 'turn' || raw.oneFinger === 'move') s.oneFinger = raw.oneFinger;
     }

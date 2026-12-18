@@ -36,6 +36,8 @@ import { GAME_VERSION } from './cloud/config';
 import type { Graphics } from './settings';
 import { Challenges, openChallengeLevel } from './challengePanel';
 import { Splash } from './splash';
+import { Voice, controlNames, type Talk } from './voice';
+import { voice as guideVoice } from './guide';
 import { levelTerrain, spent, price } from './core/challenge';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -95,6 +97,16 @@ async function boot() {
   sound.muted = !settings.sound; sound.setVolumes(settings.musicVol, settings.sfxVol); sound.setSong(settings.music);
   // Browsers only allow sound after a touch, so touches switch it on (see Sound.unlock for why so many kinds).
   for (const kind of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) window.addEventListener(kind, () => sound.unlock(), { capture: true, passive: true });
+  // Marblebot's voice (voice.ts): guide lines and messages, and with "Everything" the name of each control as it is tapped
+  // (a message from the same tap, such as a refusal, cuts the name off).
+  const talker = new Voice(sound); talker.talk = settings.talk;
+  guideVoice.speak = t => talker.speak(t); guideVoice.speakAll = t => void talker.speakAll(t); guideVoice.stop = () => talker.stop();
+  document.addEventListener('click', e => {
+    const b = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('button, [role="button"], [role="tab"]');
+    if (!b || !talker.wants('ui')) return;
+    const names = controlNames(b), name = names.find(t => talker.has(t)) ?? names[0];
+    if (name) talker.speak(name, 'ui');
+  }, true);
   let run = new Run(saved?.ids?.length ? saved.ids : DEMO_RUN, saved?.ids?.length ? saved.start : undefined, saved?.colors, terrain);
   let paint: number | null = null;       // the chosen paint pot; null is the rainbow
   let world: WorldName = saved && WORLDS[saved.world] ? saved.world : 'earth';
@@ -107,6 +119,7 @@ async function boot() {
 
   function say(text: string, hold = 2400) {
     hint.textContent = text; hint.hidden = false;
+    if (text) talker.speak(text);
     clearTimeout(hintTimer);
     if (hold) hintTimer = window.setTimeout(() => { hint.hidden = true; }, hold);
   }
@@ -466,7 +479,7 @@ async function boot() {
   const pickButtons = DISASTERS.map(d => {
     const b = document.createElement('button');
     b.className = 'toy'; b.type = 'button';
-    b.innerHTML = `<span class="big" aria-hidden="true">${{ meteor: '☄️', lightning: '⚡', earthquake: '🫨', tornado: '🌪️', flood: '🌊', hail: '🧊', beavers: '🦫', wildfire: '🔥', tsunami: '🏄', eruption: '🌋' }[d.id]}</span>${d.name}`;
+    b.innerHTML = `<span class="big" aria-hidden="true">${{ meteor: '☄️', lightning: '⚡', earthquake: '🫨', tornado: '🌪️', flood: '🌊', hail: '🧊', beavers: '🦫', wildfire: '🔥', tsunami: '🏄', eruption: '🌋', candy: '🍭' }[d.id]}</span>${d.name}`;
     b.addEventListener('click', () => {
       if (b.getAttribute('aria-disabled') === 'true') { say(breakable(run).length ? 'Nothing left standing. Press Rebuild.' : 'Build some track first.'); return; }
       pick.hidden = true;
@@ -514,6 +527,11 @@ async function boot() {
   const sounds = panel.section('sound', 'Sound');
   panel.toggle(sounds, 'sound', 'Sound', settings.sound, on => { settings.sound = on; sound.setMuted(!on); keep(); soundOff(); });
   const sfxVol = panel.slider(sounds, 'sfx-vol', 'Sound effects', settings.sfxVol, v => { settings.sfxVol = v; sound.setVolumes(settings.musicVol, v); keep(); });
+  const talkBox = document.createElement('p'); talkBox.className = 'set-label'; talkBox.textContent = 'Marblebot talks'; sounds.appendChild(talkBox);
+  panel.choices(sounds, 'Marblebot talks', [{ id: 'all', label: 'Everything' }, { id: 'guide', label: 'Guide only' }, { id: 'off', label: 'Off' }], settings.talk, id => {
+    settings.talk = id as Talk; talker.talk = settings.talk; keep();
+    if (id === 'off') talker.stop(); else talker.speak(id === 'all' ? 'I will say what you tap, and help you build.' : 'I will help you build.');
+  });
   const tunes = panel.section('music', 'Music');
   // The music follows rules (the scenery's songs while building, the race theme while racing), so there is no
   // tune to choose: only music on or off.
@@ -883,15 +901,15 @@ async function boot() {
         else if (e.type === 'impact') sound.boom();
         else if (e.type === 'strike') sound.thunder();
         else if (e.type === 'far') sound.thunderFar();
-        else if (e.type === 'quake') sound.rumble(e.secs);
+        else if (e.type === 'quake') sound.rumble(e.secs, 0.3, 2);           // heard from the first jolt
         else if (e.type === 'open') sound.boom();
         else if (e.type === 'chomp') sound.chomp();
         else if (e.type === 'fire') sound.fire(e.secs);
-        else if (e.type === 'wave') { sound.rumble(3); sound.flood(e.secs); }
+        else if (e.type === 'wave') { sound.rumble(3, 1, 2); sound.flood(e.secs); }
         else if (e.type === 'slap') sound.slap();
         else if (e.type === 'funnel') { /* its roar is the wind, below */ }
         else if (e.type === 'flood') sound.flood(e.secs);
-        else if (e.type === 'rise') sound.rumble(e.secs);
+        else if (e.type === 'rise') sound.rumble(e.secs, 0.5, 2);
         else if (e.type === 'erupt') { sound.erupt(); sound.boom(); }
         else if (e.type === 'bomb') sound.boom();
         else if (e.type === 'hail') sound.hailStorm(e.secs);

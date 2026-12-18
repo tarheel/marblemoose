@@ -3,7 +3,7 @@ import type { Run } from './core/run';
 import type { Cat } from './core/pieces';
 import { CHAPTERS, LEVELS, goalText, isRaceGoal, met, places, price, refuse, spent, stars, unlocked, type Goal, type Level, type Point, type Progress, type RaceResult } from './core/challenge';
 import { ChallengeView } from './challenge3d';
-import { Guide, botFace } from './guide';
+import { Guide, botFace, voice } from './guide';
 
 /** What challenge mode needs from the game (main.ts gives it these). */
 export interface ChallengeGame {
@@ -157,9 +157,9 @@ export class Challenges {
     const coins = el('p', 'ch-coinline'); coins.innerHTML = `<span class="icon">🪙</span> You have <b>${l.coins}</b> coins. Each piece shows its price.`;
     p.appendChild(coins);
     const row = el('div', 'row end');
-    if ('speechSynthesis' in window) row.appendChild(button('🔊 Read it to me', '', () => this.read(l)));
+    row.appendChild(button('🔊 Read it to me', '', () => this.read(l)));
     row.appendChild(button(first ? 'Start!' : 'Back to building', 'done', () => {
-      this.card.box.hidden = true; speechSynthesis?.cancel();
+      this.card.box.hidden = true; voice.stop();
       if (first && l.guide) this.guide.start(l.guide);
     }));
     p.appendChild(row);
@@ -168,9 +168,7 @@ export class Challenges {
 
   private read(l: Level) {
     const words = [`${l.name}.`, l.blurb, 'To pass:', ...l.goals.map(g => goalText(l, g) + '.'), ...(l.bonus.length ? ['For more stars:', ...l.bonus.map(g => goalText(l, g) + '.')] : []), `You have ${l.coins} coins.`];
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(words.join(' '));
-    u.rate = 0.95; speechSynthesis.speak(u);
+    voice.speakAll(words);
   }
 
   private hint() {

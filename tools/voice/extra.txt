@@ -1,0 +1,3 @@
+# More lines for Marblebot to record, one per row (lines starting with # are skipped). The settings choice's own lines:
+I will say what you tap, and help you build.
+I will help you build.

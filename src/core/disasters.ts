@@ -14,8 +14,9 @@ import type { Sim } from './sim';
 import type { Blob } from './pieces';
 import { G0, MR, R, WALL } from './constants';
 import { cutTrench, type MapId, type Terrain } from './terrain';
+import { candyStorm } from './candyStorm';
 
-export type DisasterKind = 'meteor' | 'lightning' | 'earthquake' | 'tornado' | 'flood' | 'hail' | 'beavers' | 'wildfire' | 'tsunami' | 'eruption';
+export type DisasterKind = 'meteor' | 'lightning' | 'earthquake' | 'tornado' | 'flood' | 'hail' | 'beavers' | 'wildfire' | 'tsunami' | 'eruption' | 'candy';
 
 /**
  * The picker's list, in the order shown. `breaks`: it needs something to hit; `aims`: the player may tap the piece it
@@ -31,11 +32,13 @@ export const DISASTERS: { id: DisasterKind; name: string; breaks: boolean; aims:
   { id: 'wildfire', name: 'Wildfire', breaks: true, aims: true },
   { id: 'tsunami', name: 'Tsunami', breaks: true, aims: true },
   { id: 'eruption', name: 'Eruption', breaks: true, aims: true },
+  { id: 'candy', name: 'Candy storm', breaks: true, aims: true },
 ];
 
 /** Where a disaster can happen at all: fire needs something to burn, a tsunami a sea, an eruption a mountain or an island. */
 export function offered(id: DisasterKind, terrain: MapId, skin: string): boolean {
   if (id === 'flood') return false;
+  if (id === 'candy') return skin === 'candy';
   if (id === 'wildfire') return skin === 'meadow' || skin === 'desert';
   if (id === 'tsunami') return terrain === 'island';
   if (id === 'eruption') return terrain === 'island' || terrain === 'summit' || terrain === 'mountain';
@@ -467,8 +470,17 @@ export class TornadoStorm extends Disaster {
   }
   /** How strong it is now, 0 to 1: it forms, crosses, and lifts away. */
   get level() { const t = this.t, T = TORNADO_STORM.secs; return t >= T ? 0 : Math.min(1, t / 0.8, (T - t) / 0.8); }
-  get focus(): P3 | null { if (this.done) return null; const b = this.base; return { x: b.x, y: this.mid.y, z: b.z }; }
-  get shot() { return { radius: 44, phi: 1.28 }; }
+  /** The camera watches the place it is heading for, leaning toward the funnel by at most 10 (not chasing it off to nowhere). */
+  get focus(): P3 | null {
+    if (this.done) return null;
+    const b = this.base, dx = b.x - this.mid.x, dz = b.z - this.mid.z, k = Math.min(0.5, 10 / Math.max(1e-6, Math.hypot(dx, dz)));
+    return { x: this.mid.x + dx * k, y: this.mid.y + 7, z: this.mid.z + dz * k };   // raised, to take in the funnel's top
+  }
+  /** Seen across its path, a little from ahead, so it comes in from the side of the picture and crosses it. */
+  get shot() {
+    const m = this.mid, d = this.dir;
+    return { radius: 52, phi: 1.4, toward: { x: m.x + (-d.z - d.x * 0.6) * 10, y: m.y, z: m.z + (d.x - d.z * 0.6) * 10 } };
+  }
   step(sim: Sim, dt: number) {
     this.t += dt;
     const S = TORNADO_STORM, b = this.base, lv = this.level;
@@ -671,6 +683,8 @@ export class Beavers extends Disaster {
     if (!n) this.done = true;
   }
   get focus(): P3 | null { return this.done ? null : { x: this.middle.x, y: groundAt(this.run, this.middle.x, this.middle.z), z: this.middle.z }; }
+  /** From high up: they come out of the woods, and a low camera ends up behind the trees. */
+  get shot() { return { radius: 38, phi: 0.72 }; }
   /** Sends a beaver on to the next piece still standing, or away when enough is eaten. */
   private next(b: Beaver, sim: Sim) {
     while (this.jobs.length && sim.broken.has(this.jobs[0].piece)) this.jobs.shift();
@@ -960,6 +974,7 @@ export function startDisaster(kind: DisasterKind, run: Run, seed = (Math.random(
     case 'wildfire': return new Wildfire(run, random, broken, aim);
     case 'tsunami': return new Tsunami(run, random, broken, aim);
     case 'eruption': return new Eruption(run, random, broken, aim);
+    case 'candy': return candyStorm(run, random, broken, aim);
     default: throw new Error(`Not built yet: ${kind}`);
   }
 }

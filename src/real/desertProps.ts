@@ -212,7 +212,7 @@ function topNear(g: THREE.BufferGeometry, m: THREE.Matrix4, r: number) {
   return top;
 }
 /** Stones stacked: each turned by its angle and scaled, set down so its foot sinks a little into the top of the one below; the whole scaled to `height`. */
-function stack(stones: [THREE.BufferGeometry, number, [number, number, number]][], height: number) {
+function stack(stones: [THREE.BufferGeometry, number, [number, number, number]][], height: number, shadow = false) {
   const m = new Mesher(), placed: [THREE.BufferGeometry, THREE.Matrix4][] = [];
   let y = -0.08;
   for (const [g, ry, s] of stones) {
@@ -221,8 +221,49 @@ function stack(stones: [THREE.BufferGeometry, number, [number, number, number]][
     y = topNear(g, t, 0.45) - 0.12 * s[1];
   }
   const top = Math.max(...placed.map(([g, t]) => topNear(g, t, 99))), k = height / top;
-  for (const [g, t] of placed) m.add(g, new THREE.Matrix4().makeScale(k, k, k).multiply(t));
+  const scale = new THREE.Matrix4().makeScale(k, k, k);
+  if (shadow) return solid(placed.map(([g, t]) => hull(g).applyMatrix4(scale.clone().multiply(t))));
+  for (const [g, t] of placed) m.add(g, scale.clone().multiply(t));
   return m.build();
+}
+
+/** A stone's shadow stand-in: a 20-sided ball stretched to the stone's box (in its own space). */
+function hull(g: THREE.BufferGeometry) {
+  g.computeBoundingBox();
+  const b = g.boundingBox!, c = b.getCenter(V()), s = b.getSize(V()).multiplyScalar(0.5);
+  return new THREE.IcosahedronGeometry(1, 0).scale(s.x, s.y, s.z).translate(c.x, c.y, c.z);
+}
+
+/** Merges shapes into one opaque shadow caster (positions only matter). */
+function solid(parts: THREE.BufferGeometry[]) {
+  const p: number[] = [];
+  for (const g of parts) { const n = g.index ? g.toNonIndexed() : g, a = n.getAttribute('position'); for (let i = 0; i < a.count; i++) p.push(a.getX(i), a.getY(i), a.getZ(i)); n.dispose(); g.dispose(); }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); out.computeVertexNormals(); out.computeBoundingSphere();
+  return out;
+}
+
+/** The saguaro's shadow stand-in: six-sided trunk and arms on the same lines as the cactus (about 60 triangles, not 880). */
+function saguaroShadow() {
+  const tube = (a: THREE.Vector3, b: THREE.Vector3, r: number) => {
+    const d = b.clone().sub(a), g = new THREE.CylinderGeometry(r, r, d.length(), 6, 1, false);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), d.normalize())); g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+    return g;
+  };
+  const parts = [tube(V(0, -0.05, 0), V(0, 3.4, 0), 0.3)];
+  for (const [side, y0, reach, rise, turn] of [[1, 1.25, 0.55, 0.95, 0.15], [-1, 1.75, 0.45, 0.72, -0.25]] as const) {
+    const dir = V(Math.cos(turn) * side, 0, Math.sin(turn) * side), elbow = V(0, y0 + 0.45 * reach / 0.63, 0).addScaledVector(dir, reach);
+    parts.push(tube(V(0, y0, 0), elbow, 0.17), tube(elbow, elbow.clone().add(V(0, rise, 0)), 0.17));
+  }
+  return solid(parts);
+}
+
+/** Shadow stand-ins for the kinds tall enough to cast at Nice (Best casts the real shapes). */
+export function desertShadows(mesh: Record<DesertMesh, THREE.BufferGeometry>): Record<string, () => THREE.BufferGeometry> {
+  return {
+    saguaro: saguaroShadow,
+    mesa: () => stack([[mesh.boulderB, 0.3, [1.35, 1.25, 1.35]], [mesh.boulderA, 1.9, [0.95, 1.2, 0.95]], [mesh.boulderC, 0.7, [1.6, 1.5, 1.6]]], 4.6, true),
+  };
 }
 
 /** Builders for each Desert prop kind, given the scanned meshes. */
