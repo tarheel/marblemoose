@@ -452,8 +452,11 @@ async function boot() {
   gfxRow.appendChild(testButton);
   const costButton = document.createElement('button'); costButton.type = 'button'; costButton.className = 'toy'; costButton.id = 'test-costs'; costButton.textContent = 'What costs what';
   gfxRow.appendChild(costButton);
+  // The Small scene at Nice with one part of the realistic Meadow changed each time (testScenes.ts, startParts).
+  const partsButton = document.createElement('button'); partsButton.type = 'button'; partsButton.className = 'toy'; partsButton.id = 'meadow-parts'; partsButton.textContent = 'Meadow parts';
+  gfxRow.appendChild(partsButton);
   const testNote = document.createElement('p'); testNote.className = 'set-note';
-  testNote.textContent = 'Test scenes plays three races for 20 seconds each and shows how smoothly they ran, ready to copy or screenshot. What costs what plays one short race fifteen times, two minutes in all, leaving one thing out of the picture every other time, to show what slows this device down. Your own run comes back afterward.';
+  testNote.textContent = 'Test scenes plays three races for 20 seconds each and shows how smoothly they ran, ready to copy or screenshot. What costs what plays one short race fifteen times, two minutes in all, leaving one thing out of the picture every other time, to show what slows this device down. Meadow parts does the same with the first race at Nice, changing one part of the realistic Meadow every other time, about three minutes. Your own run comes back afterward.';
   gfx.appendChild(testNote);
   /** What was showing before the test scenes, to put back afterward. */
   let before: { ids: string[]; colors: (number | null)[]; terrain: Terrain; cam: typeof view.cam; focus: THREE.Vector3; target: THREE.Vector3; follow: boolean } | null = null;
@@ -504,14 +507,15 @@ async function boot() {
       };
     },
   });
-  const startTests = (costs: boolean) => {
+  const startTests = (costs: boolean, parts = false) => {
     before = { ids: run.ids.slice(), colors: run.colors.slice(), terrain, cam: { ...view.cam }, focus: view.focus.clone(), target: view.target.clone(), follow };
     testing = true; setPaused(false); setFollow(false); view.setSkin(DEFAULT_SKIN);
     panel.close(); hint.hidden = true;
-    tests.start(costs);
+    if (parts) tests.startParts(); else tests.start(costs);
   };
   testButton.addEventListener('click', () => startTests(false));
   costButton.addEventListener('click', () => startTests(true));
+  partsButton.addEventListener('click', () => startTests(false, true));
   // Pause stops time: the physics, the marbles waiting to drop, and the sounds of rolling. Reset takes every marble off, ready for GO.
   let paused = false;
   function setPaused(on: boolean) { paused = on; $('pause').setAttribute('aria-pressed', String(on)); $('pause').textContent = on ? 'Resume' : 'Pause'; }

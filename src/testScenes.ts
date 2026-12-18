@@ -1,7 +1,8 @@
 import type { View, Probe } from './view';
 import type { Run } from './core/run';
 import { makeTerrain, type Terrain } from './core/terrain';
-import { FrameLog, FrameCost, FrameNotes, StallLog, audioCount, probeAudio, formatReport, thousands, wrap, type SceneResult, type ReportInfo } from './perf';
+import { FrameLog, FrameCost, FrameNotes, StallLog, audioCount, probeAudio, formatReport, thousands, wrap, type SceneResult, type ReportInfo, type Quality } from './perf';
+import { PARTS_RUN, type MeadowParts } from './meadowAssets';
 
 /**
  * Test scenes: three fixed runs played one after another, 20 seconds each, with a race and a camera that moves the same
@@ -43,7 +44,7 @@ export const COSTS: { name: string; probe: Probe }[] = [
 ];
 /** The name of the cost test's plain plays (everything on), one before and one after every play with a thing left out. */
 export const COST_BASE = 'Everything on';
-interface Step { scene: TestScene; name: string; about: string; secs: number; probe: Probe }
+interface Step { scene: TestScene; name: string; about: string; secs: number; probe: Probe; parts?: Partial<MeadowParts> }
 
 /**
  * The cost test's result. A device's speed drifts by itself (an iPad that has warmed up slows its chip), by more than
@@ -96,6 +97,54 @@ export interface TestHost {
   restore(): void;
   /** The device lines of the result screen. */
   info(): ReportInfo;
+}
+
+/**
+ * Seconds each play of the Meadow parts measurement is measured: the Small scene's camera path, sped up to fit (as the
+ * cost test does). 17 plays (each part between two with everything on), about three minutes with the getting ready.
+ * Added by the terrain and scenery thread (2026-12-18).
+ */
+export const PARTS_SECS = 8;
+const PARTS_BASE = PARTS_RUN[0].name;
+
+/**
+ * The Meadow parts report: each part's frame rate against the plays with everything on just before and after it (the
+ * same reading as the cost test), then any shaders prepared while measuring and the longest stalls.
+ */
+export function formatParts(rows: SceneResult[], info: ReportInfo, cancelled: boolean, loaded: boolean, compiles: number[] = []): string {
+  const pad = (t: string, n: number) => (t.length >= n ? t : t + ' '.repeat(n - t.length));
+  const lines = [
+    `marblemoose Meadow parts, Small scene at Nice${cancelled ? ' (stopped early)' : ''}`,
+    ...(loaded ? [] : ['The realistic Meadow did not arrive within 60 s: every row is the old look.']),
+    `${pad('Changed', 25)}${pad('fps', 5)}${pad('all on', 8)}${pad('gain', 6)}${pad('idle', 6)}${pad('draws', 6)}triangles`,
+  ];
+  rows.forEach((r, i) => {
+    if (r.name === PARTS_BASE) return;
+    const near = [rows[i - 1], rows[i + 1]].filter(q => q && q.name === PARTS_BASE) as SceneResult[];
+    const base = near.length ? near.reduce((t, q) => t + q.fps, 0) / near.length : NaN, gain = Math.round(r.fps - base);
+    lines.push(`${pad(r.name, 25)}${pad(String(Math.round(r.fps)), 5)}${pad(near.map(q => Math.round(q.fps)).join('-'), 8)}${pad(isNaN(base) ? '' : (gain > 0 ? '+' : '') + gain, 6)}${pad(r.idleMs.toFixed(1), 6)}${pad(String(Math.round(r.calls)), 6)}${thousands(r.tris)}`);
+  });
+  const first = rows.find(r => r.name === PARTS_BASE);
+  if (first) lines.push(`${pad(PARTS_BASE, 25)}${pad(String(Math.round(first.fps)), 5)}${pad('', 14)}${pad(first.idleMs.toFixed(1), 6)}${pad(String(Math.round(first.calls)), 6)}${thousands(first.tris)}`);
+  const plain = rows.filter(r => r.name === PARTS_BASE).map(r => Math.round(r.fps));
+  if (plain.length) lines.push(`All on, each time it was played: ${plain.join(' ')}`);
+  lines.push(...wrap('How to read it: the Small scene at Nice, played with one part of the realistic Meadow changed, and with everything on just before and after (all on: those two frame rates). Gain is the frame rate won by the change, so the biggest gain is the part that costs most on this device. "Everything old" is the look before the trial; "Props as merged" is the props as the trial first drew them. If the all-on numbers differ a lot from each other, the device itself was speeding up and slowing down, and smaller gains mean nothing. idle: ms a frame waited on the graphics chip or the screen.', 66));
+  const late = rows.map((r, i) => compiles[i] ? `${r.name} ${compiles[i]}` : '').filter(Boolean);
+  lines.push('', late.length ? `Shaders prepared while measuring: ${late.join(', ')}.` : 'No shader was prepared while measuring.');
+  const stalls = rows.filter(r => r.stalls?.length && r.name !== PARTS_BASE);
+  if (stalls.length) {
+    lines.push('', 'Stalls (frames over 100 ms; the longest of each play)');
+    for (const r of stalls) { const st = r.stalls![0]; lines.push(`${pad(r.name, 25)}at ${st.at.toFixed(1)} s, ${Math.round(st.ms)} ms${st.programs ? `, ${st.programs} new shader${st.programs > 1 ? 's' : ''}` : ''}`); }
+  }
+  lines.push(
+    '',
+    `Graphics: ${info.graphics}`,
+    `Pixels: ${info.canvas.w} x ${info.canvas.h}, screen pixel ratio ${+info.pixelRatio.toFixed(2)}, drawn at ${+info.drawRatio.toFixed(2)}`,
+    `Device: ${info.device}`,
+    `Graphics chip: ${info.gpu}`,
+    `Version: ${info.version}, ${info.date}`,
+  );
+  return lines.join('\n');
 }
 
 /**
@@ -161,30 +210,68 @@ export class TestScenes {
 
   start(costs = false) {
     if (this.active) return;
-    this.costs = costs;
+    this.costs = costs; this.parts = false;
     const M = TEST_SCENES[1], plain: Step = { scene: M, name: COST_BASE, about: 'everything on', secs: COST_SECS, probe: 'none' };
     this.steps = costs
       ? [plain, ...COSTS.flatMap(c => [{ scene: M, name: c.name, about: c.name.toLowerCase(), secs: COST_SECS, probe: c.probe }, plain])]
       : TEST_SCENES.map(sc => ({ scene: sc, name: sc.name, about: sc.about, secs: SCENE_SECS, probe: 'none' as Probe }));
-    this.active = true; this.results = []; this.k = -1;
+    this.begin0();
+    this.next();
+  }
+
+  /* ---------- Meadow parts (added by the terrain and scenery thread, 2026-12-18; see docs/handoffs/SCENERY.md). ---------- */
+  private parts = false;
+  /** The graphics level before the Meadow parts run, put back afterward; and whether the realistic Meadow had arrived when it was measured. */
+  private levelBefore: Quality = 'simple';
+  private partsLoaded = true;
+
+  /**
+   * "Meadow parts": the Small scene at Nice with one part of the realistic Meadow changed each time (PARTS_RUN in
+   * meadowAssets.ts), with everything on just before and after each, as the cost test does, so the device's own drift
+   * cannot pass for a cost. Waits (up to 60 s) for the Meadow's files first. Each play's shaders are prepared before it
+   * is measured, and the report says if any were prepared while measuring.
+   */
+  startParts() {
+    if (this.active) return;
+    const v = this.host.view, S = TEST_SCENES[0];
+    this.costs = false; this.parts = true; this.levelBefore = v.graphics;
+    v.setQuality('nice');
+    const step = (i: number): Step => ({ scene: S, name: PARTS_RUN[i].name, about: PARTS_RUN[i].name.toLowerCase(), secs: PARTS_SECS, probe: 'none', parts: PARTS_RUN[i].parts });
+    this.steps = [step(0), ...PARTS_RUN.slice(1).flatMap((_, i) => [step(i + 1), step(0)])];
+    this.begin0();
+    this.label.textContent = 'Getting the Meadow look ready';
+    const t0 = performance.now();
+    const wait = () => {
+      if (!this.active) return;
+      if (v.real.settled() || performance.now() - t0 > 60000) { this.partsLoaded = v.real.on; this.next(); return; }
+      setTimeout(wait, 250);
+    };
+    wait();
+  }
+
+  private begin0() {
+    this.active = true; this.results = []; this.k = -1; this.compiles = [];
     this.bar.hidden = false; this.sheet.hidden = true;
     probeAudio();
     this.lastBeat = performance.now(); this.maxGap = 0;
     this.beatTimer = window.setInterval(() => this.beat(), 10);
-    this.next();
   }
+  /** Shaders prepared during each play's measured frames (should be none: each is prepared before it is measured). */
+  private compiles: number[] = [];
+  private compiled = 0;
 
   private next() {
     this.k++;
     if (this.k >= this.steps.length) { this.finish(false); return; }
     const step = this.steps[this.k], sc = step.scene, v = this.host.view, k = this.k, t0 = performance.now();
     v.probe('none');
+    if (this.parts) v.real.setParts(step.parts ?? {});
     const run = this.host.show(sc.ids, makeTerrain(sc.map));
     v.probe(step.probe);
     v.frame(run);
     this.radius = v.cam.radius;
-    this.t = 0; this.log = new FrameLog(); this.stalls = new StallLog(); this.hadPrev = false;
-    this.label.textContent = `${this.costs ? 'Cost test' : 'Test scene'} ${this.k + 1} of ${this.steps.length}: ${step.about}`;
+    this.t = 0; this.log = new FrameLog(); this.stalls = new StallLog(); this.hadPrev = false; this.compiled = 0;
+    this.label.textContent = `${this.costs ? 'Cost test' : this.parts ? 'Meadow parts' : 'Test scene'} ${this.k + 1} of ${this.steps.length}: ${step.about}`;
     // The scene is measured once it is ready: built, and its shaders prepared (see View.warm). That time is reported on
     // its own; before, a long first frame could run past the settling second and count as a stall in the scene.
     this.ready = false; this.shownAt = -1;
@@ -237,6 +324,7 @@ export class TestScenes {
     if (this.t - dt >= SETTLE_SECS) {      // frames that began once the scene had settled
       const info = this.host.view.renderer.info.render;
       this.log.add(dt * 1000, info.calls, info.triangles, cost);
+      this.compiled += this.notes.programs;
       if (this.hadPrev) this.stalls.add(this.t - SETTLE_SECS, dt * 1000, this.prevCost, this.prevNotes, this.gap, this.audioGap);
     }
     // This callback's costs and notes wait for the next frame, which shows how long the gap after them was.
@@ -254,12 +342,14 @@ export class TestScenes {
     if (cancelled && this.log.frames > 0) this.results.push(this.result());
     this.host.view.probe('none');
     const info = this.host.info();
+    if (this.parts) { this.host.view.real.setParts({}); this.host.view.setQuality(this.levelBefore); }
     this.host.restore();
-    this.text.textContent = this.costs ? formatCosts(this.results, info, cancelled) : formatReport(this.results, info, cancelled);
+    this.text.textContent = this.costs ? formatCosts(this.results, info, cancelled) : this.parts ? formatParts(this.results, info, cancelled, this.partsLoaded, this.compiles) : formatReport(this.results, info, cancelled);
     this.sheet.hidden = false;
   }
 
   private result(): SceneResult {
+    this.compiles.push(this.compiled);
     return { ...this.log.result(this.steps[this.k].name), stalls: this.stalls.list(), stallCount: this.stalls.count, readyMs: this.readyMs };
   }
 
