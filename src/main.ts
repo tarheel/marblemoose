@@ -74,6 +74,8 @@ async function boot() {
   const settings = loadSettings();
   // Graphics (Settings): Auto draws at 'nice' until the first seconds of a race show this device is slow (see AutoGraphics).
   const auto = new AutoGraphics();
+  /** Auto also trims the picture's sharpness when the device starts missing the screen's refreshes (see Sharpness). */
+  const sharp = new Sharpness(view.sharpest);
   const quality = (): Quality => (settings.graphics === 'auto' ? auto.level : settings.graphics);
   view.setQuality(quality());
   sound.muted = !settings.sound; sound.setVolumes(settings.musicVol, settings.sfxVol); sound.setSong(settings.music);
@@ -292,6 +294,7 @@ async function boot() {
   /** Call after the run changes: redraw it, hand it to the physics, and update what may be added next. */
   function rebuilt(lookAtEnd: boolean, fresh = false) {
     endDisaster();                                                  // laying the track again mends anything a disaster broke
+    sharp.hold(3);                                                  // a run just built is slow for a moment; not the sharpness's doing
     view.setRun(run);
     sim.setTrack(run.swept, run.extras, run.finish, run.machines, fresh);
     view.setMachines(sim.machines, run);
@@ -435,8 +438,6 @@ async function boot() {
     view.setQuality(q); view.setMachines(sim.machines, run);
     sharp.reset(view.sharpest);
   }
-  /** Auto also trims the picture's sharpness when the device starts missing the screen's refreshes (see Sharpness). */
-  const sharp = new Sharpness(view.sharpest);
   const gfx = panel.section('graphics', 'Graphics');
   panel.choices(gfx, 'Graphics', [{ id: 'auto', label: 'Auto' }, { id: 'simple', label: 'Simple' }, { id: 'nice', label: 'Nice' }, { id: 'best', label: 'Best' }], settings.graphics, id => {
     settings.graphics = id as Graphics; keep(); applyQuality();
