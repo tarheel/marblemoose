@@ -6,18 +6,20 @@ import { surface, type Terrain } from './core/terrain';
 /**
  * Marblebot 3000 in the world: a toy robot standing on the ground near the start, the game's guide and namesake (see
  * brand.ts for its drawing). Its head is a glass marble with the Earth inside (NASA's Blue Marble, public domain,
- * public/bot/earth.jpg), a small planet floating in see-through glass behind a robot face (glowing eye bars, a speaker
- * grille). Metallic orange and steel body on rubber tracks, jointed arms with grippers. It turns to face the camera, sways, waves now and then, and cheers (arms up, a hop) when a race is won.
+ * public/bot/earth.jpg), see-through, turning slowly, its face light glowing from inside the globe (eye bars, grille dots). Metallic orange and steel body on rubber tracks, jointed arms with grippers. It turns to face the camera, sways, waves now and then, and cheers (arms up, a hop) when a race is won.
  *
  * Drawing only: no physics. It stands beside the start, on the side with the most room from the track, and the
  * scenery's props right there are hidden. Its own materials (not the looks kit's shared ones), so a change of graphics
  * level leaves it alone.
  */
+/** Height of the head's middle (the globe sits low in its collar). */
+const HEAD_Y = 2.82;
+
 export class BotView {
   readonly group = new THREE.Group();
   private head = new THREE.Group();
   private earth: THREE.Mesh;
-  private eyes: THREE.MeshStandardMaterial;
+  private eyes: THREE.MeshBasicMaterial;
   private armL = new THREE.Group();
   private armR = new THREE.Group();
   private foreL = new THREE.Group();
@@ -35,7 +37,7 @@ export class BotView {
     const chrome = new THREE.MeshStandardMaterial({ color: 0xeef1f5, metalness: 1, roughness: 0.1 });
     const gun = new THREE.MeshStandardMaterial({ color: 0x3a4050, metalness: 0.9, roughness: 0.42 });
     const rubber = new THREE.MeshStandardMaterial({ color: 0x1f2228, roughness: 0.9 });
-    this.eyes = new THREE.MeshStandardMaterial({ color: 0x101820, emissive: 0x6ff6ff, emissiveIntensity: 2.2, roughness: 0.3 });
+    this.eyes = new THREE.MeshBasicMaterial({ color: 0x8ff8ff, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
     const mesh = (g: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) => {
       const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = true; return o;
     };
@@ -56,9 +58,9 @@ export class BotView {
     for (const [x, c] of [[-0.25, 0x3dff8a], [0, 0xffd23f], [0.25, 0xff4d2e]] as const) {
       this.group.add(mesh(new THREE.SphereGeometry(0.045, 10, 8), new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.8 }), x, 1.28, 0.52));
     }
-    // Neck and a steel collar that holds the marble.
-    this.group.add(mesh(new THREE.CylinderGeometry(0.2, 0.26, 0.3, 20), chrome, 0, 2.03, 0));
-    this.group.add(mesh(new THREE.TorusGeometry(0.42, 0.07, 12, 32), steel, 0, 2.2, 0).rotateX(Math.PI / 2));
+    // A short neck: a steel collar the head sits in.
+    this.group.add(mesh(new THREE.CylinderGeometry(0.3, 0.36, 0.14, 24), chrome, 0, 1.96, 0));
+    this.group.add(mesh(new THREE.TorusGeometry(0.4, 0.07, 12, 32), steel, 0, 2.03, 0).rotateX(Math.PI / 2));
 
     // Arms: a big shoulder ball, an orange upper arm, an elbow, a steel forearm and a two-finger gripper.
     const arm = (g: THREE.Group, fore: THREE.Group, side: number) => {
@@ -74,32 +76,29 @@ export class BotView {
     };
     arm(this.armL, this.foreL, -1); arm(this.armR, this.foreR, 1);
 
-    // Head: a big glass marble you can see into, a small Earth floating in it, a robot face (glowing eye bars and a
-    // speaker grille) on a thin visor band inside the glass, and steel ear discs.
-    this.head.position.y = 2.95;
+    // Head: the whole marble is the Earth, see-through, with a soft light inside. The face is light shining through it
+    // from within: two eye bars and a row of grille dots that glow on the inside of the globe (no mask, nothing on top).
+    this.head.position.y = HEAD_Y;
     const map = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}bot/earth.jpg`);
     map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4;
-    this.earth = mesh(new THREE.SphereGeometry(0.5, 48, 32), new THREE.MeshStandardMaterial({ map, roughness: 0.5, emissiveMap: map, emissive: 0x6a6a6a }));
+    this.earth = new THREE.Mesh(new THREE.SphereGeometry(0.9, 56, 40), new THREE.MeshPhysicalMaterial({
+      map, emissiveMap: map, emissive: 0x555555, roughness: 0.15, clearcoat: 1, clearcoatRoughness: 0.05,
+      transparent: true, opacity: 0.62, depthWrite: false,
+    }));
     this.earth.rotation.z = 0.41;                                   // the Earth's tilt
-    this.earth.position.y = -0.04;
+    this.earth.renderOrder = 3; this.earth.castShadow = true;
     this.head.add(this.earth);
-    const inner = new THREE.Mesh(new THREE.SphereGeometry(0.86, 48, 32), new THREE.MeshPhysicalMaterial({
-      color: 0x9fd8ff, roughness: 0.05, transparent: true, opacity: 0.18, side: THREE.BackSide, depthWrite: false,
-    }));
-    inner.renderOrder = 1; this.head.add(inner);
-    const glass = new THREE.Mesh(new THREE.SphereGeometry(0.9, 48, 32), new THREE.MeshPhysicalMaterial({
-      color: 0xe8f6ff, roughness: 0.02, metalness: 0, transparent: true, opacity: 0.26, clearcoat: 1, clearcoatRoughness: 0.02,
-      depthWrite: false, envMapIntensity: 2, specularIntensity: 1,
-    }));
-    glass.renderOrder = 3; this.head.add(glass);
-    // The visor: a thin dark band across the front, inside the glass, with the eyes and grille on it.
-    const visor = mesh(new THREE.SphereGeometry(0.8, 40, 8, Math.PI / 2 - 0.75, 1.5, 1.25, 0.6), new THREE.MeshStandardMaterial({ color: 0x141a26, metalness: 0.6, roughness: 0.25, side: THREE.DoubleSide }));
-    visor.rotation.y = 0; this.head.add(visor);
-    for (const side of [-1, 1]) {
-      const eye = mesh(new THREE.CapsuleGeometry(0.06, 0.16, 4, 10), this.eyes, side * 0.22, 0.12, 0.79);
-      eye.rotation.z = Math.PI / 2; eye.rotation.y = side * 0.28; this.head.add(eye);
-    }
-    for (let k = -2; k <= 2; k++) this.head.add(mesh(roundedBox(0.04, 0.03 + (k === 0 ? 0.03 : Math.abs(k) === 1 ? 0.015 : 0), 0.02, 0.01), this.eyes, k * 0.07, -0.12, 0.8));
+    const back = new THREE.Mesh(new THREE.SphereGeometry(0.88, 40, 28), new THREE.MeshBasicMaterial({ map, transparent: true, opacity: 0.35, side: THREE.BackSide, depthWrite: false }));
+    back.renderOrder = 1; this.earth.add(back);                     // the globe's far side, seen through the near one
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.42, 24, 16), new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.25, depthWrite: false, blending: THREE.AdditiveBlending }));
+    core.renderOrder = 2; this.head.add(core);
+    // A patch of a sphere of radius r: across `w` and down `h` (radians), centered `up` above the front's middle.
+    const patch = (r: number, w: number, h: number, x: number, up: number) => {
+      const g = new THREE.SphereGeometry(r, 12, 6, Math.PI / 2 - w / 2, w, Math.PI / 2 - up - h / 2, h);
+      const m = new THREE.Mesh(g, this.eyes); m.rotation.y = -x; m.renderOrder = 4; return m;
+    };
+    for (const side of [-1, 1]) this.head.add(patch(0.87, 0.34, 0.12, side * 0.3, 0.16));
+    for (let k = -2; k <= 2; k++) this.head.add(patch(0.87, 0.06, k === 0 ? 0.07 : 0.05, k * 0.1, -0.2));
     for (const side of [-1, 1]) {
       const ear = mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.12, 24), steel, side * 0.9, 0, 0); ear.rotation.z = Math.PI / 2; this.head.add(ear);
       const cap = mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.14, 20), orange, side * 0.96, 0, 0); cap.rotation.z = Math.PI / 2; this.head.add(cap);
@@ -168,10 +167,10 @@ export class BotView {
     this.group.position.y = this.ground + hop;
     this.head.rotation.z = Math.sin(this.t * 1.1) * 0.05;
     this.head.rotation.y = Math.sin(this.t * 0.5) * 0.12;
-    this.head.position.y = 2.95 + Math.sin(this.t * 2.2) * 0.02;
+    this.head.position.y = HEAD_Y + Math.sin(this.t * 2.2) * 0.02;
     // Blinks: the eye bars dim for a moment every few seconds; they glow brighter while cheering.
     this.blink -= dt;
     if (this.blink < -0.12) this.blink = 2.5 + Math.random() * 3;
-    this.eyes.emissiveIntensity = this.blink < 0 ? 0.2 : 2.2 + up * 1.5;
+    this.eyes.opacity = this.blink < 0 ? 0.15 : 0.85 + up * 0.15;
   }
 }
