@@ -51,25 +51,73 @@ def trim(x, sr, floor=0.01):
     a, b = max(0, loud[0] - int(0.02 * sr)), min(len(x), loud[-1] + int(0.08 * sr))
     return x[a:b]
 
-# How Marblebot speaks (owner, 2026-12-18: "a bit rushed", "doesn't pause at the end of a sentence"): each sentence is
-# said on its own, a little slower, with a real pause after it; exclamations a touch quicker and higher.
-STYLE = {'speed': 0.92, 'excl_speed': 1.0, 'excl_semis': 1.0, 'split': True,
-         'gaps': {'.': 0.38, '!': 0.42, '?': 0.45, ':': 0.3, ';': 0.3}}
+# Short sentences are recorded on their own too (owner, 2026-12-18: "Too slow." alone was the one take that sounded right).
+SEPARATE_SHORT = True
 
-def sentences(text):
-    parts = [p.strip() for p in re.split(r'(?<=[.!?:;])\s+(?=["“A-Z0-9])', text) if p.strip()]
-    return parts or [text]
+# How Marblebot speaks. Owner, 2026-12-18: keep the quick enunciation (1.05), but pause properly after commas, sentences
+# and between phrases. So each phrase is said on its own (a sentence, or a part of one after a comma when both sides have
+# a few words) with a pause after it; cheers a semitone higher. Each phrase gets silence before the pitch shift and a
+# short fade, so a word does not start with a click ("T-hi" in the slower round-2 takes).
+STYLE = {'speed': 1.05, 'excl_speed': 1.05, 'excl_semis': 1.0, 'split': True, 'commas': True,
+         'gaps': {'.': 0.3, '!': 0.32, '?': 0.35, ':': 0.25, ';': 0.25, ',': 0.12}}
+
+def sentences(text, commas=False):
+    parts = [p.strip() for p in re.split(r'(?<=[.!?:;])\s+(?=["“A-Z0-9])', text) if p.strip()] or [text]
+    # A very short sentence ("Hi!", "Too slow.") goes with the next one: said alone, Kokoro starts it badly ("T-hi").
+    merged = []
+    for p in parts:
+        if merged and len(merged[-1].split()) < 3 and not SEPARATE_SHORT: merged[-1] += ' ' + p
+        else: merged.append(p)
+    parts = merged
+    if not commas: return parts
+    out = []
+    for p in parts:
+        bits = re.split(r'(?<=,)\s+', p)
+        cur = ''
+        for b in bits:   # only split where both sides have at least three words
+            if cur and len(cur.split()) >= 3 and len(b.split()) >= 3: out.append(cur); cur = b
+            else: cur = (cur + ' ' + b).strip()
+        out.append(cur)
+    return out
+
+def deblip(a, sr, text):
+    """Said on its own, a phrase that starts with a vowel or "h" ("Hi!", "I'm Marblebot.") begins with a small stray
+    burst, a dip, then the word ("T-hi"). The burst and dip are cut and the word fades in. Phrases starting with other
+    letters are left alone (a "T" or "P" burst is real)."""
+    if not re.match(r'["“]?[AEIOUHaeiouh]', text): return a
+    hop = int(0.01 * sr); n = min(len(a) // hop, 40)
+    env = np.array([np.sqrt(np.mean(a[i * hop:(i + 1) * hop] ** 2)) for i in range(n)])
+    top = env.max()
+    if top <= 0: return a
+    on = np.where(env > 0.01)[0]
+    main = np.where(env >= 0.5 * top)[0]
+    if not len(on) or not len(main): return a
+    s0, m = on[0], main[0]
+    for d in range(s0 + 2, m):
+        blip = env[s0:d].max()
+        if blip < 0.4 * top and env[d] < 0.6 * blip and env[d] == env[d:m].min():
+            b = a.copy(); b[:d * hop] = 0
+            f = int(0.012 * sr); b[d * hop:d * hop + f] *= np.linspace(0, 1, f)
+            return b
+    return a
+
+def phrase(k, text, speed, semis):
+    a, sr = k.create(spoken(text), voice=VOICE, speed=speed, lang=LANG)
+    a = deblip(a, sr, text)
+    pad = np.zeros(int(0.15 * sr))
+    y = trim(little_robot(np.concatenate([pad, a, pad]), sr, semis), sr, 0.02)
+    f = int(0.006 * sr); ramp = np.linspace(0, 1, f)
+    y[:f] *= ramp; y[-f:] *= ramp[::-1]
+    return y, sr
 
 def render(k, text, st=None):
     st = st or STYLE
-    parts = sentences(text) if st['split'] else [text]
+    parts = sentences(text, st.get('commas', False)) if st['split'] else [text]
     out, sr = [], 24000
     for i, p in enumerate(parts):
         excl = p.rstrip('"”').endswith('!')
-        a, sr = k.create(spoken(p), voice=VOICE, speed=st['excl_speed'] if excl else st['speed'], lang=LANG)
-        y = trim(little_robot(trim(a, sr), sr, SEMITONES + (st['excl_semis'] if excl else 0)), sr)
-        y = y / (np.sqrt(np.mean(y[np.abs(y) > 0.02] ** 2)) + 1e-9)
-        out.append(y)
+        y, sr = phrase(k, p, st['excl_speed'] if excl else st['speed'], SEMITONES + (st['excl_semis'] if excl else 0))
+        out.append(y / (np.sqrt(np.mean(y[np.abs(y) > 0.02] ** 2)) + 1e-9))
         if i < len(parts) - 1: out.append(np.zeros(int(sr * st['gaps'].get(p.rstrip('"”')[-1:], 0.25))))
     y = np.concatenate(out)
     y = y / (np.sqrt(np.mean(y[np.abs(y) > 0.02] ** 2)) + 1e-9) * 0.14     # same loudness for every line
