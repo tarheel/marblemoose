@@ -83,12 +83,12 @@ function drawTrack(group: THREE.Group, tr: CoasterTrack, paint: (i: number) => n
   const col = new THREE.Color();
   ties.forEach((m, k) => { tieMesh.setMatrixAt(k, m); tieMesh.setColorAt(k, col.setHex(tieColor[k])); });
   tieMesh.castShadow = true; group.add(tieMesh);
-  // Supports, the catwalks and the stations: one merged mesh, colored per vertex.
+  // Supports, the catwalks and the stations: one merged mesh, colored per vertex, glossy like the looks kit's plastic.
   const b = new Beams();
   supports(b, tr, P, U, T, postBlocked, ground);
   catwalks(b, tr, P, U, T);
   stations(b, group, tr, postBlocked, ground);
-  if (b.count) { const m = new THREE.Mesh(b.geometry(), vertexMat({ roughness: 0.6, metalness: 0.1 })); m.castShadow = true; m.receiveShadow = true; group.add(m); }
+  if (b.count) { const m = new THREE.Mesh(b.geometry(), vertexMat({ roughness: 0.32, metalness: 0.05 })); m.castShadow = true; m.receiveShadow = true; group.add(m); }
 }
 
 /** Square beams between points, and flat panels, all in one geometry with a color per vertex. Four sides per beam, no ends. */
@@ -153,7 +153,7 @@ class Beams {
   }
 }
 
-const LATTICE = 0xf4f2ec, GRATE = 0x6d7380, RAIL_GRAY = 0xd8dbe0;
+const LATTICE = 0xf4f2ec, GRATE = 0x6d7380, RAIL_GRAY = 0xd8dbe0, FOOTING = 0xd9d3c6;
 
 /**
  * White lattice supports: every 2 or so along the track, wherever it is the right way up and nothing built lower down
@@ -187,6 +187,7 @@ function supports(b: Beams, tr: CoasterTrack, P: Float64Array, U: Float64Array, 
     if (legTop - base > 0.5 && clearOf(lx, lz, top, i, 0.75) && clearOf(qx, qz, top, i, 0.75)) {
       since = 0;
       b.beam(lx, gl, lz, lx, legTop, lz, W, LATTICE, rx, 0, rz); b.beam(qx, gq, qz, qx, legTop, qz, W, LATTICE, rx, 0, rz);
+      b.slab(lx, gl + 0.03, lz, rz, -rx, 0.1, 0.1, 0.04, FOOTING); b.slab(qx, gq + 0.03, qz, rz, -rx, 0.1, 0.1, 0.04, FOOTING);   // a footing under each leg
       b.beam(lx - rx * 0.05, legTop, lz - rz * 0.05, qx + rx * 0.05, legTop, qz + rz * 0.05, W * 1.2, LATTICE);    // the cap beam
       b.beam(x, legTop, z, x, top + 0.05, z, W, LATTICE, rx, 0, rz);                                                   // up to the spine
       const steps = Math.max(1, Math.round((legTop - base) / rung)), hgt = (legTop - base) / steps;
@@ -198,6 +199,7 @@ function supports(b: Beams, tr: CoasterTrack, P: Float64Array, U: Float64Array, 
     } else if (clearOf(x, z, top, i, 0.7)) {
       since = 0;
       b.beam(x, ground(x, z), z, x, top + 0.05, z, W * 1.4, LATTICE, rx, 0, rz);
+      b.slab(x, ground(x, z) + 0.03, z, rz, -rx, 0.12, 0.12, 0.04, FOOTING);
     }
   }
 }
@@ -244,19 +246,25 @@ function stations(b: Beams, group: THREE.Group, tr: CoasterTrack, postBlocked: (
     let fx = F.fx, fz = F.fz; const l = Math.hypot(fx, fz) || 1; fx /= l; fz /= l;
     const rx = -fz, rz = fx, side = -(PLATFORM.inner + PLATFORM.outer) / 2, wide = (PLATFORM.outer - PLATFORM.inner) / 2;
     const cx = F.x + rx * side, cz = F.z + rz * side, y = F.y;
-    // The platform, with a yellow edge line, and its legs.
-    b.slab(cx, y + PLATFORM.top - 0.06, cz, fx, fz, half, wide, 0.06, 0xcfc7b8);
+    // The platform, with a yellow edge line, its deck's lower edge in the station's color, and its legs in that color on
+    // footings. (The station's color: red at the Coaster station, blue at the End.)
+    const roofColor = first ? 0xe8343a : 0x2b6fff;
+    b.slab(cx, y + PLATFORM.top - 0.025, cz, fx, fz, half, wide, 0.025, 0xebe3d1);
+    b.slab(cx, y + PLATFORM.top - 0.085, cz, fx, fz, half, wide, 0.035, roofColor);      // within the old deck's thickness
     b.slab(cx + rx * (wide - 0.06), y + PLATFORM.top + 0.003, cz + rz * (wide - 0.06), fx, fz, half, 0.05, 0.004, 0xf4c430);
     for (const u of [-1, 0, 1]) for (const v of [-1, 1]) {
       const px = cx + fx * u * (half - 0.15) + rx * v * (wide - 0.15), pz = cz + fz * u * (half - 0.15) + rz * v * (wide - 0.15);
       const foot = ground(px, pz);
-      if (y - foot > 0.4 && !postBlocked(px, pz, y)) b.beam(px, foot, pz, px, y + PLATFORM.top - 0.12, pz, 0.12, LATTICE);
+      if (y - foot > 0.4 && !postBlocked(px, pz, y)) {
+        b.beam(px, foot, pz, px, y + PLATFORM.top - 0.12, pz, 0.12, roofColor);
+        b.slab(px, foot + 0.03, pz, fx, fz, 0.13, 0.13, 0.04, FOOTING);
+      }
     }
-    // The roof: on posts along the back of the platform, sloping down toward the track, with a colored fascia.
-    const back = -PLATFORM.back, eave = -PLATFORM.eave, hy = y + PLATFORM.roof, roofColor = first ? 0xe8343a : 0x2b6fff;
+    // The roof: on posts along the back of the platform, sloping down toward the track, with a white fascia.
+    const back = -PLATFORM.back, eave = -PLATFORM.eave, hy = y + PLATFORM.roof;
     for (const u of [-1, 0, 1]) {
       const px = F.x + rx * (back + 0.12) + fx * u * (half - 0.2), pz = F.z + rz * (back + 0.12) + fz * u * (half - 0.2);
-      b.beam(px, y + PLATFORM.top, pz, px, hy + 0.25, pz, 0.1, LATTICE);
+      b.beam(px, y + PLATFORM.top, pz, px, hy + 0.25, pz, 0.1, roofColor);
     }
     const corner = (s: number, along: number, up: number) => [F.x + rx * s + fx * along * (half + 0.2), up, F.z + rz * s + fz * along * (half + 0.2)];
     const hiY = hy + PLATFORM.pitch, loY = hy;

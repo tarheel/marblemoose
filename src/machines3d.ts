@@ -286,16 +286,19 @@ function gumballView(g: Gumball, color: number): MachineView {
  * A tornado: a funnel cloud of gray bands round the spiral tube, narrow at the bottom and wide at
  * the top, under a dark storm cloud, with bits of debris (and a cow) whirling round it. It always
  * turns a little; while marbles ride it, it spins up, darkens, and the debris flies. Drawn as a toy (looks.ts): the cloud
- * one puffy shape, leaves in glossy plastic and splinters in wood (one instanced shape each), and a rounded toy cow.
+ * one puffy shape, leaves in glossy plastic and splinters in wood (one instanced shape each), and a rounded toy cow; the
+ * funnel's bands alternate pale and slate.
  */
 function tornadoView(t: Tornado): MachineView {
   const s = t.spec, group = new THREE.Group();
   group.position.set(s.c.x, s.c.y, s.c.z);
+  // The funnel: bands of wind, alternately pale and slate like a swirled candy, soft and a little glossy, sharing two
+  // materials (their see-through amount moves with the wind, the same for all).
   const BANDS = 14, bands: THREE.Mesh[] = [];
+  const windMats = [0xdde5ef, 0x6c7688].map(color => new THREE.MeshStandardMaterial({ color, roughness: 0.45, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false }));
   for (let i = 0; i < BANDS; i++) {
     const u = i / (BANDS - 1), r0 = 0.5 + s.radius * 0.6 + u * 1.6, r1 = r0 + 1.6 / BANDS;
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, s.high / BANDS + 0.05, 24, 1, true, 0, Math.PI * 1.4),
-      new THREE.MeshStandardMaterial({ color: 0x7d8491, roughness: 1, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false }));
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, s.high / BANDS + 0.05, 24, 1, true, 0, Math.PI * 1.4), windMats[i % 2]);
     band.position.y = -0.6 + (u * (s.high + 1.2)); band.renderOrder = 3; group.add(band); bands.push(band);
   }
   // The storm cloud on top: big soft lumps round a core, as one shape (still a little see-through: the spiral's top,
@@ -342,7 +345,8 @@ function tornadoView(t: Tornado): MachineView {
       const dt = Math.min(0.1, Math.max(0, clock - last)); last = clock;
       const w = t.wind, speed = 0.4 + 5 * w;
       spin += speed * dt;
-      bands.forEach((b, i) => { b.rotation.y = spin * (1 + i * 0.04); (b.material as THREE.MeshStandardMaterial).opacity = 0.22 + 0.3 * w; b.position.x = Math.sin(clock * 0.9 + i * 0.4) * 0.15 * (i / BANDS); });
+      for (const m of windMats) m.opacity = 0.22 + 0.3 * w;
+      bands.forEach((b, i) => { b.rotation.y = spin * (1 + i * 0.04); b.position.x = Math.sin(clock * 0.9 + i * 0.4) * 0.15 * (i / BANDS); });
       cloud.rotation.y = spin * 0.3;
       for (const d of debris) {
         d.a += d.w * (0.2 + 2.2 * w) * dt;

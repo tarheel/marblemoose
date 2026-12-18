@@ -2,16 +2,18 @@ import * as THREE from 'three';
 import type { Run } from './core/run';
 import { RAIL, STATION, HOPPER, Track, layTracks } from './core/rails';
 import { Trains, TRAIN, SlideGate, VehiclePose } from './core/machines';
+import { plastic, steel, wood, roundedBox, post, merged, kept, part, type Piece } from './looks';
 
 /*
  * Railways are drawn the traditional way, the same on every piece: steel rails on wooden ties
- * on a bed of gray ballast, carried on concrete piers. The player's paint does not apply to them.
+ * on a bed of gray ballast, carried on piers. The player's paint does not apply to them. The fixed parts are drawn as
+ * toys with the looks kit (looks.ts): steel rails, varnished ties, cream piers with green caps and feet, and stations
+ * of rounded glossy blocks. The trains are as they were.
  */
 const INK = 0x1b2238;
 const mat = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...extra });
-const BALLAST = mat(0x8d8a84, { roughness: 0.95, side: THREE.DoubleSide }), TIE = mat(0x6e4a33, { roughness: 0.9 }), STEEL = mat(0xaeb4bf, { metalness: 0.5, roughness: 0.35 });
-const CONCRETE = mat(0xc9c6bd, { roughness: 0.85 }), BRICK = mat(0xa4493d, { roughness: 0.8 }), ROOF = mat(0x4a4f5c, { roughness: 0.7 });
-const CREAM = mat(0xf2e8cf, { roughness: 0.7 }), GLASS = mat(0x9fd4f0, { roughness: 0.15 }), GREEN = mat(0x2e6b3f);
+const BALLAST = mat(0x8d8a84, { roughness: 0.95, side: THREE.DoubleSide }), STEEL = mat(0xaeb4bf, { metalness: 0.5, roughness: 0.35 });
+const GLASS = mat(0x9fd4f0, { roughness: 0.15 }), PIER = 0xece5d3;
 
 /** Heading and right-hand side of a track at point i, in plan. */
 function frame(t: Track, i: number) {
@@ -21,46 +23,69 @@ function frame(t: Track, i: number) {
   return { tx, tz, rx: -tz, rz: tx };
 }
 
-/** A box in a group, from its middle and size. */
-function block(g: THREE.Object3D, m: THREE.Material, x: number, y: number, z: number, sx: number, sy: number, sz: number) {
-  const b = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), m); b.position.set(x, y, z); b.castShadow = true; b.receiveShadow = true; g.add(b); return b;
-}
-
 /**
  * A station's deck, platform and house, built in the station's frame: +X along the line, +Z to its
  * right, Y=0 at the rails, the origin at the middle of the turnaround loop. The first station's
  * loop apex is behind (-X); the far station's is ahead.
+ *
+ * Drawn as a toy (looks.ts): rounded blocks in glossy plastic, merged into one shape per color and kept, so a station is a
+ * handful of draw calls and is built once for each end of a line, whatever the run.
  */
 function station(first: boolean): THREE.Group {
-  const g = new THREE.Group(), P = STATION.platform, H = STATION.house, flip = first ? 1 : -1;
-  const span = (a: number, b: number) => (flip > 0 ? [a, b] : [-b, -a]);
-  const [pu0, pu1] = span(P.u0, P.u1), [hu0, hu1] = span(H.u0, H.u1), apex = -flip * RAIL.turn;
-  // A concrete deck under the loop and the platform.
-  const du0 = Math.min(pu0, apex - 0.7), du1 = Math.max(pu1, apex + 0.7), dz0 = H.v1, dz1 = RAIL.turn + 0.7;
-  block(g, CONCRETE, (du0 + du1) / 2, -RAIL.base - 0.12, (dz0 + dz1) / 2, du1 - du0, 0.2, dz1 - dz0);
-  // The platform, with a white safety edge.
-  block(g, CONCRETE, (pu0 + pu1) / 2, (P.top - RAIL.base) / 2, (P.v0 + P.v1) / 2, pu1 - pu0, P.top + RAIL.base, P.v0 - P.v1);
-  block(g, mat(0xfafafa), (pu0 + pu1) / 2, P.top + 0.01, P.v0 - 0.06, pu1 - pu0, 0.02, 0.1);
-  // The house: brick walls with cream trim, windows and a door onto the platform, a pitched roof, a chimney and a clock.
-  const hx = (hu0 + hu1) / 2, hz = (H.v0 + H.v1) / 2, w = hu1 - hu0, d = H.v0 - H.v1, top = P.top + H.walls;
-  block(g, BRICK, hx, P.top + H.walls / 2, hz, w, H.walls, d);
-  block(g, CREAM, hx, top - 0.05, hz, w + 0.04, 0.1, d + 0.04);
-  block(g, GREEN, hx, P.top + 0.36, H.v0 + 0.01, 0.4, 0.72, 0.04);
-  for (const x of [hu0 + 0.55, hu1 - 0.55]) { block(g, CREAM, x, P.top + 0.62, H.v0 + 0.01, 0.5, 0.48, 0.03); block(g, GLASS, x, P.top + 0.62, H.v0 + 0.025, 0.4, 0.38, 0.02); }
-  const roof = new THREE.Shape(); roof.moveTo(-d / 2 - 0.25, 0); roof.lineTo(d / 2 + 0.25, 0); roof.lineTo(0, 0.6); roof.closePath();
-  const rg = new THREE.ExtrudeGeometry(roof, { depth: w + 0.4, bevelEnabled: false }); rg.translate(0, 0, -(w + 0.4) / 2); rg.rotateY(Math.PI / 2);
-  const r = new THREE.Mesh(rg, ROOF); r.position.set(hx, top, hz); r.castShadow = true; g.add(r);
-  block(g, BRICK, hu1 - 0.5, top + 0.55, hz - 0.2, 0.22, 0.5, 0.22);
-  const clock = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.04, 24), mat(0xffffff)); clock.rotation.x = Math.PI / 2; clock.position.set(hx, top + 0.24, H.v0 + 0.14); g.add(clock);
-  for (const [len, ang] of [[0.1, 0.6], [0.13, -2.2]] as const) {
-    const hand = block(g, mat(INK), 0, 0, 0, 0.02, len, 0.01); hand.rotation.z = ang;
-    hand.position.set(hx - Math.sin(ang) * len / 2, top + 0.24 + Math.cos(ang) * len / 2, H.v0 + 0.17);
-  }
-  // A canopy over the platform, on two posts.
-  for (const x of [pu0 + 0.4, pu1 - 0.4]) block(g, GREEN, x, P.top + 0.65, P.v0 - 0.3, 0.08, 1.3, 0.08);
-  block(g, GREEN, (pu0 + pu1) / 2, P.top + 1.32, (P.v0 + P.v1) / 2 - 0.05, pu1 - pu0 - 0.4, 0.06, P.v0 - P.v1 + 0.2);
+  const g = new THREE.Group();
+  for (const [color, parts] of stationParts(first)) g.add(part(merged(`rail-station:${first}:${color}`, () => parts), plastic(color)));
+  g.children.forEach(m => { m.receiveShadow = true; });
   return g;
 }
+
+const S_DECK = 0xe6dfcf, S_PLATFORM = 0xd6cfbf, S_EDGE = 0xf4c430, S_BRICK = 0xc4503e, S_CREAM = 0xfbf1d8, S_ROOF = 0x3f5e9c, S_GREEN = 0x3a8a50, S_GLASS = 0x9fd4f0;
+
+/** The station's parts by color, each a rounded block (or the roof's prism) in place. */
+function stationParts(first: boolean): Map<number, Piece[]> {
+  const out = new Map<number, Piece[]>(), P = STATION.platform, H = STATION.house, flip = first ? 1 : -1;
+  const add = (color: number, p: Piece) => { if (!out.has(color)) out.set(color, []); out.get(color)!.push(p); };
+  // Small blocks get one segment of rounding (fewer triangles), the big ones two.
+  const block = (color: number, x: number, y: number, z: number, sx: number, sy: number, sz: number, r = 0.04, turn?: [number, number, number]) =>
+    add(color, { geo: roundedBox(sx, sy, sz, r, r >= 0.05 ? 2 : 1), at: [x, y, z], turn });
+  const span = (a: number, b: number) => (flip > 0 ? [a, b] : [-b, -a]);
+  const [pu0, pu1] = span(P.u0, P.u1), [hu0, hu1] = span(H.u0, H.u1), apex = -flip * RAIL.turn;
+  // A deck under the loop and the platform.
+  const du0 = Math.min(pu0, apex - 0.7), du1 = Math.max(pu1, apex + 0.7), dz0 = H.v1, dz1 = RAIL.turn + 0.7;
+  block(S_DECK, (du0 + du1) / 2, -RAIL.base - 0.12, (dz0 + dz1) / 2, du1 - du0, 0.2, dz1 - dz0, 0.07);
+  // The platform, with a yellow safety edge.
+  block(S_PLATFORM, (pu0 + pu1) / 2, (P.top - RAIL.base) / 2, (P.v0 + P.v1) / 2, pu1 - pu0, P.top + RAIL.base, P.v0 - P.v1, 0.05);
+  block(S_EDGE, (pu0 + pu1) / 2, P.top + 0.01, P.v0 - 0.07, pu1 - pu0 - 0.06, 0.03, 0.1, 0.012);
+  // The house: red walls with cream trim, windows and a door onto the platform, a pitched roof, a chimney and a clock.
+  const hx = (hu0 + hu1) / 2, hz = (H.v0 + H.v1) / 2, w = hu1 - hu0, d = H.v0 - H.v1, top = P.top + H.walls;
+  block(S_BRICK, hx, P.top + H.walls / 2, hz, w, H.walls, d, 0.06);
+  block(S_CREAM, hx, top - 0.05, hz, w + 0.06, 0.12, d + 0.06, 0.04);
+  block(S_GREEN, hx, P.top + 0.37, H.v0 + 0.01, 0.4, 0.72, 0.05, 0.02);
+  block(S_EDGE, hx + 0.12, P.top + 0.36, H.v0 + 0.04, 0.05, 0.05, 0.03, 0.02);                    // the door's knob
+  for (const x of [hu0 + 0.55, hu1 - 0.55]) { block(S_CREAM, x, P.top + 0.62, H.v0 + 0.01, 0.5, 0.48, 0.04, 0.03); block(S_GLASS, x, P.top + 0.62, H.v0 + 0.03, 0.38, 0.36, 0.02, 0.01); }
+  const roof = new THREE.Shape(); roof.moveTo(-d / 2 - 0.25, 0); roof.lineTo(d / 2 + 0.25, 0); roof.lineTo(0, 0.6); roof.closePath();
+  const rg = new THREE.ExtrudeGeometry(roof, { depth: w + 0.4, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.04, bevelSegments: 2 });
+  rg.translate(0, 0.04, -(w + 0.4) / 2); rg.rotateY(Math.PI / 2);
+  add(S_ROOF, { geo: rg, at: [hx, top, hz] });
+  block(S_BRICK, hu1 - 0.5, top + 0.55, hz - 0.2, 0.22, 0.5, 0.22, 0.04);
+  block(S_CREAM, hu1 - 0.5, top + 0.82, hz - 0.2, 0.28, 0.06, 0.28, 0.02);
+  add(S_CREAM, { geo: post(0.19, 0.05, 24), at: [hx, top + 0.24, H.v0 + 0.13], turn: [Math.PI / 2, 0, 0] });   // the clock's rim
+  add(0xffffff, { geo: post(0.16, 0.04, 24), at: [hx, top + 0.24, H.v0 + 0.15], turn: [Math.PI / 2, 0, 0] });
+  for (const [len, ang] of [[0.1, 0.6], [0.13, -2.2]] as const) block(INK, hx - Math.sin(ang) * len / 2, top + 0.24 + Math.cos(ang) * len / 2, H.v0 + 0.18, 0.025, len, 0.015, 0.006, [0, 0, ang]);
+  // A canopy over the platform, on two posts.
+  for (const x of [pu0 + 0.4, pu1 - 0.4]) block(S_GREEN, x, P.top + 0.65, P.v0 - 0.3, 0.09, 1.3, 0.09, 0.03);
+  block(S_GREEN, (pu0 + pu1) / 2, P.top + 1.32, (P.v0 + P.v1) / 2 - 0.05, pu1 - pu0 - 0.4, 0.07, P.v0 - P.v1 + 0.2, 0.03);
+  return out;
+}
+
+/** A pier: a square post with rounded upright edges, 1 tall, standing on its middle (stretched to length when placed). */
+const pierShape = () => kept('rail-pier', () => {
+  const s = new THREE.Shape(), h = 0.16, r = 0.05;
+  s.moveTo(-h + r, -h); s.lineTo(h - r, -h); s.quadraticCurveTo(h, -h, h, -h + r); s.lineTo(h, h - r); s.quadraticCurveTo(h, h, h - r, h);
+  s.lineTo(-h + r, h); s.quadraticCurveTo(-h, h, -h, h - r); s.lineTo(-h, -h + r); s.quadraticCurveTo(-h, -h, -h + r, -h);
+  const g = new THREE.ExtrudeGeometry(s, { depth: 1, bevelEnabled: false, curveSegments: 3 });
+  g.translate(0, 0, -0.5); g.rotateX(Math.PI / 2);
+  return g;
+});
 
 /**
  * Everything drawn for the railways in a run: ballast, ties and rails along each track, concrete
@@ -117,21 +142,30 @@ export function buildRails(run: Run, postBlocked: (x: number, z: number, below: 
       for (const [du, dv] of [[-1.4, -3.9], [1.8, -3.9], [-1.4, 1.6], [1.8, 1.6], [0.2, -1.2]]) {
         const p = new THREE.Vector3(du * flip, 0, dv).applyAxisAngle(new THREE.Vector3(0, 1, 0), g.rotation.y).add(g.position), foot = ground(p.x, p.z);
         if (h - foot <= 0.3) continue;
-        const pier = block(group, CONCRETE, p.x, (h + foot) / 2, p.z, 0.32, h - foot, 0.32); pier.rotation.y = g.rotation.y;
+        dummy.position.set(p.x, (h + foot) / 2, p.z); dummy.rotation.set(0, g.rotation.y, 0); dummy.scale.set(1, h - foot, 1); dummy.updateMatrix(); piers.push(dummy.matrix.clone());
       }
     };
     if (k > 1) stand(true, 0, 1);
     if (line.to >= 0 && k > 1) stand(false, k - 1, k - 2);     // heading from its end back along the line, turned round
   }
+  const at = new THREE.Vector3(), turn = new THREE.Quaternion(), size = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
   const instanced = (geo: THREE.BufferGeometry, m: THREE.Material, list: THREE.Matrix4[]) => {
     if (!list.length) return;
     const im = new THREE.InstancedMesh(geo, m, list.length);
     list.forEach((x, i) => im.setMatrixAt(i, x));
     im.castShadow = true; im.receiveShadow = true; group.add(im);
   };
-  instanced(new THREE.BoxGeometry(0.14, 0.09, RAIL.gauge + 0.36), TIE, ties);
-  instanced(new THREE.BoxGeometry(1, 0.08, 0.06), STEEL, bars);
-  instanced(new THREE.BoxGeometry(0.32, 1, 0.32), CONCRETE, piers);
+  instanced(kept('rail-tie', () => new THREE.BoxGeometry(0.14, 0.09, RAIL.gauge + 0.36)), wood(0x8b5e3c), ties);   // plain boxes: there are hundreds
+  instanced(kept('rail-bar', () => new THREE.BoxGeometry(1, 0.08, 0.06)), steel(), bars);
+  // Piers: cream posts with rounded edges, a green cap under the deck or ballast and a green foot on the ground, each
+  // inside the post's own length.
+  instanced(pierShape(), plastic(PIER), piers);
+  const ends = (top: boolean) => piers.map(m => {
+    m.decompose(at, turn, size);
+    return new THREE.Matrix4().compose(at.clone().setY(at.y + (top ? 1 : -1) * (size.y / 2 - 0.045)), turn, one);
+  });
+  const slab = roundedBox(0.42, 0.09, 0.42, 0.03, 1);
+  instanced(slab, plastic(S_GREEN), [...ends(true), ...ends(false)]);
   return { group };
 }
 

@@ -502,7 +502,7 @@ export class View {
 
   /** Railways and coasters, all of them or (after a disaster) only `lines`. */
   private drawLines(run: Run, lines = run.lines, ground = (x: number, z: number) => run.terrain.height(x, z)) {
-    for (const o of this.lineGroups) { this.track.remove(o); o.traverse(c => { const m = c as THREE.Mesh; m.geometry?.dispose(); }); }
+    for (const o of this.lineGroups) { this.track.remove(o); o.traverse(c => { const m = c as THREE.Mesh; if (!m.geometry?.userData.keep) m.geometry?.dispose(); }); }   // the looks kit's shapes stay
     // The drawing code reads the run's lines; hand it the same run with only some of them.
     const only = lines === run.lines ? run : (Object.create(run, { lines: { value: lines } }) as Run);
     this.lineGroups = [buildRails(only, (x, z, below) => run.postBlocked(x, z, below, -100), ground).group, buildCoaster(only, (x, z, below) => run.postBlocked(x, z, below, -100), ground)];

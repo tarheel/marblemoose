@@ -33,6 +33,16 @@ export function fixedLook(id: string, k: number, e: MeshData, g: THREE.BufferGeo
   // on the long sides only, as the front walls stand either side of the track going on) and the trebuchet's funnel.
   if ((id === 'susan' && k === 7) || (id === 'gumball' && k === 6)) return sheetLook(g, paint, trim, 35);
   if (id === 'trebuchet' && k === 6) return sheetLook(g, paint, trim);
+  // The split lanes' board (core/pieces.ts lanes(): 28 quads, the step off the slow lane and then the back wall last,
+  // neither railed: marbles drop off the step, and the track comes in over the back), and its divider and ribs.
+  if (id === 'lanes' && k === 0 && e.verts.length === 3 * 112) return sheetLook(g, paint, trim, 104);
+  if (id === 'lanes' && k === 2) return flatPlastic(g, 0xff9f1a);
+  // The railway's and the coaster's loading chutes (stationChute: 32 columns of 4 points, the top band open at the back).
+  if ((id === 'station' || id === 'coaster') && k === 0 && e.verts.length === 3 * 4 * 32) return chute(e, g, trim);
+  // The end stations' trays (a tapered tray: 13 rows of 11 points, 11 more past its end, then the back wall's 4; no rail
+  // on the back wall, over which the tipping cars' edges pass), and the coaster's screen along its far side.
+  if ((id === 'station-end' || id === 'cst-end') && k === 0 && e.verts.length === 3 * 158) return sheetLook(g, paint, trim, 154);
+  if (id === 'cst-end' && k === 1 && e.verts.length === 3 * 4) return screen(e, g, trim);
   return null;
 }
 
@@ -102,6 +112,63 @@ const pastel = (c: number) => new THREE.Color(c).lerp(new THREE.Color(0xffffff),
 function wedges(g: THREE.BufferGeometry): THREE.Mesh {
   const flat = g.toNonIndexed(); flat.computeVertexNormals();
   return shadowed(new THREE.Mesh(flat, plastic(0xffc928)));
+}
+
+/** A solid in glossy plastic with its own flat faces (the split lanes' divider and ribs). */
+function flatPlastic(g: THREE.BufferGeometry, color: number): THREE.Mesh {
+  const flat = g.toNonIndexed(); flat.computeVertexNormals();
+  return shadowed(new THREE.Mesh(flat, plastic(color)));
+}
+
+/**
+ * A station's loading chute: the same clear tube, lighter and smooth, with a round collar in the track's color round its
+ * bottom and another round its top where the tube is whole (it is open at the back, where the track comes in). Both sit
+ * outside the tube's wall and within its height, so neither reaches the car under it or the track over it.
+ */
+function chute(e: MeshData, g: THREE.BufferGeometry, trim: number): THREE.Mesh {
+  const SEG = 32, ROWS = 4, v = e.verts, P = (k: number, r: number) => { const i = (k % SEG) * ROWS + r; return new THREE.Vector3(v[3 * i], v[3 * i + 1], v[3 * i + 2]); };
+  const walls = new THREE.Mesh(smooth(g), clear(0xe8f6ff, 0.22, true));
+  walls.castShadow = true;
+  const mid = new THREE.Vector3();
+  for (let k = 0; k < SEG; k++) mid.add(P(k, 0));
+  mid.divideScalar(SEG);
+  // Which columns' top band is there: each quad of row 0 lists column k's top point first.
+  const present = new Set<number>();
+  for (let f = 0; f < e.idx.length; f += 6) if (e.idx[f] % ROWS === 0) present.add(Math.floor(e.idx[f] / ROWS));
+  const r = 0.05, parts: THREE.BufferGeometry[] = [];
+  const ring = (row: number, dy: number, cols: number[], closed: boolean) => {
+    const pts = cols.map(k => { const p = P(k, row), out = p.clone().sub(mid).setY(0).normalize(); return p.addScaledVector(out, r).setY(p.y + dy); });
+    parts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, closed), 2 * cols.length, r, 8, closed));
+    if (!closed) for (const p of [pts[0], pts[pts.length - 1]]) parts.push(new THREE.SphereGeometry(r, 8, 6).translate(p.x, p.y, p.z));
+  };
+  ring(ROWS - 1, r, [...Array(SEG).keys()], true);                              // the bottom, just above its edge
+  let k0 = 0;
+  while (k0 < SEG && !(present.has(k0) && !present.has((k0 + SEG - 1) % SEG))) k0++;
+  if (present.size === SEG) ring(0, -r, [...Array(SEG).keys()], true);
+  else if (k0 < SEG) ring(0, -r, [...Array(present.size + 1).keys()].map(j => k0 + j), false);
+  const rim = new THREE.Mesh(mergeGeometries(parts)!, plastic(trim)); rim.castShadow = true;
+  walls.add(rim);
+  for (const x of parts) x.dispose();
+  return walls;
+}
+
+/**
+ * The coaster end station's screen along the far side of its tray: still clear, lighter, with a round rail in the track's
+ * color along its top on the outside (the side its corners' winding faces, away from the tray).
+ */
+function screen(e: MeshData, g: THREE.BufferGeometry, trim: number): THREE.Mesh {
+  const walls = new THREE.Mesh(smooth(g), clear(0xe8f6ff, 0.22, true));
+  walls.castShadow = true;
+  const v = e.verts, P = (i: number) => new THREE.Vector3(v[3 * i], v[3 * i + 1], v[3 * i + 2]);
+  const a = P(3), b = P(2), n = P(1).sub(P(0)).cross(P(2).sub(P(0))).setY(0), len = a.distanceTo(b), r = 0.05;
+  if (n.lengthSq() < 1e-8 || len < 1e-3) return walls;
+  n.normalize();
+  const cap = new THREE.CapsuleGeometry(r, len, 2, 8);
+  cap.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()));
+  cap.translate((a.x + b.x) / 2 + n.x * r, (a.y + b.y) / 2, (a.z + b.z) / 2 + n.z * r);
+  const rail = new THREE.Mesh(cap, plastic(trim)); rail.castShadow = true;
+  walls.add(rail);
+  return walls;
 }
 
 /** The feeder's fixed floor: the same sloping slab, opaque cream plastic with flat faces, beside the steel trapdoor. */

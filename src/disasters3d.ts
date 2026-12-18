@@ -8,6 +8,7 @@ import type { Run } from './core/run';
 import { BEAVERS, Beavers, TSUNAMI, Tsunami, Wildfire, Disaster, DisasterEvent, Earthquake, Flood, HAIL, Hail, METEOR, Meteor, TORNADO_STORM, TornadoStorm, groundAt, middleOf, pointsOf } from './core/disasters';
 import type { View } from './view';
 import type { Terrain } from './core/terrain';
+import { plastic } from './looks';
 
 /** Rubble stays until Rebuild; past this many chunks the oldest go. */
 const MAX_CHUNKS = 900;
@@ -63,8 +64,7 @@ export class DisasterView {
   /** Scenery props this disaster has taken (moved as fallers) or hidden; at most TAKE taken, each is its own draw. */
   private gone = new Set<number>();
   private taken = 0;
-  private postGeo = new THREE.CylinderGeometry(0.06, 0.06, 1, 8);
-  private postMat = new THREE.MeshStandardMaterial({ color: 0xf4f1e8, roughness: 0.6 });
+  private postGeo = new THREE.CylinderGeometry(0.08, 0.08, 1, 12);       // as the drawn support posts (view.ts), in the kit's cream plastic
   private chunkMesh: THREE.InstancedMesh;
   private rock: THREE.Group;
   private trail: THREE.Mesh;
@@ -283,7 +283,7 @@ export class DisasterView {
     const made = this.whole(piece, dir, wave, lift, wave === 0 ? (d instanceof Meteor ? 4 : 1.5) : 0.6);
     if (!made) { if (lift) this.lifted(run, piece, lift); else this.debris(run, piece); return; }
     for (const post of this.view.postsOf(piece)) {
-      const g = new THREE.Group(), m = new THREE.Mesh(this.postGeo, this.postMat);
+      const g = new THREE.Group(), m = new THREE.Mesh(this.postGeo, plastic(0xf4f1e8));
       m.scale.set(1, post.h, 1); m.castShadow = true; g.add(m); g.position.set(post.x, post.y, post.z);
       const half = post.h / 2;
       this.addFaller(g, [new THREE.Vector3(0, -half, 0), new THREE.Vector3(0, half, 0)], new THREE.Vector3(0, 1, 0), [], dir, wave, lift, 0.3);
@@ -383,6 +383,8 @@ export class DisasterView {
       mat.opacity = Math.min(1, mat.opacity + 0.2); mats.push(mat);
       const copy = new THREE.Mesh(m.geometry, mat);
       copy.position.copy(mid).negate(); copy.castShadow = true; group.add(copy);
+      // What rides on the drawn mesh (a toy part's floor, rails, lip or flag; fixed3d.ts) comes along, sharing its shapes and materials.
+      for (const c of m.children) copy.add(c.clone());
     }
     const pts = all.filter((_, i) => i % Math.max(1, Math.floor(all.length / 80)) === 0).map(p => p.sub(mid));
     // The longest direction: a few rounds of power iteration on the points' spread.
@@ -434,7 +436,12 @@ export class DisasterView {
         } else if (pr.group !== 'rock') this.vanish(pr.id);
       }
     }
-    const mats = this.view.meshesOf(piece).map(m => m.material as THREE.MeshStandardMaterial);
+    // A mesh in one of the looks kit's shared materials gets its own copy to char, so other pieces keep their color.
+    const mats = this.view.meshesOf(piece).map(m => {
+      let mat = m.material as THREE.MeshStandardMaterial;
+      if (mat.userData.keep) { mat = mat.clone(); mat.userData = {}; m.material = mat; }
+      return mat;
+    });
     this.charring.push({ mats, from: mats.map(m => m.color.clone()), t: 0, burn, piece });
   }
 

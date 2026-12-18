@@ -193,7 +193,7 @@ Tried and dropped: a saddle as an open arc of a torus (its cut ends read as horn
 Not checked or not done:
 
 - Changing the graphics level redraws the mechanisms but not the track, so the supports' and fixed parts' kit materials stay as they were made: the finish pole's chrome keeps reflecting the room after a change from Simple to Nice until the run is rebuilt. Fixed in H.
-- The disasters' fallen posts are still the old thin white sticks (`disasters3d.ts` has its own post shape; not changed here).
+- The disasters' fallen posts are still the old thin white sticks (`disasters3d.ts` has its own post shape; not changed here). Done in I.
 - The pile-up's pen gate (`penGateView`, which the dominoes share) is not redrawn: it is shared with the pile-up. Done in H.
 - Nothing ran on an iPad. The cost rules were followed (no new see-through surfaces, less see-through area, no clearcoat outside `paint()`), but the cost on an iPad is not measured.
 
@@ -224,7 +224,38 @@ Judgment calls:
 - **The twister's cloud stays a little see-through**: the spiral's top, where marbles leave it, runs into it.
 - **Fruit**: the leftovers thread drew it recently; only grapes and bananas were merged (same shapes), and the bowl redrawn.
 
-Not done or not checked: the dropped pen gate now hides below the opaque board floor (before it showed through it): intended. The lanes piece's board (`lanes`) and railway or coaster trays are not redrawn. Nothing ran on an iPad.
+Not done or not checked: the dropped pen gate now hides below the opaque board floor (before it showed through it): intended. The lanes piece's board (`lanes`) and railway or coaster trays are not redrawn. Done in I. Nothing ran on an iPad.
+
+### I. Toy redraws, batch 3 (2026-12-18)
+
+The same job and rules as G and H: the railway's and the coaster's fixed parts, the split lanes' board, the twister's funnel bands, and two small leftovers in the disasters' drawing. Drawing only: nothing in `src/core` changed, no shape marbles touch moved or grew, every animated part keeps its pivot, see-through parts keep their render order. Numbers counted as in H (meshes drawn in the main pass, an instanced mesh once, triangles times instances), in `start long station rail rail-l rail station-end long finish`, `start long coaster cst-track cst-lift cst-drop cst-l cst-loop cst-track cst-end long finish` and `start long lanes long finish`; "piece" is the piece's drawn meshes from `meshesOf` (its stretch of track included) and what rides on them. Pictures in `/mnt/project-files/looks/`: the sheet `toy-batch3-before-after.jpg` (Nice, before on top), and `toy3-<view>.png` after (`rail-wide`, `rail-st`, `rail-end`, `rail-end2` from the far side, `cst-wide`, `cst-st`, `cst-end`, `lanes`, `tw`, `disaster-copy`). Befores were taken from this branch before any edit.
+
+| Piece | Draws before / after | Triangles before / after | What changed |
+|---|---|---|---|
+| Railway lines (`rails3d.ts`, both stations, all piers) | 50 / 25 | 9,712 / 23,056 | Stations: rounded blocks in glossy plastic (cream deck, platform with a yellow safety edge, red house with cream trim and window frames, a blue bevelled roof, green door, canopy and posts, a clock with a cream rim), merged into one shape per color and kept, built once per end (each station was about 22 meshes, now 9). Piers (line and station ones, which were separate meshes and are now in the one instanced set): cream posts with rounded upright edges, a green cap and foot inside each pier's length. Ties varnished wood (plain boxes: there are hundreds), rails the kit's steel. Ballast unchanged. |
+| Railway station's chute (`station`, fixed parts) | 4 / 5 | 308 / 2,164 | The clear tube lighter and smooth, with a collar in the track's color round its bottom and an open-ended one round its top (the tube is open at the back there), both outside the tube and within its height. Guide plates unchanged. |
+| Railway end station's tray (`station-end`) | 2 / 4 | 738 / 3,349 | As H's trays: opaque glossy floor with a thickness, walls clear and lighter, rails on the long sides; none on the back wall, over which the tipping cars' edges pass. |
+| Coaster lines (`coaster3d.ts`) | 6 / 6 | 38,280 / 39,072 | The merged supports, catwalks and platforms glossier (roughness 0.32, was 0.6). Platform legs and roof posts in the station's color (red at the Coaster station, blue at the End), the deck's lower edge banded in it (within the old deck's thickness), a footing under every platform leg and every lattice leg. The lattice stays white; the cars, rails and sign are unchanged. |
+| Coaster station's chute (`coaster`) | 4 / 5 | 512 / 2,368 | As the railway's chute. |
+| Coaster End station's tray and screen (`cst-end`) | 3 / 6 | 672 / 3,198 | The tray as the railway's; the clear screen along its far side lighter, with a rail along its top on the outside. |
+| Split lanes (`lanes`) | 4 / 6 | 748 / 2,104 | The board as H's boards: opaque floor (both lanes and the shared stretches), walls clear with rails; no rail on the step off the slow lane (marbles drop off it) or the back wall (the track comes in over it). Divider and ribs glossy orange plastic with flat faces. The cover unchanged. |
+| Twister funnel (`tornadoView`) | 14 / 14 | same | The 14 bands alternate pale and slate (were all one gray), a little glossier, and share two materials (were 14; the see-through amount is set on the two). |
+
+Whole scenes (Nice, the same cameras, everything drawn): railway 400 draws and 151k triangles before, 358 and 186k after (the trains are most of the rest and were not touched); coaster 141 and 220k before, 146 and 228k after; lanes 80 and 125k before, 84 and 127k after.
+
+Disasters (`disasters3d.ts`; the disasters thread is finished and nothing in PARALLEL.md claims the file): the fallen support posts are the drawn posts' size (radius 0.08, was 0.06) in the kit's cream plastic (no foot or collar; they are a stick as before). A toppling copy of a piece now carries the children of each drawn mesh (a toy floor, rails, lip, flag), sharing their shapes and materials: the finish tub falls with its floor and flag (picture `toy3-disaster-copy.png`). And a fix found on the way: a wildfire chars a burning piece by darkening its meshes' materials, which for the kit's shared materials darkened every piece using them; such a mesh now gets its own copy to char.
+
+Kit plumbing: `View.drawLines` no longer disposes the kit's kept shapes when it redraws the lines after a disaster (it disposed every geometry). The lines' kit materials are swapped at a change of level by `setQuality`'s pass over the track, as the other fixed parts are.
+
+Judgment calls:
+
+- **The end stations' tray floors and the lanes' floor are now opaque** (were 55% white sheets). Marbles lie on them, seen from above. On the coaster End station the white lattice bents under the track stand inside the tray's area, as they did before; with the floor opaque they now read as standing in the tray. They are drawn by `supports()` wherever `postBlocked` (core) lets them; not changed.
+- **Chutes stay clear** (marbles fall through them into the cars); only the collars are added.
+- **The coaster's lattice stays white** (that is how real wooden-look coasters read, and it is one merged mesh); only gloss and footings.
+- **The railway's ballast keeps its own matte material**, and the trains (engines, wagons, gate, door, steam) are not redrawn: they are a mechanism's view, not fixed parts, and are a large share of the railway's draw calls (each engine is about 30 meshes). A good next job.
+- The twister's bands stay see-through and separate (each turns at its own speed).
+
+Not done or not checked: Simple and Nice pictures were looked at for all of the above; Best was not. Nothing ran on an iPad. The pier caps and feet add two instanced draws (and their shadow passes) to any run with a railway.
 
 ## Measured numbers: desktop software rendering, not an iPad
 
@@ -250,7 +281,7 @@ Load time (page open to first picture) 1.6 to 2.3 s. What stands out: the Medium
 - Run the test scenes on the owner's iPads (he will send screenshots). Auto's 45 frames a second floor is a guess until then.
 - The skins' skies as the environment (`setEnv`), by the scenery thread.
 - Shadow camera following the zoom (above).
-- Redraw more pieces with the kit, one thread per piece (claw, hamster, bullfrog, wishing well, volcano, trampoline, drums, gondola, jack and pinball belong to other threads). Done so far: gumball, feeder, supports, toilet, start, finish, trebuchet, dominoes (G above); lazy Susan, plinko, pile-up and pen gate, twister, tube rings, and the trays, boards and feeder floors of unclaimed pieces (H). Next: railway and coaster frames.
+- Redraw more pieces with the kit, one thread per piece (claw, hamster, bullfrog, wishing well, volcano, trampoline, drums, gondola, jack and pinball belong to other threads). Done so far: gumball, feeder, supports, toilet, start, finish, trebuchet, dominoes (G above); lazy Susan, plinko, pile-up and pen gate, twister, tube rings, and the trays, boards and feeder floors of unclaimed pieces (H); railway and coaster stations, chutes, trays and piers, split lanes, the twister's funnel (I). Next: the trains (engines and wagons, merged).
 - Draw calls in mechanisms: merging repeated parts would help the Medium scene most.
 
 ## Tools
