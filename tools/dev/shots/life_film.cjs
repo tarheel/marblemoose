@@ -6,7 +6,9 @@
 // Usage: node life_film.cjs '<json jobs>'
 // job: {tag, skin, quality:'simple'|'nice', id, out:'/tmp/film/{tag}', theta, phi, radius, h (focus height), w, h,
 //       walk (seconds before the pause comes, default 4), stride (seconds the stride sheet spans), frames (per sheet, 16),
-//       before, after (seconds shown round the start and the end of the pause), hold (pause seconds, default 2.5)}
+//       before, after (seconds shown round the start and the end of the pause), hold (pause seconds, default 2.5),
+//       map ({id, seed}: a map instead of Flat), at ([x, z, angle]: where the straight path starts and which way it goes,
+//       angle 0 along +x; the camera stays on the walker's left, theta measured from there), lead (camera ahead of it)}
 const { chromium } = require('playwright');
 const fs = require('fs');
 const jobs = JSON.parse(process.argv[2]);
@@ -14,8 +16,8 @@ const jobs = JSON.parse(process.argv[2]);
   const b = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] });
   for (const j of jobs) {
     const pg = await b.newPage({ viewport: { width: j.w || 480, height: j.hgt || 400 } }); const errs = [];
-    pg.on('console', m => { if (m.type() === 'error') errs.push(m.text()); }); pg.on('pageerror', e => errs.push(String(e)));
-    const cur = { ids: ['start'], colors: [null], world: 'earth', count: 10, map: { id: 'flat', seed: 0 } };
+    pg.on('console', m => { if (m.type() === 'error') errs.push(m.text()); if (m.text().startsWith('DBG')) console.log(m.text()); }); pg.on('pageerror', e => errs.push(String(e)));
+    const cur = { ids: ['start'], colors: [null], world: 'earth', count: 10, map: j.map || { id: 'flat', seed: 0 } };
     const store = { v: 2, next: 1, current: cur, slots: [] };
     const sett = { v: 1, sound: false, music: 'off', musicVol: 0.5, sfxVol: 1, skin: j.skin, graphics: j.quality || 'simple', showFps: false };
     await pg.addInitScript(([s, t]) => {
@@ -37,15 +39,17 @@ const jobs = JSON.parse(process.argv[2]);
       for (const p of W.parties) p.active = false;
       const S = W.species.find(q => q.id === j.id), p = W.parties[0];
       // A straight path along x, the camera on the +z side; it looks at the camera when it stops to look.
-      const n = 60; p.n = n; p.loopFrom = -1;
-      for (let k = 0; k < n; k++) { p.path[2 * k] = -40 + k * 1.5; p.path[2 * k + 1] = 0; }
+      const n = 60, A = j.at || [-40, 0, 0], ux = Math.cos(A[2]), uz = Math.sin(A[2]); p.n = n; p.loopFrom = -1;
+      for (let k = 0; k < n; k++) { p.path[2 * k] = A[0] + ux * k * 1.5; p.path[2 * k + 1] = A[1] + uz * k * 1.5; }
       W.measure(p);
-      W.anchors = [{ x: 0, y: 0, z: 60, r: 0 }];
+      // (The camera's side: left of the way it walks, +z for a walk along +x.)
+      const cx = -uz, cz = ux;
+      W.anchors = [{ x: A[0] + 40 * ux + 60 * cx, y: 0, z: A[1] + 40 * uz + 60 * cz, r: 0 }];
       Object.assign(p, { active: true, spec: S, members: 1, dir: 1, speed: S.speed, state: 'walk', pauseKind: null, size: 1, age: 0, walked: 0,
         sliding: false, slideTimer: 1e9, laps: 2, lureX: NaN, lureZ: NaN, lureWait: 0, seed: 3, s: 12, timer: j.walk ?? 4 });
       p.side[0] = 0;
       if (W.begin) W.begin(p);
-      v.goal = null; v.radiusGoal = null; v.cam.theta = j.theta ?? 0.25; v.cam.phi = j.phi ?? 1.35; v.cam.radius = j.radius ?? 6;
+      v.goal = null; v.radiusGoal = null; v.cam.theta = Math.atan2(cx, cz) + (j.theta ?? 0.25); v.cam.phi = j.phi ?? 1.35; v.cam.radius = j.radius ?? 6;
       v.track.visible = false; v.marker.visible = false; v.scenery.group.visible = false;
       for (const m of v.machineViews) if (m.group) m.group.visible = false;
       let start = -1, end = -1, frames = {}, was = 'walk';
@@ -60,10 +64,12 @@ const jobs = JSON.parse(process.argv[2]);
           const sheet = firsts.includes(k);
           W.pose(p, 0, pose);
           // Each sheet's camera is still: set at its first frame, a little ahead of the figure.
-          if (sheet || !window.__fx) window.__fx = pose.x + (j.lead ?? 0.4);
-          v.focus.set(window.__fx, j.fh ?? 0.8, 0); v.target.copy(v.focus);
+          if (sheet || !window.__fx) { const s0 = ((pose.x - A[0]) * ux + (pose.z - A[1]) * uz) + (j.lead ?? 0.4); window.__fx = [A[0] + ux * s0, A[1] + uz * s0]; }
+          const fx = window.__fx[0], fz = window.__fx[1];
+          v.focus.set(fx, v.terrain.height(fx, fz) + (j.fh ?? 0.8), fz); v.target.copy(v.focus);
           const st = v.life.tick; v.life.tick = () => {}; v.render(1e-6, 0); v.life.tick = st;
           frames[k] = document.querySelector('canvas').toDataURL('image/png');
+          if (j.debug) console.log('DBG', k, JSON.stringify([pose.x, pose.z, pose.heading, v.camera.position.toArray(), v.target.toArray()]));
         }
       }
       return { start, end, frames };
