@@ -1,16 +1,17 @@
 import { describe, expect, test } from 'vitest';
-import fs from 'fs';
 import { skinOf, placeProps } from '../src/core/scenery';
 import { FLAT, makeTerrain } from '../src/core/terrain';
 
 /** The realistic Desert (docs/handoffs/SCENERY.md, "The realistic Desert"). Files and budget are checked for every look by test/real.test.ts. */
 describe('the realistic Desert (2026-12-18)', () => {
-  const bin = () => { const b = fs.readFileSync('public/desert/meshes.bin'); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); };
+  // Node's file reading, without the Node types (the test files are type-checked with the game's settings).
+  const read = async (f: string) => ((await import('node:' + 'fs')) as { readFileSync(f: string): Uint8Array }).readFileSync(f);
+  const bin = async () => { const b = await read('public/desert/meshes.bin'); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer; };
 
   test('the atlases match tools/desert/layout.json, which the build scripts read', async () => {
     const { DESERT_ATLAS } = await import('../src/real/desertProps');
     const { DESERT_LIFE_ATLAS } = await import('../src/real/desertLife');
-    const L = JSON.parse(fs.readFileSync('tools/desert/layout.json', 'utf8'));
+    const L = JSON.parse(new TextDecoder().decode(await read('tools/desert/layout.json')));
     const { life, ...props } = L;
     expect(JSON.parse(JSON.stringify(DESERT_ATLAS))).toEqual(props);
     expect(JSON.parse(JSON.stringify(DESERT_LIFE_ATLAS))).toEqual(life);
@@ -18,7 +19,7 @@ describe('the realistic Desert (2026-12-18)', () => {
 
   test('meshes.bin reads to its listed meshes, every index in range, uvs inside the atlas, standing on the ground', async () => {
     const { readDesertMeshes, DESERT_MESHES } = await import('../src/real/desertProps');
-    const m = readDesertMeshes(bin());
+    const m = readDesertMeshes(await bin());
     expect(Object.keys(m)).toEqual([...DESERT_MESHES]);
     for (const [name, g] of Object.entries(m)) {
       const n = g.getAttribute('position').count, idx = g.index!, uv = g.getAttribute('uv');
@@ -31,7 +32,7 @@ describe('the realistic Desert (2026-12-18)', () => {
 
   test('every kind has a model, under 150k triangles if every prop on every land showed, sized like today\'s', async () => {
     const { readDesertMeshes, desertPlants } = await import('../src/real/desertProps');
-    const plants = desertPlants(readDesertMeshes(bin())), desert = skinOf('desert'), tris: Record<string, number> = {};
+    const plants = desertPlants(readDesertMeshes(await bin())), desert = skinOf('desert'), tris: Record<string, number> = {};
     for (const k of desert.kinds) {
       expect(plants[k.id], k.id).toBeDefined();
       const g = plants[k.id]();
