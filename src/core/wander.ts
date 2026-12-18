@@ -61,6 +61,7 @@ export const PASSERS: Record<SkinId, Species[]> = {
   candy: [
     sp('gummysnake', 'land', 0.5, 0.4, 0.5, [1, 1], { weight: 3, slope: 0.35, secs: 110 }),
     sp('gingerbread', 'land', 0.5, 1.3, 1.0, [1, 2], { spacing: 1.6, weight: 2, pause: { every: [7, 12], secs: [2, 3], kind: 'look' }, secs: 80 }),
+    sp('unicorn', 'land', 1.0, 2.4, 1.6, [1, 2], { spacing: 2.8, weight: 2, slope: 0.4, pause: { every: [8, 14], secs: [2, 4], kind: 'graze' }, secs: 60 }),
   ],
 };
 export const SWIMMERS: Species[] = [

@@ -33,9 +33,9 @@ const ball = (r: number, w = 16, h = 12) => new THREE.SphereGeometry(r, w, h);
 export function unicornBody(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   // Barrel and chest: a long soft body, a little fuller at the chest.
-  parts.push(paint(put(ball(1, 20, 14), [0, 1.15, 0], [0, 0, 0], [0.33, 0.36, 0.72]), WHITE));
-  parts.push(paint(put(ball(1, 16, 12), [0, 1.2, 0.42], [0, 0, 0], [0.31, 0.37, 0.34]), WHITE));
-  parts.push(paint(put(ball(1, 16, 12), [0, 1.2, -0.45], [0, 0, 0], [0.32, 0.34, 0.34]), WHITE));
+  parts.push(paint(put(ball(1, 22, 16), [0, 1.17, 0], [0, 0, 0], [0.32, 0.34, 0.74]), WHITE));
+  parts.push(paint(put(ball(1, 16, 12), [0, 1.22, 0.36], [0, 0, 0], [0.29, 0.33, 0.36]), WHITE));
+  parts.push(paint(put(ball(1, 16, 12), [0, 1.2, -0.4], [0, 0, 0], [0.3, 0.32, 0.36]), WHITE));
   // Neck: rising forward from the chest.
   const neck = new THREE.CylinderGeometry(0.15, 0.24, 0.8, 14, 4); put(neck, [0, 1.62, 0.62], [0.6, 0, 0]);
   parts.push(paint(neck, WHITE));
@@ -55,8 +55,9 @@ export function unicornBody(): THREE.BufferGeometry {
   }));
   // Mane: soft locks down the neck, a band of each rainbow color.
   for (let k = 0; k < 9; k++) {
-    const t = k / 8, y = 2.12 - t * 0.62, z = 0.78 - t * 0.38;
-    parts.push(paint(put(ball(1, 10, 8), [0, y, z - 0.05], [0.6, 0, 0], [0.07, 0.16, 0.09]), MANE[k % MANE.length]));
+    // Along the back of the neck, standing out from it (the neck leans forward 0.6 rad).
+    const t = k / 8, y = 2.0 - t * 0.6 + 0.565 * 0.16, z = 0.84 - t * 0.41 - 0.825 * 0.16;
+    parts.push(paint(put(ball(1, 10, 8), [0, y, z], [0.6, 0, 0], [0.08, 0.17, 0.1]), MANE[k % MANE.length]));
   }
   parts.push(paint(put(ball(1, 10, 8), [0, 2.18, 0.98], [-0.6, 0, 0], [0.06, 0.12, 0.08]), MANE[0])); // forelock
   // Tail: curling locks behind, the same colors.
