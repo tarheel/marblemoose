@@ -38,7 +38,7 @@ import { GUMDROPS } from './gumdrops';
 import { SLACKKEY } from './slackkey';
 import { RACE_TURCA } from './raceturca';
 import { RACE_CHASE } from './racechase';
-import { RACE_LIQUID } from './raceliquid';
+import { RACE_LIQUID, SLIPSTREAM } from './raceliquid';
 import { RACE_IDEAS } from './raceideas';
 import { jackSong } from './jack';
 export { CAROUSEL, jackSong };
@@ -48,7 +48,7 @@ export const FX_SONGS: StudioSong[] = [jackSong()];
 
 export const STUDIO_SONGS: StudioSong[] = [
   PSYCH, STARFIELD, DESERT, SOUTHERN, REGGAE, SURF, YACHT, BOSSA, SKA, DANCE, SYNTHPOP, SNOW, SNOWDAY,
-  LOFI, FUNK, GFUNK, GRUNGE, MOUNTAIN_KING, ...RACE_SONGS, CAROUSEL, JUPITER, DRIFT, GYMNOPEDIE, WINTER, CLAIR, SNOWFALL, LUNAR, MIRAGE, ENTERTAINER, REDSPOT, IO, LAGOON, FIREFLIES, CAMPFIRE, GUMDROPS, SLACKKEY, RACE_TURCA, RACE_CHASE, RACE_LIQUID, ...RACE_IDEAS,
+  LOFI, FUNK, GFUNK, GRUNGE, MOUNTAIN_KING, ...RACE_SONGS, CAROUSEL, JUPITER, DRIFT, GYMNOPEDIE, WINTER, CLAIR, SNOWFALL, LUNAR, MIRAGE, ENTERTAINER, REDSPOT, IO, LAGOON, FIREFLIES, CAMPFIRE, GUMDROPS, SLACKKEY, RACE_TURCA, RACE_CHASE, RACE_LIQUID, SLIPSTREAM, ...RACE_IDEAS,
 ];
 
 /** The music choice that plays the land's playlist. */
@@ -63,19 +63,21 @@ export const PLAYLISTS: Record<string, string[]> = {
   desert: ['desert', 'mirage', 'southern', 'campfire'],
   snow: ['snow', 'winter', 'snowday', 'snowfall'],
   moon: ['psych', 'clair', 'starfield', 'lunar'],
-  jupiter: ['jupiter', 'redspot', 'drift', 'io'],
+  jupiter: ['jupiter', 'redspot', 'drift', 'io', 'slipstream'],
   candy: ['dance', 'entertainer', 'ska', 'gumdrops', 'synthpop'],
 };
 export const ISLAND_SONGS = ['bossa', 'lagoon', 'yacht', 'reggae', 'slackkey', 'surf'];
-/** The race theme in each scenery's style; the Island terrain gets the island version. */
-export const RACE_THEMES: Record<string, string> = { meadow: 'race-meadow', desert: 'race-desert', snow: 'race-snow', moon: 'race-moon', jupiter: 'race-jupiter', candy: 'race-candy', island: 'race-island' };
+/** The race themes in each scenery's style; the Island terrain gets the island versions. Races take them in turn:
+ *  the original Marble Run theme, Mozart's Rondo alla Turca, then Comet Chase. */
+const RACE_STYLES = ['meadow', 'desert', 'snow', 'moon', 'jupiter', 'candy', 'island'];
+export const RACE_THEMES: Record<string, string[]> = Object.fromEntries(RACE_STYLES.map(k => [k, [`race-${k}`, `turca-${k}`, `chase-${k}`]]));
 
 /** The building playlist for a scenery skin on a terrain (map id). */
 export function landPlaylist(skin: string, map: string): string[] {
   const core = PLAYLISTS[skin] ?? PLAYLISTS.meadow;
   return map === 'island' ? [...ISLAND_SONGS, ...core] : core;
 }
-/** The race theme for a scenery skin on a terrain. */
-export function raceTheme(skin: string, map: string): string {
+/** The race themes for a scenery skin on a terrain, in the order races play them. */
+export function raceThemes(skin: string, map: string): string[] {
   return map === 'island' ? RACE_THEMES.island : RACE_THEMES[skin] ?? RACE_THEMES.meadow;
 }

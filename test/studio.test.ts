@@ -106,12 +106,13 @@ describe('recorded instruments', () => {
 
 describe('land playlists', () => {
   it('every playlist names real songs, and every land has one', async () => {
-    const { PLAYLISTS, ISLAND_SONGS, RACE_THEMES, landPlaylist, raceTheme, STUDIO_SONGS: all } = await import('../src/studio/songs');
-    for (const id of [...Object.values(PLAYLISTS).flat(), ...ISLAND_SONGS, ...Object.values(RACE_THEMES)]) expect(all.some(s => s.id === id), id).toBe(true);
+    const { PLAYLISTS, ISLAND_SONGS, RACE_THEMES, landPlaylist, raceThemes, STUDIO_SONGS: all } = await import('../src/studio/songs');
+    for (const id of [...Object.values(PLAYLISTS).flat(), ...ISLAND_SONGS, ...Object.values(RACE_THEMES).flat()]) expect(all.some(s => s.id === id), id).toBe(true);
     for (const skin of ['meadow', 'desert', 'snow', 'moon', 'candy']) {
       expect(landPlaylist(skin, 'flat').length).toBeGreaterThan(1);
       expect(landPlaylist(skin, 'island').slice(0, ISLAND_SONGS.length)).toEqual(ISLAND_SONGS);
-      expect(all.some(s => s.id === raceTheme(skin, 'hills'))).toBe(true);
+      expect(raceThemes(skin, 'hills')).toHaveLength(3);
+      for (const id of raceThemes(skin, 'hills')) expect(all.some(s => s.id === id), id).toBe(true);
     }
     // A new player starts on Meadow: the first song anyone hears.
     expect(landPlaylist('meadow', 'flat')[0]).toBe('lofi');

@@ -31,3 +31,21 @@ export const RACE_LIQUID: StudioSong = {
     { name: 'piano', inst: 'rec:vpiano', vol: 0.5, pan: 0.1, rev: 0.35, dly: 0.25, notes: human(part({ a1: () => mel(TA, 0, 0.6), b1: () => mel(TB, 0, 0.6), a2: () => mel(TA, 0, 0.65), b2: () => mel(TB, 0, 0.65) }), 3) },
   ],
 };
+
+/** Slipstream as a full building song for the Jupiter playlist (about 2:25): a quiet start on piano and
+ *  violins, the drums come in, a drumless middle, the full groove again, and a quiet ending. */
+const S = ['in', 'a1', 'b1', 'a2', 'b2', 'mid', 'c1', 'a3', 'b3', 'a4', 'b4', 'out'] as const;
+const song = form(S.map(n => [n, prog(n === 'b1' || n === 'b2' || n === 'c1' || n === 'b3' || n === 'b4' ? B : A)] as [string, Span[]]));
+const every = (f: F, skip: string[] = []) => Object.fromEntries(S.filter(n => !skip.includes(n)).map(n => [n, f]));
+const tuneOf = (n: string, v: number): F => () => mel(n.startsWith('b') || n === 'c1' ? TB : TA, 0, v);
+export const SLIPSTREAM: StudioSong = {
+  id: 'slipstream', name: 'Slipstream', style: 'Drum and bass, real drums', bpm: 160, steps: song.total,
+  reverb: { secs: 2.4, bright: 0.5 }, delay: { steps: 3, fb: 0.35 }, level: 0.9,
+  tracks: [
+    { name: 'drum loop', inst: 'rec:dnbloop', vol: 0.7, rev: 0.08, notes: song.part(every(loop(0.7), ['in', 'mid', 'out'])) },
+    { name: 'sub bass', inst: 'moog', vol: 0.85, lp: 500, notes: song.part(every(sub, ['in', 'out'])) },
+    { name: 'violins', inst: 'rec:vviolins', vol: 0.5, pan: -0.25, rev: 0.5, att: 0.4, notes: human(song.part(every(hold, ['b2', 'b4'])), 1, 0.03) },
+    { name: 'stabs', inst: 'rec:vspic', vol: 0.55, pan: 0.3, rev: 0.35, dly: 0.2, notes: human(song.part(every(stabs, ['in', 'a1', 'mid', 'out'])), 2, 0.03) },
+    { name: 'piano', inst: 'rec:vpiano', vol: 0.5, pan: 0.1, rev: 0.35, dly: 0.25, notes: human(song.part(Object.fromEntries(S.filter(n => n !== 'mid').map(n => [n, tuneOf(n, n === 'in' || n === 'out' ? 0.5 : 0.62)]))), 3) },
+  ],
+};

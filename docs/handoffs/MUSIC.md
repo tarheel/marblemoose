@@ -65,3 +65,11 @@ Owner: desert waltz solid (brush must be very subtle); his "more interesting bas
 ## Not known
 
 Nobody has heard these on an iPad. CPU: offline renders here take 5 to 25 percent of one desktop core; older iPads are slower.
+
+## Race themes (2026-12-18)
+Three race themes, each arranged in every scene's style (meadow hip hop, desert western, snow sleigh ride, moon
+theremin, Jupiter storm orchestra, candy ska-pop, island surf): the original Marble Run theme (race.ts), Mozart's
+Rondo alla Turca and Comet Chase (racekit.ts builds the styles, raceideas.ts the themes). All at 168 bpm. Races take
+them in turn (`raceThemes(skin, map)` in songs/index.ts, rotation in audio.ts). Louis's notes: race music needs
+urgency, so the Meadow hip hop versions use a straight double-time beat, not a swung half-time one. Slipstream
+(drum and bass on a real loop) wasn't urgent enough for a race; its full version `slipstream` is on the Jupiter playlist.

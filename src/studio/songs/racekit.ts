@@ -104,7 +104,7 @@ export const heldLine = (p: Span[], center: number, v = 0.55): Ev[] => p.map(s =
 
 export function arrangements(t: Theme, levels: Record<string, number>, bpm = 156): StudioSong[] {
   return STYLES.map(s => ({
-    id: `${t.key}-${s.id}`, name: `${t.title} (${s.label})`, style: `Race idea: ${s.style}`, bpm, steps: t.steps, swing: t.drive && s.id === 'meadow' ? 0 : s.swing, swingUnit: 2,
+    id: `${t.key}-${s.id}`, name: `${t.title} (${s.label})`, style: `Race: ${s.style}`, bpm, steps: t.steps, swing: t.drive && s.id === 'meadow' ? 0 : s.swing, swingUnit: 2,
     reverb: s.reverb, delay: s.delay, level: levels[s.id] ?? 0.6, tracks: s.tracks(t),
   }));
 }

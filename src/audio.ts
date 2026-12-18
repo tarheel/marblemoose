@@ -5,7 +5,7 @@
 
 import { WALTZ, SONGS, DRUM_SOUNDS, isInstPart, readPart, type Song, type Voice, type Inst, type DrumSound, type Note } from './music';
 export { WALTZ, readPart } from './music';
-import { STUDIO_SONGS, LAND_SONG, CAROUSEL, jackSong, landPlaylist, raceTheme } from './studio/songs';
+import { STUDIO_SONGS, LAND_SONG, CAROUSEL, jackSong, landPlaylist, raceThemes } from './studio/songs';
 import { StudioPlayer, bufferJobs } from './studio/engine';
 import { SfxBank, type PlayOpts } from './sfx';
 
@@ -397,13 +397,14 @@ export class Sound {
   private landList: string[] = [];
   private landKey = '';
   private landIx = Math.floor(Math.random() * 64);
-  private raceId = '';
+  private raceList: string[] = [];
+  private raceIx = 0;                         // races take the themes in turn
   private race: StudioPlayer | null = null;   // the race theme, while marbles race
   private calmFor = 99;                       // seconds since the last race
   /** Tells the music which land is showing (skin and map ids); a new playlist starts from its best song. */
   setLand(skin: string, map: string) {
     const key = skin + '/' + map; if (key === this.landKey) return;
-    this.landKey = key; this.landList = landPlaylist(skin, map); this.landIx = 0; this.raceId = raceTheme(skin, map);
+    this.landKey = key; this.landList = landPlaylist(skin, map); this.landIx = 0; this.raceList = raceThemes(skin, map);
   }
 
   /** level 0..1: how much rolling is going on. */
@@ -1148,9 +1149,9 @@ export class Sound {
     // pause of more than a few seconds starts the theme again from its hook.
     const raceOn = byLand && racing && !wheel;
     this.calmFor = raceOn ? 0 : this.calmFor + dt;
-    if (raceOn && (!this.race || this.race.song.id !== this.raceId)) {
+    if (raceOn && (!this.race || !this.raceList.includes(this.race.song.id))) {
       if (this.race) this.leaving.push(this.race);
-      const s = STUDIO_SONGS.find(x => x.id === this.raceId);
+      const id = this.raceList[this.raceIx++ % this.raceList.length], s = STUDIO_SONGS.find(x => x.id === id);
       this.race = s ? new StudioPlayer(s, ctx, this.musicBus) : null;
     }
     if (this.race && !raceOn && this.calmFor > 6) { this.leaving.push(this.race); this.race = null; }
