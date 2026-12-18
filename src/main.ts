@@ -25,6 +25,7 @@ import { Terrain, terrainOf, mapOf, MAPS } from './core/terrain';
 import { landSection } from './landPanel';
 import { scenerySection } from './sceneryPanel';
 import { DEFAULT_SKIN } from './core/scenery';
+import { REAL_SKINS } from './real/index';
 import { FrameMeter, FrameCost, FpsReadout, AutoGraphics, Sharpness, type Quality, type ReportInfo } from './perf';
 import { TestScenes } from './testScenes';
 import { wheelZoomFactor } from './wheelZoom';
@@ -486,11 +487,11 @@ async function boot() {
   gfxRow.appendChild(testButton);
   const costButton = document.createElement('button'); costButton.type = 'button'; costButton.className = 'toy'; costButton.id = 'test-costs'; costButton.textContent = 'What costs what';
   gfxRow.appendChild(costButton);
-  // The Small scene at Nice with one part of the realistic Meadow changed each time (testScenes.ts, startParts).
-  const partsButton = document.createElement('button'); partsButton.type = 'button'; partsButton.className = 'toy'; partsButton.id = 'meadow-parts'; partsButton.textContent = 'Meadow parts';
+  // The Small scene at Nice with one part of the skin's realistic look changed each time (testScenes.ts, startParts).
+  const partsButton = document.createElement('button'); partsButton.type = 'button'; partsButton.className = 'toy'; partsButton.id = 'scenery-parts'; partsButton.textContent = 'Scenery parts';
   gfxRow.appendChild(partsButton);
   const testNote = document.createElement('p'); testNote.className = 'set-note';
-  testNote.textContent = 'Test scenes plays three races for 20 seconds each and shows how smoothly they ran, ready to copy or screenshot. What costs what plays one short race fifteen times, two minutes in all, leaving one thing out of the picture every other time, to show what slows this device down. Meadow parts does the same with the first race at Nice, changing one part of the realistic Meadow every other time, about three minutes. Your own run comes back afterward.';
+  testNote.textContent = 'Test scenes plays three races for 20 seconds each and shows how smoothly they ran, ready to copy or screenshot. What costs what plays one short race fifteen times, two minutes in all, leaving one thing out of the picture every other time, to show what slows this device down. Scenery parts does the same with the first race at Nice, changing one part of the realistic scenery every other time, about three minutes (on the scenery shown, or Meadow if it has no realistic look). Your own run comes back afterward.';
   gfx.appendChild(testNote);
   /** What was showing before the test scenes, to put back afterward. */
   let before: { ids: string[]; colors: (number | null)[]; terrain: Terrain; cam: typeof view.cam; focus: THREE.Vector3; target: THREE.Vector3; follow: boolean } | null = null;
@@ -543,9 +544,11 @@ async function boot() {
   });
   const startTests = (costs: boolean, parts = false) => {
     before = { ids: run.ids.slice(), colors: run.colors.slice(), terrain, cam: { ...view.cam }, focus: view.focus.clone(), target: view.target.clone(), follow };
-    testing = true; setPaused(false); setFollow(false); view.setSkin(DEFAULT_SKIN);
+    // Scenery parts measures the skin shown if it has a realistic look; the other tests always play on Meadow.
+    const skin = parts && REAL_SKINS[settings.skin] ? settings.skin : DEFAULT_SKIN;
+    testing = true; setPaused(false); setFollow(false); view.setSkin(skin);
     panel.close(); hint.hidden = true;
-    if (parts) tests.startParts(); else tests.start(costs);
+    if (parts) tests.startParts(skin); else tests.start(costs);
   };
   testButton.addEventListener('click', () => startTests(false));
   costButton.addEventListener('click', () => startTests(true));

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Terrain } from './core/terrain';
 import type { Palette } from './core/scenery';
+import type { RealGround, RealWater } from './real/types';
 
 /**
  * Drawing shaped ground: one mesh over the terrain's grid, cut into triangles exactly as `height()` and the physics cut
@@ -38,10 +39,11 @@ const smooth = (a: number, b: number, x: number) => { const t = x <= a ? 0 : x >
 const speckle = (i: number, j: number) => { let h = Math.imul(i * 374761393 + j * 668265263, 1274126177); h ^= h >>> 13; return ((h >>> 0) % 1000) / 1000 - 0.5; };
 
 /**
- * The shaped ground. With `real` (the realistic Meadow's ground material, from realGround below), the mesh wears it
- * instead of the palette's colors and grid: the same mesh, with the photo textures blended by the same weights.
+ * The shaped ground. With `real` (a realistic look's ground material, from realGround below), the mesh wears it
+ * instead of the palette's colors and grid: the same mesh, with the photo textures blended by the same weights; and
+ * the water takes the look's settings (`water`).
  */
-export function buildGround(terrain: Terrain, tile: THREE.Texture, palette: Palette, real: THREE.Material | null = null): THREE.Group {
+export function buildGround(terrain: Terrain, tile: THREE.Texture, palette: Palette, real: THREE.Material | null = null, water: RealWater | null = null): THREE.Group {
   const GRASS = new THREE.Color(palette.grass), GRASS_LOW = new THREE.Color(palette.grassLow), GRASS_HIGH = new THREE.Color(palette.grassHigh);
   const ROCK = new THREE.Color(palette.rock), SAND = new THREE.Color(palette.sand), SNOW = new THREE.Color(palette.snow);
   const BED = new THREE.Color(palette.water).lerp(new THREE.Color(palette.grassLow), 0.35).multiplyScalar(0.55);
@@ -124,58 +126,62 @@ export function buildGround(terrain: Terrain, tile: THREE.Texture, palette: Pale
     fg.setAttribute('tint', new THREE.Float32BufferAttribute(new Float32Array(16 * 3).fill(1), 3));
     fg.setAttribute('splat', new THREE.Float32BufferAttribute(new Float32Array(16 * 4), 4));
   }
-  if (terrain.water > -Infinity) group.add(buildWater(terrain.water, palette, !!real));
+  if (terrain.water > -Infinity) group.add(buildWater(terrain.water, palette, real ? water ?? {} : null));
   return group;
 }
 
 /**
  * The water: one see-through sheet at the map's water level, reaching as far as the ground does. Wherever the ground is
  * higher it is simply hidden under it, so ponds, rivers, lakes and the sea are all the same sheet. It is drawn after the
- * ground and writes no depth, so marbles floating in it show through, tinted, below the line.
+ * ground and writes no depth, so marbles floating in it show through, tinted, below the line. `real`: a realistic
+ * look's settings (src/real/types.ts RealWater); null or a missing field keeps today's.
  */
-const WATER_ROUGH_REAL = 0.8;
-
-export function buildWater(level: number, palette: Palette, real = false): THREE.Mesh {
+export function buildWater(level: number, palette: Palette, real: RealWater | null = null): THREE.Mesh {
   const geo = new THREE.PlaneGeometry(6000, 6000);
   geo.rotateX(-Math.PI / 2);
-  // Under the photographed sky a glossy flat sheet mirrors one spot of sky, so a pond flashed bright as the camera turned
-  // past the sun's reflection. There the sheet is rougher: the sun's glare is spread into a soft sheen.
-  const mat = new THREE.MeshStandardMaterial({ color: palette.water, transparent: true, opacity: 0.78, roughness: real ? WATER_ROUGH_REAL : 0.2, metalness: 0.05, depthWrite: false });
+  const mat = new THREE.MeshStandardMaterial({ color: real?.color ?? palette.water, transparent: true, opacity: real?.opacity ?? 0.78, roughness: real?.roughness ?? 0.2, metalness: 0.05, depthWrite: false });
   const water = new THREE.Mesh(geo, mat);
   water.position.y = level; water.receiveShadow = true; water.renderOrder = 1;
   return water;
 }
 
-/** Sizes of the realistic ground's photos on the ground (units across one picture), and the height above which the accent photo is snow rather than sand. */
-export const REAL_GROUND = { grass: 4.5, rock: 9, sand: 5, snow: 7, snowFrom: 4, grid: 0.05, grassGain: [2.05, 2.25, 2.5] };
-
-/** The textures the realistic ground blends, filled in when they arrive (meadow3d.ts). */
+/** The textures the realistic ground blends, by slot, filled in when they arrive (src/real3d.ts). */
 export interface GroundMaps { grass: THREE.Texture | null; rock: THREE.Texture | null; sand: THREE.Texture | null; snow: THREE.Texture | null; grassN: THREE.Texture | null; rockN: THREE.Texture | null }
 
 /**
- * The realistic Meadow's ground material: a standard (lit, shadowed, fogged) material whose color is the grass photo,
+ * A realistic look's ground material: a standard (lit, shadowed, fogged) material whose color is the grass photo,
  * with the rock photo blended in by the `splat` attribute's first weight and the sand or snow photo by its second, times
  * the `tint` attribute's shade and a gentle large-scale patchiness (worked out in the shader, no texture) that hides the
  * grass photo's repeats. Grass, sand and snow are laid on from above; rock from the two sides (blended by which way the
  * slope faces), so canyon walls do not stretch it. Samples per pixel: grass always, rock (two) only where there is rock,
  * sand or snow (one) only where there is some: at most four. `flat`: for the flat ground plane, which has neither
  * attribute (all grass). `best`: also the grass and rock normal maps (two or three more samples), for the Best level.
+ * `G`: the look's numbers (sizes, gains, patchiness, roughness, grid); `key`: names the look, so each look's shader is
+ * its own. `bare`: for a prop that blends into the ground (RealFiles.groundMaterial): grass only and no grid, placed by
+ * each instance's world position. `m`: a material made earlier to set up (see RealLook's constructor), else a new one.
  */
-export function realGround(maps: { [K in keyof GroundMaps]: { value: THREE.Texture | null } }, flat: boolean, best: boolean): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ roughness: 0.97, metalness: 0 });
-  const G = REAL_GROUND;
+export function realGround(maps: { [K in keyof GroundMaps]: { value: THREE.Texture | null } }, flat: boolean, best: boolean, G: RealGround, key: string, bare = false, m = new THREE.MeshStandardMaterial()): THREE.MeshStandardMaterial {
+  m.roughness = G.roughness; m.metalness = 0;
   m.userData.keep = true;
+  const vec = (c: readonly number[]) => `vec3(${c.map(x => x.toFixed(3)).join(', ')})`;
+  const gain = (name: string, g?: readonly number[]) => (g && g.some(x => x !== 1) ? `#define RG_${name}_GAIN ${vec(g)}\n` : '');
   m.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, { grassMap: maps.grass, rockMap: maps.rock, sandMap: maps.sand, snowMap: maps.snow, grassNMap: maps.grassN, rockNMap: maps.rockN });
-    const defs = `#define RG_GRASS ${(1 / G.grass).toFixed(5)}\n#define RG_ROCK ${(1 / G.rock).toFixed(5)}\n#define RG_SAND ${(1 / G.sand).toFixed(5)}\n#define RG_SNOW ${(1 / G.snow).toFixed(5)}\n#define RG_SNOW_FROM ${G.snowFrom.toFixed(2)}\n#define RG_GRID ${G.grid.toFixed(3)}\n#define RG_GRASS_GAIN vec3(${G.grassGain.map(x => x.toFixed(3)).join(', ')})\n${flat ? '#define RG_FLAT\n' : ''}${best ? '#define RG_BEST\n' : ''}`;
+    const defs = `#define RG_GRASS ${(1 / G.grass.size).toFixed(5)}\n#define RG_ROCK ${(1 / G.rock.size).toFixed(5)}\n#define RG_SAND ${(1 / G.sand.size).toFixed(5)}\n#define RG_SNOW ${(1 / G.snow.size).toFixed(5)}\n#define RG_GRID ${(bare ? 0 : G.grid).toFixed(3)}\n${gain('GRASS', G.grass.gain)}${gain('ROCK', G.rock.gain)}${gain('SAND', G.sand.gain)}${gain('SNOW', G.snow.gain)}#define RG_PATCH_LO ${vec(G.patch[0])}\n#define RG_PATCH_HI ${vec(G.patch[1])}\n${flat ? '#define RG_FLAT\n' : ''}${best ? '#define RG_BEST\n' : ''}${bare ? '#define RG_BARE\n' : ''}`;
     shader.vertexShader = defs + `
       varying vec3 vRgPos; varying vec3 vRgNorm; varying vec4 vRgSplat; varying vec3 vRgTint;
       #ifndef RG_FLAT
       attribute vec4 splat; attribute vec3 tint;
       #endif
     ` + shader.vertexShader.replace('#include <fog_vertex>', `#include <fog_vertex>
+      ${bare ? `#ifdef USE_INSTANCING
+      vRgPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+      vRgNorm = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * objectNormal);
+      #else
       vRgPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
       vRgNorm = normalize(mat3(modelMatrix) * objectNormal);
+      #endif` : `vRgPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+      vRgNorm = normalize(mat3(modelMatrix) * objectNormal);`}
       #ifdef RG_FLAT
       vRgSplat = vec4(0.0); vRgTint = vec3(1.0);
       #else
@@ -194,18 +200,30 @@ export function realGround(maps: { [K in keyof GroundMaps]: { value: THREE.Textu
       vec3 rgP = vRgPos, rgDx = dFdx(rgP), rgDy = dFdy(rgP);
       vec3 rgN = normalize(vRgNorm);
       vec2 rgW = pow(abs(rgN.xz) + 0.001, vec2(4.0)); rgW /= rgW.x + rgW.y;
-      vec3 rgCol = texture2D(grassMap, rgP.xz * RG_GRASS).rgb * RG_GRASS_GAIN;
+      vec3 rgCol = texture2D(grassMap, rgP.xz * RG_GRASS).rgb;
+      #ifdef RG_GRASS_GAIN
+      rgCol *= RG_GRASS_GAIN;
+      #endif
       // Patchiness over tens of units: some ground drier and lighter, some lusher and darker.
       float rgM = rgNoise(rgP.xz * 0.045) * 0.65 + rgNoise(rgP.xz * 0.19 + 17.0) * 0.35;
-      rgCol *= mix(vec3(0.86, 0.93, 0.84), vec3(1.12, 1.08, 0.9), rgM);
+      rgCol *= mix(RG_PATCH_LO, RG_PATCH_HI, rgM);
       if (vRgSplat.x > 0.003) {
         vec3 r = rgW.x * textureGrad(rockMap, rgP.zy * RG_ROCK, rgDx.zy * RG_ROCK, rgDy.zy * RG_ROCK).rgb
                + rgW.y * textureGrad(rockMap, rgP.xy * RG_ROCK, rgDx.xy * RG_ROCK, rgDy.xy * RG_ROCK).rgb;
+        #ifdef RG_ROCK_GAIN
+        r *= RG_ROCK_GAIN;
+        #endif
         rgCol = mix(rgCol, r, vRgSplat.x);
       }
       if (vRgSplat.y > 0.003) {
         vec3 a = vRgSplat.z > 0.5 ? textureGrad(snowMap, rgP.xz * RG_SNOW, rgDx.xz * RG_SNOW, rgDy.xz * RG_SNOW).rgb
                                       : textureGrad(sandMap, rgP.xz * RG_SAND, rgDx.xz * RG_SAND, rgDy.xz * RG_SAND).rgb;
+        #ifdef RG_SNOW_GAIN
+        if (vRgSplat.z > 0.5) a *= RG_SNOW_GAIN;
+        #endif
+        #ifdef RG_SAND_GAIN
+        if (vRgSplat.z <= 0.5) a *= RG_SAND_GAIN;
+        #endif
         rgCol = mix(rgCol, a, vRgSplat.y);
       }
       rgCol *= vRgTint;
@@ -230,6 +248,6 @@ export function realGround(maps: { [K in keyof GroundMaps]: { value: THREE.Textu
       }
       #endif`);
   };
-  m.customProgramCacheKey = () => `realGround:${flat ? 1 : 0}:${best ? 1 : 0}`;
+  m.customProgramCacheKey = () => `realGround:${key}:${flat ? 1 : 0}:${best ? 1 : 0}:${bare ? 1 : 0}`;
   return m;
 }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { SkinId } from './core/scenery';
-import { SKY_PHOTO } from './real/meadow';
+import type { RealSkyPhoto, SkyExtra } from './real/types';
 
 /**
  * Skies per scenery skin: a gradient dome with the sun drawn into it, and a few far things in it (clouds, birds, a
@@ -44,6 +44,20 @@ export const SKY_LOOKS: Record<SkinId, SkyLook> = {
     clouds: 22, cloudColors: [0xffc4e4, 0xc7e3ff, 0xe8d0ff, 0xfff1f8], flat: 0.75, rainbow: true },
 };
 
+/** The sky extras a realistic look may hide (src/real/types.ts RealSkyExtras). */
+const EXTRAS: SkyExtra[] = ['clouds', 'birds', 'planet', 'meteors', 'ufo', 'rainbow', 'snow'];
+
+/**
+ * A realistic look's sky, as src/real3d.ts hands it over: the photo (`map` and its dome material `mat`, both null for a
+ * look without one), the surrounding light (`env`), the sunlight's and horizon's colors, which extras stay (`keep`), the
+ * look's own sky objects (`extras`) and bird.
+ */
+export interface RealSky {
+  skin: SkinId; map: THREE.Texture | null; mat: THREE.ShaderMaterial | null; photo: RealSkyPhoto | null; env: THREE.Texture | null;
+  sun: number; horizon: number; keep: Partial<Record<SkyExtra, boolean>>; extras: THREE.Object3D[];
+  bird: { geo: THREE.BufferGeometry; mat: THREE.Material } | null;
+}
+
 /** How far the dome and the far things are (the camera sees to 2600). */
 const DOME = 2000;
 /** The birds: where their circles are (from the start) and how high. */
@@ -83,12 +97,17 @@ export class SkyView {
   /** Counts for the notes: draw calls and triangles the sky adds now. */
   stats = { draws: 0, triangles: 0 };
   /**
-   * The realistic Meadow's sky (Nice and Best, once fetched): a photo on the dome in place of the gradient, sun and
-   * puffy clouds, and the same photo made into the light that surrounds the scene (`env`). Null: today's sky.
+   * A realistic look's sky (Nice and Best, once fetched; src/real3d.ts): a photo on the dome in place of the gradient,
+   * sun and puffy clouds, and the light that surrounds the scene (`env`), with the look's extras. Null: today's sky.
    */
-  private photo: { map: THREE.Texture; env: THREE.Texture } | null = null;
-  private photoMat: THREE.ShaderMaterial = photoSkyMaterial('dome');
+  private photo: RealSky | null = null;
   private gradientAt = new THREE.Vector3(...MEADOW_SUN);
+  /** Today's bird model, put back when a look's own bird goes. */
+  private birdModel: { geo: THREE.BufferGeometry; mat: THREE.Material } | null = null;
+  /** The skin shown, which a look's sky must belong to. */
+  private skin: SkinId = 'meadow';
+  /** Extras the look hides (they stay hidden while it is on). */
+  private hides = new Set<SkyExtra>();
 
   constructor() {
     // The dome: a gradient from the horizon (the fog's color) to the top, the sun and its glow drawn in. Drawn first,
@@ -242,7 +261,8 @@ export class SkyView {
   setSkin(id: SkinId, horizon: number) {
     const L = this.look = SKY_LOOKS[id] ?? SKY_LOOKS.meadow, u = this.domeMat.uniforms;
     this.sunAt.set(...L.sunAt); this.gradientAt.copy(this.sunAt);
-    if (id !== 'meadow') this.photo = null;
+    this.skin = id;
+    if (this.photo && this.photo.skin !== id) this.setPhoto(null);
     (u.top.value as THREE.Color).setHex(L.top); (u.horizon.value as THREE.Color).setHex(horizon); u.curve.value = L.curve;
     const az = Math.atan2(L.sunAt[2], L.sunAt[0]);
     (u.sunDir.value as THREE.Vector3).set(Math.cos(az) * Math.cos(L.sunUp), Math.sin(L.sunUp), Math.sin(az) * Math.cos(L.sunUp)); (u.sun.value as THREE.Color).setHex(L.sun);
@@ -250,7 +270,7 @@ export class SkyView {
     ((this.planet.material as THREE.ShaderMaterial).uniforms.sunDir.value as THREE.Vector3).copy(this.sunAt).normalize();
     this.layClouds(L);
     this.birdKind = L.birds ?? null; this.birds.count = 0; this.birdRound = -1;
-    (this.birds.material as THREE.MeshLambertMaterial).color.setHex(L.birds === 'vulture' ? 0x3b2f2a : 0x2a2f3a);
+    if (!this.birdModel) (this.birds.material as THREE.MeshLambertMaterial).color.setHex(L.birds === 'vulture' ? 0x3b2f2a : 0x2a2f3a);
     this.planet.visible = !!L.planet;
     this.meteors.visible = !!L.meteors; this.meteors.count = 0;
     this.ufo.visible = false; this.ufoState.t = -1; this.ufoState.wait = 9;
@@ -262,39 +282,53 @@ export class SkyView {
   }
 
   /**
-   * Shows the sky photo (`map`, made by tools/meadow/build.py) with `env`, the light made from it (a prefiltered
-   * environment map, meadow3d.ts), or null for today's sky. Only Meadow has one: a change of skin drops it.
+   * Shows a realistic look's sky (src/real3d.ts): its photo on the dome (if it has one), the light made from it or from
+   * the look's own source (`env`), its extras; or null for today's sky. It belongs to one skin: a change of skin drops it.
    */
-  setPhoto(photo: { map: THREE.Texture; env: THREE.Texture } | null) {
-    if (photo && this.look !== SKY_LOOKS.meadow) photo = null;
+  setPhoto(photo: RealSky | null) {
+    if (photo && photo.skin !== this.skin) photo = null;
+    const was = this.photo;
+    if (was && was !== photo) {
+      for (const o of was.extras) this.group.remove(o);
+      if (this.birdModel) { this.birds.geometry = this.birdModel.geo; this.birds.material = this.birdModel.mat; this.birdModel = null; }
+    }
     this.photo = photo;
-    this.showPhoto(); this.setStorm(this.storm); this.count();
+    if (photo && photo !== was) {
+      for (const o of photo.extras) this.group.add(o);
+      if (photo.bird) { this.birdModel = { geo: this.birds.geometry, mat: this.birds.material as THREE.Material }; this.birds.geometry = photo.bird.geo; this.birds.material = photo.bird.mat; }
+    }
+    // The extras the look hides; the ones it keeps show as the skin's sky says (setSkin).
+    this.hides = new Set(photo ? EXTRAS.filter(k => !(photo.keep[k] ?? (k === 'clouds' ? !photo.map : true))) : []);
+    this.setSkin(this.skin, (this.domeMat.uniforms.horizon.value as THREE.Color).getHex());
   }
-
-  /** The sky photo's material, for meadow3d.ts to prepare its shader before it is first drawn. */
-  get photoMaterial() { return this.photoMat; }
 
   /**
    * The sky as light, for View.setEnv: the environment texture, the direction the sunlight comes from, its color, and
    * the color low on the horizon (which the fog should take). Null while today's sky is shown.
    */
   env(): { texture: THREE.Texture; sunDir: THREE.Vector3; sunColor: THREE.Color; horizon: THREE.Color } | null {
-    if (!this.photo) return null;
-    return { texture: this.photo.env, sunDir: this.sunAt.clone().normalize(), sunColor: new THREE.Color(SKY_PHOTO.sun), horizon: new THREE.Color(SKY_PHOTO.horizon) };
+    if (!this.photo?.env) return null;
+    return { texture: this.photo.env, sunDir: this.sunAt.clone().normalize(), sunColor: new THREE.Color(this.photo.sun), horizon: new THREE.Color(this.photo.horizon) };
   }
 
   private showPhoto() {
-    const P = this.photo;
-    this.dome.material = P ? this.photoMat : this.domeMat;
+    const P = this.photo, H = this.hides, mat = P?.map ? P.mat : null;
+    this.dome.material = mat ?? this.domeMat;
     // The photo dome is drawn after the solid things and the foliage, behind them by depth, so its shader runs only where
     // sky shows (most of the picture is ground). Today's dome is drawn first, as always.
-    this.dome.renderOrder = P ? 2 : -1000;
-    this.clouds.visible = !P && this.cloudCount > 0;
-    if (P) {
+    this.dome.renderOrder = mat ? 2 : -1000;
+    this.clouds.visible = !H.has('clouds') && this.cloudCount > 0;
+    if (H.has('birds')) { this.birdKind = null; this.birds.count = 0; }
+    if (H.has('planet')) this.planet.visible = false;
+    if (H.has('meteors')) { this.meteors.visible = false; this.meteors.count = 0; }
+    if (H.has('ufo')) this.ufo.visible = false;
+    if (H.has('rainbow')) this.rainbow.visible = false;
+    if (H.has('snow')) this.snow.visible = false;
+    if (P && mat && P.photo) {
       // The photo's sun stands where the scene's light comes from (same compass direction), at the photo's own height.
-      const u = this.photoMat.uniforms, g = this.gradientAt, az = Math.atan2(g.z, g.x), up = SKY_PHOTO.sunUp * Math.PI / 180, len = g.length();
+      const u = mat.uniforms, g = this.gradientAt, az = Math.atan2(g.z, g.x), up = P.photo.sunUp * Math.PI / 180, len = g.length();
       this.sunAt.set(Math.cos(az) * Math.cos(up), Math.sin(up), Math.sin(az) * Math.cos(up)).multiplyScalar(len);
-      u.map.value = P.map; u.turn.value = az; (u.horizon.value as THREE.Color).setHex(SKY_PHOTO.horizon);
+      u.map.value = P.map; u.turn.value = az; (u.horizon.value as THREE.Color).setHex(P.horizon);
     } else this.sunAt.copy(this.gradientAt);
   }
 
@@ -304,7 +338,7 @@ export class SkyView {
    */
   setStorm(k: number) {
     this.storm = Math.max(0, Math.min(1, k));
-    this.domeMat.uniforms.storm.value = this.storm; this.photoMat.uniforms.storm.value = this.storm;
+    this.domeMat.uniforms.storm.value = this.storm; if (this.photo?.mat) this.photo.mat.uniforms.storm.value = this.storm;
     this.cloudMat.color.setRGB(1 - 0.45 * this.storm, 1 - 0.43 * this.storm, 1 - 0.4 * this.storm);
   }
 
@@ -339,11 +373,11 @@ export class SkyView {
     this.group.position.copy(eye);
     // Clouds drift slowly round.
     this.clouds.rotation.y = t * 0.0035;
-    this.photoMat.uniforms.drift.value = t * 0.0035;
+    if (this.photo?.mat) this.photo.mat.uniforms.drift.value = t * 0.0035;
     if (this.snow.visible) { this.snowMat.uniforms.time.value = t; (this.snowMat.uniforms.eye.value as THREE.Vector3).copy(eye); }
     if (this.birdKind) this.flyBirds(t, eye, look);
     if (this.meteors.visible) this.flyMeteors(dt);
-    if (this.look.ufo) this.flyUfo(dt);
+    if (this.look.ufo && !this.hides.has('ufo')) this.flyUfo(dt);
   }
 
   /**
@@ -435,7 +469,7 @@ export class SkyView {
   private count() {
     const tri = (g: THREE.BufferGeometry) => (g.index ? g.index.count : g.getAttribute('position').count) / 3;
     let draws = 1, tris = tri(this.dome.geometry);
-    if (this.cloudCount && !this.photo) { draws++; tris += this.cloudCount * tri(this.clouds.geometry); }
+    if (this.cloudCount && this.clouds.visible) { draws++; tris += this.cloudCount * tri(this.clouds.geometry); }
     if (this.birdKind) { draws++; tris += (this.birdKind === 'flock' ? BIRDS.flock : 1) * 2; }
     if (this.look.planet) { draws++; tris += tri(this.planet.geometry); }
     if (this.look.meteors) { draws++; tris += 6; }
@@ -472,25 +506,26 @@ function planetTexture(): THREE.Texture {
 
 /**
  * The sky photo on a sphere. 'dome': the backdrop, its foot melting into the horizon color (the fog's) just above the
- * horizon and below it. 'env': the scene's surrounding light, with the ground below the horizon (a dim meadow green)
- * so things are lit by the sky from above and by the grass from below. The photo's columns go round the compass, turned
- * so its sun stands at `turn` (the light's compass direction); its rows climb from the horizon (SKY_PHOTO.rows).
+ * horizon and below it. 'env': the scene's surrounding light, with the ground below the horizon (`ground`, Meadow's a
+ * dim meadow green) so things are lit by the sky from above and by the ground from below. The photo's columns go round
+ * the compass, turned so its sun stands at `turn` (the light's compass direction); its rows climb from the horizon
+ * (`photo.rows`). The numbers are the look's (src/real/<skin>.ts).
  */
-export function photoSkyMaterial(mode: 'dome' | 'env'): THREE.ShaderMaterial {
-  const a = SKY_PHOTO.rows.toFixed(4);
+export function photoSkyMaterial(mode: 'dome' | 'env', photo: RealSkyPhoto, horizon: number, ground: number): THREE.ShaderMaterial {
+  const a = photo.rows.toFixed(4);
   return new THREE.ShaderMaterial({
-    uniforms: { map: { value: null }, turn: { value: 0 }, drift: { value: 0 }, horizon: { value: new THREE.Color(SKY_PHOTO.horizon) }, storm: { value: 0 }, ground: { value: new THREE.Color(0x56603f) }, gain: { value: 1 } },
+    uniforms: { map: { value: null }, turn: { value: 0 }, drift: { value: 0 }, horizon: { value: new THREE.Color(horizon) }, storm: { value: 0 }, ground: { value: new THREE.Color(ground) }, gain: { value: 1 } },
     vertexShader: `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
       uniform sampler2D map; uniform float turn; uniform float drift; uniform vec3 horizon; uniform float storm; uniform vec3 ground; uniform float gain; varying vec3 vDir;
       void main() {
         vec3 d = normalize(vDir);
         float el = asin(clamp(d.y, -1.0, 1.0)) / 1.5707963, A = ${a};
-        // The camera looks down and sees only the lowest few degrees, mostly haze: the photo is drawn ${SKY_PHOTO.lift} times
+        // The camera looks down and sees only the lowest few degrees, mostly haze: the photo is drawn ${photo.lift} times
         // steeper near the horizon (easing back to true at the top), so its clouds show above the hills.
-        float e = 1.0 - pow(1.0 - max(el, 0.0), ${SKY_PHOTO.lift.toFixed(2)});
+        float e = 1.0 - pow(1.0 - max(el, 0.0), ${photo.lift.toFixed(2)});
         float t = (-A + sqrt(A * A + 4.0 * (1.0 - A) * e)) / (2.0 * (1.0 - A));
-        float u = fract((atan(d.z, d.x) - turn - drift) / 6.2831853 + ${SKY_PHOTO.sunU.toFixed(4)});
+        float u = fract((atan(d.z, d.x) - turn - drift) / 6.2831853 + ${photo.sunU.toFixed(4)});
         // The photo is magnified (texels larger than pixels), so no mipmaps: none of the seam they would draw where u wraps.
         vec3 col = texture2D(map, vec2(u, clamp(t, 0.002, 0.998))).rgb;
         ${mode === 'dome'

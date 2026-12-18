@@ -1,25 +1,38 @@
 import * as THREE from 'three';
-import { ATLAS } from './real/meadow';
 
 /**
  * The realistic Meadow's props (Nice and Best): trees, pines, bushes, flower patches, rocks, hay bales and fences built
  * in code, textured from one atlas of CC0 photos (tools/meadow/build.py) or, for rocks, the ground's rock photo. Each
- * kind is one geometry (here) and one material (meadow3d.ts), drawn instanced like the faceted props it replaces, and
+ * kind is one geometry (here) and one material (src/real/meadow.ts), drawn instanced like the faceted props it replaces, and
  * sized to the same kind's height and footprint (src/core/scenery.ts), so placing and hiding work as before.
  *
  * Foliage is cards (flat quads) with a picture of a leafy twig, cut out by alpha test (never blended): a crown is about a
  * hundred cards round an ellipsoid. Their normals point out from the crown's middle, so a crown is lit like one soft
- * ball, not card by card; the material keeps that normal on both faces (meadow3d.ts). A darker color toward a crown's
+ * ball, not card by card; the material keeps that normal on both faces (src/real/meadow.ts). A darker color toward a crown's
  * inside and underside stands in for the shade within it.
  */
 
+/**
+ * Where each picture is in the props' atlas (pixels, from the top left of the 1024 square, public/meadow/props.webp):
+ * bark strips, leafy twigs, fir branches, a leafy clump for bushes, a grass tuft, flowers, straw, a bale's end and
+ * weathered wood. Must match tools/meadow/build.py.
+ */
+export const ATLAS = {
+  size: 1024,
+  bark: [0, 0, 128, 1024], pineBark: [128, 0, 128, 1024],
+  leaves: [[256, 0, 256, 256], [512, 0, 256, 256], [768, 0, 256, 256], [256, 256, 256, 256]],
+  fir: [[512, 256, 256, 256], [768, 256, 256, 256]],
+  bush: [256, 512, 256, 256], tuft: [512, 512, 256, 256], flowers: [[768, 512, 128, 256], [896, 512, 128, 256]],
+  straw: [256, 768, 256, 256], baleEnd: [512, 768, 256, 256], wood: [768, 768, 256, 256],
+} as const;
+
 /** A small seeded random source (mulberry32), so every tree of a kind is the same model on every device. */
-function random(seed: number) {
+export function random(seed: number) {
   let s = seed >>> 0;
   return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
-type Rect = readonly [number, number, number, number];
+export type Rect = readonly [number, number, number, number];
 /** A point in an atlas rectangle (fx, fy from its top left, 0 to 1) as a texture coordinate, kept 2 pixels inside. */
 function uvIn(r: Rect, fx: number, fy: number): [number, number] {
   const S = ATLAS.size, x = r[0] + 2 + fx * (r[2] - 4), y = r[1] + 2 + fy * (r[3] - 4);
@@ -56,7 +69,14 @@ export const OUTLINES = new Map<Rect, readonly (readonly [number, number])[]>([
 ]);
 
 /** Collects triangles: position, normal, texture coordinate and a shade (gray) per corner. */
-class Mesher {
+export class Mesher {
+  /** `size` and `outlines`: the atlas the cards and tubes are textured from (the Meadow's by default). */
+  constructor(private size: number = ATLAS.size, private outlines: ReadonlyMap<Rect, readonly (readonly [number, number])[]> = OUTLINES) {}
+  /** A point in an atlas rectangle (fx, fy from its top left, 0 to 1) as a texture coordinate, kept 2 pixels inside. */
+  uvIn(r: Rect, fx: number, fy: number): [number, number] {
+    const S = this.size, x = r[0] + 2 + fx * (r[2] - 4), y = r[1] + 2 + fy * (r[3] - 4);
+    return [x / S, 1 - y / S];
+  }
   p: number[] = []; n: number[] = []; uv: number[] = []; c: number[] = [];
   vert(p: THREE.Vector3, n: THREE.Vector3, uv: [number, number], shade: number) {
     this.p.push(p.x, p.y, p.z); this.n.push(n.x, n.y, n.z); this.uv.push(uv[0], uv[1]); this.c.push(shade, shade, shade);
@@ -73,14 +93,14 @@ class Mesher {
     for (const [hx, hy] of outline) {
       const fx = hx, fy = 1 - hy;
       v.copy(at).addScaledVector(right, (fx - 0.5) * w).addScaledVector(up, (fy - base) * h);
-      this.vert(v, normal, uvIn(r, flipU ? 1 - fx : fx, 1 - fy), shade * (0.82 + 0.18 * fy));
+      this.vert(v, normal, this.uvIn(r, flipU ? 1 - fx : fx, 1 - fy), shade * (0.82 + 0.18 * fy));
     }
     for (let k = 1; k < outline.length - 1; k++) this.tri(i, i + k, i + k + 1);
   }
-  /** Full cards (the whole atlas square, as the trial first had them) instead of each picture's outline: for the Meadow parts measurement only. */
+  /** Full cards (the whole atlas square, as the trial first had them) instead of each picture's outline: for the Scenery parts measurement only. */
   full = fullCards;
   /** The card's corners, from the top left of its atlas rectangle (0 to 1): the picture's outline, or the whole square. */
-  outline(r: Rect): readonly (readonly [number, number])[] { return (!this.full && OUTLINES.get(r)) || SQUARE; }
+  outline(r: Rect): readonly (readonly [number, number])[] { return (!this.full && this.outlines.get(r)) || SQUARE; }
   /** A tube along `path` with a radius at each point, `seg` sides, its bark from atlas rectangle `r` (around: across it; along: `v0` to `v1` down it). */
   tube(path: THREE.Vector3[], radius: number[], seg: number, r: Rect, v0: number, v1: number, shade: (k: number) => number, cap = false) {
     const start = this.count, t = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), nn = new THREE.Vector3();
@@ -93,7 +113,7 @@ class Mesher {
         const ang = s / seg * Math.PI * 2;
         nn.copy(a).multiplyScalar(Math.cos(ang)).addScaledVector(b, Math.sin(ang));
         v.copy(path[k]).addScaledVector(nn, radius[k]);
-        this.vert(v, nn, uvIn(r, s / seg, v0 + (v1 - v0) * (at[k] / len)), shade(at[k] / len));
+        this.vert(v, nn, this.uvIn(r, s / seg, v0 + (v1 - v0) * (at[k] / len)), shade(at[k] / len));
       }
     }
     for (let k = 0; k < path.length - 1; k++) for (let s = 0; s < seg; s++) {
@@ -102,7 +122,7 @@ class Mesher {
     }
     if (cap) {
       const end = path[path.length - 1], c = this.count;
-      this.vert(end, t, uvIn(r, 0.5, v1), shade(1));
+      this.vert(end, t, this.uvIn(r, 0.5, v1), shade(1));
       const last = start + (path.length - 1) * (seg + 1);
       for (let s = 0; s < seg; s++) this.tri(last + s, last + s + 1, c);
     }
@@ -119,9 +139,9 @@ class Mesher {
   }
 }
 
-const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 /** A random direction on the unit sphere. */
-function onSphere(rnd: () => number, out = V()) {
+export function onSphere(rnd: () => number, out = V()) {
   const z = rnd() * 2 - 1, a = rnd() * Math.PI * 2, s = Math.sqrt(1 - z * z);
   return out.set(Math.cos(a) * s, z, Math.sin(a) * s);
 }
@@ -135,7 +155,7 @@ function frame(n: THREE.Vector3, roll: number) {
  * A crown of leafy cards round an ellipsoid (center `c`, radii `R`): `n` cards of about `size`, from the atlas `cells`.
  * Cards stand with their twig toward the crown's middle, turned every way; shading darker inside and below.
  */
-function crown(m: Mesher, rnd: () => number, c: THREE.Vector3, R: THREE.Vector3, n: number, size: number, cells: readonly Rect[], lowest = -0.75) {
+export function crown(m: Mesher, rnd: () => number, c: THREE.Vector3, R: THREE.Vector3, n: number, size: number, cells: readonly Rect[], lowest = -0.75) {
   const cards: { at: THREE.Vector3; right: THREE.Vector3; up: THREE.Vector3; s: number; cell: Rect; nrm: THREE.Vector3; shade: number; flip: boolean; first: number }[] = [];
   for (let k = 0; k < n; k++) {
     const d = onSphere(rnd, V());
@@ -205,11 +225,11 @@ function pine(seed = 23): THREE.BufferGeometry {
   return m.build();
 }
 /** A card whose left edge (the atlas rectangle's left, a branch's trunk end) is at `at`, reaching `len` along `along`, `w` wide along `side`. */
-function cardAlong(m: Mesher, at: THREE.Vector3, along: THREE.Vector3, side: THREE.Vector3, len: number, w: number, r: Rect, normal: THREE.Vector3, shade: number) {
+export function cardAlong(m: Mesher, at: THREE.Vector3, along: THREE.Vector3, side: THREE.Vector3, len: number, w: number, r: Rect, normal: THREE.Vector3, shade: number) {
   const i = m.count, v = V(), outline = m.outline(r);
   for (const [fx, fy] of outline) {
     v.copy(at).addScaledVector(along, fx * len).addScaledVector(side, (fy - 0.5) * w);
-    m.vert(v, normal, uvIn(r, fx, fy), shade * (0.8 + 0.2 * fx));
+    m.vert(v, normal, m.uvIn(r, fx, fy), shade * (0.8 + 0.2 * fx));
   }
   for (let k = 1; k < outline.length - 1; k++) m.tri(i, i + k, i + k + 1);
 }
@@ -329,7 +349,7 @@ function fence(seed = 2): THREE.BufferGeometry {
 export const PLANTS: Record<string, () => THREE.BufferGeometry> = { tree, pine, bush, flowers, rock, hay, fence };
 
 let fullCards = false;
-/** A kind's model with whole square cards, as the trial first drew them (only for the Meadow parts measurement, to show what the outlines save). */
+/** A kind's model with whole square cards, as the trial first drew them (only for the Scenery parts measurement, to show what the outlines save). */
 export function fullCardPlant(kind: string): THREE.BufferGeometry {
   fullCards = true;
   try { return PLANTS[kind](); } finally { fullCards = false; }
@@ -354,7 +374,7 @@ export const SHADOW_STAND_INS: Record<string, () => THREE.BufferGeometry> = {
   },
 };
 /** Merges shapes into one (positions and normals). */
-function solid(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+export function solid(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const p: number[] = [], idx: number[] = [];
   for (const g of parts) {
     const pos = g.getAttribute('position'), base = p.length / 3;
