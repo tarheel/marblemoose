@@ -24,7 +24,7 @@ import { startCloud, Cloud } from './cloud';
 import { Terrain, terrainOf, mapOf, MAPS } from './core/terrain';
 import { landSection } from './landPanel';
 import { scenerySection } from './sceneryPanel';
-import { DEFAULT_SKIN } from './core/scenery';
+import { DEFAULT_SKIN, skinOf, type SkinId } from './core/scenery';
 import { REAL_SKINS } from './real/index';
 import { FrameMeter, FrameCost, FpsReadout, AutoGraphics, Sharpness, type Quality, type ReportInfo } from './perf';
 import { TestScenes } from './testScenes';
@@ -491,12 +491,14 @@ async function boot() {
   const partsButton = document.createElement('button'); partsButton.type = 'button'; partsButton.className = 'toy'; partsButton.id = 'scenery-parts'; partsButton.textContent = 'Scenery parts';
   gfxRow.appendChild(partsButton);
   const testNote = document.createElement('p'); testNote.className = 'set-note';
-  testNote.textContent = 'Test scenes plays three races for 20 seconds each and shows how smoothly they ran, ready to copy or screenshot. What costs what plays one short race fifteen times, two minutes in all, leaving one thing out of the picture every other time, to show what slows this device down. Scenery parts does the same with the first race at Nice, changing one part of the realistic scenery every other time, about three minutes (on the scenery shown, or Meadow if it has no realistic look). Your own run comes back afterward.';
+  testNote.textContent = 'Test scenes plays three races for 20 seconds each and shows how smoothly they ran, ready to copy or screenshot. What costs what plays one short race fifteen times, two minutes in all, leaving one thing out of the picture every other time, to show what slows this device down. Scenery parts does the same with the first race at Nice, changing one part of the realistic scenery every other time, about three minutes (on the scenery shown, or Meadow if it has no realistic look). Every test plays on the scenery shown. Your own run comes back afterward.';
   gfx.appendChild(testNote);
   /** What was showing before the test scenes, to put back afterward. */
   let before: { ids: string[]; colors: (number | null)[]; terrain: Terrain; cam: typeof view.cam; focus: THREE.Vector3; target: THREE.Vector3; follow: boolean } | null = null;
   /** Page open to the first picture drawn, ms (performance.now counts from the page starting to load). */
   let loadMs = 0;
+  /** The scenery the tests play on. */
+  let testSkin: SkinId = DEFAULT_SKIN;
   const NAMES_Q: Record<Quality, string> = { simple: 'Simple', nice: 'Nice', best: 'Best' };
   const tuneName = (id: string) => id === 'off' ? 'off' : id === LAND_SONG ? 'Matches the land' : SONGS.find(t => t.id === id)?.name ?? STUDIO_SONGS.find(t => t.id === id)?.style ?? id;
   function deviceHint(): string {
@@ -537,15 +539,17 @@ async function boot() {
       try { gpu = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); } catch { /* some browsers hide it */ }
       return {
         loadMs, pixelRatio: window.devicePixelRatio || 1, drawRatio: view.renderer.getPixelRatio(), canvas: { w: canvas.width, h: canvas.height },
-        graphics: `${settings.graphics === 'auto' ? 'Auto' : NAMES_Q[settings.graphics]}, running ${NAMES_Q[view.graphics]}`, device: deviceHint(), gpu, version: GAME_VERSION, date: new Date().toISOString().slice(0, 10),
+        graphics: `${settings.graphics === 'auto' ? 'Auto' : NAMES_Q[settings.graphics]}, running ${NAMES_Q[view.graphics]}; scenery ${skinOf(testSkin).name}`, device: deviceHint(), gpu, version: GAME_VERSION, date: new Date().toISOString().slice(0, 10),
         sound: `${settings.sound ? 'on' : 'off'}, music: ${tuneName(settings.music)}`,
       };
     },
   });
   const startTests = (costs: boolean, parts = false) => {
     before = { ids: run.ids.slice(), colors: run.colors.slice(), terrain, cam: { ...view.cam }, focus: view.focus.clone(), target: view.target.clone(), follow };
-    // Scenery parts measures the skin shown if it has a realistic look; the other tests always play on Meadow.
-    const skin = parts && REAL_SKINS[settings.skin] ? settings.skin : DEFAULT_SKIN;
+    // Every test plays on the scenery shown (Louis, 2026-12-18: each skin's frame rate is measured on that skin). Scenery parts needs a
+    // realistic look, so it falls back to Meadow on a skin without one.
+    const skin = !parts || REAL_SKINS[settings.skin] ? settings.skin : DEFAULT_SKIN;
+    testSkin = skin;
     testing = true; setPaused(false); setFollow(false); view.setSkin(skin);
     panel.close(); hint.hidden = true;
     if (parts) tests.startParts(skin); else tests.start(costs);
