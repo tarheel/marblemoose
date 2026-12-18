@@ -3,8 +3,8 @@
 Project thread "Add splash screen and logo", branch `claude/project-thread-hnnadk`.
 
 ## Name, logo and guide
-The owner (2026-12-18) chose a robot guide whose head is a marble that looks like the Earth (his pick "A2"), Marblebot,
-also the game's name; the game's world is the robot's home planet. All of it is drawn in `src/brand.ts`: `GAME_NAME`,
+The owner (2026-12-18) chose a robot guide whose head is a marble that looks like the Earth (his pick "A2"), Marblebot;
+the game is Marblebot 3000 (his choice, 2026-12-18); the game's world is the robot's home planet. All of it is drawn in `src/brand.ts`: `GAME_NAME`,
 `logoSvg()` (Marblebot waving beside the name), `botSvg()`, and `botFaceSvg()`, which challenge mode's guide uses
 (`botFace` in guide.ts). Each call makes a fresh copy with its own gradient ids, since several show at once.
 

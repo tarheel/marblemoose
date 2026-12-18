@@ -1,11 +1,11 @@
 /*
  * The game's name, its logo and its guide's face, kept in one place. The owner chose (2026-12-18) a robot guide whose
- * head is a marble that looks like the Earth ("A2"), Marblebot, also the game's name; the game's world is its home planet.
+ * head is a marble that looks like the Earth ("A2"), Marblebot, and the game's name Marblebot 3000 (his choice); the game's world is its home planet.
  * Challenge mode's guide (guide.ts) and the splash screen both draw from here.
  */
 
 /** The game's name as players see it. */
-export const GAME_NAME = 'Marblebot';
+export const GAME_NAME = 'Marblebot 3000';
 
 /** Gradient, clip and drawing ids are prefixed so several copies on one page do not clash. */
 function earthHead(k: string): string {
@@ -58,13 +58,15 @@ export function botSvg(cls = 'bot'): string {
   return `<svg class="${cls}" viewBox="0 0 200 236" aria-hidden="true">${botBody(k)}${earthHead(k)}</svg>`;
 }
 
-/** The logo: Marblebot waving beside the name. */
+/** The logo: Marblebot waving beside the name, "Marblebot" over a yellow "3000". */
 export function logoSvg(): string {
   const k = 'lg' + made++;
+  const word = (t: string, y: number, size: number, fill: string) =>
+    `<text x="370" y="${y}" text-anchor="middle" font-size="${size}" fill="#fff" stroke="#1b2238" stroke-width="15" stroke-linejoin="round" paint-order="stroke">${t}</text>` +
+    `<text x="370" y="${y}" text-anchor="middle" font-size="${size}" fill="${fill}">${t}</text>`;
   return `<svg class="logo" viewBox="0 0 560 250" role="img" aria-label="${GAME_NAME}">` +
     `<g transform="translate(20 18) scale(.86)">${botBody(k)}${earthHead(k)}</g>` +
-    `<text x="370" y="148" text-anchor="middle" font-size="76" fill="#fff" stroke="#1b2238" stroke-width="15" stroke-linejoin="round" paint-order="stroke">${GAME_NAME}</text>` +
-    `<text x="370" y="148" text-anchor="middle" font-size="76" fill="#2f9bff">${GAME_NAME}</text></svg>`;
+    word('Marblebot', 110, 76, '#2f9bff') + word('3000', 190, 72, '#ffd23f') + `</svg>`;
 }
 
 /** A shiny marble, as an SVG fragment in a 100 by 100 box. `id` keeps gradient ids apart when several are drawn. */
