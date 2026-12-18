@@ -336,6 +336,13 @@ describe('self-adjusting sharpness', () => {
     const s = new Sharpness(1.5); s.hold(3); play(s, 3, () => 30); play(s, 10, () => 57);
     expect(s.ratio).toBe(1.5);
   });
+  test('a spell where every frame misses its turn is slow, not a 30-a-second screen, and nothing steps up in it', () => {
+    const s = new Sharpness(2, 1.5); play(s, 5, () => 55);
+    const fpsAt = (r: number) => (r > 1.3 ? 32 : 56);
+    const seen: number[] = []; for (let k = 0; k < 8; k++) { play(s, 1, fpsAt); seen.push(s.ratio); }
+    expect(Math.max(...seen)).toBeLessThanOrEqual(1.5);
+    expect(s.ratio).toBe(1.25);
+  });
   test('a hidden page moves nothing', () => {
     const s = new Sharpness(1.5);
     for (let i = 0; i < 50; i++) s.feed(0.8);

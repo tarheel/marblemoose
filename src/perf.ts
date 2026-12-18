@@ -357,6 +357,8 @@ export class Sharpness {
   private good = 0;
   private wait = Sharpness.FIRST_WAIT;
   private sinceRaise = 1e9;
+  /** The screen's rate: the highest seen so far. */
+  private hz = 30;
 
   /** `cap` is the most it may climb to on this screen, and `start` (the graphics level's own sharpness) where it begins. */
   constructor(public cap: number, start = cap) { this.ratio = Math.min(cap, start); }
@@ -375,7 +377,11 @@ export class Sharpness {
     this.t += dt; this.n++; this.at[dt < 0.0125 ? 0 : dt < 0.025 ? 1 : 2]++;
     if (this.t < 1) return null;
     // The screen's rate is the fastest that a fifth of the frames kept: a scene missing every other turn still shows it.
-    const fifth = this.n / 5, hz = this.at[0] >= fifth ? 120 : this.at[0] + this.at[1] >= fifth ? 60 : 30, fps = this.n / this.t;
+    // It is remembered: once a screen has shown 60, a second of nothing but missed turns (32 fps) is a slow device,
+    // not a 30-a-second screen. Only a screen never seen above 30 (Low Power Mode) is taken for one.
+    const fifth = this.n / 5, seen = this.at[0] >= fifth ? 120 : this.at[0] + this.at[1] >= fifth ? 60 : 30, fps = this.n / this.t;
+    if (seen > this.hz) this.hz = seen;
+    const hz = this.hz;
     this.void(); this.sinceRaise++;
     if (fps < Sharpness.LOW * hz) {
       this.good = 0;

@@ -79,6 +79,7 @@ async function boot() {
   /** On Auto the sharpness may climb past Nice's own (1.5) to the screen's full 2 on a device that stays smooth there. */
   const sharpCap = () => Math.min(window.devicePixelRatio || 1, 2);
   const sharp = new Sharpness(sharpCap(), view.sharpest);
+  let sharpNext: number | null = null;
   const quality = (): Quality => (settings.graphics === 'auto' ? auto.level : settings.graphics);
   view.setQuality(quality());
   sound.muted = !settings.sound; sound.setVolumes(settings.musicVol, settings.sfxVol); sound.setSong(settings.music);
@@ -851,6 +852,8 @@ async function boot() {
     if (!paused && sim.machines.some(m => m instanceof Wheel && m.busy && m.spec.look === 'hamster') && Math.random() < dt / 2.5) sound.squeak();
     tests.before();
     const tDraw = performance.now(), ri = view.renderer.info, progs = ri.programs?.length ?? 0, texs = ri.memory.textures, geos = ri.memory.geometries;
+    // A new sharpness clears the picture, so it is set here, just before drawing, never after (the page would flash).
+    if (sharpNext !== null) { view.setSharpness(sharpNext); sharpNext = null; }
     view.render(dt, sim.clock);
     const tEnd = performance.now(), drawMs = tEnd - tDraw;
     if (tests.active) { const n = tests.notes; n.programs += Math.max(0, (ri.programs?.length ?? 0) - progs); n.textures += Math.max(0, ri.memory.textures - texs); n.geometries += Math.max(0, ri.memory.geometries - geos); }
@@ -864,7 +867,7 @@ async function boot() {
       // Sharpness first; only a device still slow at the softest picture goes down to Simple. The test scenes on Auto
       // show the sharpness at work, but never change the level under a measurement.
       const r = sharp.feed(real);
-      if (r !== null) view.setSharpness(r);
+      if (r !== null) sharpNext = r;                       // applied just before the next picture is drawn
       if (!tests.active && sharp.floored && auto.feed(real, sim.marbles.length > 0 && !paused) === 'simple') applyQuality();
     }
   }
