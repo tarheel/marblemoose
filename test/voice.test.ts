@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import fs from 'node:fs';
 import { voiceKey, voiceHash } from '../src/voiceKey';
 import { Voice } from '../src/voice';
@@ -29,5 +29,41 @@ describe("Marblebot's voice", () => {
     const lines = [...Object.values(WHY), ...RACERS.map(r => `${r.name} wins!`)];
     for (const t of lines) expect(clips[voiceHash(voiceKey(t))], t).toBeGreaterThan(0);
     for (const h of Object.keys(clips)) expect(fs.existsSync(`public/voice/${h}.mp3`), h).toBe(true);
+  });
+
+  test('lines wait their turn: a guide line is never cut off, and a button name never interrupts one', async () => {
+    const said: string[] = [], stopped: string[] = [];
+    const lines = ['Too slow. Add a chute first.', 'Red wins!', 'Loop', 'Track', 'No room. Try a turn.'];
+    const clips = Object.fromEntries(lines.map(t => [voiceHash(voiceKey(t)), 1]));
+    vi.stubGlobal('fetch', async (url: string) => ({
+      json: async () => clips,
+      arrayBuffer: async () => url.split('/').pop()!.replace('.mp3', ''),
+    }));
+    const byHash = Object.fromEntries(lines.map(t => [voiceHash(voiceKey(t)), t]));
+    const ctx = {
+      decodeAudioData: (h: string, ok: (b: unknown) => void) => ok({ duration: 0.05, h }),
+      createBufferSource() {
+        const src = {
+          buffer: null as null | { h: string }, onended: null as null | (() => void), connect() {},
+          start() { said.push(byHash[src.buffer!.h]); setTimeout(() => src.onended?.(), 50); },
+          stop() { stopped.push(byHash[src.buffer!.h]); },
+        };
+        return src;
+      },
+    };
+    const v = new Voice({ voiceOut: () => ({ ctx: ctx as unknown as BaseAudioContext, bus: {} as AudioNode }), duck: () => {}, muted: false });
+    v.speak('Too slow. Add a chute first.');
+    v.speak('Loop', 'ui');                  // dropped: the guide line is talking
+    v.speak('Red wins!');                   // waits
+    await new Promise(r => setTimeout(r, 600));
+    expect(said).toEqual(['Too slow. Add a chute first.', 'Red wins!']);
+    expect(stopped).toEqual([]);
+    v.speak('Track', 'ui');
+    await new Promise(r => setTimeout(r, 10));
+    v.speak('No room. Try a turn.');        // a guide line cuts a name short
+    await new Promise(r => setTimeout(r, 300));
+    expect(said.slice(2)).toEqual(['Track', 'No room. Try a turn.']);
+    expect(stopped).toEqual(['Track']);
+    vi.unstubAllGlobals();
   });
 });
