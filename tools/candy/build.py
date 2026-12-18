@@ -39,7 +39,7 @@ def recolor(im, lo, hi, contrast=1.0, gamma=1.0):
     return Image.fromarray((np.clip(lo + (hi - lo) * l[..., None], 0, 1) * 255 + 0.5).astype(np.uint8))
 
 # ---------- The sky: a pastel sunset, packed toward the horizon as the Meadow sky is ----------
-SKY_W, SKY_H, SKY_EXPOSURE, SKY_ROWS = 1024, 512, 0.8, 0.68
+SKY_W, SKY_H, SKY_EXPOSURE, SKY_ROWS = 1024, 512, 1.15, 0.68
 SKY_GRADE = np.array([1.06, 0.97, 1.04])               # a touch pinker and more lilac: cotton candy light
 
 def sky():
@@ -59,6 +59,8 @@ def sky():
     x = out * SKY_EXPOSURE * SKY_GRADE
     l = x @ [0.2126, 0.7152, 0.0722]
     x = x * ((1 + l / 4) / (1 + l))[..., None]
+    # Lift the grey undersides of the clouds toward pastel lilac (a sunset seen through cotton candy, not a storm).
+    x = 0.18 * np.array([0.95, 0.85, 1.0]) + 0.82 * x
     save(Image.fromarray((mb.srgb(x) * 255 + 0.5).astype(np.uint8)), 'sky.webp', 90)
     hz = (mb.srgb(x[-6:].reshape(-1, 3).mean(0)) * 255).round().astype(int)
     print('sky: horizon color #%02x%02x%02x' % tuple(hz))
@@ -91,15 +93,15 @@ def sprinkle(base, n, seed, size):
     return big.resize((S, S), Image.LANCZOS).convert('RGB')
 
 def ground():
-    icing = recolor(img('icing').resize((1024, 1024), Image.LANCZOS), (150, 214, 190), (232, 255, 244), contrast=2.4)
-    save(sprinkle(icing, 70, 1, 24), 'grass.webp', 82)
+    icing = recolor(img('icing').resize((1024, 1024), Image.LANCZOS), (150, 226, 192), (226, 255, 238), contrast=2.0)
+    save(sprinkle(icing, 40, 1, 22), 'grass.webp', 82)
     # Chocolate: the rock photo softened (fudge, not stone) and turned dark brown.
     rock = recolor(img('rock').filter(ImageFilter.GaussianBlur(1.6)).resize((1024, 1024), Image.LANCZOS), (42, 20, 10), (138, 82, 50), contrast=1.2)
     save(rock, 'rock.webp', 80)
-    save(recolor(img('sand').resize((512, 512), Image.LANCZOS), (150, 92, 46), (236, 186, 120), contrast=1.8), 'sand.webp', 80)
+    save(recolor(img('sand').resize((512, 512), Image.LANCZOS), (236, 160, 186), (255, 226, 236), contrast=1.6), 'sand.webp', 80)
     save(recolor(img('snow').resize((512, 512), Image.LANCZOS), (226, 222, 230), (255, 253, 255), contrast=1.4), 'snow.webp', 80)
     save(img('icing_n').resize((512, 512), Image.LANCZOS), 'grass_n.webp', 85)
-    save(img('rock_n').resize((512, 512), Image.LANCZOS), 'rock_n.webp', 85)
+    # The chocolate's bumps are the Meadow rock's normal map (meadow/rock_n.webp), shared, not copied.
 
 # ---------- The props' atlas ----------
 # Channels: R how much of the prop's own color (its per-instance tint) shows, 0 white, 1 full color; G light and shade

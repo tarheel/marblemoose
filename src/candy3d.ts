@@ -70,7 +70,7 @@ const lathe = (pts: number[][], seg: number) => new THREE.LatheGeometry(pts.map(
 
 /** A paper stick: a thin white tube, a round end on top. */
 function stick(r: number, h: number): THREE.BufferGeometry {
-  const g = new THREE.CylinderGeometry(r, r, h, 10, 1, false); g.translate(0, h / 2, 0);
+  const g = new THREE.CylinderGeometry(r, r, h, 7, 1, true); g.translate(0, h / 2, 0);
   return into(g, CANDY_ATLAS.paper, foot(h));
 }
 
@@ -81,11 +81,11 @@ function stick(r: number, h: number): THREE.BufferGeometry {
 function lollipop(): THREE.BufferGeometry {
   const R = 0.92, T = 0.15, cy = 2.36, rings: number[][] = [];
   // Half the disc's profile, from the middle of the front face round the rim to the middle of the back: (radius, depth).
-  for (let k = 0; k <= 6; k++) { const t = k / 6; rings.push([t * (R - T), T * 0.95 + 0.05 * (1 - t * t)]); }
-  for (let k = 1; k < 12; k++) { const a = Math.PI / 2 - (k / 12) * Math.PI; rings.push([R - T + Math.cos(a) * T, Math.sin(a) * T]); }
-  for (let k = 6; k >= 0; k--) { const t = k / 6; rings.push([t * (R - T), -(T * 0.95 + 0.05 * (1 - t * t))]); }
+  for (let k = 0; k <= 3; k++) { const t = k / 3; rings.push([t * (R - T), T * 0.95 + 0.05 * (1 - t * t)]); }
+  for (let k = 1; k < 8; k++) { const a = Math.PI / 2 - (k / 8) * Math.PI; rings.push([R - T + Math.cos(a) * T, Math.sin(a) * T]); }
+  for (let k = 3; k >= 0; k--) { const t = k / 3; rings.push([t * (R - T), -(T * 0.95 + 0.05 * (1 - t * t))]); }
   // Lathe round the depth axis: profile x is the radius, y the depth; then stood up facing +z and lifted onto the stick.
-  const disc = lathe(rings, 40); disc.rotateX(Math.PI / 2);
+  const disc = lathe(rings, 22); disc.rotateX(Math.PI / 2);
   const discUv = into(disc, CANDY_ATLAS.swirl, 1, p => [0.5 + (p.x / R) * 0.49, 0.5 + (p.y / R) * 0.49]);
   discUv.translate(0, cy, 0);
   return mergeGeometries([stick(0.055, cy - R * 0.6), discUv])!;
@@ -94,7 +94,7 @@ function lollipop(): THREE.BufferGeometry {
 /** A gumdrop (0.8 high): a soft dome on a slightly flared foot, sugared all over. */
 function gumdrop(): THREE.BufferGeometry {
   const prof = [[0, 0], [0.47, 0], [0.53, 0.03], [0.54, 0.1], [0.5, 0.3], [0.42, 0.5], [0.3, 0.66], [0.16, 0.76], [0, 0.79]];
-  const g = lathe(prof, 28);
+  const g = lathe(prof, 18);
   return into(g, CANDY_ATLAS.sugar, foot(0.8));
 }
 
@@ -106,7 +106,7 @@ function cane(): THREE.BufferGeometry {
   for (let k = 0; k <= 8; k++) pts.push(new THREE.Vector3(0, (H * k) / 8, 0));
   for (let k = 1; k <= 16; k++) { const a = (k / 16) * Math.PI * 0.95; pts.push(new THREE.Vector3(-hook + hook * Math.cos(a), H + hook * Math.sin(a), 0)); }
   const path = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
-  const tube = new THREE.TubeGeometry(path, 48, r, 12, false);
+  const tube = new THREE.TubeGeometry(path, 26, r, 8, false);
   // Along the cane the strip's v (four stripe tiles over the whole length); round it its u.
   const g = into(tube, CANDY_ATLAS.cane, foot(H), (_p, u, v) => [v, u]);
   const cap = new THREE.SphereGeometry(r, 12, 6); cap.translate(pts[pts.length - 1].x, pts[pts.length - 1].y, 0);
@@ -121,12 +121,12 @@ function cane(): THREE.BufferGeometry {
  */
 function cotton(): THREE.BufferGeometry {
   const cy = 2.45, rx = 0.95, ry = 0.82, parts: THREE.BufferGeometry[] = [stick(0.06, cy - 0.5)];
-  const core = new THREE.SphereGeometry(1, 20, 14); core.scale(rx * 0.86, ry * 0.86, rx * 0.86); core.translate(0, cy, 0);
+  const core = new THREE.SphereGeometry(1, 14, 10); core.scale(rx * 0.86, ry * 0.86, rx * 0.86); core.translate(0, cy, 0);
   // The core shows the middle of a fluff card (solid there), shaded darker underneath.
   parts.push(into(core, CANDY_ATLAS.fluff[0], p => 0.8 + 0.2 * Math.min(1, Math.max(0, (p.y - cy + ry) / (2 * ry))), () => [0.5, 0.5]));
   let s = 7;
   const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
-  const N = 42, cards: THREE.BufferGeometry[] = [];
+  const N = 36, cards: THREE.BufferGeometry[] = [];
   for (let i = 0; i < N; i++) {
     // Spread evenly over the ellipsoid (a golden-angle spiral), a little jitter.
     const y = 1 - (2 * (i + 0.5)) / N, rr = Math.sqrt(1 - y * y), a = i * 2.39996 + rnd() * 0.4;
@@ -151,7 +151,7 @@ function cotton(): THREE.BufferGeometry {
 function sweets(): THREE.BufferGeometry {
   const mint = (r: number, h: number) => {
     const prof = [[0, -h / 2], [r * 0.8, -h / 2], [r * 0.96, -h * 0.38], [r, 0], [r * 0.96, h * 0.38], [r * 0.8, h / 2], [0, h / 2]];
-    const g = lathe(prof, 32);
+    const g = lathe(prof, 14);
     return into(g, CANDY_ATLAS.pinwheel, 1, p => [0.5 + (p.x / r) * 0.49, 0.5 + (p.z / r) * 0.49]);
   };
   const place = (g: THREE.BufferGeometry, at: number[], rot: number[]) => { g.rotateX(rot[0]); g.rotateY(rot[1]); g.rotateZ(rot[2]); g.translate(at[0], at[1], at[2]); return g; };
