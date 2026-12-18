@@ -122,7 +122,7 @@ export class Guide {
     if (next && !(next.until && 'next' in next.until) && this.done(next.until)) { this.go(this.at + 1); return; }
     if (s.until && 'next' in s.until && this.g.state().run.ids.length !== this.builtAt) { this.go(this.at + 1); return; }
     if (this.done(s.until)) {
-      if (s.cheer) { this.show(s.cheer); this.text.classList.add('done'); this.cheering = performance.now() + 1000; this.hand.hidden = this.ring.hidden = true; return; }
+      if (s.cheer) { this.show(s.cheer); this.text.classList.add('done'); this.cheering = performance.now() + 2200; this.hand.hidden = this.ring.hidden = true; return; }
       this.go(this.at + 1); return;
     }
     // Finished, but a goal is missed (the finish beside the circle, not in it): say what is wrong, never cheer.
