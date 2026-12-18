@@ -92,9 +92,37 @@ def sprinkle(base, n, seed, size):
     big.alpha_composite(dark); big.alpha_composite(layer)
     return big.resize((S, S), Image.LANCZOS).convert('RGB')
 
+def beans(base, n, seed):
+    """Loose sweets dropped on the icing: jelly beans and candy-coated buttons, glossy, each with a soft shadow."""
+    R = random.Random(seed); S = base.size[0]; k = 4
+    big = base.resize((S * k, S * k), Image.BICUBIC).convert('RGBA')
+    shadow = Image.new('L', big.size, 0); ds = ImageDraw.Draw(shadow)
+    layer = Image.new('RGBA', big.size, (0, 0, 0, 0)); d = ImageDraw.Draw(layer)
+    for _ in range(n):
+        c = R.choice(SPRINKLES[:3] + SPRINKLES[4:]); bean = R.random() < 0.55
+        w = (48 if bean else 40) * k * R.uniform(0.85, 1.15); h = w * (0.6 if bean else 1.0); a = R.uniform(0, 180)
+        x, y = R.uniform(0, S * k), R.uniform(0, S * k)
+        sprite = Image.new('RGBA', (int(w * 1.6), int(w * 1.6)), (0, 0, 0, 0)); sd = ImageDraw.Draw(sprite)
+        cx, cy = sprite.size[0] / 2, sprite.size[1] / 2
+        dark = tuple(int(v * 0.72) for v in c)
+        sd.ellipse([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2], fill=dark + (255,))
+        sd.ellipse([cx - w / 2 + w * 0.06, cy - h / 2 + h * 0.05, cx + w / 2 - w * 0.1, cy + h / 2 - h * 0.14], fill=c + (255,))
+        sd.ellipse([cx - w * 0.28, cy - h * 0.34, cx - w * 0.02, cy - h * 0.14], fill=(255, 255, 255, 200))
+        sprite = sprite.rotate(a, resample=Image.BICUBIC)
+        for ox in (-S * k, 0, S * k):
+            for oy in (-S * k, 0, S * k):
+                px, py = int(x + ox - sprite.size[0] / 2), int(y + oy - sprite.size[1] / 2)
+                if -sprite.size[0] < px < S * k and -sprite.size[1] < py < S * k:
+                    ds.ellipse([px + sprite.size[0] / 2 - w * 0.45 + w * 0.12, py + sprite.size[1] / 2 - h * 0.45 + h * 0.2, px + sprite.size[0] / 2 + w * 0.45 + w * 0.12, py + sprite.size[1] / 2 + h * 0.45 + h * 0.2], fill=120)
+                    layer.alpha_composite(sprite, (max(0, px), max(0, py)), (max(0, -px), max(0, -py)))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(k * 2))
+    dk = Image.new('RGBA', big.size, (60, 40, 50, 255)); dk.putalpha(shadow)
+    big.alpha_composite(dk); big.alpha_composite(layer)
+    return big.resize((S, S), Image.LANCZOS).convert('RGB')
+
 def ground():
     icing = recolor(img('icing').resize((1024, 1024), Image.LANCZOS), (150, 226, 192), (226, 255, 238), contrast=2.0)
-    save(sprinkle(icing, 40, 1, 22), 'grass.webp', 82)
+    save(beans(sprinkle(icing, 40, 1, 22), 16, 4), 'grass.webp', 82)
     # Chocolate: the rock photo softened (fudge, not stone) and turned dark brown.
     rock = recolor(img('rock').filter(ImageFilter.GaussianBlur(1.6)).resize((1024, 1024), Image.LANCZOS), (42, 20, 10), (138, 82, 50), contrast=1.2)
     save(rock, 'rock.webp', 80)

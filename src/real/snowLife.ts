@@ -5,7 +5,7 @@ import { SNOW_ATLAS, SNOW_OUTLINES } from './snowProps';
 /**
  * The realistic Snow's passers-by (Nice and Best): a shaggy yeti and emperor-like penguins, in place of the faceted
  * figures of life3d.ts. Each part has the same pivot and does the same motion as the faceted rig's part of that index
- * (life3d.ts RIGS: the yeti's body, two arms, two legs; the penguin's body and two flippers), so wander.ts and the rig's
+ * (life3d.ts RIGS: the yeti's body, two arms, two legs; the penguin's body, two flippers and two feet), so wander.ts and the rig's
  * motion are untouched. Textured from Snow's atlas (fur, feathers, skin painted by tools/snow/build.py), smooth shaded.
  */
 
@@ -139,8 +139,12 @@ function penguinBody(): THREE.BufferGeometry {
   ellipsoid(m, V(0, 0.92, 0.3), V(0.026, 0.022, 0.11), A.coal, { seg: 8, rings: 5, tilt: 0.25, shade: () => 0.7 });
   ellipsoid(m, V(0, 0.895, 0.28), V(0.022, 0.014, 0.09), A.carrot, { seg: 8, rings: 4, tilt: 0.25, shade: () => 0.9 });
   for (const x of [-0.085, 0.085]) ellipsoid(m, V(x, 0.95, 0.2), V(0.02, 0.022, 0.015), A.coal, { seg: 6, rings: 4, shade: () => 0.5 });
-  // Feet: dark, flat, toes forward.
-  for (const x of [-0.09, 0.09]) ellipsoid(m, V(x, 0.02, 0.09), V(0.06, 0.02, 0.09), L.dark, { seg: 8, rings: 4 });
+  return m.build();
+}
+/** A foot (its own part since 2026-12-18, so it can step): dark, flat, toes forward, under its pivot at the ground. */
+function penguinFoot(): THREE.BufferGeometry {
+  const m = mesher();
+  ellipsoid(m, V(0, 0.02, 0.09), V(0.06, 0.02, 0.09), L.dark, { seg: 8, rings: 4 });
   return m.build();
 }
 function penguinFlipper(): THREE.BufferGeometry {
@@ -152,5 +156,5 @@ function penguinFlipper(): THREE.BufferGeometry {
 /** The realistic models of Snow's passers-by, by kind (wander.ts) and then by the rig part's index (life3d.ts RIGS). */
 export const SNOW_LIFE: Record<string, (() => THREE.BufferGeometry)[]> = {
   yeti: [yetiBody, yetiArm, yetiLeg],
-  penguin: [penguinBody, penguinFlipper],
+  penguin: [penguinBody, penguinFlipper, penguinFoot],
 };

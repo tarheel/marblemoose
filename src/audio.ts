@@ -305,6 +305,10 @@ export class Sound {
   /** The sound effects' fader (every effect plays into this). */
   private master: GainNode | null = null;
   private musicBus: GainNode | null = null;  // the music's fader
+  /** Marblebot's voice (src/voice.ts), into the main output so Sound off silences it too. */
+  private voiceBus: GainNode | null = null;
+  /** The music's share while Marblebot talks (1 when quiet). */
+  private duckF = 1;
   private noise: AudioBuffer | null = null;
   private rollGain: GainNode | null = null;
   private rollTone: BiquadFilterNode | null = null;
@@ -351,6 +355,7 @@ export class Sound {
     this.out = ctx.createGain(); this.out.gain.value = this.muted ? 0 : 0.6; this.out.connect(ctx.destination);
     this.master = ctx.createGain(); this.master.gain.value = this.sfxVol; this.master.connect(this.out);
     this.musicBus = ctx.createGain(); this.musicBus.gain.value = this.musicVol; this.musicBus.connect(this.out);
+    this.voiceBus = ctx.createGain(); this.voiceBus.gain.value = 1.3; this.voiceBus.connect(this.out);
     this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const d = this.noise.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -373,8 +378,16 @@ export class Sound {
   setVolumes(music: number, sfx: number) {
     this.musicVol = Math.max(0, Math.min(1, music)); this.sfxVol = Math.max(0, Math.min(1, sfx));
     if (!this.ctx) return;
-    this.musicBus!.gain.setTargetAtTime(this.musicVol, this.ctx.currentTime, 0.05);
+    this.musicBus!.gain.setTargetAtTime(this.musicVol * this.duckF, this.ctx.currentTime, 0.05);
     this.master!.gain.setTargetAtTime(this.sfxVol, this.ctx.currentTime, 0.05);
+  }
+
+  /** Where Marblebot's voice plays (src/voice.ts): the context and its fader; null before the first touch. */
+  voiceOut(): { ctx: BaseAudioContext; bus: AudioNode } | null { return this.ctx && this.voiceBus ? { ctx: this.ctx, bus: this.voiceBus } : null; }
+  /** The music dips while Marblebot talks, and comes back after. */
+  duck(on: boolean) {
+    this.duckF = on ? 0.35 : 1;
+    if (this.ctx && this.musicBus) this.musicBus.gain.setTargetAtTime(this.musicVol * this.duckF, this.ctx.currentTime, on ? 0.05 : 0.4);
   }
 
   /** Chooses the ambient tune by id ('off' for none). The old one fades out as the new one fades in, from its start. */

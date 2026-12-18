@@ -25,7 +25,7 @@ const pick = a => a[Math.floor(rnd() * a.length)];
 const chance = p => rnd() < p;
 
 const findings = [], trail = [], seen = new Map();
-let page, step = 0, consoleErrs = [];
+let page, step = 0, consoleErrs = [], selfReload = false;
 function note(kind, detail, extra = {}) {
   const key = kind + ':' + String(detail).slice(0, 120);
   const n = (seen.get(key) ?? 0) + 1; seen.set(key, n);
@@ -72,6 +72,8 @@ async function boot(fresh) {
   if (fresh) await page.addInitScript(() => { if (!sessionStorage.getItem('chaos-kept')) { localStorage.clear(); sessionStorage.setItem('chaos-kept', '1'); localStorage.setItem('marblemoose.settings', JSON.stringify({ v: 1, sound: false, music: 'off', musicVol: 0.5, sfxVol: 1, skin: 'meadow', graphics: 'simple' })); } });
   await page.addInitScript(INIT, RENDER);
   await page.goto(URL, { waitUntil: 'load' });
+  // The game reloads itself after half a second of failing frames (main.ts, frame): that is a finding, with its error.
+  page.on('framenavigated', f => { if (f === page.mainFrame()) selfReload = true; });
   await page.waitForFunction('window.marblemoose && window.marblemoose.run', null, { timeout: 60000 });
   await page.evaluate(() => {
     // Draw only some frames: software rendering is slow, and most checks do not need the picture.
@@ -85,8 +87,30 @@ async function boot(fresh) {
     document.querySelectorAll('#palette button.piece').forEach((b, i) => { b.dataset.id = ids[i]; });
   });
   await advance(10);
+  // The welcome splash (splash.ts) shows on every open: Play, or now and then the tutorial ("Show me how").
+  await dismissSplash();
 }
-const advance = (n, ms = 50) => page.evaluate(([n, ms]) => window.__advance(n, ms), [n, ms]);
+async function dismissSplash() {
+  for (let k = 0; k < 20; k++) {
+    const sp = await page.$('.splash-play');
+    if (!sp || !(await sp.isVisible())) return;
+    if (await sp.isEnabled()) { await sp.click(); await advance(5); return; }
+    await page.waitForTimeout(250); await advance(2);
+  }
+}
+async function advance(n, ms = 50) {
+  try { return await page.evaluate(([n, ms]) => window.__advance(n, ms), [n, ms]); }
+  catch (e) {
+    if (!/context was destroyed|navigation|reading '(run|view)'/.test(e.message)) throw e;
+    await recover();
+  }
+}
+/** The page reloaded under us: say so, with whatever the console said first, and carry on from a fresh page. */
+async function recover() {
+  note('game reloaded itself', consoleErrs.slice(0, 3).join(' || ') || '(no console error caught)', { console: consoleErrs.slice(0, 10) });
+  consoleErrs = []; selfReload = false;
+  await boot(false);
+}
 
 // --- Looking at the page ----------------------------------------------------------------------------------------
 /** Everything the checks need, in one trip. */
@@ -263,6 +287,7 @@ function chooseAction() { let r = rnd() * TOTAL; for (const a of ACTIONS) { r -=
 let race = null;              // the race under way: when it started and how far its marbles had got, for spotting stalls
 const stats = { taps: 0, refusedCards: 0, refusedMarked: 0, offeredNo: 0, hints: {}, races: 0, raceHome: 0, disasters: 0, deadEnds: 0, longest: 0 };
 async function check(label, ms) {
+  if (selfReload) await recover();
   const st = await look();
   for (const e of [...consoleErrs.splice(0), ...st.errors]) note('error', e, { ids: st.ids, terrain: st.terrain });
   if (st.bad) note('marble NaN', `${st.bad} marbles with no position`, { ids: st.ids });
@@ -331,7 +356,7 @@ let browser;
     }
     if (/disaster: \w/.test(label)) stats.disasters++;
     if (name === 'go') stats.races++;
-    try { await check(label, ms); } catch (e) { note('driver error', `check: ${String(e.message).split('\n')[0]}`); if (/closed|crash|Target/.test(e.message)) await boot(false); }
+    try { await check(label, ms); } catch (e) { note('driver error', `check: ${String(e.message).split('\n')[0]}`); if (/closed|crash|Target|destroyed|navigation|reading/.test(e.message)) await recover(); }
     // A race left to itself until it ends, now and then, to see where marbles get stuck.
     if (step % 50 === 0) {
       const st = await look();

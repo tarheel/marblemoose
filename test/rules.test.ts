@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { Run, DEMO_RUN } from '../src/core/run';
 import { PIECES } from '../src/core/pieces';
+import { makeTerrain } from '../src/core/terrain';
 
 test('a run always begins with the start piece and cannot lose it', () => {
   const run = new Run();
@@ -33,6 +34,17 @@ test('however low a run comes down, an air lift and a Twister still fit', () => 
     if (run.check('straight').ok || (run.check('straight') as { why: string }).why !== 'low') continue;
     expect(run.check('lift').ok, `after ${run.ids.join(' ')}`).toBe(true);
   }
+});
+
+test('on hilly ground a lift is not refused for ground it rises over (a dead end found by tools/chaos)', () => {
+  // Come down low on Rolling hills, near a gentle rise ahead: an air lift and a Twister must still fit.
+  const run = new Run(['start', 'camelback', 'straight', 'straight'], 10, [], makeTerrain('hills'));
+  expect(run.ids.length).toBe(4);
+  expect(run.check('lift')).toEqual({ ok: true });
+  expect(run.check('tornado')).toEqual({ ok: true });
+  // A lift still may not go into the ground: every point of it clears the ground under that point.
+  const after = new Run([...run.ids, 'lift'], 10, [], makeTerrain('hills'));
+  expect(after.ids.length).toBe(5);
 });
 
 test('pieces may not run into what is already built', () => {

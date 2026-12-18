@@ -5,7 +5,7 @@ import './challenge.css';
 import { Run, DEMO_RUN, WHY, WHY_COASTER_SLOW, WOULD, EditResult } from './core/run';
 import { Sim, Marble, STEP, along } from './core/sim';
 import { Wheel, Trains, Gumball, Tornado, Gate, Volcano, Coaster, Trebuchet } from './core/machines';
-import { pieceGeom, pieceDef } from './core/pieces';
+import { pieceGeom, pieceDef, PIECES } from './core/pieces';
 import { PieceMenu } from './pieceMenu';
 import { Rocket } from './core/machines';
 import { WORLDS, WorldName, G0, PAINTS, RACERS, START_HEIGHT, NEW_START_HEIGHT, START_MIN, START_MAX, START_STEP } from './core/constants';
@@ -36,6 +36,9 @@ import { GAME_VERSION } from './cloud/config';
 import type { Graphics } from './settings';
 import { Challenges, openChallengeLevel } from './challengePanel';
 import { Splash } from './splash';
+import { BotView } from './bot3d';
+import { Voice, controlNames, type Talk } from './voice';
+import { voice as guideVoice } from './guide';
 import { levelTerrain, spent, price } from './core/challenge';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -72,6 +75,10 @@ async function boot() {
   /** The ground the run is built on (Settings, Land). Saved with the run. */
   let terrain: Terrain = terrainOf(saved?.map);
   const view = new View(canvas), sim = new Sim(RAPIER, terrain), sound = new Sound();
+  // Marblebot 3000 stands near the start (bot3d.ts); the scenery right where it stands is hidden.
+  const bot = new BotView();
+  view.scene.add(bot.group);
+  const standBot = () => { const b = bot.place(run, run.terrain); for (const p of view.scenery.props()) if (Math.hypot(p.x - b.x, p.z - b.z) < b.r + p.r) view.scenery.hide(p.id); };
   view.water.onSplash = s => sound.splash(s);
   // Disasters (core/disasters.ts): the one happening now, if any, and its drawing. Rebuild shows while anything is broken.
   const fx = new DisasterView(view);
@@ -81,7 +88,7 @@ async function boot() {
   function endDisaster() { disaster?.dispose(sim); disaster = null; fx.clear(); $('rebuild').hidden = true; if (sim.terrain !== run.terrain) { sim.setTerrain(run.terrain); view.setGround(run.terrain); } }
   /** How long the swap strip's verdicts took last time (for checking on a slow device). */
   const stats = { verdictMs: 0, verdicts: 0, slices: 0 };
-  if (import.meta.env.DEV) (window as unknown as { marblemoose: unknown }).marblemoose = { view, sim, sound, stats, get run() { return run; }, select: (i: number) => select(i), get fx() { return fx; }, startDisaster };      // for poking at it while developing; not in the built site
+  if (import.meta.env.DEV) (window as unknown as { marblemoose: unknown }).marblemoose = { view, sim, sound, stats, bot, get run() { return run; }, select: (i: number) => select(i), get fx() { return fx; }, startDisaster };      // for poking at it while developing; not in the built site
   const settings = loadSettings();
   // Graphics (Settings): Auto draws at 'nice' until the first seconds of a race show this device is slow (see AutoGraphics).
   const auto = new AutoGraphics();
@@ -90,11 +97,24 @@ async function boot() {
   const sharpCap = () => Math.min(window.devicePixelRatio || 1, 2);
   const sharp = new Sharpness(sharpCap(), view.sharpest);
   let sharpNext: number | null = null;
+  /** For timing the graphics chip: reading one pixel back makes the page wait until the chip has finished the picture. */
+  const onePixel = new Uint8Array(4);
   const quality = (): Quality => (settings.graphics === 'auto' ? auto.level : settings.graphics);
   view.setQuality(quality());
   sound.muted = !settings.sound; sound.setVolumes(settings.musicVol, settings.sfxVol); sound.setSong(settings.music);
   // Browsers only allow sound after a touch, so touches switch it on (see Sound.unlock for why so many kinds).
   for (const kind of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) window.addEventListener(kind, () => sound.unlock(), { capture: true, passive: true });
+  // Marblebot's voice (voice.ts): guide lines and messages, and with "Everything" the name of each control as it is tapped
+  // (a message from the same tap, such as a refusal, cuts the name off).
+  const talker = new Voice(sound); talker.talk = settings.talk;
+  talker.onTalk = secs => bot.talk(secs);                           // the 3D Marblebot's mouth moves while it speaks
+  guideVoice.speak = t => talker.speak(t); guideVoice.speakAll = t => void talker.speakAll(t); guideVoice.stop = () => talker.stop();
+  document.addEventListener('click', e => {
+    const b = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('button, [role="button"], [role="tab"]');
+    if (!b || !talker.wants('ui')) return;
+    const names = controlNames(b), name = names.find(t => talker.has(t)) ?? names[0];
+    if (name) talker.speak(name, 'ui');
+  }, true);
   let run = new Run(saved?.ids?.length ? saved.ids : DEMO_RUN, saved?.ids?.length ? saved.start : undefined, saved?.colors, terrain);
   let paint: number | null = null;       // the chosen paint pot; null is the rainbow
   let world: WorldName = saved && WORLDS[saved.world] ? saved.world : 'earth';
@@ -104,9 +124,13 @@ async function boot() {
   const looks = new Map<Marble, { mesh: THREE.Mesh; shrink: number; vx: number; vy: number; vz: number; wet?: number }>();
   const hint = $('hint');
   let hintTimer = 0;
+  /** Whether the run is at a dead end (see refreshPalette). */
+  let stuck = false;
+  const NOTHING_FITS = 'Nothing fits here. Tap Delete to remove the last piece and try something new.';
 
   function say(text: string, hold = 2400) {
     hint.textContent = text; hint.hidden = false;
+    if (text) talker.speak(text);
     clearTimeout(hintTimer);
     if (hold) hintTimer = window.setTimeout(() => { hint.hidden = true; }, hold);
   }
@@ -129,6 +153,7 @@ async function boot() {
     if (mode !== 'add' && sel >= 0) { tryEdit(id, b); return; }
     const ids = run.ids.slice(), colors = run.colors.slice();
     const v = run.append(id, paint);
+    if (!v.ok && stuck) { say(NOTHING_FITS, 0); shake(b); select(run.ids.length - 1); return; }
     if (!v.ok) {
       // "Too slow, add a chute" is no help when a chute would be too low itself: then the cure is a lift.
       const why = v.why === 'slow' && run.onLine !== 'coaster' && !fits('chute') ? 'low' : v.why;
@@ -179,6 +204,13 @@ async function boot() {
       tag(b, v.ok ? '' : early(id, v.why!) ? 'station first' : TAG[v.why!]);
       b.setAttribute('aria-disabled', String(!v.ok));
     }
+    // A dead end: no finish yet, and no piece in any tab fits. Say what to do, and keep saying it until something fits.
+    const was = stuck;
+    stuck = !run.ended && run.ids.length > 1 && !PIECES.some(p => run.check(p.id).ok);
+    if (stuck) say(NOTHING_FITS, 0);
+    else if (was && hint.textContent === NOTHING_FITS) hint.hidden = true;
+    // Choose the last piece, so the Delete the hint names is right there in its bar (after the change that led here settles).
+    if (stuck && !was) setTimeout(() => { if (stuck && sel < 0) select(run.ids.length - 1); }, 0);
   }
 
   /*
@@ -367,6 +399,7 @@ async function boot() {
     endDisaster();                                                  // laying the track again mends anything a disaster broke
     sharp.hold(3);                                                  // a run just built is slow for a moment; not the sharpness's doing
     view.setRun(run);
+    standBot();
     sim.setTrack(run.swept, run.extras, run.finish, run.machines, fresh);
     view.setMachines(sim.machines, run);
     $('ride').hidden = !sim.machines.some(m => m instanceof Coaster);
@@ -466,7 +499,7 @@ async function boot() {
   const pickButtons = DISASTERS.map(d => {
     const b = document.createElement('button');
     b.className = 'toy'; b.type = 'button';
-    b.innerHTML = `<span class="big" aria-hidden="true">${{ meteor: '☄️', lightning: '⚡', earthquake: '🫨', tornado: '🌪️', flood: '🌊', hail: '🧊', beavers: '🦫', wildfire: '🔥', tsunami: '🏄', eruption: '🌋' }[d.id]}</span>${d.name}`;
+    b.innerHTML = `<span class="big" aria-hidden="true">${{ meteor: '☄️', lightning: '⚡', earthquake: '🫨', tornado: '🌪️', flood: '🌊', hail: '🧊', beavers: '🦫', wildfire: '🔥', tsunami: '🏄', eruption: '🌋', candy: '🍭' }[d.id]}</span>${d.name}`;
     b.addEventListener('click', () => {
       if (b.getAttribute('aria-disabled') === 'true') { say(breakable(run).length ? 'Nothing left standing. Press Rebuild.' : 'Build some track first.'); return; }
       pick.hidden = true;
@@ -514,6 +547,11 @@ async function boot() {
   const sounds = panel.section('sound', 'Sound');
   panel.toggle(sounds, 'sound', 'Sound', settings.sound, on => { settings.sound = on; sound.setMuted(!on); keep(); soundOff(); });
   const sfxVol = panel.slider(sounds, 'sfx-vol', 'Sound effects', settings.sfxVol, v => { settings.sfxVol = v; sound.setVolumes(settings.musicVol, v); keep(); });
+  const talkBox = document.createElement('p'); talkBox.className = 'set-label'; talkBox.textContent = 'Marblebot talks'; sounds.appendChild(talkBox);
+  panel.choices(sounds, 'Marblebot talks', [{ id: 'all', label: 'Everything' }, { id: 'guide', label: 'Guide only' }, { id: 'off', label: 'Off' }], settings.talk, id => {
+    settings.talk = id as Talk; talker.talk = settings.talk; keep();
+    if (id === 'off') talker.stop(); else talker.speak(id === 'all' ? 'I will say what you tap, and help you build.' : 'I will help you build.');
+  });
   const tunes = panel.section('music', 'Music');
   // The music follows rules (the scenery's songs while building, the race theme while racing), so there is no
   // tune to choose: only music on or off.
@@ -549,10 +587,13 @@ async function boot() {
   /** Draws at the level now wanted, and redraws the mechanisms so their toy looks (looks.ts) match it. */
   function applyQuality() {
     const q = quality();
-    if (q === view.graphics) return;
-    view.setQuality(q); view.setMachines(sim.machines, run);
-    sharp.reset(sharpCap(), view.sharpest);
+    if (q !== view.graphics) { view.setQuality(q); view.setMachines(sim.machines, run); }
+    // Auto running Nice and the fixed Nice are the same level, so the sharpness is put right whether or not the level
+    // changed: Auto begins again from the level's own, and a fixed level always draws at its own.
+    sharp.reset(sharpCap(), view.sharpest); ownSharpness();
   }
+  /** The sharpness the setting calls for now: Auto's adjusted one, or a fixed level's own (never one Auto left behind). */
+  function ownSharpness() { sharpNext = null; view.setSharpness(settings.graphics === 'auto' ? sharp.ratio : view.sharpest); }
   // Camera: what one finger does (the owner wants to try both ways, 2026-12-18).
   const camSet = panel.section('camera', 'Camera');
   panel.choices(camSet, 'One finger', [{ id: 'turn', label: 'One finger turns' }, { id: 'move', label: 'One finger moves' }], settings.oneFinger, id => { settings.oneFinger = id as 'turn' | 'move'; keep(); });
@@ -577,10 +618,12 @@ async function boot() {
   // The Small scene at Nice with one part of the skin's realistic look changed each time (testScenes.ts, startParts).
   const partsButton = document.createElement('button'); partsButton.type = 'button'; partsButton.className = 'toy'; partsButton.id = 'scenery-parts'; partsButton.textContent = 'Scenery parts';
   gfxRow.appendChild(partsButton);
+  const steadyButton = document.createElement('button'); steadyButton.type = 'button'; steadyButton.className = 'toy'; steadyButton.id = 'test-steady'; steadyButton.textContent = 'Steady test';
+  gfxRow.appendChild(steadyButton);
   const testNote = document.createElement('p'); testNote.className = 'set-note';
   // The frame rate readout and the test scenes are for finding out how well a device draws: shown only with ?debug in the address.
   if (!new URLSearchParams(location.search).has('debug')) { gfxRow.hidden = true; testNote.hidden = true; }
-  testNote.textContent = 'Test scenes plays three races for 20 seconds each and shows how smoothly they ran, ready to copy or screenshot. What costs what plays one short race fifteen times, two minutes in all, leaving one thing out of the picture every other time, to show what slows this device down. Scenery parts does the same with the first race at Nice, changing one part of the realistic scenery every other time, about three minutes (on the scenery shown, or Meadow if it has no realistic look). Every test plays on the scenery shown. Your own run comes back afterward.';
+  testNote.textContent = 'Test scenes plays three races for 20 seconds each and shows how smoothly they ran, ready to copy or screenshot. What costs what plays one short race fifteen times, two minutes in all, leaving one thing out of the picture every other time, to show what slows this device down. Scenery parts does the same with the first race at Nice, changing one part of the realistic scenery every other time, about three minutes (on the scenery shown, or Meadow if it has no realistic look). Steady test holds one still picture for 45 seconds at each of three sharpness levels, to show whether this device slows down by itself. Every test plays on the scenery shown. Your own run comes back afterward.';
   gfx.appendChild(testNote);
   /** What was showing before the test scenes, to put back afterward. */
   let before: { ids: string[]; colors: (number | null)[]; terrain: Terrain; cam: typeof view.cam; focus: THREE.Vector3; target: THREE.Vector3; follow: boolean } | null = null;
@@ -620,7 +663,7 @@ async function boot() {
       view.setSkin(settings.skin); applyGravity(settings.skin);
       Object.assign(view.cam, b.cam); view.focus.copy(b.focus); view.target.copy(b.target); view.goal = null; view.radiusGoal = null;
       setFollow(b.follow);
-      before = null; testing = false;
+      before = null; testing = false; ownSharpness();
     },
     info(): ReportInfo {
       const gl = view.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
@@ -633,7 +676,7 @@ async function boot() {
       };
     },
   });
-  const startTests = (costs: boolean, parts = false) => {
+  const startTests = (costs: boolean, parts = false, steady = false) => {
     before = { ids: run.ids.slice(), colors: run.colors.slice(), terrain, cam: { ...view.cam }, focus: view.focus.clone(), target: view.target.clone(), follow };
     // Every test plays on the scenery shown (Louis, 2026-12-18: each skin's frame rate is measured on that skin). Scenery parts needs a
     // realistic look, so it falls back to Meadow on a skin without one.
@@ -641,11 +684,16 @@ async function boot() {
     testSkin = skin;
     testing = true; setPaused(false); setFollow(false); view.setSkin(skin); applyGravity(skin);
     panel.close(); hint.hidden = true;
-    if (parts) tests.startParts(skin); else tests.start(costs);
+    // A measurement at a fixed level, and the two that leave things out, draw at the level's own sharpness, not at one
+    // Auto has lowered (only Test scenes on Auto shows Auto's sharpness at work).
+    if (settings.graphics !== 'auto' || costs || parts || steady) { sharpNext = null; view.setSharpness(view.sharpest); }
+    if (steady) tests.startSteady(); else if (parts) tests.startParts(skin); else tests.start(costs);
+    if (parts) view.setSharpness(view.sharpest);          // Scenery parts plays at Nice whatever the setting
   };
   testButton.addEventListener('click', () => startTests(false));
   costButton.addEventListener('click', () => startTests(true));
   partsButton.addEventListener('click', () => startTests(false, true));
+  steadyButton.addEventListener('click', () => startTests(false, false, true));
   // Pause stops time: the physics, the marbles waiting to drop, and the sounds of rolling. Reset takes every marble off, ready for GO.
   let paused = false;
   function setPaused(on: boolean) { paused = on; $('pause').setAttribute('aria-pressed', String(on)); $('pause').textContent = on ? 'Resume' : 'Pause'; }
@@ -909,7 +957,7 @@ async function boot() {
     // The finishing order, as the physics saw them get home.
     for (const m of sim.finished) if (m.racer >= 0 && !results.includes(m.racer)) {
       results.push(m.racer); showResults(); board.home(m.racer);
-      if (results.length === 1) { sound.fanfare(); say(`${RACERS[m.racer].name} wins!`, 3000); ch?.firstHome(sim.clock); }
+      if (results.length === 1) { bot.cheer(); sound.fanfare(); say(`${RACERS[m.racer].name} wins!`, 3000); ch?.firstHome(sim.clock); }
     }
     // Sounds for what the mechanisms just did.
     if (tests.active) for (const e of sim.events) tests.notes.event(e.type);
@@ -1029,8 +1077,11 @@ async function boot() {
     const tDraw = performance.now(), ri = view.renderer.info, progs = ri.programs?.length ?? 0, texs = ri.memory.textures, geos = ri.memory.geometries;
     // A new sharpness clears the picture, so it is set here, just before drawing, never after (the page would flash).
     if (sharpNext !== null) { view.setSharpness(sharpNext); sharpNext = null; }
+    bot.update(paused ? 0 : dt, view.camera.position);
     view.render(dt, sim.clock);
     const tEnd = performance.now(), drawMs = tEnd - tDraw;
+    // Once a second while a test plays: how long the graphics chip takes over this picture (see TestScenes.gpu).
+    if (tests.active && tests.gpuDue) { const gl = view.renderer.getContext(), t = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, onePixel); tests.gpu(performance.now() - t); }
     if (tests.active) { const n = tests.notes; n.programs += Math.max(0, (ri.programs?.length ?? 0) - progs); n.textures += Math.max(0, ri.memory.textures - texs); n.geometries += Math.max(0, ri.memory.geometries - geos); }
     if (!loadMs) loadMs = tEnd;
     const drawn = view.renderer.info.render;

@@ -22,10 +22,10 @@ export const botFace = botFaceSvg;
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
 
 /**
- * Every line Marblebot says goes through here, so a voice can be plugged in later (Louis wants the robot to speak).
- * Set `voice.speak` to read lines aloud; by default it does nothing.
+ * Every line Marblebot says goes through here. main.ts plugs in the voice (src/voice.ts); until then, and in tests, it does nothing.
+ * `speakAll` says lines one after another; `stop` stops talking.
  */
-export const voice: { speak: (text: string) => void } = { speak: () => {} };
+export const voice: { speak: (text: string) => void; speakAll: (texts: string[]) => void; stop: () => void } = { speak: () => {}, speakAll: () => {}, stop: () => {} };
 
 /**
  * Marblebot talks the player through a level: a speech bubble at the top, and a bouncing hand with a glowing ring

@@ -13,7 +13,9 @@ export const SNOW: RealSkin = {
   dir: 'snow/',
   files: {
     sky: { file: 'snow/sky.webp', w: 1024, h: 512, bytes: 10654, from: 'nice', kind: 'sky' },
-    snow: { file: 'snow/snow.webp', w: 1024, h: 1024, bytes: 9548, from: 'nice', kind: 'tile', anisotropy: 4 },
+    // Anisotropy 2, not Meadow's 4: snow is nearly even, so the sharper slanted filtering shows nothing and costs on the
+    // base iPad, where the ground was the Snow look's biggest cost (Louis's Snow parts run, 2026-12-18).
+    snow: { file: 'snow/snow.webp', w: 1024, h: 1024, bytes: 9548, from: 'nice', kind: 'tile', anisotropy: 2 },
     rock: { file: 'snow/rock.webp', w: 1024, h: 1024, bytes: 142780, from: 'nice', kind: 'tile', anisotropy: 2 },
     thaw: { file: 'snow/thaw.webp', w: 512, h: 512, bytes: 65954, from: 'nice', kind: 'tile', anisotropy: 2 },
     deep: { file: 'snow/deep.webp', w: 512, h: 512, bytes: 2184, from: 'nice', kind: 'tile', anisotropy: 2 },
@@ -32,8 +34,9 @@ export const SNOW: RealSkin = {
     // High up: clean wind-smoothed snow.
     snow: { file: 'deep', size: 7, gain: [1.02, 1.02, 1.02] },
     grassN: 'snowN', rockN: 'rockN',
-    // Barely any patchiness: snow is even; just a little brighter and duller here and there, never green or yellow.
-    patch: [[0.94, 0.96, 0.99], [1.04, 1.04, 1.03]],
+    // No patchiness: snow is even, and on the base iPad the ground (whose patchiness noise runs on every pixel) was the
+    // Snow look's biggest cost at Nice (Louis's Snow parts run, 2026-12-18). The faint building grid stays: it helps judge distances.
+    patch: null,
     roughness: 0.9,
     grid: 0.05,
   },

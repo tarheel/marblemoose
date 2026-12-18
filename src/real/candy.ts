@@ -8,13 +8,14 @@
  */
 import { CANDY_PROPS, CANDY_STAND_INS, CANDY_TINTS, candyMaterial } from '../candy3d';
 import { CANDY_LIFE, candyLifeMaterial } from '../candyLife3d';
+import { candySky } from '../candySky3d';
 import type { RealSkin, RealProp, RealRigPart } from './types';
 
 export const CANDY: RealSkin = {
   dir: 'candy/',
   files: {
     sky: { file: 'candy/sky.webp', w: 1024, h: 512, bytes: 17034, from: 'nice', kind: 'sky' },
-    grass: { file: 'candy/grass.webp', w: 1024, h: 1024, bytes: 107314, from: 'nice', kind: 'tile', anisotropy: 4 },
+    grass: { file: 'candy/grass.webp', w: 1024, h: 1024, bytes: 101528, from: 'nice', kind: 'tile', anisotropy: 4 },
     rock: { file: 'candy/rock.webp', w: 1024, h: 1024, bytes: 31990, from: 'nice', kind: 'tile', anisotropy: 2 },
     sand: { file: 'candy/sand.webp', w: 512, h: 512, bytes: 1952, from: 'nice', kind: 'tile', anisotropy: 2 },
     snow: { file: 'candy/snow.webp', w: 512, h: 512, bytes: 730, from: 'nice', kind: 'tile', anisotropy: 2 },
@@ -54,8 +55,9 @@ export const CANDY: RealSkin = {
     return out;
   },
   tints: { shark: 0x3fa8ff, fish: 0xff4f6d },
-  // The photo's clouds replace the cotton candy clouds (the default); the rainbow stays.
-  extras: { keep: { rainbow: true } },
+  // The puffy cotton candy clouds stay over the photo (the owner missed them); today's rainbow gives way to one whose
+  // feet stand on the far land, and winged unicorns fly past now and then (src/candySky3d.ts).
+  extras: { keep: { clouds: true, rainbow: false }, add: files => candySky(files.tex('props')) },
   parts: [
     { name: 'All on', parts: {} },
     { name: 'Sweets cast no shadows', parts: { shadows: 'none' } },
