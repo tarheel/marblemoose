@@ -14,6 +14,8 @@ export interface ChallengeGame {
   run(): Run;
   racing(): boolean;
   home(): number;
+  /** How much the player has turned or moved the camera (pixels) and zoomed it (log), all told. */
+  looked(): { around: number; zoom: number };
   /** Takes the marbles off (as Reset does). */
   resetRace(): void;
   tab(): string;
@@ -81,7 +83,7 @@ export class Challenges {
     current = this;
     this.view = new ChallengeView(g.scene);
     this.guide = new Guide({
-      level: () => this.level, state: () => ({ run: g.run(), racing: g.racing(), home: g.home() }), tab: g.tab, card: g.card, tabEl: g.tabEl,
+      level: () => this.level, state: () => ({ run: g.run(), racing: g.racing(), home: g.home(), looked: g.looked() }), tab: g.tab, card: g.card, tabEl: g.tabEl,
       spot: p => this.spot(p),
     });
     const bar = this.bar = el('div', 'challenge-bar'); bar.hidden = true;
@@ -205,9 +207,9 @@ export class Challenges {
     const rings = p.rings.map((_, k) => met(l, { kind: 'ring', ring: k }, run, null));
     const inCircle = met(l, { kind: 'circle' }, run, null);
     this.view.setMet(rings, inCircle, run.ended && !!p.circle && !inCircle);
-    // A finished run that misses a goal: say so at once (Marblebot's bubble says it in guided levels).
+    // A finished run that misses a goal: Marblebot says so at once (in a guided level its own step does).
     const miss = missText(l, run), key = run.ids.join(' ');
-    if (miss && key !== this.told && !this.guide.active) this.g.say(miss, 5000);
+    if (miss && key !== this.told && !this.guide.active) this.guide.start([{ say: '', until: { goals: true } }], true);
     this.told = miss ? key : '';
     this.progress.runs[l.id] = { ids: run.ids.slice(), colors: run.colors.slice() };
     this.save();
@@ -287,6 +289,11 @@ export class Challenges {
     if ('ring' in pt) { const r = p.rings[pt.ring]; return r ? this.g.toScreen(r.x, r.y + r.r + 0.3, r.z) : null; }
     if ('circle' in pt) return p.circle ? this.g.toScreen(p.circle.x, p.circle.y + 0.5, p.circle.z) : null;
     if ('zone' in pt) { const z = p.zones[pt.zone]; return z ? this.g.toScreen(z.x, z.y + 4, z.z) : null; }
+    if ('piece' in pt) {
+      const lines = this.g.run().centerOf(pt.piece), line = lines[0]; if (!line?.length) return null;
+      const k = Math.floor(line.length / 6) * 3;
+      return this.g.toScreen(line[k], line[k + 1] + 0.4, line[k + 2]);
+    }
     return null;
   }
 

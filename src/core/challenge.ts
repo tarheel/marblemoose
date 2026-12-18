@@ -46,13 +46,13 @@ export type Goal =
   | { kind: 'fast'; secs: number };
 
 /** Where the guide's hand points. */
-export type Point = { card: string } | { tab: Cat } | { button: 'go' | 'exit' } | { ring: number } | { circle: true } | { zone: number };
+export type Point = { card: string } | { tab: Cat } | { button: 'go' | 'exit' } | { ring: number } | { circle: true } | { zone: number } | { piece: number };
 /** What a guide step waits for. */
 /**
  * What a guide step waits for. `goals` is every main goal about the run (the ring, the circle...) met with the run
  * finished: the guide only cheers for what the race will also count (a finish next to the circle is not in it).
  */
-export type Until = { has: string; n?: number } | { race: true } | { home: number } | { next: string } | { goals: true };
+export type Until = { has: string; n?: number } | { race: true } | { home: number } | { next: string } | { goals: true } | { look: 'around' | 'zoom' };
 export interface GuideStep { say: string; point?: Point; until?: Until; cheer?: string }
 
 export interface Level {
@@ -107,6 +107,7 @@ export const LEVELS: Level[] = [
     solution: ['start', 'curve-l', 'straight', 'curve-r', 'long', 'finish'],
     guide: [
       { say: 'Uh oh, a tree is in the way! Pieces cannot go through it.', point: { zone: 0 }, until: { next: 'OK' } },
+      { say: 'Swipe the screen to look around the tree.', point: { zone: 0 }, until: { look: 'around' }, cheer: 'Nice! You can look from any side.' },
       { say: 'Tap Left to turn the track.', point: { card: 'curve-l' }, until: { has: 'curve-l' }, cheer: 'Good turn!' },
       { say: 'Now build to the circle. Right turns the other way. Watch your coins!', point: { circle: true }, until: { goals: true }, cheer: 'You made it around!' },
       { say: 'Press GO!', point: { button: 'go' }, until: { race: true } },
@@ -132,7 +133,8 @@ export const LEVELS: Level[] = [
     goals: [{ kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'coins', max: 14 }],
     solution: ['start', 'long', 'long', 'long', 'lift', 'long', 'long', 'finish'],
     guide: [
-      { say: 'The circle is far, far away. Build toward it with Long pieces.', point: { card: 'long' }, until: { has: 'long', n: 3 } },
+      { say: 'The circle is far, far away. Pinch the screen to zoom out and see it.', point: { circle: true }, until: { look: 'zoom' }, cheer: 'There it is!' },
+      { say: 'Build toward it with Long pieces.', point: { card: 'long' }, until: { has: 'long', n: 3 } },
       { say: 'Every piece goes down a little. When a piece says "too low", the run is near the ground. An Air lift blows the marbles back up!', point: { card: 'lift' }, until: { has: 'lift' }, cheer: 'Whoosh!' },
       { say: 'Now keep going to the circle.', point: { circle: true }, until: { goals: true }, cheer: 'Made it!' },
       { say: 'Press GO!', point: { button: 'go' }, until: { race: true } },
@@ -267,16 +269,63 @@ export function missText(l: Level, run: Run): string | null {
 }
 /** The guide's words for a main goal about the run that a finished run misses. */
 export function missFor(l: Level, g: Goal): string {
+  return `${missReason(l, g)} ${g.kind === 'use' ? 'Tap Undo and add it.' : 'Tap Undo and try another way.'}`;
+}
+/** What is wrong, without what to do about it (a near-miss tip follows it). */
+export function missReason(l: Level, g: Goal): string {
   switch (g.kind) {
-    case 'circle': return 'Oops, the finish is not in the circle. Tap Undo and try another way.';
-    case 'ring': return (l.rings?.length ?? 0) > 1 ? `The track missed ring ${g.ring + 1}. Tap Undo and try another way.` : 'The track missed the ring. Tap Undo and try another way.';
-    case 'use': return `You still need ${goalText(l, g).replace(/^Use /, '')}. Tap Undo and add it.`;
-    default: return `${goalText(l, g)}: not yet. Tap Undo and try another way.`;
+    case 'circle': return 'Oops, the finish is not in the circle.';
+    case 'ring': return (l.rings?.length ?? 0) > 1 ? `The track missed ring ${g.ring + 1}.` : 'The track missed the ring.';
+    case 'use': return `You still need ${goalText(l, g).replace(/^Use /, '')}.`;
+    default: return `${goalText(l, g)}: not yet.`;
   }
 }
 
+/**
+ * One change to a finished run that misses a goal which would meet every goal about the build: swap a piece for another
+ * on the strip, delete one, or add one after it (the edit bar's Swap, Delete and Add after). Changes near the finish come
+ * first, as they are the easiest to see. Null when no single change does it.
+ */
+export interface NearMiss { at: number; how: 'swap' | 'delete' | 'add'; id?: string }
+export function nearMiss(l: Level, run: Run): NearMiss | null {
+  if (!run.ended || buildDone(l, run)) return null;
+  const strip = l.pieces.filter(p => p !== 'start' && p !== 'finish'), ids = run.ids;
+  const ok = (next: string[]) => {
+    if (spent(next) > l.coins) return false;
+    const r = new Run(next, run.startHeight, [], run.terrain);
+    return r.ids.length === next.length && !refuse(l, r, next) && buildDone(l, r);
+  };
+  for (let k = ids.length - 2; k >= 1; k--) for (const p of strip) if (p !== ids[k] && ok([...ids.slice(0, k), p, ...ids.slice(k + 1)])) return { at: k, how: 'swap', id: p };
+  for (let k = ids.length - 2; k >= 1; k--) if (ok([...ids.slice(0, k), ...ids.slice(k + 1)])) return { at: k, how: 'delete' };
+  for (let k = ids.length - 2; k >= 0; k--) for (const p of strip) if (ok([...ids.slice(0, k + 1), p, ...ids.slice(k + 1)])) return { at: k, how: 'add', id: p };
+  return null;
+}
+const aName = (id: string) => { const n = pieceDef(id)?.name ?? id; return /s$/.test(n) ? n : (/^[AEIO]/i.test(n) ? 'an ' : 'a ') + n; };
+/** Marblebot's words for a near miss; the hand points at the piece. */
+export function tipText(m: NearMiss): string {
+  return m.how === 'swap' ? `So close! Tap this piece and swap it for ${aName(m.id!)}.`
+    : m.how === 'delete' ? 'So close! Tap this piece and delete it.'
+    : `So close! Tap this piece and add ${aName(m.id!)} after it.`;
+}
+/** Every near-miss line a level can say (for recording). */
+export function tipLines(l: Level): string[] {
+  const strip = l.pieces.filter(p => p !== 'start' && p !== 'finish');
+  return [...strip.flatMap(id => [tipText({ at: 0, how: 'swap', id }), tipText({ at: 0, how: 'add', id })]), tipText({ at: 0, how: 'delete' })];
+}
+/** What to say about a finished run that misses a goal: the reason, then a tip if one change would fix it. */
+export function missHelp(l: Level, run: Run): { parts: string[]; at: number | null } | null {
+  if (!run.ended) return null;
+  const g = l.goals.find(g => !isRaceGoal(g) && !met(l, g, run, null));
+  if (!g) return null;
+  const m = nearMiss(l, run);
+  return m ? { parts: [missReason(l, g), tipText(m)], at: m.at } : { parts: [missFor(l, g)], at: null };
+}
+
 /** The game as a guide step sees it. */
-export interface GuideState { run: Run; racing: boolean; home: number }
+/** `looked`: how much the player has moved the camera since the step began (pixels turned or moved, log of the zoom). */
+export interface GuideState { run: Run; racing: boolean; home: number; looked?: { around: number; zoom: number } }
+/** A camera step is done after this much looking: a real swipe, or a pinch to about half or double. */
+export const LOOKED = { around: 150, zoom: 0.5 };
 /** Has the player done what a guide step waits for? (A step that only tells, `next`, is never done by itself.) */
 export function stepDone(l: Level, u: Until | undefined, s: GuideState): boolean {
   if (!u) return false;
@@ -284,6 +333,7 @@ export function stepDone(l: Level, u: Until | undefined, s: GuideState): boolean
   if ('race' in u) return s.racing || s.home > 0;
   if ('home' in u) return s.home >= u.home;
   if ('goals' in u) return buildDone(l, s.run);
+  if ('look' in u) return (s.looked?.[u.look] ?? 0) >= LOOKED[u.look];
   return false;
 }
 

@@ -62,3 +62,20 @@ the solution's slowest race.
 ## Not done yet
 - Rewards (marble designs and colors, trophies), lead-change and long-race goals, chapters 3 to 8.
 - Not checked on a real iPad.
+
+## Near-miss tips and camera steps (2026-12-18, from beta round 2)
+
+- A finished run that misses a goal gets a tip when one change fixes the build: `nearMiss` (core/challenge.ts) tries
+  every swap for a strip piece, every delete and every add-after, nearest the finish first, within the coins and the
+  level's keep-out zones. Marblebot says the reason, then "So close! Tap this piece and swap it for a Long." with the hand
+  on that piece (Point `{ piece }`). With no tip it says "Tap Undo and try another way" and points at Undo. Levels without
+  a guide (or after it) open the bubble just for this (`Guide.start(steps, brief)`), and it closes when the run changes.
+- Tip lines are recorded per level from `tipLines(l)`; a new piece on a level's strip needs a voice re-record.
+- Camera steps: `until: { look: 'around' | 'zoom' }`, counted by `View.moved` (orbit, pan, twist, zoom by the player
+  only; `zoomTo` and the camera's own moves do not count). 1-2 asks for a swipe around the tree, 1-4 for a pinch out.
+- In levels the start cannot be raised or lowered (rings and circles are placed for the usual height).
+- test/challengeAgree.test.ts checks every tip really fixes the build and is a recorded line, and that the tip for the
+  owner's 1-2 run wins its race.
+- Not changed (level design, for the owner): the circles and rings are still the sizes chosen at first. 1-2 has 10 of
+  1,680 builds in the circle at r 2.4 (19 at 3.0, 25 at 4.0); in 1-5 the rings are the narrow part (76 builds through
+  both, 9 in the circle at 2.6, 16 at 3.5).
