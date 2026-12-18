@@ -34,8 +34,9 @@ export const SNOW: RealSkin = {
     // High up: clean wind-smoothed snow.
     snow: { file: 'deep', size: 7, gain: [1.02, 1.02, 1.02] },
     grassN: 'snowN', rockN: 'rockN',
-    // Barely any patchiness: snow is even; just a little brighter and duller here and there, never green or yellow.
-    patch: [[0.94, 0.96, 0.99], [1.04, 1.04, 1.03]],
+    // No patchiness: snow is even, and on the base iPad the ground (whose patchiness noise runs on every pixel) was the
+    // Snow look's biggest cost at Nice (Louis's Snow parts run, 2026-12-18). The faint building grid stays: it helps judge distances.
+    patch: null,
     roughness: 0.9,
     grid: 0.05,
   },
