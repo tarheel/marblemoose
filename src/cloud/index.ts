@@ -46,9 +46,9 @@ export function startCloud(game: Game): Cloud | null {
   const gallery = new Gallery(b => visitor.start(b));
   account.onChange = () => { game.redrawSaves(); void pushPending(); };
 
-  // A Gallery button beside Saves.
-  const g = button('Gallery', () => gallery.open()); g.id = 'gallery-open';
-  document.getElementById('saves-open')?.after(g);
+  // A Gallery button in the My runs sheet, beside Save this run (fewer buttons on the main screen).
+  const g = button('Gallery', () => { const saves = document.getElementById('saves'); if (saves) saves.hidden = true; gallery.open(); }); g.id = 'gallery-open';
+  document.getElementById('save-now')?.after(g);
 
   // If the page was closed while visiting someone's run, bring back the player's own.
   visitor.restoreAside();

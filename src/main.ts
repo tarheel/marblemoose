@@ -28,6 +28,7 @@ import { DEFAULT_SKIN } from './core/scenery';
 import { REAL_SKINS } from './real/index';
 import { FrameMeter, FrameCost, FpsReadout, AutoGraphics, Sharpness, type Quality, type ReportInfo } from './perf';
 import { TestScenes } from './testScenes';
+import { RaceBoard } from './raceBoard';
 import { wheelZoomFactor } from './wheelZoom';
 import { GAME_VERSION } from './cloud/config';
 import type { Graphics } from './settings';
@@ -106,6 +107,8 @@ async function boot() {
   }
   /** True while the test scenes play: their runs are never saved (see TestScenes). */
   let testing = false;
+  /** The live race order (raceBoard.ts), in place of the old "x of y home" count. */
+  const board = new RaceBoard($('board'));
   /** Challenge mode (challengePanel.ts): null until it is set up near the end of boot. While a level is played, its run is kept with the level's progress, not saved as the player's own. */
   let ch: Challenges | null = null;
   const persist = () => {
@@ -122,8 +125,12 @@ async function boot() {
     const ids = run.ids.slice(), colors = run.colors.slice();
     const v = run.append(id, paint);
     if (!v.ok) {
-      say(v.why === 'slow' && run.onLine === 'coaster' ? WHY_COASTER_SLOW : early(id, v.why) ? STATION_FIRST[pieceDef(id)?.line ?? 'rail'] : WHY[v.why], v.why === 'ended' ? 4200 : undefined);
+      // "Too slow, add a chute" is no help when a chute would be too low itself: then the cure is a lift.
+      const why = v.why === 'slow' && run.onLine !== 'coaster' && !fits('chute') ? 'low' : v.why;
+      say(why === 'slow' && run.onLine === 'coaster' ? WHY_COASTER_SLOW : early(id, why) ? STATION_FIRST[pieceDef(id)?.line ?? 'rail'] : WHY[why], why === 'ended' ? 4200 : undefined);
       shake(b);
+      // A finished run: choose the finish, so its Delete button is right there.
+      if (why === 'ended') select(run.ids.length - 1);
       return;
     }
     // A challenge level's own limits: coins, and places the run may not go.
@@ -131,7 +138,11 @@ async function boot() {
     if (no) { run.undo(); say(no.say); shake(b); return; }
     hint.hidden = true;
     commit(run, { ids, colors, look: true });
+    // A moment to paint the piece just added: the pots come out, and one tapped now paints it.
+    fresh = run.ids.length - 1; clearTimeout(freshTimer); freshTimer = window.setTimeout(() => { fresh = -1; showPots(); }, 5000); showPots();
   }
+  /** Whether a piece would go on the end now (tried and taken off again). */
+  function fits(id: string): boolean { if (!run.append(id).ok) return false; run.undo(); return true; }
   /** A line's piece off a line: the rules call it unknown; the menu shows it, waiting for its station. */
   const early = (id: string, why: string) => why === 'unknown' && pieceDef(id)?.role === 'rail' && !run.onLine;
   const STATION_FIRST: Record<string, string> = { rail: 'Start with a station.', coaster: 'Start with a coaster station.' };
@@ -169,6 +180,8 @@ async function boot() {
    * the hint says which piece and why.
    */
   let sel = -1, mode: 'add' | 'swap' | 'insert' = 'add', asking = false;
+  /** The paint pots show while a piece is chosen, for a few seconds after one is added (a pot then paints it), or when the Paint button opens them. */
+  let potsOpen = false, fresh = -1, freshTimer = 0;
   /** Verdicts for the strip in swap or insert mode, worked out a slice at a time so the page stays responsive. */
   let verdicts = new Map<string, EditResult>(), verdictJob = 0;
   const bar = $('edit');
@@ -263,6 +276,7 @@ async function boot() {
     return b;
   }
   function drawBar() {
+    showPots();
     bar.hidden = sel < 0;
     $('launch').hidden = sel >= 0;
     if (sel < 0) return;
@@ -351,7 +365,7 @@ async function boot() {
   function setCount(n: number) { count = Math.min(10, Math.max(1, Math.round(n) || 1)); $('count').textContent = String(count); }
   function dropAllMarbles() {
     for (const [, l] of looks) view.removeMarble(l.mesh);
-    looks.clear(); sim.clearMarbles(); queue.length = 0; total = 0;
+    looks.clear(); sim.clearMarbles(); queue.length = 0; total = 0; board.clear();
   }
   function load(ids: string[], w: WorldName, n: number, colors: (number | null)[] = [], ground = terrain) {
     dropAllMarbles();
@@ -365,7 +379,6 @@ async function boot() {
   }
 
   /* Buttons */
-  $('undo').addEventListener('click', () => { const ids = run.ids.slice(), colors = run.colors.slice(); if (run.undo()) commit(run, { ids, colors, look: true }); });
   $('back').addEventListener('click', () => {
     const s = past.pop();
     if (!s) return;
@@ -377,10 +390,11 @@ async function boot() {
     const b = $('clear');
     if (!b.classList.contains('ask')) {
       b.classList.add('ask'); b.textContent = 'Sure?';
-      clearTimer = window.setTimeout(() => { b.classList.remove('ask'); b.textContent = 'Clear'; }, 2500);
+      clearTimer = window.setTimeout(() => { b.classList.remove('ask'); b.textContent = 'New run'; }, 2500);
       return;
     }
-    clearTimeout(clearTimer); b.classList.remove('ask'); b.textContent = 'Clear';
+    clearTimeout(clearTimer); b.classList.remove('ask'); b.textContent = 'New run';
+    $('saves').hidden = true;
     touched = true;
     remember(run.ids.slice(), run.colors.slice());
     load(['start'], world, count);
@@ -455,7 +469,14 @@ async function boot() {
   const tunes = panel.section('music', 'Music');
   // The music follows rules (the scenery's songs while building, the race theme while racing), so there is no
   // tune to choose: only music on or off.
-  panel.toggle(tunes, 'music-on', 'Music', settings.music !== 'off', on => { settings.music = on ? LAND_SONG : 'off'; sound.setSong(settings.music); keep(); });
+  const musicOn = panel.toggle(tunes, 'music-on', 'Music', settings.music !== 'off', on => setMusic(on));
+  /** Music on or off, from Settings or the note button beside it (each shows the other's change). */
+  function setMusic(on: boolean) {
+    settings.music = on ? LAND_SONG : 'off'; sound.setSong(settings.music); keep();
+    musicOn.setAttribute('aria-pressed', String(on)); $('music-toggle').setAttribute('aria-pressed', String(on));
+  }
+  $('music-toggle').setAttribute('aria-pressed', String(settings.music !== 'off'));
+  $('music-toggle').addEventListener('click', () => setMusic(settings.music === 'off'));
   panel.slider(tunes, 'music-vol', 'Music volume', settings.musicVol, v => { settings.musicVol = v; sound.setVolumes(v, settings.sfxVol); keep(); });
   // Land: the map the run is built on. Choosing one starts a new run on it (after asking, if anything is built).
   const refreshLand = landSection(panel, () => terrain, () => run.ids.length > 1, t => {
@@ -491,6 +512,8 @@ async function boot() {
   const partsButton = document.createElement('button'); partsButton.type = 'button'; partsButton.className = 'toy'; partsButton.id = 'scenery-parts'; partsButton.textContent = 'Scenery parts';
   gfxRow.appendChild(partsButton);
   const testNote = document.createElement('p'); testNote.className = 'set-note';
+  // The frame rate readout and the test scenes are for finding out how well a device draws: shown only with ?debug in the address.
+  if (!new URLSearchParams(location.search).has('debug')) { gfxRow.hidden = true; testNote.hidden = true; }
   testNote.textContent = 'Test scenes plays three races for 20 seconds each and shows how smoothly they ran, ready to copy or screenshot. What costs what plays one short race fifteen times, two minutes in all, leaving one thing out of the picture every other time, to show what slows this device down. Scenery parts does the same with the first race at Nice, changing one part of the realistic scenery every other time, about three minutes (on the scenery shown, or Meadow if it has no realistic look). Your own run comes back afterward.';
   gfx.appendChild(testNote);
   /** What was showing before the test scenes, to put back afterward. */
@@ -572,10 +595,12 @@ async function boot() {
     if (n <= 0) { say('Wait for some marbles to finish.'); return; }
     if (!sim.marbles.length) {
       // A fresh race: clear the finishing order, follow the leader, close in.
-      sim.home = 0; sim.finished = []; total = 0; results.length = 0; showResults();
+      sim.home = 0; sim.finished = []; total = 0; results.length = 0; showResults(); board.clear();
       setFollow(true); view.zoomTo(Math.min(view.cam.radius, 13));
     }
-    for (const m of gate.race(sim, n, Gate.randomSpots(gate.spec.spots.length))) looks.set(m, { mesh: view.addMarble(m.racer), shrink: 1, vx: 0, vy: 0, vz: 0 });
+    const field = gate.race(sim, n, Gate.randomSpots(gate.spec.spots.length));
+    for (const m of field) looks.set(m, { mesh: view.addMarble(m.racer), shrink: 1, vx: 0, vy: 0, vz: 0 });
+    board.add(field.map(m => m.racer));
     total += n;
   });
 
@@ -589,7 +614,7 @@ async function boot() {
       dot.style.background = '#' + RACERS[r].color.toString(16).padStart(6, '0'); b.textContent = ORD[i] ?? `${i + 1}th`;
       li.append(dot, b); li.title = RACERS[r].name; return li;
     }));
-    box.hidden = !results.length;
+    box.hidden = true;   // the race order (#board) shows places now
   }
 
 
@@ -605,11 +630,25 @@ async function boot() {
     b.addEventListener('click', () => {
       paint = color;
       pots.querySelectorAll('.pot').forEach(o => o.setAttribute('aria-pressed', String(o === b)));
-      // With a piece chosen, a pot paints it straight away.
-      if (sel >= 0 && mode === 'add') paintPiece(sel, color); else drawBar();
+      // With a piece chosen, a pot paints it straight away; so it does the piece just added.
+      if (sel >= 0 && mode === 'add') paintPiece(sel, color);
+      else if (fresh >= 0 && fresh < run.ids.length) {
+        const ids = run.ids.slice(), colors = run.colors.slice(), keep = fresh;
+        if (run.paint(keep, color)) commit(run, { ids, colors });
+        fresh = keep; clearTimeout(freshTimer); freshTimer = window.setTimeout(() => { fresh = -1; showPots(); }, 5000);
+        drawBar();
+      } else drawBar();
     });
     pots.appendChild(b);
   }
+  function showPots() {
+    const open = sel >= 0 || potsOpen || fresh >= 0;
+    document.querySelector('.paints-wrap')?.classList.toggle('open', open);
+    const t = $('paint-toggle'), sw = t.querySelector('i')!;
+    t.setAttribute('aria-expanded', String(open));
+    sw.className = 'swatch' + (paint === null ? ' rainbow' : ''); sw.style.background = paint === null ? '' : '#' + paint.toString(16).padStart(6, '0');
+  }
+  $('paint-toggle').addEventListener('click', () => { potsOpen = !(potsOpen || fresh >= 0 || sel >= 0); if (!potsOpen) { fresh = -1; if (sel >= 0) select(-1); } showPots(); });
   addPot(null, 'Rainbow');
   PAINTS.forEach((c, i) => addPot(c, NAMES[i]));
 
@@ -729,6 +768,9 @@ async function boot() {
     const real = (now - last) / 1000 || 0, dt = Math.min(0.05, real); last = now;
     const going = sim.marbles.length > 0 || queue.length > 0;
     $('pause').hidden = $('reset').hidden = !going && !paused;
+    // While a race runs, almost every control steps aside so the race can be watched; Pause and Stop take GO's place.
+    document.body.classList.toggle('racing', (going || paused) && sel < 0 && !testing);
+    board.draw(real);
     if (!paused) { clock += dt; acc += dt; }
     while (queue.length && queue[0] <= clock) {
       const m = sim.spawn();
@@ -771,7 +813,7 @@ async function boot() {
 
     // The finishing order, as the physics saw them get home.
     for (const m of sim.finished) if (m.racer >= 0 && !results.includes(m.racer)) {
-      results.push(m.racer); showResults();
+      results.push(m.racer); showResults(); board.home(m.racer);
       if (results.length === 1) { sound.fanfare(); say(`${RACERS[m.racer].name} wins!`, 3000); ch?.firstHome(sim.clock); }
     }
     // Sounds for what the mechanisms just did.
@@ -838,11 +880,12 @@ async function boot() {
       if (afloat && l.wet === undefined && v.y < -1.5 * Math.sqrt(sim.g / G0)) sound.splash(Math.min(1, (-v.y * slow) / 8));
       l.wet = afloat ? (l.wet ?? 0) + dt : undefined;
       if (!busy && ((m.home && m.homeFor > 2.5 * slow) || (stray && (m.rest > 3 || (l.wet ?? 0) > 3)) || m.rest > 12 || m.age > 400 * slow || p.y < floor - 10 || !(p.x === p.x))) l.shrink -= dt * 3.5;
-      if (l.shrink <= 0) { view.removeMarble(l.mesh); looks.delete(m); sim.remove(m); continue; }
+      if (l.shrink <= 0) { if (!m.home && m.racer >= 0) board.out(m.racer); view.removeMarble(l.mesh); looks.delete(m); sim.remove(m); continue; }
       l.mesh.position.set(p.x, p.y, p.z); l.mesh.quaternion.set(r.x, r.y, r.z, r.w);
       if (l.shrink < 1) l.mesh.scale.setScalar(l.shrink);
       const far = along(m, run.terrain, sim.water);                                         // riders count as ahead of those still waiting (see along)
       if (far > leadFar) { leadFar = far; lead = m; }
+      if (m.racer >= 0) board.progress(m.racer, far);
       if (!m.home && m.at < 0 && p.y > Math.max(floor, sim.water) + 0.6) inside ??= m;           // in a mechanism (or in the air), not on the track
     }
     // In a challenge level, a race is over when every marble is home or out; then it is judged.
@@ -970,7 +1013,7 @@ async function boot() {
   $('challenges-open').addEventListener('click', () => ch!.openMap());
 
   load(run.ids, world, count, run.colors);
-  if (!touched) say('Press GO. Press Clear to build your own.', 0);
+  if (!touched) say('Press GO! To build your own, tap My runs, then New run.', 0);
   else if (run.ids.length < 2) say('Add a piece.', 0);
   requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
 }

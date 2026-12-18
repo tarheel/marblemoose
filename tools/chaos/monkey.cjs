@@ -201,9 +201,8 @@ async function gesture() {
 /** Weighted choices of what to do next. Each returns a short label for the trail. */
 const ACTIONS = [
   [30, 'add', () => addPiece(chance(0.8))],
-  [6, 'delete last', () => click('#undo')],
-  [5, 'undo', () => click('#back')],
-  [2, 'clear', async () => { await click('#clear'); if (chance(0.8)) await click('#clear'); }],
+  [11, 'undo', () => click('#back')],
+  [2, 'new run', async () => { await click('#saves-open'); await click('#clear'); if (chance(0.8)) await click('#clear'); if (await page.$eval('#saves', e => !e.hidden)) await click('#saves-close'); }],
   [12, 'tap piece', tapPiece],
   [14, 'edit bar', async () => {
     if (!(await page.$eval('#edit', e => !e.hidden))) { const p = await tapPiece(); if (p == null || p < 0) return 'nothing to tap'; }
@@ -214,7 +213,7 @@ const ACTIONS = [
   [10, 'go', async () => { await click('#go'); await advance(30); }],
   [16, 'play on', () => advance(40 + Math.floor(rnd() * 200))],
   [3, 'marbles', () => clickIn('#less, #more')],
-  [3, 'pause/reset/follow/ride', () => clickIn('#pause, #reset, #follow, #ride')],
+  [3, 'pause/stop/follow/ride/music', () => clickIn('#pause, #reset, #follow, #ride, #music-toggle')],
   [6, 'disaster', async () => {
     if (!(await click('#disasters'))) return 'no button';
     const d = await clickIn('#disaster-list button:not([hidden])');
@@ -244,7 +243,7 @@ const ACTIONS = [
     if (await page.$eval('#saves', e => !e.hidden)) await click('#saves-close');
     return l;
   }],
-  [3, 'paint', () => clickIn('#paints button')],
+  [3, 'paint', async () => { if (!(await page.$eval('#paints', e => e.offsetParent !== null))) await click('#paint-toggle'); return clickIn('#paints button'); }],
   [6, 'camera', gesture],
   [1, 'reload', async () => { const before = (await look()).ids; await boot(false); const after = (await look()).ids; if (before.join() !== after.join()) note('reload lost the run', `before ${before.join(' ')} after ${after.join(' ')}`); }],
 ];

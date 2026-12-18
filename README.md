@@ -55,9 +55,9 @@ Rules, kept few:
 | Station (either end of a railway or coaster) | the whole line goes, after "Delete the whole railway?" (or coaster) | no | that line's pieces (after the first station), ordinary pieces (after the last) |
 | Rail or coaster piece | yes | for another piece of the same line | that line's pieces |
 
-Deleting the Finish leaves the run unfinished. The Delete button at the top still takes off the last piece. **Undo** goes back one step for any change: adding, deleting, swapping, painting, Clear, opening a save (up to 50 steps, not saved).
+Deleting the Finish leaves the run unfinished. Tapping a piece card on a finished run chooses the Finish, so its Delete is right there. **Undo** goes back one step for any change: adding, deleting, swapping, painting, Clear, opening a save (up to 50 steps, not saved).
 
-Marbles: a change in the middle during a race sends every marble back to the start (as Reset does), and the mechanisms start afresh, because everything after the change has moved. Adding to or deleting from the end keeps marbles and mechanisms going, as before. Saves are unchanged: a run is its list of pieces and colors, and paint stays with its piece. (Pieces left on the automatic rainbow take their color from their place in the run, so their color changes when they move up.)
+Marbles: a change in the middle during a race sends every marble back to the start (as Stop does), and the mechanisms start afresh, because everything after the change has moved. Adding to or deleting from the end keeps marbles and mechanisms going, as before. Saves are unchanged: a run is its list of pieces and colors, and paint stays with its piece. (Pieces left on the automatic rainbow take their color from their place in the run, so their color changes when they move up.)
 
 The logic is in `Run` (`src/core/run.ts`): `edit`, `removeAt`, `replaceAt`, `insertAfter`, which return a new run or the first piece that no longer fits and why; `deleteSpan`, `swapChoices`, `insertChoices` for the rules above. The run they are called on never changes. `test/edit.test.ts` covers them, and races edited runs.
 
@@ -89,9 +89,9 @@ A look for the world, chosen in Settings under Scenery: **Meadow** (the usual lo
 
 ## Settings and music
 
-The gear button (top left, beside Saves) opens Settings; Done or a tap outside closes it. It holds the Sound switch (it used to be a button on the main screen), a sound-effects volume, the music choice and a music volume. Settings are kept on the device under their own key (`marblemoose.settings`), apart from the saved runs.
+The gear button (top left, at the end of the top bar) opens Settings; Done or a tap outside closes it. It holds the Sound switch (it used to be a button on the main screen), a sound-effects volume, the music choice and a music volume. Settings are kept on the device under their own key (`marblemoose.settings`), apart from the saved runs.
 
-Graphics (for a grown-up): **Auto** (the default), **Simple**, **Nice** or **Best**. Simple is the plain look and the fastest. Nice adds a soft surrounding light, shine on round and metal parts, and softer shadows. Best is Nice drawn at the screen's full sharpness. Auto starts on Nice and, if the first seconds of a race draw under 45 frames a second, goes to Simple for the rest of the visit. **Show frame rate** puts a small readout under the top buttons (frames a second, the slowest recent frame, draw calls, triangles). **Test scenes** plays three fixed races for 20 seconds each and shows a result screen to screenshot or copy; the player's own run comes back afterward. How to read it: [docs/handoffs/LOOKS.md](docs/handoffs/LOOKS.md).
+Graphics (for a grown-up): **Auto** (the default), **Simple**, **Nice** or **Best**. Simple is the plain look and the fastest. Nice adds a soft surrounding light, shine on round and metal parts, and softer shadows. Best is Nice drawn at the screen's full sharpness. Auto starts on Nice and, if the first seconds of a race draw under 45 frames a second, goes to Simple for the rest of the visit. With `?debug` in the address, **Show frame rate** puts a small readout under the top buttons (frames a second, the slowest recent frame, draw calls, triangles). **Test scenes** plays three fixed races for 20 seconds each and shows a result screen to screenshot or copy; the player's own run comes back afterward. How to read it: [docs/handoffs/LOOKS.md](docs/handoffs/LOOKS.md).
 
 Music plays all the time, quietly under the sound effects, once a first tap has woken the sound. Four original tunes, then any songs made from MIDI files (below), then Off; choosing one starts it at once so it can be tried. A new player gets Meadow.
 
@@ -124,13 +124,20 @@ What to expect: notes are snapped to sixteenths, each MIDI track becomes one to 
 
 ## Online: players, cloud saves, sharing, gallery (not live yet)
 
-Built, but switched off in the deployed game until the server is up (`src/cloud/config.ts`). With it on, Settings gets a Players section: a grown-up signs in once with Google (behind a multiplication question) and makes players with names from word lists; a child then just picks who is playing. Runs saved while a player is picked also go to the server, and the Saves sheet lists that player's runs from other devices. Share gives a saved run a three-word name; the Gallery button shows everyone's shared runs (newest, most +1s, surprise me), each opened in the real game to play, +1. Nothing online is needed to build or play. The server is in `server/` ([server/README.md](server/README.md)); the design is [docs/handoffs/SERVER-DESIGN.md](docs/handoffs/SERVER-DESIGN.md).
+Built, but switched off in the deployed game until the server is up (`src/cloud/config.ts`). With it on, Settings gets a Players section: a grown-up signs in once with Google (behind a multiplication question) and makes players with names from word lists; a child then just picks who is playing. Runs saved while a player is picked also go to the server, and the Saves sheet lists that player's runs from other devices. Share gives a saved run a three-word name; the Gallery button in My runs shows everyone's shared runs (newest, most +1s, surprise me), each opened in the real game to play, +1. Nothing online is needed to build or play. The server is in `server/` ([server/README.md](server/README.md)); the design is [docs/handoffs/SERVER-DESIGN.md](docs/handoffs/SERVER-DESIGN.md).
 
 To try it locally: run the server (server/README.md), then `VITE_API_URL=http://localhost:8000/graphql npm run dev`. Google sign-in also needs `VITE_GOOGLE_CLIENT_ID`; without it, link a device by creating a token in `manage.py shell` (`Device.issue(user)`) and putting it in localStorage under `marblemoose.cloud` as `{"token": "..."}`.
 
+## Race screen and buttons
+
+- The top bar holds Undo, **My runs** (a sheet with the saved runs, Save this run, Gallery and **New run**, which asks "Sure?" first), Challenges, a music-note button (music on or off, the same switch as in Settings) and the gear.
+- While a race runs, almost everything else steps aside so it can be watched: the top bar's buttons, the paint pots, the piece tabs and strip, the marble count and GO. **Pause** and **Stop** (takes every marble off) take GO's place; Disasters, Follow and Ride stay. Choosing a piece mid-race brings the controls back.
+- **Race order** (top right, `src/raceBoard.ts`): a row per racer with its place, color and name. Rows follow how far along the run each marble is; one home keeps its place (1st, 2nd...), one that falls out goes to the bottom, faded. The final order stays until the next GO or Stop.
+- Debug tools (Show frame rate, Test scenes, What costs what, Scenery parts) show in Settings only with `?debug` in the address.
+
 ## Paint
 
-Pick a paint pot on the left, then add a piece; or tap a piece already built to choose it, then tap a pot. The rainbow pot puts a piece back on the automatic color cycle. Colors are saved with the run.
+The paint pots come out on the left while a piece is chosen, for five seconds after a piece is added (a pot tapped then paints that piece), or when the Paint button above them is tapped. The chosen pot also colors the pieces added after it; or tap a piece already built to choose it, then tap a pot. The rainbow pot puts a piece back on the automatic color cycle. Colors are saved with the run.
 
 ## Pieces
 
