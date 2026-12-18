@@ -31,7 +31,8 @@ import { TestScenes } from './testScenes';
 import { wheelZoomFactor } from './wheelZoom';
 import { GAME_VERSION } from './cloud/config';
 import type { Graphics } from './settings';
-import { Challenges } from './challengePanel';
+import { Challenges, openChallengeLevel } from './challengePanel';
+import { Splash } from './splash';
 import { levelTerrain, spent, price } from './core/challenge';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -60,6 +61,8 @@ function icon(id: string): string {
 }
 
 async function boot() {
+  // The splash screen shows at once, while the game loads behind it (splash.ts).
+  const splash = new Splash();
   await RAPIER.init();
   const canvas = $<HTMLCanvasElement>('scene');
   const saved = loadCurrent();
@@ -972,6 +975,9 @@ async function boot() {
   load(run.ids, world, count, run.colors);
   if (!touched) say('Press GO. Press Clear to build your own.', 0);
   else if (run.ids.length < 2) say('Add a piece.', 0);
+  // "Show me how" opens challenge mode's first level, which Marblebot guides step by step.
+  splash.ready({ play: () => {}, tutorial: () => openChallengeLevel(1) });
+  $('help-open').addEventListener('click', () => splash.show());
   requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
 }
 
