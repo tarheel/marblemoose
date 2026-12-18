@@ -43,7 +43,7 @@ const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 
 /** Everything drawn: the ground, the track, marbles, and a camera that orbits a point it glides toward. */
 /** One thing left out of the picture, for the cost test (see View.probe). */
-export type Probe = 'none' | 'no-shadows' | 'no-scenery-shadows' | 'no-scenery' | 'no-sky' | 'no-pieces' | 'old-meadow' | 'soft-pixels';
+export type Probe = 'none' | 'no-shadows' | 'no-scenery-shadows' | 'no-scenery' | 'no-sky' | 'no-pieces' | 'old-meadow' | 'soft-pixels' | 'small-shadow-map' | 'no-env' | 'no-tone';
 
 export class View {
   readonly renderer: THREE.WebGLRenderer;
@@ -326,6 +326,12 @@ export class View {
       this.renderer.setPixelRatio(1); this.resize();
       this.unprobe = () => { this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, LIGHT[this.quality].pixelRatio)); this.resize(); };
     }
+    else if (p === 'small-shadow-map') {
+      const sh = this.sun.shadow, was = sh.mapSize.x, set = (n: number) => { sh.mapSize.set(n, n); sh.map?.dispose(); sh.map = null; };
+      set(1024); this.unprobe = () => set(was);
+    }
+    else if (p === 'no-env') { const was = this.scene.environment; this.scene.environment = null; this.unprobe = () => { this.scene.environment = was; }; }
+    else if (p === 'no-tone') { const was = this.renderer.toneMapping; this.renderer.toneMapping = THREE.NoToneMapping; this.unprobe = () => { this.renderer.toneMapping = was; }; }
     this.warmWanted = true;
   }
   private unprobe: (() => void) | null = null;
