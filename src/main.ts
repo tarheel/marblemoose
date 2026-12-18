@@ -24,7 +24,7 @@ import { startCloud, Cloud } from './cloud';
 import { Terrain, terrainOf, mapOf, MAPS } from './core/terrain';
 import { landSection } from './landPanel';
 import { scenerySection } from './sceneryPanel';
-import { DEFAULT_SKIN, skinOf, type SkinId } from './core/scenery';
+import { DEFAULT_SKIN, type SkinId } from './core/scenery';
 import { REAL_SKINS } from './real/index';
 import { FrameMeter, FrameCost, FpsReadout, AutoGraphics, Sharpness, type Quality, type ReportInfo } from './perf';
 import { TestScenes } from './testScenes';
@@ -340,13 +340,17 @@ async function boot() {
   /**
    * The world choice is set aside for now: everything plays on Earth's look with Jupiter's gravity,
    * so marbles go briskly (every piece is tested at that strength). Saves still record a world.
-   * The scenery picks the gravity instead (owner, 2026-12-18): the Moon plays at the Moon's, every other scene at Jupiter's.
+   * The scenery picks the gravity instead (owner, 2026-12-18): each scene plays at its own world's gravity, all sped up by
+   * the same factor so the planets keep their true ratios and the Earth scenes keep the brisk pace every piece is tested
+   * at (Jupiter's real gravity, about 2.5 times Earth's). So the Moon is slow and a Jupiter scene would be faster still.
    */
   const PLAY = { look: 'earth' as WorldName, g: WORLDS.jupiter.g };
-  const SKIN_G: Partial<Record<SkinId, number>> = { moon: WORLDS.moon.g };
+  const FASTER = WORLDS.jupiter.g / WORLDS.earth.g;
+  const SKIN_WORLD: Partial<Record<SkinId, WorldName>> = { moon: 'moon' };
+  const gravityOf = (skin: SkinId) => WORLDS[SKIN_WORLD[skin] ?? 'earth'].g * FASTER;
+  let inLevel = false;                                              // challenge levels always play at the usual pace: their race times are set for it
   /** Sets the gravity the scenery `skin` plays at. Mid-race too: the machines read it every step. */
-  let inLevel = false;                                              // challenge levels always play at Jupiter's: their race times are set for it
-  function applyGravity(skin: SkinId) { sim.setGravity((inLevel ? undefined : SKIN_G[skin]) ?? PLAY.g); }
+  function applyGravity(skin: SkinId) { sim.setGravity(inLevel ? PLAY.g : gravityOf(skin)); }
   function setWorld(name: WorldName) {
     world = name;
     document.body.dataset.world = PLAY.look;
@@ -470,7 +474,7 @@ async function boot() {
   view.setSkin(settings.skin);
   scenerySection(panel, settings.skin, id => {
     settings.skin = id; view.setSkin(id); applyGravity(id); keep();
-    if (SKIN_G[id]) say(`${skinOf(id).name} gravity: everything moves slowly.`);
+    if (SKIN_WORLD[id] === 'moon') say('Moon gravity: everything moves slowly.');
   });
   // Graphics: for a grown-up. The level, a frame rate readout, and test scenes that measure how well this device draws.
   /** Draws at the level now wanted, and redraws the mechanisms so their toy looks (looks.ts) match it. */

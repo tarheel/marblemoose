@@ -37,11 +37,12 @@ Known: the gradient dome's soft sun glow stays (shared sky code; an airless sun 
 
 ## Moon gravity (2026-12-18)
 
-The owner (beta-test review, package G): the Moon scenery plays at the Moon's gravity; every other scene keeps Jupiter's,
-which the game has always played at. `applyGravity(skin)` in main.ts (table `SKIN_G`) sets it on load, on a scenery change
-(mid-race too: machines read `sim.g` every step), and around Test scenes. Challenge levels always play at Jupiter's,
-because their race-time goals are set for it.
+The owner (beta-test review, package G, and in the thread): each scenery plays at its own world's gravity, keeping the
+true ratios, but every world sped up by the same factor so the Earth scenes are not slow. The factor is Jupiter's real
+gravity over Earth's (about 2.53), so the Earth scenes keep the pace every piece has always been tested at (24.79), the
+Moon plays at 4.09 (races about 2.5 times as long as today) and a Jupiter scene would play at 62.7.
+`applyGravity(skin)` in main.ts (`SKIN_WORLD`, `FASTER`) sets it on load, on a scenery change (mid-race too: machines
+read `sim.g` every step), and around Test scenes. Challenge levels always play at 24.79, as their race-time goals expect.
 
-Wide check (throwaway, 45 random 6-piece runs from every piece but trains, 8 racers, start 20, at Jupiter and at Moon
-gravity): every marble home at both, none fell off. Moon races took 3.5 to 4 times as long (typically 1.5 to 3 minutes),
-as the square root of the gravity ratio says (3.9); one run (well, toilet, trebuchet, volcano) took 9.6 times.
+Wide check (throwaway, 45 random 6-piece runs from every piece but trains, 8 racers, start 20, at 24.79 and at 1.62):
+every marble home at both, none fell off. 1.62 is below the Moon's 4.09, so the Moon is covered.
