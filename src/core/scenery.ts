@@ -12,7 +12,7 @@ import type { Blob } from './pieces';
 import type { Line } from './rails';
 import { R, WALL } from './constants';
 
-export type SkinId = 'meadow' | 'desert' | 'snow' | 'moon' | 'candy';
+export type SkinId = 'meadow' | 'desert' | 'snow' | 'moon' | 'candy' | 'jupiter';
 
 /** Colors as 0xRRGGBB. */
 export interface Palette {
@@ -95,6 +95,19 @@ export const SKINS: Skin[] = [
     ],
   },
   {
+    // Jupiter has no ground: the run stands on the cloud tops. Cream zones, rusty belts low down, brown on the steep sides
+    // of cloud banks, white ammonia ice on the tallest; a gap in the clouds shows the dark deep below (the map's water).
+    id: 'jupiter', name: 'Jupiter',
+    palette: { sky: 0x2a3150, fog: 0xc9a27a, hemi: 0xffe7c8, bounce: 0xc98a58, sun: 0xfff1dc, flat: 0xe4cfaa,
+      grass: 0xe6d3b0, grassLow: 0xc68a5c, grassHigh: 0xf3ecdc, rock: 0xa8613a, sand: 0xd8b088, snow: 0xfbf8f0, water: 0x4a3a35, stars: false },
+    kinds: [
+      kind('thunderhead', 'Storm cloud', 12, 4.7, 1.2, [1, 2], 14, { slope: 0.8, from: 32, max: 14 }),
+      kind('puff', 'Cloud puff', 0.9, 1.6, 3, [1, 3], 5, { slope: 0.8 }),
+      kind('oval', 'Storm oval', 0.2, 2.6, 2, [1, 1], 0, { slope: 0.25, lie: true }),
+      kind('eddy', 'Swirl', 0.15, 1.2, 1.5, [1, 2], 5, { slope: 0.35, lie: true }),
+    ],
+  },
+  {
     id: 'candy', name: 'Candy',
     palette: { sky: 0xffd6ec, fog: 0xffe0f0, hemi: 0xffffff, bounce: 0xffc8e4, sun: 0xfff4fa, flat: 0xaeeccb,
       grass: 0xaeeccb, grassLow: 0x8edbbd, grassHigh: 0xd2f5c4, rock: 0xd9a8e6, sand: 0xfff0c8, snow: 0xffffff, water: 0x8fd8f0, stars: false },
@@ -116,6 +129,7 @@ export const PROP_GROUP: Record<string, PropGroup> = {
   snowpine: 'tree', snowman: 'other', icerock: 'rock', drift: 'other', bare: 'tree',
   crater: 'other', boulder: 'rock', pebbles: 'rock', lander: 'other', antenna: 'other',
   lollipop: 'tree', gumdrop: 'plant', cane: 'tree', cotton: 'tree', sweets: 'other',
+  thunderhead: 'other', puff: 'other', oval: 'other', eddy: 'other',
 };
 /** A prop as disasters see it: its id (stable for a skin and land), its kind's id, its group, where its base is, its height and footprint radius. */
 export interface ShownProp { id: number; kind: string; group: PropGroup; x: number; y: number; z: number; h: number; r: number }

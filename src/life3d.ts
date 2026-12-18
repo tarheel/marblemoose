@@ -49,7 +49,7 @@ const eyes = (x: number, y: number, z: number, r = 0.03, white = false): Part[] 
 const swing = (p: Pose, rate: number, amp: number, phase: number) => (p.moving ? Math.sin(p.walked * rate + phase) * amp : 0);
 
 const GUMMY = [0xff4f6d, 0xffa23f, 0xffe14f, 0x6fdc6a, 0x4fb3ff, 0xb57cff];
-const WINGS = [0xffa63f, 0xffe14f, 0x8fd0ff, 0xff9ad0], ALIENS = [0x7fe07a, 0xb88cff, 0x5fd6d0];
+const WINGS = [0xffa63f, 0xffe14f, 0x8fd0ff, 0xff9ad0], ALIENS = [0x7fe07a, 0xb88cff, 0x5fd6d0], FLOATERS = [0xffffff, 0xffd8e8, 0xd8ecff];
 
 /** The rigs. Models face +z, stand on y = 0, at the size the species says (wander.ts). */
 const RIGS: Record<string, Rig> = {
@@ -95,6 +95,34 @@ const RIGS: Record<string, Rig> = {
         tint: (_k, p) => WINGS[Math.floor(p.seed * 7) % 4] },
     ],
     body: (p, o) => { o.y = 0.9 + Math.sin(p.age * 2.2 + p.seed) * 0.35; o.rz = Math.sin(p.age * 1.7 + p.seed) * 0.2; },
+  },
+  floater: {
+    // A drifting gas-bag creature: a ribbed bell that slowly swells and eases, four long trailing tendrils.
+    parts: [
+      { geo: () => merge([
+        part(new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.62), (c) => (Math.floor(Math.atan2(c.z, c.x) / (Math.PI / 7) + 14) % 2 ? 0xffffff : 0xe6dcf0), [0, 0, 0], [0, 0, 0], [0.9, 0.75, 0.9]),
+        part(cyl(0.62, 0.5, 0.18, 14), 0xc9b6e0, [0, -0.07, 0]),
+        part(ball(0.12, 6, 4), 0xffd46a, [0.35, 0.5, 0.55]), part(ball(0.1, 6, 4), 0xffd46a, [-0.4, 0.42, 0.5]),
+      ]), n: 1, at: [[0, 0, 0]], shadow: true, tint: (_k, p) => FLOATERS[p.member % 3],
+        move: (_k, p, o) => { const b = 1 + Math.sin(p.age * 1.3 + p.seed * 9) * 0.06; o.sx = b; o.s = b; } },
+      { geo: () => merge([part(cyl(0.05, 0.015, 1.6, 4), 0xd8c4ee, [0, -0.8, 0])]), n: 4,
+        at: [[0.35, -0.1, 0], [-0.35, -0.1, 0], [0, -0.1, 0.35], [0, -0.1, -0.35]],
+        move: (k, p, o) => { o.rx = Math.sin(p.age * 1.6 + k * 1.7 + p.seed) * 0.25; o.rz = Math.cos(p.age * 1.3 + k * 2.1) * 0.2; } },
+    ],
+    body: (p, o) => { o.y = 3.2 + p.seed * 2 + Math.sin(p.age * 0.7 + p.seed * 5) * 0.5; o.rz = Math.sin(p.age * 0.5 + p.seed) * 0.08; },
+  },
+  probe: {
+    // A probe coming down on its parachute: canopy, cords, a capsule with its heat shield, swinging a little.
+    parts: [
+      { geo: () => merge([
+        part(new THREE.SphereGeometry(1.3, 12, 5, 0, Math.PI * 2, 0, Math.PI * 0.38), (c) => (Math.floor(Math.atan2(c.z, c.x) / (Math.PI / 6) + 12) % 2 ? 0xf6f2ea : 0xe0632e), [0, 2.4, 0], [0, 0, 0], [1, 0.8, 1]),
+        ...[0, 1, 2, 3, 4, 5].map(k => { const a = k * Math.PI / 3; return part(cyl(0.012, 0.012, 1.55, 3), 0xd8d8d8, [Math.cos(a) * 0.5, 1.75, Math.sin(a) * 0.5], [Math.sin(a) * -0.5, 0, Math.cos(a) * 0.5]); }),
+        part(cone(0.42, 0.3, 12), 0x6a5a48, [0, 0.62, 0], [Math.PI, 0, 0]),
+        part(cyl(0.3, 0.34, 0.36, 10), 0xc8ccd4, [0, 0.95, 0]),
+        part(cyl(0.02, 0.02, 0.3, 4), 0xeeeeee, [0.1, 1.25, 0]),
+      ]), n: 1, at: [[0, 0, 0]], shadow: true },
+    ],
+    body: (p, o) => { o.y = 2.6 + p.seed * 2.5 - Math.min(1.5, p.age * 0.01); o.rx = Math.sin(p.age * 1.1 + p.seed) * 0.08; o.rz = Math.cos(p.age * 0.9) * 0.08; },
   },
   tumbleweed: {
     parts: [{ geo: () => {

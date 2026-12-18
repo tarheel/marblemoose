@@ -142,7 +142,7 @@ describe('skins', () => {
       }
       expect(new Set(s.kinds.map(k => k.id)).size).toBe(s.kinds.length);
     }
-    expect(SKINS.map(s => s.id)).toEqual(['meadow', 'desert', 'snow', 'moon', 'candy']);
+    expect(SKINS.map(s => s.id)).toEqual(['meadow', 'desert', 'snow', 'moon', 'jupiter', 'candy']);
     const m = skinOf('meadow').palette;
     // The Earth look in view.ts and the shaped ground's first colors in terrain3d.ts.
     expect([m.sky, m.fog, m.hemi, m.bounce, m.sun, m.flat]).toEqual([0x8fd0ff, 0x8fd0ff, 0xffffff, 0x9fd8ae, 0xffffff, 0x58b973]);
