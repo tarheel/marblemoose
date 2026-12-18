@@ -4,6 +4,7 @@ import { Wander } from '../src/core/wander';
 import { makeTerrain, FLAT, type Terrain } from '../src/core/terrain';
 import { Run, DEMO_RUN } from '../src/core/run';
 import type { SkinId } from '../src/core/scenery';
+import { planFlight, flightAt, newFlightPose, FLIGHT } from '../src/candyFlight';
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -133,5 +134,67 @@ describe('passers-by move smoothly', () => {
       if (process.env.MOTION_REPORT) console.log(rows.join('\n'));
       expect(bad).toEqual([]);
     }, 60_000);
+  }
+});
+
+describe('the flying unicorn', () => {
+  /** A camera: where it is, which way it looks, its field of view and the picture's shape. */
+  /** Cameras: eye, line of sight, field of view, picture's shape, where the line of sight shows (the game's is shifted up). */
+  const cams: [string, { x: number; y: number; z: number }, { x: number; y: number; z: number }, number, number, number][] = [
+    ['usual view', { x: 30.6, y: 14.5, z: 26.2 }, { x: -0.59, y: -0.22, z: -0.78 }, 42, 1.6, 0.3],
+    ['close and low', { x: 3, y: 4, z: 6 }, { x: -0.3, y: -0.2, z: -0.9 }, 50, 1.33, 0.2],
+    ['far off, wide', { x: 80, y: 90, z: 80 }, { x: -0.55, y: -0.6, z: -0.55 }, 50, 2.1, 0.1],
+    ['looking up, tall picture', { x: 0, y: 2, z: 10 }, { x: 0, y: 0.3, z: -1 }, 60, 0.75, 0],
+  ];
+  for (const [name, eye, look, fov, aspect, shift] of cams) {
+    test(`${name}: it starts and ends outside the picture (or too small to see), and nothing jumps between frames at 60 a second`, () => {
+      const L = Math.hypot(look.x, look.y, look.z), d = { x: look.x / L, y: look.y / L, z: look.z / L };
+      const fy = (fov * Math.PI) / 180;
+      // Where a point shows on the picture: -1 to 1 across is inside it (and in front of the camera).
+      const rx = -d.z, rz = d.x, rl = Math.hypot(rx, rz);
+      const across = (p: { x: number; y: number; z: number }) => {
+        const vx = p.x - eye.x, vy = p.y - eye.y, vz = p.z - eye.z, depth = vx * d.x + vy * d.y + vz * d.z;
+        return depth <= 0 ? Infinity : ((vx * rx + vz * rz) / rl) / (depth * Math.tan(fy / 2) * aspect);
+      };
+      let x = 11;
+      for (let n = 0; n < 40; n++) {
+        const rnd = () => { x = (x * 1664525 + 1013904223) >>> 0; return x / 4294967296; };
+        const F = planFlight(eye, d, fy, aspect, rnd, { x: 0, y: shift });
+        const a = newFlightPose(), b = newFlightPose();
+        for (const t of [0, F.secs]) {
+          flightAt(F, t, a);
+          // Outside the picture by more than the unicorn's size (about 3.6 long at its scale), or no size at all.
+          const edge = Math.abs(across(a)), size = 3.6 * a.scale;
+          const vx = a.x - eye.x, vy = a.y - eye.y, vz = a.z - eye.z, depth = vx * d.x + vy * d.y + vz * d.z;
+          const half = depth > 0 ? size / (depth * Math.tan(fy / 2) * aspect) : 0;
+          expect(a.scale < 0.02 || edge - half > 1, `${name}, flight ${n} at ${t}: ${edge.toFixed(2)} across, ${a.scale.toFixed(3)} scale`).toBe(true);
+          // And it grows from nothing and shrinks to nothing besides.
+          expect(a.scale).toBeLessThan(1e-6);
+        }
+        expect(F.secs).toBeGreaterThanOrEqual(FLIGHT.minSecs);
+        // Frame to frame: position, turn, wings, legs, tail and size all change only a little.
+        let most = { pos: 0, yaw: 0, pitch: 0, roll: 0, wing: 0, fold: 0, twist: 0, leg: 0, tail: 0, head: 0, scale: 0 };
+        flightAt(F, 0, b);
+        for (let t = 1 / 60; t <= F.secs; t += 1 / 60) {
+          flightAt(F, t, a);
+          const turn = (u: number, v: number) => Math.abs(Math.atan2(Math.sin(u - v), Math.cos(u - v)));
+          most = {
+            pos: Math.max(most.pos, Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)), yaw: Math.max(most.yaw, turn(a.yaw, b.yaw)),
+            pitch: Math.max(most.pitch, Math.abs(a.pitch - b.pitch)), roll: Math.max(most.roll, Math.abs(a.roll - b.roll)),
+            wing: Math.max(most.wing, Math.abs(a.wing - b.wing)), fold: Math.max(most.fold, Math.abs(a.fold - b.fold)), twist: Math.max(most.twist, Math.abs(a.twist - b.twist)),
+            leg: Math.max(most.leg, Math.abs(a.legFront - b.legFront), Math.abs(a.legBack - b.legBack)), tail: Math.max(most.tail, Math.abs(a.tail - b.tail), Math.abs(a.tailSway - b.tailSway)),
+            head: Math.max(most.head, Math.abs(a.head - b.head)), scale: Math.max(most.scale, Math.abs(a.scale - b.scale)),
+          };
+          Object.assign(b, a);
+        }
+        if (process.env.MOTION_REPORT && n < 3) console.log(name, n, F.secs.toFixed(1), JSON.stringify(Object.fromEntries(Object.entries(most).map(([k, v]) => [k, +v.toFixed(3)]))));
+        // At most about 1.5 times its usual speed of travel a frame; turns and wing strokes a few degrees a frame.
+        expect(most.pos, name).toBeLessThan((FLIGHT.speed * 1.6) / 60 + 0.05);
+        expect(Math.max(most.yaw, most.pitch, most.roll), name).toBeLessThan(0.03);
+        expect(Math.max(most.wing, most.twist, most.leg, most.tail, most.head), name).toBeLessThan(0.2);
+        expect(most.fold, name).toBeLessThan(0.12);
+        expect(most.scale, name).toBeLessThan(0.08);
+      }
+    });
   }
 });
