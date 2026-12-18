@@ -37,11 +37,11 @@ const strum = (ev: Ev[]): Ev[] => {
   const out: Ev[] = [];
   for (const [t, hit] of byHit) {
     const late = (rnd() - 0.5) * 0.08, loud = 0.85 + rnd() * 0.25;
-    hit.sort((x, y) => y.m - x.m).forEach((e, k) => out.push({ ...e, t: t + late + k * 0.045, d: 0.7, v: e.v * loud * (1 - k * 0.08) }));
+    hit.sort((x, y) => y.m - x.m).forEach((e, k) => out.push({ ...e, t: t + late + k * 0.035, d: 0.45, v: e.v * loud * (1 - k * 0.08) }));
   }
   return out;
 };
-const skank: F = p => strum(comp(p, '....x.......x.x.', n => voicing(n, 72, 4), 0.7));
+const skank: F = p => strum(comp(p, '....x.......x.x.', n => voicing(n, 69, 3, true), 0.75));
 const bubble: F = p => comp(p, '..o.x.o...o.x.o.', n => voicing(n, 55, 3), 0.5);
 const bars = (p: Span[]) => p.reduce((a, s) => a + s.d, 0);
 const drop: F = p => drums({ kick: 'x...x...x...x...', rim: '........x.......', hat: 'x.x.x.x.x.x.x.x.', hatOpen: '..............3.' }, bars(p));
@@ -49,13 +49,13 @@ const sparse: F = p => drums({ kick: 'x.......x.......', hat: '3...3...3...3...'
 
 export const REGGAE: StudioSong = {
   id: 'reggae', name: 'Low Tide', style: 'Reggae', bpm: 90, steps: total, swing: 0.16, swingUnit: 2,
-  reverb: { secs: 1.6, bright: 0.4 }, delay: { steps: 3, fb: 0.5 }, level: 1.06,
+  reverb: { secs: 1.6, bright: 0.4 }, delay: { steps: 3, fb: 0.5 }, level: 1.02,
   tracks: [
     { name: 'drums', inst: 'drums', kit: 'acoustic', vol: 2.0, rev: 0.12, notes: part({ intro: sparse, a: drop, b: drop, dub: sparse, horns: drop, outro: drop }) },
-    { name: 'bass', inst: 'rec:ebass', vol: 0.5, lp: 550, notes: part({ a: bassA, b: () => mel(bridgeLine, 0, 0.9), dub: bassA, horns: bassA, outro: () => mel(line + ' ' + line, 0, 0.9) }) },
-    { name: 'skank', inst: 'rec:cleangtr', vol: 0.25, pan: 0.35, rev: 0.35, lp: 6000, notes: part({ intro: skank, a: skank, b: skank, horns: skank, outro: skank }) },
+    { name: 'bass', inst: 'rec:ebass', vol: 0.42, lp: 550, notes: part({ a: bassA, b: () => mel(bridgeLine, 0, 0.9), dub: bassA, horns: bassA, outro: () => mel(line + ' ' + line, 0, 0.9) }) },
+    { name: 'skank', inst: 'rec:cleangtr', vol: 0.45, pan: 0.3, rev: 0.3, notes: part({ intro: skank, a: skank, b: skank, horns: skank, outro: skank }) },
     // The same strokes on a palm-muted guitar underneath, for the percussive 'chk' of the hand stopping the strings.
-    { name: 'skank choke', inst: 'rec:mutegtr', vol: 0.3, pan: 0.3, rev: 0.15, notes: part({ intro: skank, a: skank, b: skank, horns: skank, outro: skank }) },
+    { name: 'skank choke', inst: 'rec:mutegtr', vol: 0.45, pan: 0.3, rev: 0.15, notes: part({ intro: skank, a: skank, b: skank, horns: skank, outro: skank }) },
     { name: 'dub skank', inst: 'rec:cleangtr', vol: 0.3, pan: -0.2, rev: 0.4, dly: 0.7, notes: part({ dub: p => skank(p).filter(e => e.t % (4 * BAR) < BAR) }) },
     { name: 'organ', inst: 'rec:organ', vol: 0.6, pan: -0.35, rev: 0.2, notes: part({ a: bubble, b: bubble, horns: bubble, outro: bubble }) },
     { name: 'melodica', inst: 'rec:accordion', vol: 0.16, pan: 0.15, rev: 0.35, dly: 0.3, notes: part({ a: () => mel(melodica, 0, 0.7), b: () => vol(mel(melodica, 0, 0.6), 1) }) },

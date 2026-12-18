@@ -52,8 +52,8 @@ const strings = (p: Span[], v: number) => p.flatMap(s => voicing(s.name, 66, 3).
 const softKit = (p: Span[]) => drums({ shaker: '5232523252325232', rim: 'x..x..x...x..x.. ..x..x...x..x...' }, progLen(p), 0, 0.8);
 
 export const BOSSA: StudioSong = {
-  id: 'bossa', name: 'Copacabana Marbles', style: 'Bossa nova', bpm: 132, steps: total,
-  swing: 0.06, swingUnit: 2, reverb: { secs: 1.8, bright: 0.45 }, level: 0.518,
+  id: 'bossa', name: 'Copacabana Marbles', style: 'Bossa nova', bpm: 112, steps: total,
+  swing: 0.06, swingUnit: 2, reverb: { secs: 1.8, bright: 0.45 }, level: 0.54,
   tracks: [
     { name: 'guitar', inst: 'rec:nylon', vol: 0.45, pan: -0.25, rev: 0.25, notes: part({
       intro: gtr, a1: gtr, b1: gtr, a2: gtr, b2: gtr, c1: gtr, c2: gtr, a3: gtr, b3: gtr, a4: gtr, b4: gtr, out: p => vol(gtr(p), 0.85) }) },
