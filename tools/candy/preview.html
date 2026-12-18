@@ -1,0 +1,31 @@
+<!doctype html><html><body style="margin:0"><script type="module">
+import * as THREE from 'three';
+import { CANDY_PROPS, candyMaterial, candyTint, CANDY_TINTS } from '/src/candy3d.ts';
+const W = 1200, H = 700;
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(W, H); document.body.appendChild(r.domElement);
+r.toneMapping = THREE.NeutralToneMapping; r.shadowMap.enabled = true;
+const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(35, W / H, 0.1, 500);
+const load = u => new Promise(res => new THREE.TextureLoader().load(u, res));
+const [atlas, sky, grass] = await Promise.all([load('/marblemoose/candy/props.webp'), load('/marblemoose/candy/sky.webp'), load('/marblemoose/candy/grass.webp')]);
+atlas.colorSpace = THREE.NoColorSpace; atlas.anisotropy = 4; sky.colorSpace = THREE.SRGBColorSpace; sky.mapping = THREE.EquirectangularReflectionMapping;
+grass.colorSpace = THREE.SRGBColorSpace; grass.wrapS = grass.wrapT = THREE.RepeatWrapping; grass.repeat.set(10, 10);
+const pm = new THREE.PMREMGenerator(r); scene.environment = pm.fromEquirectangular(sky).texture; scene.environmentIntensity = 0.6; scene.background = sky;
+scene.add(new THREE.HemisphereLight(0xffffff, 0xffc8e4, 0.6));
+const sun = new THREE.DirectionalLight(0xfff0e8, 2.2); sun.position.set(22, 40, 26); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12 }); scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(45, 45), new THREE.MeshStandardMaterial({ map: grass, roughness: 0.6 })); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const kinds = Object.keys(CANDY_PROPS); let x = -7;
+for (const k of kinds) {
+  const geo = CANDY_PROPS[k](), mat = candyMaterial(k, atlas), n = 3;
+  const im = new THREE.InstancedMesh(geo, mat, n); im.castShadow = true; im.receiveShadow = true;
+  const list = CANDY_TINTS[k] || [0xffffff];
+  for (let i = 0; i < n; i++) {
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(x + (i - 1) * 1.1 * (k === 'cotton' ? 2 : 1), 0, i * 1.6 - 1.5), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, i * 0.7 + 0.3, 0)), new THREE.Vector3(1, 1, 1));
+    im.setMatrixAt(i, m); im.setColorAt(i, new THREE.Color(list[(i * 2 + 1) % list.length]));
+  }
+  scene.add(im); x += k === 'cotton' ? 4.5 : 3.2;
+}
+const v = new URLSearchParams(location.search);
+cam.position.set(+(v.get('x') ?? 0), +(v.get('y') ?? 5), +(v.get('z') ?? 14)); cam.lookAt(0, 1.2, 0);
+r.render(scene, cam); window.done = true;
+</script></body></html>
