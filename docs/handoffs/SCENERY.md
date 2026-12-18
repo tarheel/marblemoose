@@ -286,6 +286,8 @@ Owner's note: the yeti looked like it was gliding, and turning to wave had a jum
 
 **Not checked / not done.** An iPad; frame rate (per frame the rigs now evaluate a few more sines and square roots per part, nothing allocated: the deer's working gait is a preallocated object); feet on slopes (figures stand level, so on a hillside one foot sinks and the other floats, as before; no foot placement on the ground); the penguin's slide and the deer's trot were not filmed (only measured by the test); the realistic Meadow, Desert and Candy rigs were not filmed (same motion, same pivots); turning back was covered by the existing wander test only, not by the smoothness test. The lizard's feet still skate (they are part of its body; a body wave hides it at its size).
 
+- **Polish (2026-12-18 night).** Firs fuller to the top (11 whorls, closer together and with six branches up high, wider top cards, the trunk darker; 530 triangles; lower drifts and snowman meshes so every land stays under 150k). The snow photo's weeds and grit are filled from the snow round them (no dark specks repeating across a field) with a fine grain added back. Penguin feathers finer and softer; the yellow ear patch darkens toward its edges. Sky exposure 1.5 (was 1.25), horizon 0xc6c6c2: a little brighter, still overcast.
+
 ## Counts
 
 Props per land: 320 on every skin and land tried (Flat, Rolling hills seeds 0, 1, 3). With the demo run on Rolling hills seed 0, about 300 show (15 to 25 hidden).
