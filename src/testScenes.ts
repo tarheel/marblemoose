@@ -71,6 +71,7 @@ export function formatCosts(rows: SceneResult[], info: ReportInfo, cancelled = f
   lines.push(
     ...wrap('How to read it: the ten-machine scene is played with one thing left out, and with everything on just before and just after (plain: those two frame rates). Gain is the frame rate won by leaving the thing out, against the middle of its two plain plays, so the biggest gain is the most expensive thing on this device. If the plain numbers differ a lot from each other, the device itself was speeding up and slowing down (heat, other apps) and gains smaller than that difference mean nothing. A screen that tops out at 60 hides gains above it.', 66),
     '',
+    ...(info.sound ? [`Sound ${info.sound}`] : []),
     `Graphics: ${info.graphics}`,
     `Pixels: ${info.canvas.w} x ${info.canvas.h}, screen pixel ratio ${+info.pixelRatio.toFixed(2)}, drawn at ${+info.drawRatio.toFixed(2)}`,
     `Device: ${info.device}`,
@@ -204,6 +205,21 @@ export class TestScenes {
     document.body.append(this.bar, this.sheet);
   }
 
+  /** Frames drawn in each second since the test began, with the scene playing and the sound work started in it. */
+  private secs: { fps: number; step: number; sound: number }[] = [];
+  private secAt = 0;
+  private secFrames = 0;
+  private secSound = 0;
+  private timeline(): string[] {
+    let fps = '', sound = '', any = false;
+    this.secs.forEach((x, i) => {
+      const bar = i && x.step !== this.secs[i - 1].step ? '| ' : '';
+      fps += bar + x.fps + ' '; sound += bar + x.sound + ' '; if (x.sound) any = true;
+    });
+    return ['', ...wrap(`Second by second (frames drawn in each second of the whole test, a bar where the next scene begins): ${fps.trim()}`, 66),
+      ...(any ? wrap(`Sound work started in each of those seconds (buffers made, recordings decoded, reverbs set up): ${sound.trim()}`, 66) : [])];
+  }
+
   /** The scenes to play: the three test scenes, or the cost test's one scene with a thing left out each time. */
   private steps: Step[] = [];
   private costs = false;
@@ -251,8 +267,10 @@ export class TestScenes {
 
   private begin0() {
     this.active = true; this.results = []; this.k = -1; this.compiles = [];
+    this.secs = []; this.secAt = performance.now(); this.secFrames = 0;
     this.bar.hidden = false; this.sheet.hidden = true;
     probeAudio();
+    this.secSound = audioCount.buffers + audioCount.decodes + audioCount.reverbs;
     this.lastBeat = performance.now(); this.maxGap = 0;
     this.beatTimer = window.setInterval(() => this.beat(), 10);
   }
@@ -300,6 +318,13 @@ export class TestScenes {
   begin() {
     if (!this.active) return;
     this.beat();
+    // The second-by-second line: every frame callback counts, the building and settling ones too.
+    const now = performance.now(), sound = audioCount.buffers + audioCount.decodes + audioCount.reverbs;
+    this.secFrames++;
+    while (now - this.secAt >= 1000) {
+      this.secs.push({ fps: this.secFrames, step: this.k, sound: sound - this.secSound });
+      this.secFrames = 0; this.secAt += 1000; this.secSound = sound;
+    }
     this.gap = this.maxGap; this.maxGap = 0;
     const a = this.audioAt, g = this.audioGap;
     g.buffers = audioCount.buffers - a.buffers; g.decodes = audioCount.decodes - a.decodes; g.decoded = audioCount.decoded - a.decoded; g.reverbs = audioCount.reverbs - a.reverbs; g.ms = audioCount.ms - a.ms;
@@ -344,7 +369,7 @@ export class TestScenes {
     const info = this.host.info();
     if (this.parts) { this.host.view.real.setParts({}); this.host.view.setQuality(this.levelBefore); }
     this.host.restore();
-    this.text.textContent = this.costs ? formatCosts(this.results, info, cancelled) : this.parts ? formatParts(this.results, info, cancelled, this.partsLoaded, this.compiles) : formatReport(this.results, info, cancelled);
+    this.text.textContent = (this.costs ? formatCosts(this.results, info, cancelled) : this.parts ? formatParts(this.results, info, cancelled, this.partsLoaded, this.compiles) : formatReport(this.results, info, cancelled)) + '\n' + this.timeline().join('\n');
     this.sheet.hidden = false;
   }
 
