@@ -46,3 +46,8 @@ read `sim.g` every step), and around Test scenes. Challenge levels always play a
 
 Wide check (throwaway, 45 random 6-piece runs from every piece but trains, 8 racers, start 20, at 24.79 and at 1.62):
 every marble home at both, none fell off. 1.62 is below the Moon's 4.09, so the Moon is covered.
+
+Jupiter's sped-up gravity (62.7) checked ahead of the Jupiter scenery: 60 random runs, 46 clean; all 14 failures had an
+air lift, whose fixed air speed could not lift heavy marbles. Fix in sim.ts: above `FAN_G` (24.79) the fan's speed and
+grip grow with the square root of gravity (nothing changes at or below it). The 14 runs again: 13 clean, one (duck,
+helix, drums, hamster, two lifts) 7 of 8 home with one marble off the track.
