@@ -18,10 +18,11 @@ import { DANCE } from './dance';
 import { SNOW } from './snow';
 import { SNOWDAY } from './snowday';
 import { STARFIELD } from './starfield';
+import { RACE_SONGS } from './race';
 
 export const STUDIO_SONGS: StudioSong[] = [
   PSYCH, STARFIELD, DESERT, SOUTHERN, REGGAE, SURF, YACHT, BOSSA, SKA, DANCE, SYNTHPOP, SNOW, SNOWDAY,
-  LOFI, FUNK, GFUNK, GRUNGE, MOUNTAIN_KING,
+  LOFI, FUNK, GFUNK, GRUNGE, MOUNTAIN_KING, ...RACE_SONGS,
 ];
 
 /** The music choice that plays the land's playlist. */
