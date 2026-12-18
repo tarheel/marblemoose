@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Pose } from '../core/wander';
+import { rigOf, type Move } from '../life3d';
 import type { RealRigPart } from './types';
 
 type V3 = [number, number, number];
@@ -142,7 +143,9 @@ function deerHead() {
   // In the head's own frame: the pivot (the neck's root, inside the shoulders) is the origin.
   // A pale throat patch under the jaw only.
   const neckPaint: Paint = (p, d) => mix(DEER.side, DEER.white, smooth(0.3, 0.9, d.z) * smooth(0.32, 0.48, p.y) * 0.7);
+  // (It reaches down from a root low in the chest, where it turns to graze: src/life3d.ts GRAZE; inside the body at rest.)
   const neck = loft([
+    { at: [0, -0.27, -0.1], a: 0.08, b: 0.09 }, { at: [0, -0.2, -0.1], a: 0.11, b: 0.14 },
     { at: [0, -0.08, -0.08], a: 0.125, b: 0.17 }, { at: [0, 0.08, 0.0], a: 0.11, b: 0.155 }, { at: [0, 0.26, 0.08], a: 0.088, b: 0.115 },
     { at: [0, 0.42, 0.15], a: 0.074, b: 0.093 }, { at: [0, 0.54, 0.2], a: 0.07, b: 0.082 },
   ], 10, [0, 0, 1], neckPaint);
@@ -191,10 +194,11 @@ function rabbit() {
     if (p.z > 0.08 && p.y > 0.26) c.lerp(RABBIT.nape, 0.45 * smooth(0.0, 0.6, d.y));
     return out.copy(c);
   };
+  // A longer, leaner body: round rump over big haunches, a back that slopes down to slimmer shoulders and a neck.
   const body = loft([
-    { at: [0, 0.18, -0.25], a: 0.07, b: 0.07 }, { at: [0, 0.19, -0.21], a: 0.135, b: 0.13 }, { at: [0, 0.2, -0.14], a: 0.165, b: 0.165 },
-    { at: [0, 0.21, -0.04], a: 0.155, b: 0.16 }, { at: [0, 0.23, 0.05], a: 0.125, b: 0.145 }, { at: [0, 0.27, 0.13], a: 0.095, b: 0.115 },
-    { at: [0, 0.32, 0.17], a: 0.075, b: 0.085 },
+    { at: [0, 0.17, -0.3], a: 0.06, b: 0.06 }, { at: [0, 0.18, -0.27], a: 0.12, b: 0.12 }, { at: [0, 0.19, -0.2], a: 0.15, b: 0.155 },
+    { at: [0, 0.2, -0.11], a: 0.14, b: 0.15 }, { at: [0, 0.205, -0.02], a: 0.118, b: 0.13 }, { at: [0, 0.22, 0.06], a: 0.1, b: 0.118 },
+    { at: [0, 0.255, 0.13], a: 0.085, b: 0.1 }, { at: [0, 0.31, 0.175], a: 0.07, b: 0.08 },
   ], 12, [0, 1, 0], fur);
   const headPaint: Paint = (p, d) => {
     const c = mix(RABBIT.side, RABBIT.back, smooth(0.4, 1, d.y)).clone();
@@ -211,9 +215,10 @@ function rabbit() {
     [[s * 0.035, 0.43, 0.15], [s * 0.044, 0.47, 0.14], [s * 0.055, 0.52, 0.127], [s * 0.064, 0.565, 0.115], [s * 0.07, 0.6, 0.105], [s * 0.072, 0.612, 0.102]],
     [0.022, 0.034, 0.038, 0.033, 0.02, 0.004], [0.012, 0.011, 0.01, 0.009, 0.007, 0.003], [1, 0, 0],
     (_p, d) => mix(RABBIT.ear, RABBIT.inner, smooth(0.2, 0.7, d.z)), 6));
-  const tail = egg([0, 0.25, -0.255], [0.05, 0.05, 0.045], (_p, d) => mix(RABBIT.side, RABBIT.tail, smooth(0.6, -0.2, d.z)), 8, 6);
-  const haunch = pair(s => egg([s * 0.105, 0.15, -0.11], [0.06, 0.1, 0.12], fur, 8, 6));
-  const feet = pair(s => egg([s * 0.1, 0.022, -0.06], [0.034, 0.024, 0.1], (_p, d) => mix(RABBIT.side, RABBIT.belly, smooth(0, -0.6, d.y)), 6, 4));
+  const tail = egg([0, 0.24, -0.31], [0.05, 0.05, 0.045], (_p, d) => mix(RABBIT.side, RABBIT.tail, smooth(0.6, -0.2, d.z)), 8, 6);
+  // Haunches: big folded thighs low on the rump; long hind feet flat on the ground under them.
+  const haunch = pair(s => egg([s * 0.1, 0.14, -0.17], [0.065, 0.12, 0.15], fur, 8, 6, [0.35, 0, 0]));
+  const feet = pair(s => egg([s * 0.095, 0.022, -0.1], [0.034, 0.024, 0.12], (_p, d) => mix(RABBIT.side, RABBIT.belly, smooth(0, -0.6, d.y)), 6, 4));
   const front = pair(s => loft([{ at: [s * 0.055, 0.16, 0.12], a: 0.022, b: 0.026 }, { at: [s * 0.058, 0.07, 0.13], a: 0.018, b: 0.02 }, { at: [s * 0.058, 0.015, 0.15], a: 0.018, b: 0.024 }], 6, [0, 0, 1], () => RABBIT.side));
   return join([body, head, ...eyes, ...ears, tail, ...haunch, ...feet, ...front]);
 }
@@ -284,10 +289,17 @@ function wingTexture(): THREE.DataTexture {
 }
 
 function wingGeo(): THREE.BufferGeometry {
-  // A fan from the wing's root, the wing a little cupped (its middle higher), facing up.
-  const pos: number[] = [0.015, 0, 0], uv: number[] = [0.015 / WX, (0 - WZ0) / WZ], idx: number[] = [];
-  for (const [x, z] of WING) { pos.push(x, 0.012 * Math.sin(Math.min(1, x / 0.36) * Math.PI), z); uv.push(x / WX, (z - WZ0) / WZ); }
-  for (let i = 1; i < WING.length; i++) idx.push(0, i + 1, i);
+  // A fan from the wing's root with a ring half way out, cambered: the middle of the wing arched up (a little more
+  // along its leading edge), the edges lower, so it catches the light unevenly and flexes like a thin membrane.
+  const pos: number[] = [0.015, 0, 0], uv: number[] = [0.015 / WX, (0 - WZ0) / WZ], idx: number[] = [], n = WING.length;
+  const lift = (x: number, z: number, edge: number) => (edge ? 0.006 : 0.032 + 0.012 * Math.max(0, z) / 0.15) * Math.sin(Math.min(1, x / 0.36) * Math.PI * (edge ? 1 : 0.9));
+  for (const [x, z] of WING) { pos.push(x, lift(x, z, 1), z); uv.push(x / WX, (z - WZ0) / WZ); }
+  for (const [x0, z0] of WING) { const x = 0.015 + (x0 - 0.015) * 0.55, z = z0 * 0.55; pos.push(x, lift(x, z, 0), z); uv.push(x / WX, (z - WZ0) / WZ); }
+  // (Outline vertices 1..n, middle ring n+1..2n.)
+  for (let i = 1; i < n; i++) {
+    const a = i, b = i + 1, ma = n + i, mb = n + i + 1;
+    idx.push(0, mb, ma, ma, mb, b, ma, b, a);
+  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
@@ -296,7 +308,7 @@ function wingGeo(): THREE.BufferGeometry {
   return g;
 }
 
-function butterflyBody() {
+function butterflyGeo() {
   const fuzz: Paint = p => mix(INSECT.body, INSECT.fuzz, smooth(-0.05, 0.05, p.z) * smooth(0.11, 0.04, p.z));
   const body = loft([
     { at: [0, 0, -0.12], a: 0.005, b: 0.005 }, { at: [0, 0, -0.09], a: 0.01, b: 0.011 }, { at: [0, 0, -0.02], a: 0.012, b: 0.013 },
@@ -312,7 +324,7 @@ const WING_TINTS = [0xe8822e, 0xf1d65c, 0x86a8ea, 0xf3f0e4];
 
 /* ---------- Shark and fish ---------- */
 
-function sharkBody() {
+function sharkGeo() {
   const skin: Paint = (_p, d) => mix(SHARK.belly, SHARK.back, smooth(-0.45, -0.05, d.y));
   const body = loft([
     { at: [0, -0.6, 1.16], a: 0.05, b: 0.04 }, { at: [0, -0.6, 1.07], a: 0.15, b: 0.11 }, { at: [0, -0.585, 0.88], a: 0.26, b: 0.2 },
@@ -387,6 +399,69 @@ export function meadowBird(): { geo: THREE.BufferGeometry; mat: THREE.Material }
   return { geo: g, mat: new THREE.MeshStandardMaterial({ color: 0x2f2a27, roughness: 0.9, side: THREE.DoubleSide }) };
 }
 
+/* ---------- Motion (2026-12-18: the realistic look's own; today's look keeps today's) ---------- */
+
+/** The swimmers' clock (seconds), for the body wave in their vertex shader. */
+const SWIM = { value: 0 };
+/**
+ * A swimmer's material: its body bends side to side in a wave that runs from behind the head to the tail (growing
+ * toward the tail), in the vertex shader, so no part is added. `from`, `len`: where the bend starts (z) and how far it
+ * grows; `amp` its size at the tail; `k`, `w` the wave's number (rad a unit) and rate (rad a second). Each figure's
+ * place shifts its phase.
+ */
+function swimming(amp: number, k: number, w: number, from: number, len: number, roughness: number): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness });
+  m.onBeforeCompile = sh => {
+    sh.uniforms.uSwim = SWIM;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uSwim;').replace('#include <begin_vertex>', `#include <begin_vertex>
+      float swPh = 0.0;
+      #ifdef USE_INSTANCING
+        swPh = (instanceMatrix[3].x + instanceMatrix[3].z) * 0.7;
+      #endif
+      float swE = clamp((${from.toFixed(3)} - transformed.z) / ${len.toFixed(3)}, 0.0, 1.0);
+      transformed.x += ${amp.toFixed(3)} * swE * swE * sin(transformed.z * ${k.toFixed(3)} + uSwim * ${w.toFixed(3)} + swPh);`);
+  };
+  m.customProgramCacheKey = () => `swim${amp}`;
+  return m;
+}
+const SHARK_WAVE = { amp: 0.16, k: 2.2, w: 3.0, from: 0.6, len: 2.3, tail: -1.7 }, FISH_WAVE = { amp: 0.035, k: 14, w: 18, from: 0.15, len: 0.45 };
+const clock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
+/** A shark: today's motion, the wave's clock kept. */
+const sharkBody = (p: Pose, o: Move) => { rigOf('shark')!.body!(p, o); SWIM.value = clock() % 1000; };
+/** The shark's tail carries on the body's wave: moved with the body's end, turned along the wave there. */
+function sharkTailMove(k: number, p: Pose, o: Move) {
+  rigOf('shark')!.parts[1].move!(k, p, o);
+  const W = SHARK_WAVE, ph = W.k * W.tail + SWIM.value * W.w + (p.x + p.z) * 0.7;
+  o.x = W.amp * Math.sin(ph); o.ry = W.amp * W.k * Math.cos(ph) + 0.1 * Math.sin(p.age * 3 + p.seed);
+}
+const fishBodyMove = (p: Pose, o: Move) => { rigOf('fish')!.body!(p, o); SWIM.value = clock() % 1000; };
+/**
+ * The rabbit: today's hops, and when it rests it sits up on its haunches (tipped back about its hind feet), looking
+ * round now and then.
+ */
+function rabbitBody(p: Pose, o: Move) {
+  rigOf('rabbit')!.body!(p, o);
+  const h = p.pause === 'rest' ? p.hold : 0;
+  if (h <= 0) return;
+  const a = -0.62 * h, c = Math.cos(a), sn = Math.sin(a), y = 0.03, z = -0.17;
+  o.rx += a; o.y += y - (y * c - z * sn); o.z += z - (y * sn + z * c);
+  o.ry += h * 0.4 * Math.sin(p.age * 0.7 + p.seed) * Math.sin(p.age * 0.23 + 1);
+}
+/** A butterfly's fluttering, wandering way: bobbing, swerving and rolling at several rates at once (by its own clock). */
+function butterflyBody(p: Pose, o: Move) {
+  const a = p.age + p.seed * 7;
+  o.y = 0.9 + 0.28 * Math.sin(a * 2.1) + 0.1 * Math.sin(a * 5.7 + 1) + 0.04 * Math.sin(a * 11.3);
+  o.x = 0.18 * Math.sin(a * 1.6) + 0.07 * Math.sin(a * 4.3 + 2);
+  o.ry = 0.4 * Math.sin(a * 1.2) + 0.15 * Math.sin(a * 3.7);
+  o.rz = 0.15 * Math.sin(a * 1.7) + 0.08 * Math.sin(a * 6.1); o.rx = -0.12 + 0.1 * Math.sin(a * 2.9);
+}
+/** Its wings: quick strokes at an uneven rate, now and then held up a moment. */
+function butterflyWing(k: number, p: Pose, o: Move) {
+  const a = p.age + p.seed * 7, ph = a * 15 + 2.5 * Math.sin(a * 1.9), hold = Math.max(0, Math.sin(a * 0.9)) ** 8;
+  const s = k ? -1 : 1;
+  o.sx = s; o.rz = s * (0.3 + (1 - hold) * 0.95 * Math.sin(ph) + hold * 0.9);
+}
+
 /* ---------- The rigs ---------- */
 
 /**
@@ -397,13 +472,15 @@ export function meadowBird(): { geo: THREE.BufferGeometry; mat: THREE.Material }
 export function meadowRigs(): Record<string, RealRigPart[]> {
   const fur = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
   const wet = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45 });
+  const W = SHARK_WAVE, F = FISH_WAVE;
+  const sharkSkin = swimming(W.amp, W.k, W.w, W.from, W.len, 0.45), fishSkin = swimming(F.amp, F.k, F.w, F.from, F.len, 0.45);
   const insect = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
   const wing = new THREE.MeshStandardMaterial({ map: wingTexture(), roughness: 0.75, side: THREE.DoubleSide });
   return {
     deer: [{ geo: deerBody(), mat: fur }, { geo: deerHead(), mat: fur }, { geo: deerLeg(), mat: fur }],
-    rabbit: [{ geo: rabbit(), mat: fur }],
-    butterfly: [{ geo: butterflyBody(), mat: insect }, { geo: wingGeo(), mat: wing, tint: (_k: number, p: Pose) => WING_TINTS[Math.floor(p.seed * 7) % 4] }],
-    shark: [{ geo: sharkBody(), mat: wet }, { geo: sharkTail(), mat: wet }],
-    fish: [{ geo: fishBody(), mat: wet }],
+    rabbit: [{ geo: rabbit(), mat: fur, body: rabbitBody }],
+    butterfly: [{ geo: butterflyGeo(), mat: insect, body: butterflyBody }, { geo: wingGeo(), mat: wing, tint: (_k: number, p: Pose) => WING_TINTS[Math.floor(p.seed * 7) % 4], move: butterflyWing }],
+    shark: [{ geo: sharkGeo(), mat: sharkSkin, body: sharkBody }, { geo: sharkTail(), mat: wet, move: sharkTailMove }],
+    fish: [{ geo: fishBody(), mat: fishSkin, body: fishBodyMove }],
   };
 }

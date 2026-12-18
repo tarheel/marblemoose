@@ -201,3 +201,39 @@ describe('the flying unicorn', () => {
     });
   }
 });
+
+describe('grazing reaches the grass', () => {
+  for (const land of [FLAT, makeTerrain('hills', 0)]) {
+    test(`on ${land.id}: a grazing deer's muzzle comes down to the ground (both looks' muzzle points)`, async () => {
+      const { LifeView } = await import('../src/life3d');
+      const life = new LifeView();
+      (life as unknown as { wander: Wander }).wander = new Wander(5);
+      life.ground = land;
+      life.update('meadow', new Run(DEMO_RUN, undefined, [], land));
+      const W = life.wander, kinds = (life as unknown as { kinds: { id: string; meshes: THREE.InstancedMesh[] }[] }).kinds;
+      const head = kinds.find(k => k.id === 'deer')!.meshes[1], A = new THREE.Matrix4(), v = new THREE.Vector3();
+      let seen = 0, low = Infinity, high = -Infinity;
+      for (let f = 0; f < 600 * 60 && seen < 400; f++) {
+        life.tick(1 / 60);
+        let fig = 0;
+        for (const p of W.parties) {
+          if (!p.active) continue;
+          if (p.spec.id === 'deer' && p.pauseKind === 'graze' && p.hold >= 1) for (let m = 0; m < p.members; m++) {
+            head.getMatrixAt(fig + m, A);
+            // The nose: today's (a small ball) and the realistic deer's.
+            for (const nose of [[0, 0.47 - 0.06, 0.47], [0, 0.49 - 0.025, 0.53]]) {
+              v.set(nose[0], nose[1], nose[2]).applyMatrix4(A);
+              const h = v.y - land.height(v.x, v.z);
+              low = Math.min(low, h); high = Math.max(high, h); seen++;
+            }
+          }
+          if (p.spec.id === 'deer') fig += p.members;
+        }
+      }
+      if (process.env.MOTION_REPORT) console.log(land.id, seen, low.toFixed(3), high.toFixed(3));
+      expect(seen).toBeGreaterThan(20);
+      expect(high, 'muzzle above the grass').toBeLessThan(0.15);
+      expect(low, 'muzzle in the ground').toBeGreaterThan(-0.06);
+    });
+  }
+});

@@ -168,6 +168,29 @@ function quadBody(G: Gait, len: number, p: Pose, o: Move) {
 }
 /** The penguin's waddle: rocked over its planted foot (foot 0, on its left, planted mid-way at a quarter stride). */
 const penguinRoll = (p: Pose) => -0.13 * Math.min(1.3, p.gait) * (1 - p.slide) * Math.sin(2 * Math.PI * (p.pace / stride(PENGUIN) - PENGUIN.beta / 2 + 0.25)) - bank(p);
+/**
+ * The deer grazing (2026-12-18): the head and neck reach the grass. The neck turns down about a point low in the chest
+ * (`GRAZE.root`, below and behind today's pivot, which stays for every other motion), the body tips forward about the
+ * hind hips and the front legs splay a little, so the muzzle comes down to the ground.
+ */
+const GRAZE = { angle: 1.82, root: [0, 0.87, 0.4] as const, pitch: 0.07, splay: 0.14, reach: 0.18 };
+/** Tips a body forward by `a` about the hips at (y, z) in its own frame (the hind hooves stay put). */
+function pitchAbout(o: Move, a: number, y: number, z: number) {
+  if (!a) return;
+  const c = Math.cos(a), sn = Math.sin(a);
+  o.rx += a; o.y += y - (y * c - z * sn); o.z += z - (y * sn + z * c);
+}
+/** The deer's head and neck: a nod with each front step; down to graze (chewing), or up to look. */
+function deerHead(_k: number, p: Pose, o: Move) {
+  const g = holding(p, 'graze');
+  const nod = 0.05 * Math.min(1.3, p.gait) * Math.sin(4 * Math.PI * p.pace / stride(DEER));
+  o.rx = mix(mix(nod, GRAZE.angle + Math.sin(p.age * 3) * 0.08 * ease(g * 2 - 1), g), -0.2, holding(p, 'look'));
+  if (g > 0) {
+    // Turned about the low root rather than the pivot, as much as it grazes: (I - R)(root - pivot), times g.
+    const dy = (GRAZE.root[1] - 1.12) * g, dz = (GRAZE.root[2] - 0.48) * g, c = Math.cos(o.rx), sn = Math.sin(o.rx);
+    o.y += dy - (dy * c - dz * sn); o.z += dz - (dy * sn + dz * c);
+  }
+}
 /** The unicorn's body tips forward a little as it grazes. */
 const uniGraze = (p: Pose) => 0.08 * holding(p, 'graze');
 /**
@@ -260,15 +283,16 @@ const RIGS: Record<string, Rig> = {
         part(cone(0.07, 0.22, 5), 0x8f5630, [0.11, 0.72, 0.12], [0, 0, -0.5]), part(cone(0.07, 0.22, 5), 0x8f5630, [-0.11, 0.72, 0.12], [0, 0, 0.5]),
         ...eyes(0.1, 0.6, 0.3, 0.028),
       ]), n: 1, at: [[0, 1.12, 0.48]],
-        move: (_k, p, o) => {
-          // A nod with each front step; down to graze (chewing), or up to look.
-          const nod = 0.05 * Math.min(1.3, p.gait) * Math.sin(4 * Math.PI * p.pace / stride(DEER));
-          o.rx = mix(mix(nod, 1.5 + Math.sin(p.age * 3) * 0.08 * ease(holding(p, 'graze') * 2 - 1), holding(p, 'graze')), -0.2, holding(p, 'look'));
-        } },
+        move: deerHead },
       { geo: () => merge(limb(0.055, 0.04, 0.9, 0xa8693a, 0x3a2a20)), n: 4, at: [[0.16, 0.95, 0.42], [-0.16, 0.95, 0.42], [0.16, 0.95, -0.4], [-0.16, 0.95, -0.4]],
-        move: (k, p, o) => quadLeg(DEER, k, p, o), foot: { at: [0, -0.95, 0], fit: 'stretch' } },
+        move: (k, p, o) => {
+          quadLeg(DEER, k, p, o);
+          // Grazing, the front legs splay a little (out and forward) as the shoulders come down.
+          const g = holding(p, 'graze');
+          if (k < 2 && g > 0) { o.rz += (k ? -1 : 1) * GRAZE.splay * g; o.rx -= GRAZE.reach * g; }
+        }, foot: { at: [0, -0.95, 0], fit: 'stretch' } },
     ],
-    body: (p, o) => quadBody(DEER, 0.82, p, o),
+    body: (p, o) => { quadBody(DEER, 0.82, p, o); pitchAbout(o, GRAZE.pitch * holding(p, 'graze'), 0.95, -0.4); },
     tilt: [0.85, 0.85],
   },
   rabbit: {
@@ -591,7 +615,7 @@ const SHARK_TINT = { value: 0x6f7f90 }, FISH_TINT = { value: 0xff9a3c };
 
 function mulberry(seed: number) { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
-interface Built3d { id: string; rig: Rig; meshes: THREE.InstancedMesh[]; used: number[]; own: { geo: THREE.BufferGeometry; mat: THREE.Material }[]; tints: (RigPart['tint'] | undefined)[] }
+interface Built3d { id: string; rig: Rig; meshes: THREE.InstancedMesh[]; used: number[]; own: { geo: THREE.BufferGeometry; mat: THREE.Material }[]; tints: (RigPart['tint'] | undefined)[]; moves: (RigPart['move'] | undefined)[]; body: Rig['body'] }
 
 /**
  * A realistic look's passers-by (src/real/types.ts): replacement parts by species, one per part of today's rig (same
@@ -646,6 +670,8 @@ export class LifeView {
     k.meshes.forEach((m, i) => { m.geometry = use[i].geo; m.material = use[i].mat; });
     // A look's part may color its copies its own way, only where today's part has colors per copy.
     k.tints = k.rig.parts.map((pt, i) => (pt.tint ? real?.[i].tint ?? pt.tint : undefined));
+    // And may move its own way (src/real/types.ts RealRigPart.move, .body).
+    k.moves = k.rig.parts.map((pt, i) => real?.[i].move ?? pt.move); k.body = real?.[0].body ?? k.rig.body;
   }
 
   /** The skin and the run: builds the skin's kinds when the skin or land changes, and tells the walkers where the run is. */
@@ -676,7 +702,7 @@ export class LifeView {
         this.group.add(mesh);
         return mesh;
       });
-      const b = { id: S.id, rig, meshes, used: rig.parts.map(() => 0), own: meshes.map(m => ({ geo: m.geometry, mat: m.material as THREE.Material })), tints: rig.parts.map(pt => pt.tint) };
+      const b = { id: S.id, rig, meshes, used: rig.parts.map(() => 0), own: meshes.map(m => ({ geo: m.geometry, mat: m.material as THREE.Material })), tints: rig.parts.map(pt => pt.tint), moves: rig.parts.map(pt => pt.move), body: rig.body };
       this.dress(b);
       this.kinds.push(b); this.byId[S.id] = b;
     }
@@ -722,7 +748,7 @@ export class LifeView {
         if (S.medium !== 'water' && !aloft) P.y = this.ground.height(P.x, P.z);
         figures++;
         B.x = B.y = B.z = B.rx = B.ry = B.rz = 0; B.sx = 1; B.s = 1;
-        rig.body?.(P, B);
+        kind.body?.(P, B);
         // Swimmers rise and sink; the rest grow and shrink.
         const sink = rig.sink !== undefined ? (1 - P.size) * (rig.sink + 0.4) : 0, size = rig.sink !== undefined ? 1 : Math.max(0.001, P.size);
         const sh = Math.sin(P.heading), ch = Math.cos(P.heading);
@@ -753,7 +779,7 @@ export class LifeView {
           const pt = rig.parts[pi], mesh = kind.meshes[pi], tint = kind.tints[pi], foot = fit ? pt.foot : undefined;
           for (let k = 0; k < pt.n; k++) {
             M.x = M.y = M.z = M.rx = M.ry = M.rz = 0; M.sx = 1; M.s = 1; M.sy = 1;
-            pt.move?.(k, P, M);
+            kind.moves[pi]?.(k, P, M);
             // Legs hang nearer upright than the body leans (as an animal's do on a slope).
             if (foot?.fit === 'stretch') { M.rx -= LEG_UP * lp; M.rz -= LEG_UP * lr; }
             const a = pt.at[k];

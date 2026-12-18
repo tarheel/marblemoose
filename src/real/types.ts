@@ -1,3 +1,4 @@
+import type { Move } from '../life3d';
 import type * as THREE from 'three';
 import type { Pose } from '../core/wander';
 
@@ -162,6 +163,13 @@ export interface RealRigPart {
    * ignored elsewhere. Same arguments as today's: the copy (0 to n - 1) and the figure's pose.
    */
   tint?: (k: number, p: Pose) => number;
+  /**
+   * Optional (added 2026-12-18, the realistic Meadow's animals move better): this part's motion in place of today's
+   * part's `move` while the look is on (same arguments), and, on a species' first part only, the whole figure's motion
+   * in place of today's rig's `body`. Today's look keeps today's motion.
+   */
+  move?: (k: number, p: Pose, o: Move) => void;
+  body?: (p: Pose, o: Move) => void;
 }
 
 /** Today's sky extras (src/sky3d.ts) that the look may keep or hide. */

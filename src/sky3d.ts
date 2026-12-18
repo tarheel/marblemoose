@@ -405,7 +405,13 @@ export class SkyView {
       T.p.set(cx + Math.cos(a) * r, this.birdAt.y + (vulture ? 8 : 0) + Math.sin(t * 0.4 + k) * 1.5 + k * 0.8, cz + Math.sin(a) * r);
       // Facing along the circle, banked into it.
       T.q.setFromEuler(T.e.set(0, -a, vulture ? 0.25 : 0.12, 'YXZ'));
-      const flap = vulture ? 0.75 + (Math.sin(t * 0.7) > 0.93 ? Math.sin(t * 9) * 0.8 : 0) : Math.sin(t * 9 + k * 1.7) * 1.3;
+      let flap = vulture ? 0.75 + (Math.sin(t * 0.7) > 0.93 ? Math.sin(t * 9) * 0.8 : 0) : Math.sin(t * 9 + k * 1.7) * 1.3;
+      // A look's own bird (the realistic Meadow's) flaps and glides: a few beats, then wings held a little up, each bird
+      // on its own clock (2026-12-18). Today's birds are unchanged.
+      if (this.birdModel && !vulture) {
+        const u = t + k * 1.37, c = (u % 4.2) / 4.2, beat = ease(c / 0.08) * (1 - ease((c - 0.45) / 0.1));
+        flap = 0.4 + (Math.sin(u * 9) * 1.1 - 0.4) * beat;
+      }
       const size = vulture ? 2.8 : 1.2;
       T.s.set(size, size * flap, size);
       this.birds.setMatrixAt(k, T.m.compose(T.p, T.q, T.s));
@@ -542,3 +548,5 @@ export function photoSkyMaterial(mode: 'dome' | 'env', photo: RealSkyPhoto, hori
     side: THREE.BackSide, depthWrite: false, fog: false,
   });
 }
+
+const ease = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
