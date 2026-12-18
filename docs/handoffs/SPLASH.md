@@ -29,4 +29,4 @@ when a race is won. Drawing only. Hooks in main.ts: create and add to the scene,
 
 Third look (owner's notes, 2026-12-18): the whole head is the Earth, see-through; the face is a glowing screen inside the
 globe drawn on a small canvas (`FaceScreen`): eyes blink, turn happy when cheering, and the mouth moves while talking.
-`bot.talk(secs)` makes it talk; `say()` in main.ts calls it for every hint. The voice can call it per spoken line.
+`bot.talk(secs)` makes it talk; the voice (voice.ts) calls it as each spoken line starts (`talker.onTalk` in main.ts), so the mouth moves only when Marblebot really speaks.
