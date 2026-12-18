@@ -205,6 +205,27 @@ const RIGS: Record<string, Rig> = {
     ],
     body: (p, o) => { o.y = p.moving ? Math.abs(Math.sin(p.walked * 6)) * 0.1 : Math.abs(Math.sin(p.age * 3)) * 0.04; },
   },
+  astronaut: {
+    // A toy astronaut in a white suit and gold visor, bounding along in low gravity (both feet together, high hops).
+    parts: [
+      { geo: () => merge([
+        part(ball(1, 10, 7), 0xf4f5f8, [0, 0.74, 0], [0, 0, 0], [0.22, 0.26, 0.17]),
+        part(box(0.34, 0.42, 0.18), 0xe6e8ee, [0, 0.78, -0.2]),
+        part(box(0.2, 0.1, 0.06), 0x3f6fd6, [0, 0.62, 0.15]),
+        part(cyl(0.085, 0.07, 0.32, 6), 0xf4f5f8, [0.12, 0.33, 0]), part(cyl(0.085, 0.07, 0.32, 6), 0xf4f5f8, [-0.12, 0.33, 0]),
+        part(cyl(0.065, 0.055, 0.36, 6), 0xf4f5f8, [0.25, 0.73, 0.04], [0.2, 0, 0.15]), part(cyl(0.065, 0.055, 0.36, 6), 0xf4f5f8, [-0.25, 0.73, 0.04], [0.2, 0, -0.15]),
+        part(ball(0.06, 6, 4), 0x9aa0aa, [0.27, 0.53, 0.09]), part(ball(0.06, 6, 4), 0x9aa0aa, [-0.27, 0.53, 0.09]),
+      ]), n: 1, at: [[0, 0, 0]], shadow: true },
+      { geo: () => merge([
+        part(ball(1, 12, 8), 0xffffff, [0, 1.07, 0.01], [0, 0, 0], [0.16, 0.17, 0.16]),
+        part(ball(1, 12, 6), 0xe0b040, [0, 1.07, 0.055], [-0.1, 0, 0], [0.13, 0.115, 0.125]),
+      ]), n: 1, at: [[0, 0, 0]] },
+      { geo: () => merge([part(cyl(0.08, 0.075, 0.12, 6), 0x8a8f99, [0, 0, 0]), part(box(0.15, 0.06, 0.26), 0x6f747e, [0, -0.1, 0.04])]), n: 2,
+        at: [[0.16, 0.13, 0], [-0.16, 0.13, 0]] },
+    ],
+    // Moon gravity: slow, high, two-footed hops; a slight lean forward while moving.
+    body: (p, o) => { o.y = p.moving ? Math.abs(Math.sin(p.walked * 2.2)) * 0.32 : 0; o.rx = p.moving ? 0.12 : 0; },
+  },
   rover: {
     parts: [
       { geo: () => merge([

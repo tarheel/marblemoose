@@ -57,6 +57,7 @@ export const PASSERS: Record<SkinId, Species[]> = {
   moon: [
     sp('alien', 'land', 0.5, 1.2, 0.8, [2, 3], { spacing: 1.6, weight: 3, pause: { every: [6, 12], secs: [2, 4], kind: 'look' }, secs: 80 }),
     sp('rover', 'land', 1.2, 1.3, 0.7, [1, 1], { weight: 2, slope: 0.25, pause: { every: [10, 16], secs: [3, 5], kind: 'look' }, secs: 110 }),
+    sp('astronaut', 'land', 0.5, 1.2, 0.9, [1, 2], { spacing: 1.8, weight: 2, pause: { every: [8, 14], secs: [2, 4], kind: 'look' }, secs: 90 }),
   ],
   jupiter: [
     // Made-up drifting gas creatures (the old idea of balloon-like life in Jupiter's clouds), and a probe on its parachute.
