@@ -19,6 +19,8 @@ const keepOnly = (g: THREE.BufferGeometry, names: string[]) => { for (const n of
 const place = (g: THREE.BufferGeometry, at: [number, number, number], s: [number, number, number] = [1, 1, 1], rot: [number, number, number] = [0, 0, 0]) =>
   g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(...at), new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)), new THREE.Vector3(...s)));
 
+/** A repeatable random sequence in 0..1. */
+const seeded = (seed: number) => { let x = seed * 9301 + 49297; return () => ((x = (x * 9301 + 49297) % 233280) / 233280); };
 /** Smooth noise from a few sines, cheap and repeatable: about -1..1. */
 const wobble = (x: number, y: number, z: number, k: number) =>
   (Math.sin(x * 2.1 * k + 1.3) * Math.sin(y * 1.7 * k + 0.4) + Math.sin(z * 2.6 * k + 2.2) * Math.sin(x * 1.3 * k - y * 0.9 * k)) * 0.5;
@@ -52,14 +54,27 @@ function cloud(parts: THREE.BufferGeometry[], h: number) {
 }
 
 export const JUPITER_PROPS = {
-  /** A towering storm cloud (the scenery's 12 high): a broad foot, a column of billows, a flattened anvil on top. */
-  thunderhead: () => cloud([
-    billow(1.7, [0, 0.7, 0], 0.5, 0.1),
-    billow(1.1, [0.8, 1.3, 0.4], 1, 0.7, 2), billow(1.2, [-0.7, 1.5, -0.3], 1, 1.9, 2), billow(0.9, [0.2, 1.6, -0.9], 1, 2.6, 2),
-    billow(0.7, [1.2, 0.9, -0.5], 1, 2.9, 2), billow(0.65, [-1.1, 0.8, 0.7], 1, 3.6, 2),
-    billow(1.0, [0.1, 2.5, 0.1], 1, 3.3, 2), billow(0.8, [0.55, 3.2, -0.25], 1, 4.1, 2), billow(0.75, [-0.45, 3.1, 0.3], 1, 4.8, 2),
-    billow(1.7, [0, 4.0, 0], 0.3, 5.5),
-  ], 4.6).scale(2.6, 2.6, 2.6),   // drawn 4.6 high, then scaled to the scenery's 12
+  /**
+   * A towering storm cloud (the scenery's 12 high, 4.7 across the middle): a broad skirt of low billows spreading into the
+   * deck, a leaning column of billows that narrows as it climbs, and a wide anvil of flattened lumps spread out at the
+   * top, longer downwind. Placed by a fixed random draw, so every tower is the same model (instances turn and scale it).
+   */
+  thunderhead: () => {
+    const rnd = seeded(7), parts: THREE.BufferGeometry[] = [];
+    for (let k = 0; k < 9; k++) {                                     // skirt
+      const a = k / 9 * Math.PI * 2 + rnd() * 0.5, d = 2.6 + rnd() * 1.4;
+      parts.push(billow(1.7 + rnd() * 0.8, [Math.cos(a) * d, 0.4 + rnd() * 0.5, Math.sin(a) * d], 0.6, k * 1.7, 1));
+    }
+    for (let k = 0; k < 10; k++) {                                    // column
+      const t = k / 9, y = 2 + t * 7, w = 1.6 - t * 0.6, a = rnd() * Math.PI * 2;
+      parts.push(billow(2.6 - t * 0.9 + rnd() * 0.4, [Math.cos(a) * w * (0.5 + rnd() * 0.5) + t * 0.8, y, Math.sin(a) * w * (0.5 + rnd() * 0.5)], 0.9, 10 + k * 1.3, 2));
+    }
+    for (let k = 0; k < 8; k++) {                                     // anvil
+      const a = rnd() * Math.PI * 2, d = 1 + rnd() * 2.6;
+      parts.push(billow(2.0 + rnd() * 0.6, [Math.cos(a) * d * 1.4 + 1.2, 10.4 + rnd() * 0.5, Math.sin(a) * d], 0.38, 30 + k * 2.1, 2));
+    }
+    return cloud(parts, 12);
+  },
   /** A low heap of billows half sunk in the deck (0.9 high, 1.6 across the middle). */
   puff: () => cloud([
     billow(1.0, [0, 0.12, 0], 0.45, 0.3, 2), billow(0.7, [0.85, 0.1, 0.3], 0.5, 1.1, 1),

@@ -52,8 +52,10 @@ export const JUPITER: RealSkin = {
   water: { color: 0x3a2a24, opacity: 0.97, roughness: 0.9 },
   props: files => {
     const out = new Map<string, RealProp>(), clouds = cloudMaterial();
-    out.set('thunderhead', { geo: JUPITER_PROPS.thunderhead(), mat: clouds });
-    out.set('puff', { geo: JUPITER_PROPS.puff(), mat: clouds });
+    // A slight color per cloud (cream, whiter, a touch of rust), so heaps and towers do not all look alike.
+    const tints = [0xffffff, 0xfff4e6, 0xf2e2cc, 0xffeedd, 0xe8d2b8, 0xfffaf2];
+    out.set('thunderhead', { geo: JUPITER_PROPS.thunderhead(), mat: clouds, tint: tints });
+    out.set('puff', { geo: JUPITER_PROPS.puff(), mat: clouds, tint: tints });
     out.set('oval', { geo: JUPITER_PROPS.oval(), mat: ovalMaterial(files.tex('oval')) });
     out.set('eddy', { geo: JUPITER_PROPS.eddy(), mat: ovalMaterial(files.tex('white')) });
     return out;
