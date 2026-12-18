@@ -335,3 +335,46 @@ export function scaleTexture(): THREE.Texture {
   scaleTex = t;
   return t;
 }
+
+/**
+ * A volcano: a rugged cone `tall` high over its foot, with a crater at the top, its slopes streaked with lava channels
+ * (an emissive map: turn `emissiveIntensity` up as it erupts). It reaches `sink` below its foot so it can rise out of
+ * the ground or the sea. `foot`: its radius at the foot. Origin at its foot's middle.
+ */
+export function volcanoMesh(tall: number, sink: number, foot = tall * 1.5): THREE.Mesh {
+  const R = foot, pts: THREE.Vector2[] = [];
+  for (let i = 0; i <= 30; i++) {
+    const k = i / 30, y = -sink + (tall + sink) * k;
+    const r = 3.2 + (R - 3.2) * Math.pow(1 - k, 1.8) + (y < 0 ? (-y / sink) * R * 0.3 : 0);
+    pts.push(new THREE.Vector2(r, y));
+  }
+  pts.push(new THREE.Vector2(2.6, tall - 0.4), new THREE.Vector2(0.01, tall - 2.5));          // the crater's lip, and its bowl
+  const g = new THREE.LatheGeometry(pts, 64), pos = g.getAttribute('position') as THREE.BufferAttribute, n = fbm(8, 21), v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const a = Math.atan2(v.z, v.x) / (2 * Math.PI) + 0.5, r = Math.hypot(v.x, v.z), k = Math.max(0, Math.min(1, v.y / tall));
+    const bump = (n(a, k * 0.5, 4) - 0.5) * 2, ridge = Math.sin(a * 2 * Math.PI * 9 + bump * 3) * 0.5;
+    const s = 1 + (bump * 0.18 + ridge * 0.08) * (r > 3 ? 1 : 0.2);
+    pos.setXYZ(i, v.x * s, v.y + bump * 0.6 * (1 - k), v.z * s);
+  }
+  g.computeVertexNormals();
+  // Lava channels: wavering lines from the rim down the slopes, bright at the top, fading lower.
+  const W = 256, H = 128, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  for (let k = 0; k < 9; k++) {
+    let x = Math.random() * W;
+    const len = H * (0.35 + Math.random() * 0.5);
+    for (let y = 0; y < len; y += 2) {
+      x += (Math.random() - 0.5) * 3;
+      const f = 1 - y / len;                                       // the canvas's top is the cone's top (flipY)
+      ctx.fillStyle = `rgba(255,${Math.round(90 + 100 * f)},20,${0.3 + 0.7 * f})`;
+      ctx.fillRect((x + W) % W - 1.5, y, 3 + 2 * f, 2);
+    }
+  }
+  const lava = new THREE.CanvasTexture(c); lava.colorSpace = THREE.SRGBColorSpace; lava.wrapS = THREE.RepeatWrapping;
+  const rock = furTexture().clone(); rock.repeat.set(10, 3); rock.needsUpdate = true;
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x4a4440, roughness: 1, flatShading: true, emissive: 0xffffff, emissiveMap: lava, emissiveIntensity: 0, bumpMap: rock, bumpScale: 3 }));
+  m.castShadow = true; m.receiveShadow = true;
+  return m;
+}

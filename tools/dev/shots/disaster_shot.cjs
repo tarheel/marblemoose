@@ -3,7 +3,7 @@
 // level, starts the disaster with a fixed seed and steps physics, disaster and drawing by hand (as main.ts's frame loop
 // does), taking a picture at each of `times` seconds.
 // Usage: node disaster_shot.cjs '<json jobs>' [scale]
-// job: {tag, ids, map:{id,seed}, skin, quality, disaster, seed, times:[s...], theta, phi, radius, focus:[x,y,z]|'start'|'end'|'mid'|'disaster', w, h, outDir}
+// job: {tag, ids, map:{id,seed}, skin, quality, disaster, seed, aim (piece index), times:[s...], theta, phi, radius, useShot (the camera the game moves to), focus:[x,y,z]|'start'|'end'|'mid'|'disaster'|'beaver', w, h, outDir}
 const { chromium } = require('playwright');
 const fs = require('fs');
 const jobs = JSON.parse(process.argv[2]), scale = +(process.argv[3] || 1);
@@ -32,10 +32,12 @@ const jobs = JSON.parse(process.argv[2]), scale = +(process.argv[3] || 1);
     const t0 = Date.now();
     const info = await pg.evaluate(async (j) => {
       const M = window.marblemoose, v = M.view, sim = M.sim, run = M.run, fx = M.fx, sw = run.swept;
-      const D = await import('/marblemoose/src/core/disasters.ts'), S = await import('/marblemoose/src/core/sim.ts');
+      const S = await import('/marblemoose/src/core/sim.ts');
       const STEP = S.STEP;
       await v.warm();
-      const d = D.startDisaster(j.disaster, run, j.seed ?? 7, sim.broken);
+      // The game's own startDisaster (an import here can be a second copy of the module after a reload: instanceof fails).
+      const d = M.startDisaster(j.disaster, run, j.seed ?? 7, sim.broken, j.aim ?? -1);
+      if (j.useShot) { const f = d.focus, s = d.shot; j.radius = s.radius; j.phi = s.phi; if (s.toward && f) j.theta = Math.atan2(f.x - s.toward.x, f.z - s.toward.z); }
       const P = i => [sw.P[3 * i], sw.P[3 * i + 1], sw.P[3 * i + 2]];
       v.goal = null; v.radiusGoal = null; v.cam.theta = j.theta ?? 0.65; v.cam.phi = j.phi ?? 1.05; v.cam.radius = j.radius ?? 34;
       const shots = []; let t = 0;

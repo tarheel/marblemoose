@@ -1,0 +1,19 @@
+# Splash screen, name and logo
+
+Project thread "Add splash screen and logo", branch `claude/project-thread-hnnadk`.
+
+## Name, logo and guide
+The owner (2026-12-18) chose a robot guide whose head is a marble that looks like the Earth (his pick "A2"), Marblebot;
+the game is Marblebot 3000 (his choice, 2026-12-18); the game's world is the robot's home planet. All of it is drawn in `src/brand.ts`: `GAME_NAME`,
+`logoSvg()` (Marblebot waving beside the name), `botSvg()`, and `botFaceSvg()`, which challenge mode's guide uses
+(`botFace` in guide.ts). Each call makes a fresh copy with its own gradient ids, since several show at once.
+
+## Splash screen (`src/splash.ts`, `src/splash.css`)
+Shows each time the game opens, from the first line of `boot()`, so it covers the loading; its buttons say "Loading…"
+until the game is ready. Logo, three lines (pieces at the bottom build, GO drops marbles, tap a piece to change it),
+**Show me how** and **Play**. Its first tap also unlocks sound. The **?** button beside the gear brings it back.
+
+**Show me how** calls `openChallengeLevel(1)` (challengePanel.ts): challenge mode's chapter 1 is the tutorial, guided by
+Marblebot. An earlier stand-alone tutorial (`src/tutorial.ts`, commit 13b0ac3, never merged) was handed to that stream.
+
+Shared-file changes: main.ts (the splash at the top of boot, two lines at the end), index.html (the ? button).

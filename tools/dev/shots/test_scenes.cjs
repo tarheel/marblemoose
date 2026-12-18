@@ -15,7 +15,7 @@ const level = process.argv[2] || 'simple', scale = +(process.argv[3] || 1), shot
   const store = { v: 2, next: 1, current: { ids: ['start', 'curve-l', 'chute', 'uturn-r', 'finish'], colors: [null, 0xff0000, null, null, null], world: 'earth', count: 7 }, slots: [] };
   const sett = { v: 1, sound: !!process.env.SOUND, music: process.env.MUSIC || 'off', musicVol: 0.5, sfxVol: 1, skin: 'snow', graphics: level, showFps: true };
   await pg.addInitScript(([s, t]) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('marblemoose.v2', s); localStorage.setItem('marblemoose.settings', t); sessionStorage.setItem('seeded', '1'); } }, [JSON.stringify(store), JSON.stringify(sett)]);
-  await pg.goto('http://localhost:5199/marblemoose/', { waitUntil: 'load' }); await pg.waitForFunction('window.marblemoose');
+  await pg.goto('http://localhost:5199/marblemoose/?debug', { waitUntil: 'load' }); await pg.waitForFunction('window.marblemoose');
   await pg.waitForTimeout(1500);
   const snap = () => pg.evaluate(() => { const v = window.marblemoose.view; return { saved: localStorage.getItem('marblemoose.v2'), ids: window.marblemoose.run.ids.join(' '), colors: JSON.stringify(window.marblemoose.run.colors), cam: JSON.stringify(v.cam), focus: v.focus.toArray().map(x => +x.toFixed(4)).join(','), skin: v.skin, undo: document.getElementById('back').getAttribute('aria-disabled') }; });
   const before = await snap();

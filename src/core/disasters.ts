@@ -13,22 +13,34 @@ import type { Run } from './run';
 import type { Sim } from './sim';
 import type { Blob } from './pieces';
 import { G0, MR, R, WALL } from './constants';
-import { cutTrench, type Terrain } from './terrain';
+import { cutTrench, type MapId, type Terrain } from './terrain';
 
-export type DisasterKind = 'meteor' | 'lightning' | 'earthquake' | 'tornado' | 'flood' | 'hail' | 'beavers' | 'wildfire' | 'tsunami';
+export type DisasterKind = 'meteor' | 'lightning' | 'earthquake' | 'tornado' | 'flood' | 'hail' | 'beavers' | 'wildfire' | 'tsunami' | 'eruption';
 
-/** The picker's list, in the order shown. `breaks`: it needs something to hit. */
-export const DISASTERS: { id: DisasterKind; name: string; breaks: boolean }[] = [
-  { id: 'meteor', name: 'Meteor', breaks: true },
-  { id: 'lightning', name: 'Lightning', breaks: true },
-  { id: 'earthquake', name: 'Earthquake', breaks: true },
-  { id: 'tornado', name: 'Tornado', breaks: true },
-  { id: 'flood', name: 'Flood', breaks: true },
-  { id: 'hail', name: 'Hailstorm', breaks: false },
-  { id: 'beavers', name: 'Beavers', breaks: true },
-  { id: 'wildfire', name: 'Wildfire', breaks: true },
-  { id: 'tsunami', name: 'Tsunami', breaks: true },
+/**
+ * The picker's list, in the order shown. `breaks`: it needs something to hit; `aims`: the player may tap the piece it
+ * goes for. Flood is no longer offered (owner, 2026-12-18: "not fun"); its class stays for the tests and old code.
+ */
+export const DISASTERS: { id: DisasterKind; name: string; breaks: boolean; aims: boolean }[] = [
+  { id: 'meteor', name: 'Meteor', breaks: true, aims: true },
+  { id: 'lightning', name: 'Lightning', breaks: true, aims: true },
+  { id: 'earthquake', name: 'Earthquake', breaks: true, aims: true },
+  { id: 'tornado', name: 'Tornado', breaks: true, aims: true },
+  { id: 'hail', name: 'Hailstorm', breaks: false, aims: false },
+  { id: 'beavers', name: 'Beavers', breaks: true, aims: true },
+  { id: 'wildfire', name: 'Wildfire', breaks: true, aims: true },
+  { id: 'tsunami', name: 'Tsunami', breaks: true, aims: true },
+  { id: 'eruption', name: 'Eruption', breaks: true, aims: true },
 ];
+
+/** Where a disaster can happen at all: fire needs something to burn, a tsunami a sea, an eruption a mountain or an island. */
+export function offered(id: DisasterKind, terrain: MapId, skin: string): boolean {
+  if (id === 'flood') return false;
+  if (id === 'wildfire') return skin === 'meadow' || skin === 'desert';
+  if (id === 'tsunami') return terrain === 'island';
+  if (id === 'eruption') return terrain === 'island' || terrain === 'summit' || terrain === 'mountain';
+  return true;
+}
 
 /** What a disaster did, for the drawing and the sounds. Emptied by the game every frame. */
 export type DisasterEvent =
@@ -49,6 +61,9 @@ export type DisasterEvent =
   | { type: 'chomp'; x: number; y: number; z: number }               // a beaver bites
   | { type: 'slap'; x: number; y: number; z: number }                // a beaver's tail slaps a marble up
   | { type: 'crack'; points: { x: number; z: number }[] }             // a fault line races across the ground
+  | { type: 'rise'; x: number; y: number; z: number; base: number; foot: number; secs: number }  // a volcano pushes up out of the ground (or sea) here: its top at y, its foot at height base, `foot` wide (radius)
+  | { type: 'erupt'; x: number; y: number; z: number; secs: number }  // and blows: ash and fire from its top for `secs`
+  | { type: 'bomb'; x: number; y: number; z: number; r: number }     // a lava bomb lands here (r: its blast's reach)
   | { type: 'open'; points: { x: number; z: number }[]; ground: Terrain; width: number };  // and opens: this is the ground now                                    // a hailstorm starts
 
 /** Height of the ground under a run at a point. */
@@ -73,6 +88,16 @@ export function breakable(run: Run, broken?: ReadonlySet<number>): number[] {
   const out: number[] = [];
   run.placements.forEach((p, i) => { const role = p.geom.def.role; if (role !== 'start' && role !== 'finish' && !broken?.has(i)) out.push(i); });
   return out;
+}
+
+/**
+ * The piece a disaster goes for: the one the player aimed at (`aim`, a piece index) if it may be hit (in `allowed`),
+ * else one of `pool` at random. The random number is drawn either way, so the rest of the disaster is the same.
+ */
+export function choose(pool: number[], random: () => number, aim = -1, allowed: number[] = pool): number {
+  const r = random();
+  if (aim >= 0 && allowed.includes(aim)) return aim;
+  return pool.length ? pool[Math.floor(r * pool.length)] : -1;
 }
 
 /** Points that say where a piece is: its track samples (every fourth) and the room it takes up. Never empty. */
@@ -179,6 +204,11 @@ export abstract class Disaster {
   dispose(_sim: Sim) {}
   /** Where the camera should look while it happens, or null to leave the camera alone. */
   get focus(): P3 | null { return null; }
+  /**
+   * A good view of it, for the camera when it starts: how far away, how high (the view's phi: 0 straight down, about
+   * 1.5 level), and optionally a place on the ground the camera should look toward (so what is coming is in view).
+   */
+  get shot(): { radius: number; phi: number; toward?: { x: number; z: number } } { return { radius: 32, phi: 1.05 }; }
   protected breakNow(sim: Sim, pieces: number[]) {
     const fresh = withLines(this.run, pieces).filter(p => !sim.broken.has(p));
     if (!fresh.length) return;
@@ -206,16 +236,17 @@ export class Meteor extends Disaster {
   readonly at: P3;
   readonly from: P3;
   private landed = false;
-  constructor(run: Run, random: () => number, broken?: ReadonlySet<number>) {
+  constructor(run: Run, random: () => number, broken?: ReadonlySet<number>, aim = -1) {
     super(run, random);
     const pool = breakable(run, broken);
-    this.target = pool.length ? pool[Math.floor(random() * pool.length)] : -1;
+    this.target = choose(pool, random, aim);
     this.at = this.target >= 0 ? middleOf(run, this.target) : { x: run.end.x, y: 0, z: run.end.z };
     const a = random() * 2 * Math.PI;
     this.from = { x: this.at.x + Math.cos(a) * METEOR.slant, y: this.at.y + METEOR.high, z: this.at.z + Math.sin(a) * METEOR.slant };
     this.events.push({ type: 'fall', ...this.from });
   }
   get focus(): P3 | null { return this.done ? null : this.at; }
+  get shot() { return { radius: 36, phi: 1.15, toward: this.from }; }
   /** Where the rock is now (it speeds up as it falls). */
   get rock(): P3 {
     const k = Math.min(1, this.t / METEOR.fall), e = k * (0.4 + 0.6 * k);
@@ -257,15 +288,16 @@ export class Lightning extends Disaster {
   readonly at: P3;
   private struck = false;
   private far = false;
-  constructor(run: Run, random: () => number, broken?: ReadonlySet<number>) {
+  constructor(run: Run, random: () => number, broken?: ReadonlySet<number>, aim = -1) {
     super(run, random);
     const top = (i: number) => pointsOf(run, i).reduce((a, q) => (q.y > a.y ? q : a));
-    const pool = breakable(run, broken).sort((a, b) => top(b).y - top(a).y).slice(0, 3);
-    this.target = pool.length ? pool[Math.floor(random() * pool.length)] : -1;
+    const all = breakable(run, broken), pool = [...all].sort((a, b) => top(b).y - top(a).y).slice(0, 3);
+    this.target = choose(pool, random, aim, all);
     this.at = this.target >= 0 ? top(this.target) : { x: run.end.x, y: 0, z: run.end.z };
     this.events.push({ type: 'dark', secs: LIGHTNING.dark });
   }
   get focus(): P3 | null { return this.done ? null : this.at; }
+  get shot() { return { radius: 30, phi: 1.2 }; }
   step(sim: Sim, dt: number) {
     this.t += dt;
     if (!this.far && this.t >= LIGHTNING.far) { this.far = true; this.events.push({ type: 'far' }); }
@@ -319,14 +351,15 @@ export class Earthquake extends Disaster {
   readonly doomed: number[][];
   private wave = 0;
   private heading: number;
-  constructor(run: Run, random: () => number, broken?: ReadonlySet<number>) {
+  constructor(run: Run, random: () => number, broken?: ReadonlySet<number>, aim = -1) {
     super(run, random);
     const pool = breakable(run, broken);
     for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    if (pool.includes(aim)) pool.unshift(...pool.splice(pool.indexOf(aim), 1));      // the aimed piece goes in the first wave
     const take = pool.slice(0, pool.length ? Math.max(1, Math.round(pool.length * QUAKE.share)) : 0);
     this.doomed = QUAKE.waves.map((_, w) => take.filter((_, k) => k % QUAKE.waves.length === w));
     this.heading = random() * Math.PI;
-    this.fault = this.plan(random, broken);
+    this.fault = this.plan(random, broken, aim);
     this.events.push({ type: 'quake', secs: QUAKE.secs });
   }
   get focus(): P3 | null {
@@ -335,17 +368,18 @@ export class Earthquake extends Disaster {
     const m = f[Math.floor(f.length / 2)];
     return { x: m.x, y: groundAt(this.run, m.x, m.z), z: m.z };
   }
+  get shot() { return { radius: 42, phi: 0.95 }; }
   /** The fault line, or null if none fits (no clear heading of eight, or too many cracks already). */
   readonly fault: { x: number; z: number }[] | null;
   private cracked = 0;
-  private plan(random: () => number, broken?: ReadonlySet<number>): { x: number; z: number }[] | null {
+  private plan(random: () => number, broken?: ReadonlySet<number>, aim = -1): { x: number; z: number }[] | null {
     const pool = breakable(this.run, broken);
     if (!pool.length) return null;
     const start = pointsOf(this.run, 0)[0], end = this.run.end, F = FAULT;
     const ok = (p: { x: number; z: number }) => Math.hypot(p.x - start.x, p.z - start.z) > F.fromStart && Math.hypot(p.x - end.x, p.z - end.z) > F.fromEnd + F.width / 2;
     const far = pool.filter(p => ok(middleOf(this.run, p)));
     if (!far.length) return null;
-    const mid = middleOf(this.run, far[Math.floor(random() * far.length)]), a0 = random() * Math.PI;
+    const mid = middleOf(this.run, choose(far, random, aim)), a0 = random() * Math.PI;
     // Try eight headings; trim each line's ends back while they come too near the start or the finish, and keep the longest.
     let best: { x: number; z: number }[] | null = null;
     for (let k = 0; k < 8; k++) {
@@ -414,10 +448,10 @@ export class TornadoStorm extends Disaster {
   readonly dir: { x: number; z: number };
   readonly speed: number;
   private points = new Map<number, P3[]>();
-  constructor(run: Run, random: () => number, broken?: ReadonlySet<number>) {
+  constructor(run: Run, random: () => number, broken?: ReadonlySet<number>, aim = -1) {
     super(run, random);
     const pool = breakable(run, broken);
-    this.target = pool.length ? pool[Math.floor(random() * pool.length)] : -1;
+    this.target = choose(pool, random, aim);
     this.mid = this.target >= 0 ? middleOf(run, this.target) : { x: run.end.x, y: 0, z: run.end.z };
     const a = random() * 2 * Math.PI;
     this.dir = { x: Math.cos(a), z: Math.sin(a) };
@@ -434,6 +468,7 @@ export class TornadoStorm extends Disaster {
   /** How strong it is now, 0 to 1: it forms, crosses, and lifts away. */
   get level() { const t = this.t, T = TORNADO_STORM.secs; return t >= T ? 0 : Math.min(1, t / 0.8, (T - t) / 0.8); }
   get focus(): P3 | null { if (this.done) return null; const b = this.base; return { x: b.x, y: this.mid.y, z: b.z }; }
+  get shot() { return { radius: 44, phi: 1.28 }; }
   step(sim: Sim, dt: number) {
     this.t += dt;
     const S = TORNADO_STORM, b = this.base, lv = this.level;
@@ -599,7 +634,7 @@ export class Beavers extends Disaster {
   private readonly cap: number;
   private readonly middle: P3;
   private slapped = new Map<unknown, number>();
-  constructor(run: Run, random: () => number, broken?: ReadonlySet<number>) {
+  constructor(run: Run, random: () => number, broken?: ReadonlySet<number>, aim = -1) {
     super(run, random);
     const pool = breakable(run, broken), sw = run.swept, B = BEAVERS;
     const spots: { piece: number; x: number; z: number }[] = [];
@@ -617,6 +652,9 @@ export class Beavers extends Disaster {
     }
     if (!spots.length && pool.length) { const p = pool[Math.floor(random() * pool.length)], m = middleOf(run, p); spots.push({ piece: p, x: m.x, z: m.z }); }
     for (let i = spots.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [spots[i], spots[j]] = [spots[j], spots[i]]; }
+    if (pool.includes(aim) && !spots.some(q => q.piece === aim)) { const m = middleOf(run, aim); spots.push({ piece: aim, x: m.x, z: m.z }); }
+    const mine = spots.findIndex(q => q.piece === aim);
+    if (mine > 0) spots.unshift(...spots.splice(mine, 1));                          // the first beaver goes for the aimed piece
     this.cap = Math.max(1, Math.min(B.eat, Math.ceil(pool.length / 2)));
     this.jobs = spots;
     const all = pool.flatMap(p => pointsOf(run, p));
@@ -688,6 +726,87 @@ export class Beavers extends Disaster {
 }
 
 /**
+ * Eruption (Mountain and Island only): the ground rumbles and a volcano pushes up out of the valley or the sea beside the
+ * run (drawn only; nothing rolls there), then blows. Lava bombs arc from its top onto the run over the next seconds:
+ * the first onto the target (or the aimed piece), the rest onto other pieces or the ground near them. Each breaks what
+ * has a point within `blast` of where it lands and shoves nearby marbles, like a small meteor. Ash darkens the sky.
+ */
+export const ERUPTION = { rise: 3, blow: 3.6, first: 4.6, bombs: 7, every: 0.9, flight: 2.4, blast: 2.4, push: 5, shove: 7.5, away: 62, tall: 30, after: 4, ash: 12 };
+
+export interface LavaBomb { from: P3; to: P3; launch: number; landed: boolean; size: number }
+
+export class Eruption extends Disaster {
+  readonly kind = 'eruption';
+  readonly target: number;
+  /** The volcano's top (where bombs come from) and the ground under it. */
+  readonly vent: P3;
+  readonly base: number;
+  readonly bombs: LavaBomb[] = [];
+  private blown = false;
+  constructor(run: Run, random: () => number, broken?: ReadonlySet<number>, aim = -1) {
+    super(run, random);
+    const E = ERUPTION, pool = breakable(run, broken);
+    this.target = choose(pool, random, aim);
+    const all = run.placements.flatMap((_, i) => pointsOf(run, i)), top = Math.max(...all.map(q => q.y));
+    const c = all.reduce((a, q) => ({ x: a.x + q.x / all.length, y: 0, z: a.z + q.z / all.length }), { x: 0, y: 0, z: 0 });
+    // Out beside the run, away from the start (toward the sea on Island, down the slope on the Mountain), give or take.
+    const a = (Math.hypot(c.x, c.z) > 1 ? Math.atan2(c.z, c.x) : random() * 2 * Math.PI) + (random() - 0.5) * 1.2;
+    let far = 0;
+    for (const q of all) far = Math.max(far, Math.hypot(q.x - c.x, q.z - c.z));
+    const d = Math.max(E.away, far + 30), vx = c.x + Math.cos(a) * d, vz = c.z + Math.sin(a) * d;
+    this.base = Math.max(groundAt(run, vx, vz), Number.isFinite(run.terrain.water) ? run.terrain.water : -Infinity);
+    this.vent = { x: vx, y: Math.max(this.base + E.tall, top + 8), z: vz };
+    if (this.target < 0) { this.done = true; return; }
+    const spots = [middleOf(run, this.target)];
+    for (let i = 1; i < E.bombs; i++) {
+      const p = middleOf(run, pool[Math.floor(random() * pool.length)]);
+      if (i % 2 === 0) { const r = 3 + random() * 8, b = random() * 2 * Math.PI; p.x += Math.cos(b) * r; p.z += Math.sin(b) * r; p.y = groundAt(run, p.x, p.z); }
+      spots.push(p);
+    }
+    this.look = { x: (this.vent.x + 2 * spots[0].x) / 3, y: spots[0].y + 4, z: (this.vent.z + 2 * spots[0].z) / 3 };
+    spots.forEach((to, i) => this.bombs.push({ from: this.vent, to, launch: E.first + i * E.every - E.flight + random() * 0.3, landed: false, size: 0.5 + random() * 0.4 }));
+    this.events.push({ type: 'rise', ...this.vent, base: this.base, foot: Math.min((this.vent.y - this.base) * 1.5, d * 0.55), secs: E.rise }, { type: 'quake', secs: E.rise + 0.5 });
+  }
+  /** The camera looks between the volcano and the run (two thirds of the way to the first bomb's target), toward the volcano. */
+  private look: P3 = { x: 0, y: 0, z: 0 };
+  get focus(): P3 | null { return this.done ? null : this.look; }
+  get shot() { return { radius: 70, phi: 1.24, toward: this.vent }; }
+  /** Where a bomb is now: flying in a high arc from the vent, or null before its launch. */
+  bombAt(b: LavaBomb): P3 | null {
+    const k = (this.t - b.launch) / ERUPTION.flight;
+    if (k < 0 || k > 1) return null;
+    const h = 18 + Math.hypot(b.to.x - b.from.x, b.to.z - b.from.z) * 0.2;
+    return { x: b.from.x + (b.to.x - b.from.x) * k, y: b.from.y + (b.to.y - b.from.y) * k + 4 * h * k * (1 - k), z: b.from.z + (b.to.z - b.from.z) * k };
+  }
+  /** How hard the ground shakes while the volcano rises, 0 to 1. */
+  get level() { return this.t < ERUPTION.blow + 0.6 ? Math.min(1, this.t / 0.6) * 0.6 : 0; }
+  step(sim: Sim, dt: number) {
+    this.t += dt;
+    const E = ERUPTION;
+    if (!this.blown && this.t >= E.blow) { this.blown = true; this.events.push({ type: 'erupt', ...this.vent, secs: E.ash }); }
+    const k = Math.sqrt(sim.g / G0);
+    for (const b of this.bombs) {
+      if (b.landed || this.t < b.launch + E.flight) continue;
+      b.landed = true;
+      const c = b.to, hit: number[] = [];
+      if (b === this.bombs[0] && this.target >= 0) hit.push(this.target);
+      for (const i of breakable(this.run, sim.broken)) if (pointsOf(this.run, i).some(q => Math.hypot(q.x - c.x, q.y - c.y, q.z - c.z) < E.blast)) hit.push(i);
+      this.events.push({ type: 'bomb', ...c, r: E.blast });
+      this.breakNow(sim, hit);
+      for (const m of sim.marbles) {
+        if (m.home) continue;
+        const p = m.body.translation(), dx = p.x - c.x, dy = p.y - c.y, dz = p.z - c.z, d = Math.hypot(dx, dy, dz);
+        if (d > E.push || d < 1e-3) continue;
+        const s = E.shove * k * (1 - d / E.push) * m.body.mass(), h = Math.hypot(dx, dz) || 1;
+        m.body.applyImpulse({ x: (dx / h) * s * 0.8, y: s * 0.6, z: (dz / h) * s * 0.8 }, true);
+      }
+    }
+    const last = this.bombs.reduce((t, b) => Math.max(t, b.launch + E.flight), 0);
+    if (this.t >= Math.max(last, E.blow) + E.after) this.done = true;
+  }
+}
+
+/**
  * Wildfire: a spark catches the target piece, and fire spreads from piece to piece. Each burning piece lights each
  * neighbour (next along the run, or with a point within `near` of one of its own) with chance `spread`, `catchMin` to
  * `catchMax` seconds after it caught; it burns `burn` seconds and breaks. At most half of what stands burns, and it
@@ -704,10 +823,10 @@ export class Wildfire extends Disaster {
   private lastBreak = -9;
   private due: number[] = [];
   readonly target: number;
-  constructor(run: Run, random: () => number, broken?: ReadonlySet<number>) {
+  constructor(run: Run, random: () => number, broken?: ReadonlySet<number>, aim = -1) {
     super(run, random);
     const pool = breakable(run, broken), W = WILDFIRE;
-    this.target = pool.length ? pool[Math.floor(random() * pool.length)] : -1;
+    this.target = choose(pool, random, aim);
     if (this.target < 0) { this.done = true; return; }
     const pts = new Map(pool.map(p => [p, pointsOf(run, p)]));
     const near = (a: number, b: number) => Math.abs(a - b) === 1 || pts.get(a)!.some(p => pts.get(b)!.some(q => (p.x - q.x) ** 2 + (p.y - q.y) ** 2 + (p.z - q.z) ** 2 < W.near * W.near));
@@ -755,7 +874,7 @@ export class Wildfire extends Disaster {
  * the front, and pulled back out to sea as it drains. The sim's own water line is not used: it is one height
  * everywhere, and this water has a front.
  */
-export const TSUNAMI = { come: 4, hold: 2, back: 3, over: 0.6, crest: 1.8, from: 40, past: 20, push: 7, front: 10, out: 3.5, drag: 2.5, float: 1.25 };
+export const TSUNAMI = { come: 4, hold: 2, back: 3, over: 0.6, crest: 3, from: 40, past: 20, push: 7, front: 10, out: 3.5, drag: 2.5, float: 1.25 };
 
 export class Tsunami extends Disaster {
   readonly kind = 'tsunami';
@@ -766,13 +885,13 @@ export class Tsunami extends Disaster {
   readonly line: number;
   readonly sea: number;
   private lows = new Map<number, P3[]>();
-  constructor(run: Run, random: () => number, broken?: ReadonlySet<number>) {
+  constructor(run: Run, random: () => number, broken?: ReadonlySet<number>, aim = -1) {
     super(run, random);
     const pool = breakable(run, broken);
     const low = (i: number) => Math.min(...pointsOf(run, i).map(q => q.y));
     for (const i of pool) this.lows.set(i, pointsOf(run, i));
     const low3 = [...pool].sort((a, b) => low(a) - low(b)).slice(0, 3);
-    this.target = low3.length ? low3[Math.floor(random() * low3.length)] : -1;
+    this.target = choose(low3, random, aim, pool);
     const all = run.placements.flatMap((_, i) => pointsOf(run, i));
     this.centre = all.reduce((c, q) => ({ x: c.x + q.x / all.length, y: 0, z: c.z + q.z / all.length }), { x: 0, y: 0, z: 0 });
     this.sea = Number.isFinite(run.terrain.water) ? run.terrain.water : 0;
@@ -802,6 +921,7 @@ export class Tsunami extends Disaster {
     return this.sea + (this.line - this.sea) * this.full + crest;
   }
   get focus(): P3 | null { return this.done ? null : { x: this.centre.x, y: this.line, z: this.centre.z }; }
+  get shot() { return { radius: 52, phi: 1.22, toward: { x: this.centre.x - this.dir.x * 40, z: this.centre.z - this.dir.z * 40 } }; }
   step(sim: Sim, dt: number) {
     this.t += dt;
     const T = TSUNAMI;
@@ -826,18 +946,20 @@ export class Tsunami extends Disaster {
   }
 }
 
-export function startDisaster(kind: DisasterKind, run: Run, seed = (Math.random() * 2 ** 32) >>> 0, broken?: ReadonlySet<number>): Disaster {
+/** Starts a disaster. `aim`: the piece the player tapped for it to hit (-1, or one it cannot hit: its own random choice). */
+export function startDisaster(kind: DisasterKind, run: Run, seed = (Math.random() * 2 ** 32) >>> 0, broken?: ReadonlySet<number>, aim = -1): Disaster {
   const random = rng(seed);
   switch (kind) {
-    case 'meteor': return new Meteor(run, random, broken);
-    case 'lightning': return new Lightning(run, random, broken);
-    case 'earthquake': return new Earthquake(run, random, broken);
-    case 'tornado': return new TornadoStorm(run, random, broken);
+    case 'meteor': return new Meteor(run, random, broken, aim);
+    case 'lightning': return new Lightning(run, random, broken, aim);
+    case 'earthquake': return new Earthquake(run, random, broken, aim);
+    case 'tornado': return new TornadoStorm(run, random, broken, aim);
     case 'flood': return new Flood(run, random, broken);
     case 'hail': return new Hail(run, random, broken);
-    case 'beavers': return new Beavers(run, random, broken);
-    case 'wildfire': return new Wildfire(run, random, broken);
-    case 'tsunami': return new Tsunami(run, random, broken);
+    case 'beavers': return new Beavers(run, random, broken, aim);
+    case 'wildfire': return new Wildfire(run, random, broken, aim);
+    case 'tsunami': return new Tsunami(run, random, broken, aim);
+    case 'eruption': return new Eruption(run, random, broken, aim);
     default: throw new Error(`Not built yet: ${kind}`);
   }
 }
