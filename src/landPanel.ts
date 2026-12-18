@@ -22,7 +22,7 @@ export function landSection(panel: SettingsPanel, now: () => Terrain, built: () 
   const row = document.createElement('div'); row.className = 'choices land'; row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Terrain');
   box.appendChild(row);
   // The dice sits in a row of its own, apart from the terrain buttons: it keeps the terrain and makes a new layout of it.
-  const more = document.createElement('div'); more.className = 'choices land'; more.setAttribute('role', 'group'); more.setAttribute('aria-label', 'New layout'); more.style.marginTop = '14px';
+  const more = document.createElement('div'); more.className = 'land relayout-row'; more.setAttribute('role', 'group'); more.setAttribute('aria-label', 'New layout');
   box.appendChild(more);
   const buttons: HTMLButtonElement[] = [];
   let asking: HTMLButtonElement | null = null, timer = 0;
@@ -50,6 +50,7 @@ export function landSection(panel: SettingsPanel, now: () => Terrain, built: () 
     b.addEventListener('click', () => { const t = now(); if (t.id !== m.id || t.seed !== defaultSeed(m.id)) confirm(b, () => choose(makeTerrain(m.id, defaultSeed(m.id)))); });
   }
   const dice = button(DICE, 'New layout', 'dice', more);
+  dice.className = 'toy relayout';   // a slim dashed pill, not a tile: it is an action on the chosen terrain, not another terrain
   dice.setAttribute('aria-label', 'New layout of this terrain');
   dice.addEventListener('click', () => {
     const t = now();
