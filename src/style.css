@@ -32,7 +32,7 @@ button:focus-visible{outline:4px solid var(--sun);outline-offset:3px}
 button.toy{min-height:52px;padding:0 16px;display:inline-flex;align-items:center;gap:8px;font-weight:700;transition:transform .06s,box-shadow .06s}
 button.toy:active{transform:translateY(4px);box-shadow:0 1px 0 var(--ink)}
 button.toy[aria-pressed="true"]{background:var(--sun)}
-#clear.ask{background:var(--go);color:#fff}
+
 #back svg{width:24px;height:24px;fill:none;stroke:var(--ink);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
 #back[aria-disabled="true"]{opacity:.45}
 .hud.launch[hidden]{display:none}
@@ -234,7 +234,7 @@ button.done{min-width:120px;justify-content:center;background:var(--sun)}
 .disaster-grid button .big{font-size:42px;line-height:1}
 .disaster-grid button[aria-disabled="true"]{opacity:.4}
 #rebuild{background:#ffd23f}
-#rebuild.ask{background:var(--go);color:#fff}
+
 
 /* Race screen (2026-12-18, owner and play-test): while a race runs almost every control steps aside so it can be watched,
    and Pause and Stop take GO's place. The live race order stands at the top right. Paint pots come out only when wanted. */

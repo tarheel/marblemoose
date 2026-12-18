@@ -29,6 +29,7 @@ import { REAL_SKINS } from './real/index';
 import { FrameMeter, FrameCost, FpsReadout, AutoGraphics, Sharpness, type Quality, type ReportInfo } from './perf';
 import { TestScenes } from './testScenes';
 import { RaceBoard } from './raceBoard';
+import { ask } from './ask';
 import { wheelZoomFactor } from './wheelZoom';
 import { GAME_VERSION } from './cloud/config';
 import type { Graphics } from './settings';
@@ -412,15 +413,9 @@ async function boot() {
     showUndo();
     commit(new Run(s.ids, s.start, s.colors, terrain), { undoing: true });
   });
-  let clearTimer = 0;
-  $('clear').addEventListener('click', () => {
-    const b = $('clear');
-    if (!b.classList.contains('ask')) {
-      b.classList.add('ask'); b.textContent = 'Sure?';
-      clearTimer = window.setTimeout(() => { b.classList.remove('ask'); b.textContent = 'New run'; }, 2500);
-      return;
-    }
-    clearTimeout(clearTimer); b.classList.remove('ask'); b.textContent = 'New run';
+  // New run asks first in a dialog (ask.ts) when there is anything built; Undo can still bring the old run back.
+  $('clear').addEventListener('click', async () => {
+    if (run.ids.length > 1 && !(await ask('Start a new run? This one goes away (Undo brings it back).', 'New run'))) return;
     $('saves').hidden = true;
     touched = true;
     remember(run.ids.slice(), run.colors.slice());
@@ -476,16 +471,8 @@ async function boot() {
   });
   $('disaster-close').addEventListener('click', () => { pick.hidden = true; });
   pick.addEventListener('click', e => { if (e.target === pick) pick.hidden = true; });
-  // Rebuild asks first (as Clear does): a second tap within a few seconds does it.
-  let rebuildTimer = 0;
+  // Rebuild needs no question: nothing the player made is lost (the run never changes), only the marbles come off.
   $('rebuild').addEventListener('click', () => {
-    const b = $('rebuild');
-    if (!b.classList.contains('ask')) {
-      b.classList.add('ask'); b.textContent = 'Sure?';
-      rebuildTimer = window.setTimeout(() => { b.classList.remove('ask'); b.textContent = 'Rebuild'; }, 2500);
-      return;
-    }
-    clearTimeout(rebuildTimer); b.classList.remove('ask'); b.textContent = 'Rebuild';
     dropAllMarbles(); sim.home = 0; sim.finished = []; results.length = 0; showResults(); setPaused(false);
     rebuilt(false);
   });
@@ -707,7 +694,7 @@ async function boot() {
       const open = document.createElement('button'); open.className = 'toy'; open.textContent = 'Open';
       open.addEventListener('click', () => { touched = true; remember(run.ids.slice(), run.colors.slice()); load(s.ids, s.world, s.count, s.colors, terrainOf(s.map), s.start); sheet.hidden = true; });
       const del = document.createElement('button'); del.className = 'toy'; del.textContent = 'Delete';
-      del.addEventListener('click', () => { removeSlot(s.savedAt); cloud?.removed(s); drawSlots(); });
+      del.addEventListener('click', async () => { if (!(await ask('Delete this saved run?', 'Delete'))) return; removeSlot(s.savedAt); cloud?.removed(s); drawSlots(); });
       li.append(name, open, ...(cloud?.slotButtons(s) ?? []), del); slotList.appendChild(li);
     }
     cloud?.addCloudSlots(slotList);

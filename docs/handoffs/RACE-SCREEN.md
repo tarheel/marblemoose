@@ -14,4 +14,7 @@ Done on `claude/project-thread-1sjqty`:
 - Start height (owner, 2026-12-18): a new run starts at 18 (`NEW_START_HEIGHT`); older saves, challenge levels and tests keep 10. The Start's bar has Higher and Lower (steps of 2, 6 to 40); a move that would leave a piece too low or high is refused, naming it. Saved as `start` in SavedRun and in undo steps. The height cap is now 120 (`MAX_HEIGHT`) except for the coaster, which keeps 40 (`COASTER_CEILING`).
 - Sound off greys out the music switch, both volume sliders and the music-note button (owner).
 
+- Camera group (owner): Whole run (the camera's reset: `View.frame(run, true)`, now framing the run's full height, so a high start shows), Follow and Ride in one labeled box.
+- Confirmations use the dialog in src/ask.ts (owner disliked tap-again "Sure?"): New run (only when something is built), deleting a saved run (local or online), and the cloud's `sureButton` (Delete player, Remove device, Sign out, Delete my account). Rebuild no longer asks: nothing the player made is lost.
+
 Not done: everything else in the plan doc (camera, building help, paint on rail and coaster pieces, pick your marble).

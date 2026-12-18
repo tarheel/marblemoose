@@ -130,8 +130,8 @@ To try it locally: run the server (server/README.md), then `VITE_API_URL=http://
 
 ## Race screen and buttons
 
-- The top bar holds Undo, **My runs** (a sheet with the saved runs, Save this run, Gallery and **New run**, which asks "Sure?" first), Challenges, a music-note button (music on or off, the same switch as in Settings) and the gear.
-- While a race runs, almost everything else steps aside so it can be watched: the top bar's buttons, the paint pots, the piece tabs and strip, the marble count and GO. **Pause** and **Stop** (takes every marble off) take GO's place; Disasters, Follow and Ride stay. Choosing a piece mid-race brings the controls back.
+- The top bar holds Undo, **My runs** (a sheet with the saved runs, Save this run, Gallery and **New run**, which asks first in a dialog), Challenges, a music-note button (music on or off, the same switch as in Settings) and the gear.
+- While a race runs, almost everything else steps aside so it can be watched: the top bar's buttons, the paint pots, the piece tabs and strip, the marble count and GO. **Pause** and **Stop** (takes every marble off) take GO's place; Disasters and the Camera group stay. The Camera group holds **Whole run** (back to a view of the whole run: the camera's reset), **Follow** and **Ride**. Choosing a piece mid-race brings the controls back.
 - **Race order** (top right, `src/raceBoard.ts`): a row per racer with its place, color and name. Rows follow how far along the run each marble is; one home keeps its place (1st, 2nd...), one that falls out goes to the bottom, faded. The final order stays until the next GO or Stop.
 - Debug tools (Show frame rate, Test scenes, What costs what, Scenery parts) show in Settings only with `?debug` in the address.
 

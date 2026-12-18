@@ -3,6 +3,7 @@
  * once and a few hooks from the Saves sheet. With no server configured it returns null and the game
  * is unchanged. Nothing waits on the network at startup, and every call fails quietly.
  */
+import { ask } from '../ask';
 import type { SettingsPanel } from '../settingsPanel';
 import { Slot, SavedRun } from '../save';
 import { gql, player, readStore, refreshMe } from './api';
@@ -83,10 +84,8 @@ export function startCloud(game: Game): Cloud | null {
           const name = el('span', 'name', b.name ?? new Date(b.createdAt).toLocaleDateString());
           name.append(el('small', '', `${b.pieceCount - 1} pieces`));
           const open = button('Open', () => { game.load(b.data); document.getElementById('saves')!.hidden = true; });
-          let timer = 0;
           const del = button('Delete', async () => {
-            if (!del.classList.contains('ask')) { del.classList.add('ask'); del.textContent = 'Sure?'; timer = window.setTimeout(() => { del.classList.remove('ask'); del.textContent = 'Delete'; }, 2500); return; }
-            clearTimeout(timer);
+            if (!(await ask('Delete this saved run?', 'Delete'))) return;
             if (await deleteCloud(b.id)) li.remove();
           });
           li.append(name, open, del); list.append(li);

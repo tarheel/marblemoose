@@ -198,11 +198,19 @@ async function gesture() {
   return k < 0.7 ? 'zoom out' : 'zoom in';
 }
 
+/** A yes-or-no dialog (src/ask.ts) is open: answer it, yes most of the time. Returns whether one was open. */
+async function answerAsk() {
+  if (!(await page.$('dialog.ask-box[open]'))) return false;
+  await page.click(chance(0.8) ? 'dialog.ask-box .ask-yes' : 'dialog.ask-box .ask-row button:not(.ask-yes)');
+  await advance(3);
+  return true;
+}
+
 /** Weighted choices of what to do next. Each returns a short label for the trail. */
 const ACTIONS = [
   [30, 'add', () => addPiece(chance(0.8))],
   [11, 'undo', () => click('#back')],
-  [2, 'new run', async () => { await click('#saves-open'); await click('#clear'); if (chance(0.8)) await click('#clear'); if (await page.$eval('#saves', e => !e.hidden)) await click('#saves-close'); }],
+  [2, 'new run', async () => { await click('#saves-open'); await click('#clear'); await answerAsk(); if (await page.$eval('#saves', e => !e.hidden)) await click('#saves-close'); }],
   [12, 'tap piece', tapPiece],
   [14, 'edit bar', async () => {
     if (!(await page.$eval('#edit', e => !e.hidden))) { const p = await tapPiece(); if (p == null || p < 0) return 'nothing to tap'; }
@@ -231,7 +239,7 @@ const ACTIONS = [
       // Everything in Settings except the test scenes (each takes minutes).
       const l = await clickIn('#settings-body button:not([data-chaos-skip]), #settings-body input[type=checkbox]');
       out.push(l);
-      if (l && /Sure/.test(await page.$eval('#settings-body', e => e.textContent)) && chance(0.8)) { await clickIn('#settings-body .ask'); out.push('sure'); }
+      if (l && await answerAsk()) out.push('answered');
     }
     if (await page.$eval('#settings', e => !e.hidden)) await click('#settings-done');
     await advance(10);
@@ -240,6 +248,7 @@ const ACTIONS = [
   [3, 'saves', async () => {
     await click('#saves-open');
     const l = await clickIn('#saves button');
+    await answerAsk();
     if (await page.$eval('#saves', e => !e.hidden)) await click('#saves-close');
     return l;
   }],
