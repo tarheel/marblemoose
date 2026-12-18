@@ -332,6 +332,67 @@ export class AutoGraphics {
   }
 }
 
+/**
+ * Sharpness that adjusts itself (Auto graphics). A screen shows a new picture 60 times a second (120 on some), so a
+ * picture that takes a little too long misses its turn and waits for the next: a scene just over the limit runs at
+ * 35, not 55. On a base iPad the limit is the number of pixels, so this trims the pixel ratio a step when a second of
+ * play falls under `LOW` of the screen's rate twice running, down to `FLOOR`, and tries a step back up after
+ * `wait` good seconds. A step up that fails within `SOON` seconds doubles the wait (up to `MAX_WAIT`), so the picture
+ * settles instead of pumping. A frame over half a second (the page hidden) voids its second.
+ */
+export class Sharpness {
+  static readonly FLOOR = 1;
+  static readonly STEP = 0.125;
+  static readonly LOW = 0.9;
+  static readonly HIGH = 0.96;
+  static readonly FIRST_WAIT = 8;
+  static readonly MAX_WAIT = 128;
+  static readonly SOON = 4;
+  /** The pixel ratio to draw at now. */
+  ratio: number;
+  private t = 0;
+  private n = 0;
+  private at = [0, 0, 0];          // frames near 120, 60 and 30 a second in this window
+  private low = 0;
+  private good = 0;
+  private wait = Sharpness.FIRST_WAIT;
+  private sinceRaise = 1e9;
+
+  /** `cap` is the most the graphics level allows on this screen. */
+  constructor(public cap: number) { this.ratio = cap; }
+
+  /** A new level or screen: start again from its full sharpness. */
+  reset(cap: number) { this.cap = cap; this.ratio = cap; this.void(); this.low = this.good = 0; this.wait = Sharpness.FIRST_WAIT; this.sinceRaise = 1e9; }
+  private void() { this.t = 0; this.n = 0; this.at[0] = this.at[1] = this.at[2] = 0; }
+
+  /** One drawn frame and how long it took (seconds). Returns the new pixel ratio on the frame it changes, else null. */
+  feed(dt: number): number | null {
+    if (!(dt > 0) || dt > 0.5) { this.void(); return null; }
+    this.t += dt; this.n++; this.at[dt < 0.0125 ? 0 : dt < 0.025 ? 1 : 2]++;
+    if (this.t < 1) return null;
+    // The screen's rate is the fastest that a fifth of the frames kept: a scene missing every other turn still shows it.
+    const fifth = this.n / 5, hz = this.at[0] >= fifth ? 120 : this.at[0] + this.at[1] >= fifth ? 60 : 30, fps = this.n / this.t;
+    this.void(); this.sinceRaise++;
+    if (fps < Sharpness.LOW * hz) {
+      this.good = 0;
+      if (++this.low < 2) return null;
+      this.low = 0;
+      if (this.sinceRaise <= Sharpness.SOON) this.wait = Math.min(Sharpness.MAX_WAIT, this.wait * 2);
+      if (this.ratio <= Sharpness.FLOOR) return null;
+      this.ratio = Math.max(Sharpness.FLOOR, this.ratio - Sharpness.STEP);
+      return this.ratio;
+    }
+    this.low = 0;
+    if (fps < Sharpness.HIGH * hz) { this.good = 0; return null; }
+    if (++this.good < this.wait || this.ratio >= this.cap) return null;
+    this.good = 0; this.sinceRaise = 0;
+    this.ratio = Math.min(this.cap, this.ratio + Sharpness.STEP);
+    return this.ratio;
+  }
+  /** Whether it has gone as low as it will. */
+  get floored(): boolean { return this.ratio <= Sharpness.FLOOR; }
+}
+
 /** A count in thousands, with one decimal under 10k ("8.2k", "45k"). */
 export function thousands(n: number): string {
   if (n < 1000) return String(Math.round(n));

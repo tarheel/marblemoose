@@ -206,23 +206,27 @@ export class TestScenes {
   }
 
   /** Frames drawn in each second since the test began, with the scene playing and the sound work started in it. */
-  private secs: { fps: number; step: number; sound: number }[] = [];
+  private secs: { fps: number; step: number; sound: number; ratio: number }[] = [];
   private secAt = 0;
   private secFrames = 0;
   private secSound = 0;
   private timeline(): string[] {
-    let fps = '', sound = '', any = false;
+    let fps = '', sound = '', sharp = '', any = false, moved = false;
     this.secs.forEach((x, i) => {
       const bar = i && x.step !== this.secs[i - 1].step ? '| ' : '';
       fps += bar + x.fps + ' '; sound += bar + x.sound + ' '; if (x.sound) any = true;
+      sharp += bar + +x.ratio.toFixed(2) + ' '; if (!this.costs && x.ratio !== this.secs[0].ratio) moved = true;
     });
     return ['', ...wrap(`Second by second (frames drawn in each second of the whole test, a bar where the next scene begins): ${fps.trim()}`, 66),
+      ...(moved ? wrap(`Sharpness in each of those seconds (pixel ratio drawn at; Auto adjusts it): ${sharp.trim()}`, 66) : []),
       ...(any ? wrap(`Sound work started in each of those seconds (buffers made, recordings decoded, reverbs set up): ${sound.trim()}`, 66) : [])];
   }
 
   /** The scenes to play: the three test scenes, or the cost test's one scene with a thing left out each time. */
   private steps: Step[] = [];
   private costs = false;
+  /** True while the cost test plays: it sets the picture's sharpness itself, so nothing else may. */
+  get costing(): boolean { return this.active && this.costs; }
 
   start(costs = false) {
     if (this.active) return;
@@ -322,7 +326,7 @@ export class TestScenes {
     const now = performance.now(), sound = audioCount.buffers + audioCount.decodes + audioCount.reverbs;
     this.secFrames++;
     while (now - this.secAt >= 1000) {
-      this.secs.push({ fps: this.secFrames, step: this.k, sound: sound - this.secSound });
+      this.secs.push({ fps: this.secFrames, step: this.k, sound: sound - this.secSound, ratio: this.host.view.renderer.getPixelRatio() });
       this.secFrames = 0; this.secAt += 1000; this.secSound = sound;
     }
     this.gap = this.maxGap; this.maxGap = 0;

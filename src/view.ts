@@ -237,6 +237,14 @@ export class View {
     this.applyReal();
   }
   get graphics(): Quality { return this.quality; }
+  /** The most screen pixels per page pixel this level draws on this screen. */
+  get sharpest(): number { return Math.min(window.devicePixelRatio || 1, LIGHT[this.quality].pixelRatio); }
+  /** Draws at this pixel ratio from now on (Auto's self-adjusting sharpness, see Sharpness in perf.ts); setQuality puts the level's own back. */
+  setSharpness(ratio: number) {
+    const r = Math.min(this.sharpest, ratio);
+    if (r === this.renderer.getPixelRatio()) return;
+    this.renderer.setPixelRatio(r); this.resize();
+  }
 
   /**
    * The environment that lights and shows in every surface at 'nice' and 'best' (a skin's sky, for instance); null puts

@@ -24,7 +24,7 @@ import { Terrain, terrainOf, mapOf, MAPS } from './core/terrain';
 import { landSection } from './landPanel';
 import { scenerySection } from './sceneryPanel';
 import { DEFAULT_SKIN } from './core/scenery';
-import { FrameMeter, FrameCost, FpsReadout, AutoGraphics, type Quality, type ReportInfo } from './perf';
+import { FrameMeter, FrameCost, FpsReadout, AutoGraphics, Sharpness, type Quality, type ReportInfo } from './perf';
 import { TestScenes } from './testScenes';
 import { GAME_VERSION } from './cloud/config';
 import type { Graphics } from './settings';
@@ -436,13 +436,16 @@ async function boot() {
     const q = quality();
     if (q === view.graphics) return;
     view.setQuality(q); view.setMachines(sim.machines, run);
+    sharp.reset(view.sharpest);
   }
+  /** Auto also trims the picture's sharpness when the device starts missing the screen's refreshes (see Sharpness). */
+  const sharp = new Sharpness(view.sharpest);
   const gfx = panel.section('graphics', 'Graphics');
   panel.choices(gfx, 'Graphics', [{ id: 'auto', label: 'Auto' }, { id: 'simple', label: 'Simple' }, { id: 'nice', label: 'Nice' }, { id: 'best', label: 'Best' }], settings.graphics, id => {
     settings.graphics = id as Graphics; keep(); applyQuality();
   });
   const gfxNote = document.createElement('p'); gfxNote.className = 'set-note';
-  gfxNote.textContent = 'Simple is the fastest. Nice adds soft light and shine. Best is Nice, sharper. Auto starts on Nice and goes to Simple if the game runs slowly.';
+  gfxNote.textContent = 'Simple is the fastest. Nice adds soft light and shine. Best is Nice, sharper. Auto is Nice, with a slightly softer picture whenever that keeps the game smooth, and Simple on a device that is still slow.';
   gfx.appendChild(gfxNote);
   const readout = new FpsReadout(), meter = new FrameMeter();
   readout.shown = settings.showFps;
@@ -844,7 +847,13 @@ async function boot() {
     cost.set(physMs, steps, drawMs, tEnd - tStart, capped, real * 1000);
     readout.update(now, meter, cost);
     tests.after(real, cost);
-    if (settings.graphics === 'auto' && !tests.active && auto.feed(real, sim.marbles.length > 0 && !paused) === 'simple') applyQuality();
+    if (settings.graphics === 'auto' && !tests.costing) {
+      // Sharpness first; only a device still slow at the softest picture goes down to Simple. The test scenes on Auto
+      // show the sharpness at work, but never change the level under a measurement.
+      const r = sharp.feed(real);
+      if (r !== null) view.setSharpness(r);
+      if (!tests.active && sharp.floored && auto.feed(real, sim.marbles.length > 0 && !paused) === 'simple') applyQuality();
+    }
   }
   /*
    * The loop keeps going whatever goes wrong in a frame: one uncaught error used to stop it for good, and the game froze

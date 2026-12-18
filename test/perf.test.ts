@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { FrameMeter, FrameLog, FrameCost, FrameNotes, StallLog, STALL_KEEP, heldBy, stallNotes, wrap, costText, AutoGraphics, formatReport, readoutText, thousands, type SceneResult } from '../src/perf';
+import { FrameMeter, FrameLog, FrameCost, FrameNotes, StallLog, STALL_KEEP, heldBy, stallNotes, wrap, costText, AutoGraphics, Sharpness, formatReport, readoutText, thousands, type SceneResult } from '../src/perf';
 
 /** Feeds a meter frames `ms` apart for `secs` seconds, starting at `t0`. Returns the time of the last frame. */
 function run(m: FrameMeter, ms: number, secs: number, t0 = 0): number {
@@ -295,5 +295,40 @@ describe('stall log', () => {
     expect(Math.max(...lines.map(l => l.length))).toBeLessThanOrEqual(66);
     // No stalls at all: says so.
     expect(formatReport([base], info).split('\n')).toContain('None.');
+  });
+});
+
+describe('self-adjusting sharpness', () => {
+  /** Feeds `secs` seconds of frames; `fpsAt(ratio)` is what the device manages at a pixel ratio. A missed refresh waits for the next. */
+  const play = (s: Sharpness, secs: number, fpsAt: (r: number) => number, hz = 60) => {
+    for (let t = 0, acc = 0; t < secs;) {
+      acc += hz / fpsAt(s.ratio);                  // refreshes this frame needs, on average
+      const k = Math.max(1, Math.floor(acc)); acc -= k;
+      s.feed(k / hz); t += k / hz;
+    }
+  };
+  test('a fast device stays at full sharpness', () => {
+    const s = new Sharpness(1.5); play(s, 60, () => 60);
+    expect(s.ratio).toBe(1.5);
+  });
+  test('a device over the limit at full sharpness steps down until it is smooth, and settles', () => {
+    const s = new Sharpness(1.5), fpsAt = (r: number) => (r > 1.3 ? 36 : 60);
+    play(s, 20, fpsAt);
+    expect(s.ratio).toBe(1.25);
+    const seen = new Set<number>(); let low = 0;
+    for (let k = 0; k < 600; k++) { play(s, 1, fpsAt); seen.add(s.ratio); if (s.ratio > 1.3) low++; }
+    expect([...seen].every(r => r >= 1.25 && r <= 1.375)).toBe(true);
+    expect(low).toBeLessThan(40);          // tries going back up, less and less often
+  });
+  test('never goes under the floor, and a screen capped at 30 is not mistaken for a slow device', () => {
+    const s = new Sharpness(1.5); play(s, 60, () => 20);
+    expect(s.ratio).toBe(Sharpness.FLOOR); expect(s.floored).toBe(true);
+    const lp = new Sharpness(1.5); play(lp, 30, () => 30, 30);
+    expect(lp.ratio).toBe(1.5);
+  });
+  test('a hidden page moves nothing', () => {
+    const s = new Sharpness(1.5);
+    for (let i = 0; i < 50; i++) s.feed(0.8);
+    expect(s.ratio).toBe(1.5);
   });
 });
