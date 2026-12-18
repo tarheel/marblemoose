@@ -26,3 +26,7 @@ Commons "Whole world - land and oceans 12000.jpg", 1280 px thumbnail, oceans bri
 hides the scenery props where it stands, turns to face the camera, sways, waves now and then, and cheers (arms up, hops)
 when a race is won. Drawing only. Hooks in main.ts: create and add to the scene, `standBot()` in `rebuilt`,
 `bot.update` before `view.render`, `bot.cheer()` with the winner's fanfare; `bot` in the dev-only `window.marblemoose`.
+
+Third look (owner's notes, 2026-12-18): the whole head is the Earth, see-through; the face is a glowing screen inside the
+globe drawn on a small canvas (`FaceScreen`): eyes blink, turn happy when cheering, and the mouth moves while talking.
+`bot.talk(secs)` makes it talk; `say()` in main.ts calls it for every hint. The voice can call it per spoken line.

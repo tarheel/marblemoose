@@ -111,6 +111,7 @@ async function boot() {
 
   function say(text: string, hold = 2400) {
     hint.textContent = text; hint.hidden = false;
+    bot.talk(Math.min(4, 0.4 + text.length * 0.055));            // Marblebot's mouth moves as if saying it
     clearTimeout(hintTimer);
     if (hold) hintTimer = window.setTimeout(() => { hint.hidden = true; }, hold);
   }

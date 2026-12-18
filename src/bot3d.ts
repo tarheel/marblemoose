@@ -20,6 +20,7 @@ export class BotView {
   private head = new THREE.Group();
   private earth: THREE.Mesh;
   private eyes: THREE.MeshBasicMaterial;
+  private face: FaceScreen;
   private armL = new THREE.Group();
   private armR = new THREE.Group();
   private foreL = new THREE.Group();
@@ -37,7 +38,8 @@ export class BotView {
     const chrome = new THREE.MeshStandardMaterial({ color: 0xeef1f5, metalness: 1, roughness: 0.1 });
     const gun = new THREE.MeshStandardMaterial({ color: 0x3a4050, metalness: 0.9, roughness: 0.42 });
     const rubber = new THREE.MeshStandardMaterial({ color: 0x1f2228, roughness: 0.9 });
-    this.eyes = new THREE.MeshBasicMaterial({ color: 0x8ff8ff, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    this.face = new FaceScreen();
+    this.eyes = new THREE.MeshBasicMaterial({ map: this.face.texture, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
     const mesh = (g: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) => {
       const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = true; return o;
     };
@@ -97,8 +99,7 @@ export class BotView {
       const g = new THREE.SphereGeometry(r, 12, 6, Math.PI / 2 - w / 2, w, Math.PI / 2 - up - h / 2, h);
       const m = new THREE.Mesh(g, this.eyes); m.rotation.y = -x; m.renderOrder = 4; return m;
     };
-    for (const side of [-1, 1]) this.head.add(patch(0.87, 0.34, 0.12, side * 0.3, 0.16));
-    for (let k = -2; k <= 2; k++) this.head.add(patch(0.87, 0.06, k === 0 ? 0.07 : 0.05, k * 0.1, -0.2));
+    this.head.add(patch(0.86, 1.5, 0.95, 0, 0));                  // the face screen: drawn on a canvas, see FaceScreen
     for (const side of [-1, 1]) {
       const ear = mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.12, 24), steel, side * 0.9, 0, 0); ear.rotation.z = Math.PI / 2; this.head.add(ear);
       const cap = mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.14, 20), orange, side * 0.96, 0, 0); cap.rotation.z = Math.PI / 2; this.head.add(cap);
@@ -134,6 +135,10 @@ export class BotView {
     return { x: best.x, z: best.z, r: 2 };
   }
 
+  private talkT = 0;
+  /** Marblebot is speaking for `secs` seconds: its mouth moves. (The voice can call this per line.) */
+  talk(secs: number) { this.talkT = Math.max(this.talkT, secs); }
+
   /** A race was won: arms up and a hop. */
   cheer() { this.cheerT = 0; }
 
@@ -168,9 +173,55 @@ export class BotView {
     this.head.rotation.z = Math.sin(this.t * 1.1) * 0.05;
     this.head.rotation.y = Math.sin(this.t * 0.5) * 0.12;
     this.head.position.y = HEAD_Y + Math.sin(this.t * 2.2) * 0.02;
-    // Blinks: the eye bars dim for a moment every few seconds; they glow brighter while cheering.
+    // The face screen: blinks now and then, happy while cheering, mouth moving while talking.
     this.blink -= dt;
     if (this.blink < -0.12) this.blink = 2.5 + Math.random() * 3;
-    this.eyes.opacity = this.blink < 0 ? 0.15 : 0.85 + up * 0.15;
+    this.talkT = Math.max(0, this.talkT - dt);
+    this.face.draw({ blink: this.blink < 0, happy: up > 0.3, talk: this.talkT > 0 ? Math.abs(Math.sin(this.t * 14) * Math.sin(this.t * 5.3 + 1)) : -1, look: Math.sin(this.t * 0.4) * 0.5 });
+  }
+}
+
+/**
+ * Marblebot's face: a glowing screen inside its globe, drawn on a small canvas like a robot's display. Two rounded eye
+ * shapes and a mouth line. Blinking squashes the eyes; happy turns them into arcs and the mouth into a wide grin; talking
+ * opens and closes the mouth (`talk` from 0 shut to 1 open). Redrawn only when what it shows changes.
+ */
+class FaceScreen {
+  readonly texture: THREE.CanvasTexture;
+  private c = document.createElement('canvas');
+  private x: CanvasRenderingContext2D;
+  private last = '';
+
+  constructor() {
+    this.c.width = 256; this.c.height = 160;
+    this.x = this.c.getContext('2d')!;
+    this.texture = new THREE.CanvasTexture(this.c);
+    this.texture.colorSpace = THREE.SRGBColorSpace;
+    this.draw({ blink: false, happy: false, talk: -1, look: 0 });
+  }
+
+  draw(f: { blink: boolean; happy: boolean; talk: number; look: number }) {
+    const talk = f.talk < 0 ? -1 : Math.round(f.talk * 4) / 4, look = Math.round(f.look * 6) / 6;
+    const key = `${f.blink}${f.happy}${talk}${look}`;
+    if (key === this.last) return;
+    this.last = key;
+    const x = this.x, W = 256, H = 160, cx = W / 2 + look * 10;
+    x.clearRect(0, 0, W, H);
+    x.strokeStyle = x.fillStyle = '#a8fbff';
+    x.shadowColor = '#5ff2ff'; x.shadowBlur = 14;
+    x.lineCap = 'round'; x.lineJoin = 'round';
+    for (const side of [-1, 1]) {
+      const ex = cx + side * 42, ey = 62;
+      if (f.happy) { x.lineWidth = 9; x.beginPath(); x.arc(ex, ey + 8, 16, Math.PI * 1.15, Math.PI * 1.85); x.stroke(); }
+      else if (f.blink) { x.lineWidth = 7; x.beginPath(); x.moveTo(ex - 15, ey); x.lineTo(ex + 15, ey); x.stroke(); }
+      else { x.beginPath(); x.roundRect(ex - 13, ey - 20, 26, 40, 12); x.fill(); }
+    }
+    x.lineWidth = 7;
+    const my = 112;
+    x.beginPath();
+    if (f.happy) { x.moveTo(cx - 34, my - 8); x.quadraticCurveTo(cx, my + 26, cx + 34, my - 8); x.closePath(); x.fill(); }
+    else if (talk >= 0) { const h = 4 + talk * 20; x.roundRect(cx - 22, my - h / 2, 44, h, Math.min(10, h / 2)); x.fill(); }
+    else { x.moveTo(cx - 22, my); x.quadraticCurveTo(cx, my + 9, cx + 22, my); x.stroke(); }
+    this.texture.needsUpdate = true;
   }
 }
