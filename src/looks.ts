@@ -201,3 +201,84 @@ export function part(geo: THREE.BufferGeometry, material: THREE.Material, x = 0,
   m.position.set(x, y, z); m.castShadow = true;
   return m;
 }
+
+/** What a mesh's material looks like apart from its color: meshes that match here can share one material, colored per vertex. */
+function lookKey(m: THREE.Material): string {
+  const s = m as THREE.MeshStandardMaterial & { clearcoat?: number };
+  return [m.type, s.roughness, s.metalness, s.emissive?.getHex(), s.emissiveIntensity, s.map?.uuid, s.envMap?.uuid, s.envMapIntensity, s.clearcoat,
+    m.transparent, m.opacity, m.side, m.depthWrite, m.depthTest, s.flatShading, s.vertexColors].join('|');
+}
+
+/**
+ * Static meshes under `root` (nothing in it may move afterward) baked into as few meshes as their looks allow: one per
+ * material, or, where several materials differ only in color, one per look with the colors written into the shape
+ * (vertex colors on a copy of the first material). Meshes that cast a shadow and those that do not, and different
+ * render orders, stay apart, so the shadows and the see-through ordering are as before. Each mesh's place (its
+ * transforms up to `root`, root's own included) is baked into the shape. Returns a group to put where `root` was (at
+ * root's parent's origin). The shapes and any new materials are the piece's own (not kept), so View.setMachines
+ * disposes them; kit materials that need no colors are used as they are.
+ */
+export function bake(root: THREE.Object3D): THREE.Group {
+  root.updateMatrixWorld(true);
+  const out = new THREE.Group(), base = root.parent ? new THREE.Matrix4().copy(root.parent.matrixWorld).invert() : new THREE.Matrix4();
+  const sets = new Map<string, { mats: Set<THREE.Material>; parts: { mesh: THREE.Mesh; color: THREE.Color }[]; cast: boolean; receive: boolean; order: number }>();
+  root.traverse(o => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || (mesh as THREE.InstancedMesh).isInstancedMesh || Array.isArray(mesh.material) || !mesh.visible) return;
+    const m = mesh.material, key = `${lookKey(m)}#${mesh.castShadow}${mesh.receiveShadow}${mesh.renderOrder}`;
+    let set = sets.get(key);
+    if (!set) sets.set(key, set = { mats: new Set(), parts: [], cast: mesh.castShadow, receive: mesh.receiveShadow, order: mesh.renderOrder });
+    set.mats.add(m); set.parts.push({ mesh, color: (m as THREE.MeshStandardMaterial).color ?? new THREE.Color(1, 1, 1) });
+  });
+  const mx = new THREE.Matrix4();
+  for (const set of sets.values()) {
+    const tint = set.mats.size > 1, first = [...set.mats][0];
+    const geos = set.parts.map(({ mesh, color }) => {
+      const g = new THREE.BufferGeometry();
+      for (const n of ['position', 'normal', 'uv']) { const a = mesh.geometry.getAttribute(n); if (a) g.setAttribute(n, a.clone()); }
+      if (mesh.geometry.index) g.setIndex(mesh.geometry.index.clone());
+      let flat = g.index ? g.toNonIndexed() : g;
+      if (flat !== g) g.dispose();
+      mx.multiplyMatrices(base, mesh.matrixWorld);
+      flat.applyMatrix4(mx);
+      if (mx.determinant() < 0) {     // mirrored: turn the faces back the right way out
+        for (const n of ['position', 'normal', 'uv']) {
+          const a = flat.getAttribute(n) as THREE.BufferAttribute | undefined; if (!a) continue;
+          for (let i = 0; i < a.count; i += 3) for (let c = 0; c < a.itemSize; c++) { const t = a.array[(i + 1) * a.itemSize + c]; a.array[(i + 1) * a.itemSize + c] = a.array[(i + 2) * a.itemSize + c]; a.array[(i + 2) * a.itemSize + c] = t; }
+        }
+      }
+      if (tint) {
+        const n = flat.getAttribute('position').count, c = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) { c[3 * i] = color.r; c[3 * i + 1] = color.g; c[3 * i + 2] = color.b; }
+        flat.setAttribute('color', new THREE.BufferAttribute(c, 3));
+      }
+      return flat;
+    });
+    const has = (n: string) => geos.every(g => g.getAttribute(n));
+    for (const g of geos) if (!has('uv')) g.deleteAttribute('uv');
+    const geo = mergeGeometries(geos)!;
+    for (const g of geos) g.dispose();
+    let material = first;
+    if (tint) {
+      material = first.clone(); material.userData = {};
+      (material as THREE.MeshStandardMaterial).color?.set(0xffffff); material.vertexColors = true;
+    }
+    const mesh = new THREE.Mesh(geo, material);
+    mesh.castShadow = set.cast; mesh.receiveShadow = set.receive; mesh.renderOrder = set.order;
+    out.add(mesh);
+  }
+  return out;
+}
+
+/** After bake(root) gave `baked`: frees the old meshes' shapes, and their materials that are not the kit's and not used by `baked`. */
+export function dropBaked(root: THREE.Object3D, baked: THREE.Object3D) {
+  const used = new Set<THREE.Material>();
+  baked.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && !Array.isArray(m.material)) used.add(m.material); });
+  root.traverse(o => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    if (!m.geometry.userData.keep) m.geometry.dispose();
+    const mt = m.material as THREE.Material;
+    if (!Array.isArray(mt) && !mt.userData.keep && !used.has(mt)) mt.dispose();
+  });
+}

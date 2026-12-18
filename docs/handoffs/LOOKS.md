@@ -305,6 +305,32 @@ Judgment calls:
 
 Not done or not checked: the remaining big counts are all pieces with their own threads (gondola and claw above all, then drums, rocket, jack, bullfrog, trampoline, duck); the redrawn trebuchet and Susan could still lose some draws by merging. Remaining unclaimed wins are small, so this batch stopped. The coaster's cars are not redrawn (45 draws). In a headless shot after stepping the physics, a wagon on the curve near the first station rides visibly above the rails; the same in the before picture, so not from this change (not looked into). Best was looked at once (railway); Simple for both pieces. Nothing ran on an iPad.
 
+### K. Batch 5: gondola and claw crane draw calls (2026-12-18)
+
+The two costliest pieces by far, drawing only (nothing in `src/core` changed; every moving part is placed each frame from the same machine numbers with the same pivots; see-through parts keep render order 2). Measured as in J: a `start long <id> long finish` run, Nice, ratio 1, headless, camera 45 from the run's middle, `renderer.info` with the piece's view shown minus hidden (main and shadow passes together, its feeder included).
+
+| Piece | Draws before / after | Triangles before / after | Meshes before / after |
+|---|---|---|---|
+| Gondola | 1,031 / 43 | 164,672 / 164,672 | 603 (361 casting) / 24 (15), 7 of them instanced |
+| Claw crane | 898 / 63 | 196,712 / 197,000 | 478 (416 casting) / 37 (22), 2 instanced |
+
+About 19 of each after is the standard feeder (11 meshes, untouched). Simple counts the same (shadows are drawn there too). Whole scene at the shots' cameras: gondola about 1,170 draws before, 183 after; claw 1,025 before, 190 after.
+
+**Why they were expensive.** Gondola: 16 cabins, each 25 separate meshes (belly, four window panes, six posts, stripe, roof, dome, door, two racks, eight skis), plus a grip and a hanger of six rods: 31 meshes a cabin, 496 in all, 21 a cabin casting shadows; the terminals, canopy, tower and ladder another 90 or so. Claw: the prize pile. About two dozen plush toys of about 20 spheres each, 14 eggs (3 meshes) and 10 small toys (2 to 5), every one its own mesh and nearly all casting shadows (455 meshes in the cabinet, 404 casting), each drawn twice.
+
+**What was done.**
+
+- `bake(root)` in looks.ts (and `dropBaked` to free what it replaced): static meshes under a group baked into one mesh per look. Materials that differ only in color share one material with the colors written into the shape (vertex colors on a copy, so the picture is the same); casting and non-casting meshes and render orders stay apart. Used for the claw's whole cabinet (cabinet, marquee, star, slots, prize door, ledge, button, rails, lid, and the prize pile: 455 meshes to 18) and the joystick (stick and knob, one), and for the gondola's terminals, canopy, tower, wheel trains, ladder and rope (about 90 meshes to 6).
+- Gondola cabins (`cabinShapes`): one kept shape per material in the cabin's frame (paint: belly, corner posts, roof; white: middle posts, stripe, dome; dark: door, racks; glass: the four panes), each one InstancedMesh over all cabins, the cabin's paint as instance color. The skis one instanced shape (8 a cabin, colors per instance), the grips one, the hanger segments one (96). `update` writes each instance the matrix the old mesh got (same quaternion order, the same rod formula for the segments). The instanced parts share one bounding sphere round the rope's loop (so the gondola is still left out when off screen).
+- Claw: the head and its cap one shape (the cap 0.08 above the head's middle, as before); the three fingers (shaft and hook) one instanced shape and the knuckles another, written from `cl.finger(k)` as the finger groups were. The 12 marquee lamps are 3 shapes: lamp k lights when `(k + step) % 3 === 0`, so lamps with the same k % 3 always light together; each lamp's color is in its vertices, and the material's glow is multiplied by that color (a one-line shader change), so color and glow are as before. The bridge, trolley and cable are unchanged.
+- Kit materials (glossier): gondola housings, cross arm and canopy `paint`, cabins `paint` (instance colored), white parts `plastic`, rope, grips, door lines and racks `plastic(INK)`, steel `steel(0x9aa4b1)`, skis `plastic`; claw cabinet `paint`, marquee board `plastic`, rails, bridge and fingers `chrome()`, head, cap and knuckles brass (`chrome(0xffc94d)`), trolley and stick `plastic`. Plush, eggs, toys, snow and glass keep their own materials.
+
+**Shadows.** None turned off. Added: the claw's cap and finger hooks now cast (they are in the same shape as the head and the shafts); inside the head's and fingers' own shadow, not visible.
+
+**Looks and motion.** Before and after from the same cameras, at rest and mid-motion (a cabin carrying a marble up the climb, one tipping at the top, the claw carrying and the claw lowered and gripping), at the same tick of a deterministic race: the same apart from gloss. Visible differences: the claw's rails and bridge are mirror chrome (were flat grey), its head and knuckles brighter brass; the gondola's steel (tower, wheels, hangers) a lighter, shinier grey, most of all at Simple where it reflects the room. Pictures in `/mnt/project-files/looks/`: the sheet `toy-batch5-before-after.jpg` (before above after) and `toy5-gondola-{rest-wide,rest-close,anim-close,anim-wide,anim-tip,simple}.png`, `toy5-claw-{rest-wide,rest-close,anim-carry,anim-close,simple}.png`.
+
+**Known gaps.** The instanced cabins are culled all together (any part of the loop in view draws all 16), where before each cabin was culled on its own; triangles drawn in a close-up of the gondola are a little higher (about 165k for the piece whenever any of it is in view). The claw's fingers and knuckles are never culled (frustumCulled off; tiny). Triangles were not reduced (the plush toys' spheres are most of the claw's). Best was not looked at. Nothing ran on an iPad.
+
 ## Measured numbers: desktop software rendering, not an iPad
 
 These were measured in headless Chrome on a 4-core Linux container drawing with SwiftShader (software, no graphics chip). They show only that the scenes run and that the levels differ in cost in the expected direction. **They say nothing about how any iPad will do.** Page 1024 by 768.

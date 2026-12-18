@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Machine, Feeder } from './core/machines';
 import { Well, Toilet, Drums, Wheel, Trains, Gumball, Tornado, Susan, Gate, Frog, Volcano, Pileup, Dominoes, Pegs, Coaster, Trebuchet, Gondola, Duck, Jack } from './core/machines';
 import { Rocket, Claw } from './core/machines';
@@ -15,7 +16,7 @@ import { Pinball } from './core/pinball';
 import { pinballView } from './pinball3d';
 import { BUCKET, FEED, TANK, GUMBALL, SUSAN, FROG, VOLCANO, DOMINO, HOLD, TREB, Hold, GONDOLA, DUCK, gondolaPath, JACK, jackHat } from './core/pieces';
 import { PAINTS, MR } from './core/constants';
-import { chrome, paint, plastic, rubber, steel, wood, clear, lathe, roundedBox, dome, ball, post, part, kept, merged, rod as kitRod, type Piece } from './looks';
+import { chrome, paint, paint as kitPaint, plastic, rubber, steel, wood, clear, lathe, roundedBox, dome, ball, post, part, kept, merged, bake, dropBaked, rod as kitRod, type Piece } from './looks';
 
 /** The moving and decorative parts of a mechanism. The fixed solid parts marbles touch are drawn with the track. */
 export interface MachineView { group: THREE.Group; update(clock: number): void }
@@ -1455,7 +1456,8 @@ function clawView(cl: Claw, color: number, ground: Ground): MachineView {
   const s = cl.spec, C = CLAW, H = C.cab, group = new THREE.Group(), feed = feederView(cl.feed, s.floorY, color);
   group.add(feed.group);
   const cab = new THREE.Group(); cab.position.set(s.hole.x, s.hole.y, s.hole.z); cab.rotation.y = -s.yaw; group.add(cab);
-  const paint = mat(color, { roughness: 0.4 }), white = mat(0xfdfdfd, { roughness: 0.5 }), gold = mat(0xffc94d, { metalness: 0.6, roughness: 0.3 }), chrome = mat(0xc9ced6, { metalness: 0.2, roughness: 0.3 }), dark = mat(0x30343f);
+  // The kit's materials (glossier); the gold is tinted chrome, as the trains' brass.
+  const paint = kitPaint(color), white = plastic(0xfdfdfd), gold = chrome(0xffc94d), shiny = chrome(), dark = plastic(0x30343f);
   const box = (parent: THREE.Object3D, w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.castShadow = true; parent.add(b); return b; };
   const x0 = -H.back, x1 = H.front, mid = (x0 + x1) / 2, len = x1 - x0, roof = H.glass;
   // The ground under a spot in the cabinet's frame, measured from the hole.
@@ -1472,10 +1474,10 @@ function clawView(cl: Claw, color: number, ground: Ground): MachineView {
   for (const side of [-1, 1]) panel(0.06, wing, xb, side * (gap + wing / 2), [[xb, side * gap], [xb, side * za]]);
   box(cab, 0.06, 0.8, 2 * gap, paint, xb, -0.6, 0);
   // On the front: a coin box with two glowing slots on one side, and the prize door on the other.
-  box(cab, 0.04, 0.42, 0.34, chrome, xb + 0.04, -0.7, -0.8);
+  box(cab, 0.04, 0.42, 0.34, shiny, xb + 0.04, -0.7, -0.8);
   for (const z of [-0.88, -0.72]) box(cab, 0.03, 0.1, 0.025, mat(0xff3b3b, { emissive: 0xff2020, emissiveIntensity: 0.8 }), xb + 0.07, -0.62, z);
   box(cab, 0.04, 0.36, 0.42, dark, xb + 0.04, -0.75, 0.75);
-  box(cab, 0.05, 0.06, 0.46, chrome, xb + 0.05, -0.55, 0.75);
+  box(cab, 0.05, 0.06, 0.46, shiny, xb + 0.05, -0.55, 0.75);
   // The roof: a frame round a glass top, so the claw can be watched from above.
   for (const z of [-H.half - 0.06, H.half + 0.06]) box(cab, len + 0.24, 0.18, 0.12, paint, mid, roof + 0.09, z);
   for (const x of [x0 - 0.06, x1 + 0.06]) box(cab, 0.12, 0.18, 2 * H.half + 0.24, paint, x, roof + 0.09, 0);
@@ -1483,12 +1485,26 @@ function clawView(cl: Claw, color: number, ground: Ground): MachineView {
   // The marquee: a board along the top front with a ring of lamps that chase round it.
   const sign = box(cab, 0.08, 0.5, 2 * H.half - 0.2, white, x1 + 0.1, roof + 0.45, 0);
   void sign;
-  const bulbs: THREE.MeshStandardMaterial[] = [];
-  const bulbColors = [0xff4f9a, 0xffd23f, 0x2ec4ff, 0x3ddc84];
-  for (let k = 0; k < 12; k++) {
-    const m = new THREE.MeshStandardMaterial({ color: bulbColors[k % 4], emissive: bulbColors[k % 4], emissiveIntensity: 0.1, roughness: 0.3 });
-    const z = -H.half + 0.25 + (k * (2 * H.half - 0.5)) / 11; const b = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), m); b.position.set(x1 + 0.16, roof + 0.45 + (k % 2 ? 0.14 : -0.14), z); cab.add(b); bulbs.push(m);
+  // Lamp k is lit when (k + step) % 3 is 0, so the lamps with the same k % 3 light together: three shapes, one for each
+  // third, each lamp's color written into the shape and its glow (the material's glow is multiplied by that color).
+  const bulbs: THREE.MeshStandardMaterial[] = [], lamps: THREE.Mesh[] = [];
+  const bulbColors = [0xff4f9a, 0xffd23f, 0x2ec4ff, 0x3ddc84], bulbGeo = new THREE.SphereGeometry(0.05, 10, 8), tint = new THREE.Color();
+  for (let p = 0; p < 3; p++) {
+    const m = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.1, roughness: 0.3, vertexColors: true });
+    m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = emissive * vColor.rgb;'); };
+    m.customProgramCacheKey = () => 'glow-by-vertex-color';
+    const parts: THREE.BufferGeometry[] = [];
+    for (let k = p; k < 12; k += 3) {
+      const z = -H.half + 0.25 + (k * (2 * H.half - 0.5)) / 11, g = bulbGeo.clone().translate(x1 + 0.16, roof + 0.45 + (k % 2 ? 0.14 : -0.14), z);
+      tint.setHex(bulbColors[k % 4]);
+      const n = g.getAttribute('position').count, c = new Float32Array(3 * n);
+      for (let i = 0; i < n; i++) { c[3 * i] = tint.r; c[3 * i + 1] = tint.g; c[3 * i + 2] = tint.b; }
+      g.setAttribute('color', new THREE.BufferAttribute(c, 3)); parts.push(g);
+    }
+    const lamp = new THREE.Mesh(mergeGeometries(parts)!, m); cab.add(lamp); lamps.push(lamp); bulbs.push(m);
+    for (const g of parts) g.dispose();
   }
+  bulbGeo.dispose();
   // A big star on the marquee.
   const star = new THREE.Shape();
   for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2 + Math.PI / 2, rr = k % 2 ? 0.08 : 0.19; if (k) star.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); else star.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); }
@@ -1497,9 +1513,10 @@ function clawView(cl: Claw, color: number, ground: Ground): MachineView {
   // Controls at the front: a joystick and a big button, on a ledge beside the prize chute.
   const ledge = box(cab, 0.35, 0.08, 0.7, paint, x1 + 0.2, -0.2, H.half - 0.45); void ledge;
   // The joystick leans the way the claw is going.
-  const joystick = new THREE.Group(); joystick.position.set(x1 + 0.2, -0.16, H.half - 0.6); cab.add(joystick);
-  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.22, 8), dark); stick.position.y = 0.11; joystick.add(stick);
-  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 10), mat(0xe63946)); knob.position.y = 0.23; joystick.add(knob);
+  const joystick = new THREE.Group(), stickParts = new THREE.Group(); joystick.position.set(x1 + 0.2, -0.16, H.half - 0.6); cab.add(joystick);
+  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.22, 8), dark); stick.position.y = 0.11; stickParts.add(stick);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 10), plastic(0xe63946)); knob.position.y = 0.23; stickParts.add(knob);
+  joystick.add(bake(stickParts)); stick.geometry.dispose(); knob.geometry.dispose();     // stick and knob, one shape
   const button = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.05, 16), mat(0xe63946, { emissive: 0xff0000, emissiveIntensity: 0.3 })); button.position.set(x1 + 0.2, -0.14, H.half - 0.3); cab.add(button);
   // The prizes: a full jumble of stuffed toys, small enough to pile under the claw, with plastic eggs and little toys, round the walls of the pit. Drawing
   // only. They leave clear the bowl round the hole and the lane from the feeder, where marbles roll, and stay under the
@@ -1544,28 +1561,38 @@ function clawView(cl: Claw, color: number, ground: Ground): MachineView {
     put(toy, 0.15, 0.27);
   }
   // Rails under the roof, the bridge across them, the trolley, and the cable down to the claw (all in world space below).
-  for (const z of [-H.half + 0.1, H.half - 0.1]) box(cab, len, 0.05, 0.06, chrome, mid, roof - 0.05, z);
-  const bridge = box(cab, 0.1, 0.06, 2 * H.half - 0.2, chrome, 0, roof - 0.1, 0);
+  for (const z of [-H.half + 0.1, H.half - 0.1]) box(cab, len, 0.05, 0.06, shiny, mid, roof - 0.05, z);
+  const bridge = box(cab, 0.1, 0.06, 2 * H.half - 0.2, shiny, 0, roof - 0.1, 0);
   const trolley = box(cab, 0.22, 0.12, 0.22, dark, 0, roof - 0.16, 0);
   const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1, 6), dark); group.add(cable);
-  // The claw: a gold head and three chrome fingers with hooks.
-  const head = new THREE.Mesh(new THREE.CylinderGeometry(C.finger.at + 0.06, C.finger.at + 0.02, 0.16, 20), gold); head.castShadow = true; group.add(head);
-  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.1, 14, 10), gold); group.add(cap);
-  const fingers = [0, 1, 2].map(() => {
-    const f = new THREE.Group();
-    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.05, C.finger.len, 0.08), chrome); shaft.position.y = -C.finger.len / 2; shaft.castShadow = true; f.add(shaft);
-    const hook = new THREE.Mesh(new THREE.BoxGeometry(C.finger.hook + 0.02, 0.05, 0.08), chrome); hook.position.set(-C.finger.hook / 2 + 0.02, -C.finger.len + 0.025, 0); f.add(hook);
-    const knuckle = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 8), gold); f.add(knuckle);
-    group.add(f); return f;
-  });
+  // Everything in the cabinet that stays put (the cabinet, marquee, controls' ledge and button, rails and the pile of
+  // prizes, several hundred meshes) baked into one shape per look; the lamps, the bridge, the trolley and the joystick move.
+  const moving = new Set<THREE.Object3D>([bridge, trolley, joystick, ...lamps]), still = new THREE.Group();
+  for (const o of [...cab.children]) if (!moving.has(o)) still.add(o);
+  const baked = bake(still); cab.add(baked);
+  dropBaked(still, baked);
+  // The claw: a gold head with its cap (one shape), and three chrome fingers with hooks, each finger's shaft and hook one
+  // shape drawn three times (instanced) and its gold knuckle the same, placed each frame where the machine has the finger.
+  const headGeo = new THREE.CylinderGeometry(C.finger.at + 0.06, C.finger.at + 0.02, 0.16, 20), capGeo = new THREE.SphereGeometry(0.1, 14, 10).translate(0, 0.08, 0);
+  const head = new THREE.Mesh(mergeGeometries([headGeo, capGeo])!, gold); head.castShadow = true; group.add(head);
+  headGeo.dispose(); capGeo.dispose();
+  const shaftGeo = new THREE.BoxGeometry(0.05, C.finger.len, 0.08).translate(0, -C.finger.len / 2, 0), hookGeo = new THREE.BoxGeometry(C.finger.hook + 0.02, 0.05, 0.08).translate(-C.finger.hook / 2 + 0.02, -C.finger.len + 0.025, 0);
+  const fingers = new THREE.InstancedMesh(mergeGeometries([shaftGeo, hookGeo])!, shiny, 3), knuckles = new THREE.InstancedMesh(new THREE.SphereGeometry(0.04, 10, 8), gold, 3);
+  shaftGeo.dispose(); hookGeo.dispose();
+  fingers.castShadow = true; fingers.frustumCulled = knuckles.frustumCulled = false; group.add(fingers, knuckles);
+  const fm = new THREE.Matrix4(), fp = new THREE.Vector3(), fq = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
   const inv = new THREE.Vector3(), was = { a: 0, side: 0 };
   return {
     group,
     update(clock: number) {
       feed.update(clock);
       const h = cl.head;
-      head.position.set(h.x, h.y + 0.08, h.z); cap.position.set(h.x, h.y + 0.16, h.z);
-      fingers.forEach((f, k) => { const p = cl.finger(k); f.position.set(p.at.x, p.at.y, p.at.z); f.quaternion.set(p.q.x, p.q.y, p.q.z, p.q.w); });
+      head.position.set(h.x, h.y + 0.08, h.z);     // the cap is 0.08 above the head's middle, in the same shape
+      for (let k = 0; k < 3; k++) {
+        const p = cl.finger(k); fm.compose(fp.set(p.at.x, p.at.y, p.at.z), fq.set(p.q.x, p.q.y, p.q.z, p.q.w), one);
+        fingers.setMatrixAt(k, fm); knuckles.setMatrixAt(k, fm);
+      }
+      fingers.instanceMatrix.needsUpdate = knuckles.instanceMatrix.needsUpdate = true;
       // The trolley over the head, in the cabinet's frame; the cable between them.
       inv.set(h.x - s.hole.x, 0, h.z - s.hole.z);
       const a = inv.x * c + inv.z * n, side = -inv.x * n + inv.z * c;
@@ -1600,79 +1627,81 @@ function bucketMesh(B: { halfLen: number; halfWide: number; wall: number; floor:
   return b;
 }
 
-/** A rod whose ends are moved every frame. */
-function rod(radius: number, material: THREE.Material): { mesh: THREE.Mesh; set(a: THREE.Vector3, b: THREE.Vector3): void } {
-  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 1, 8), material), d = new THREE.Vector3();
-  return { mesh, set(a, b) { d.subVectors(b, a); mesh.position.copy(a).addScaledVector(d, 0.5); mesh.scale.set(1, Math.max(1e-3, d.length()), 1); mesh.quaternion.setFromUnitVectors(UP, d.normalize()); } };
-}
-
 /**
  * One ski-resort gondola cabin, drawn round the bucket the marbles ride in (pivot at the origin, the inner side at -z):
  * a rounded belly in its paint, tall windows with corner posts, a roof with a big hatch in it (marbles drop in through
  * it at the bottom station and pour out past its rim at the top), a door on the outer side, and skis in racks on both
- * ends. Returns the group and where the hanger meets the roof.
+ * ends. As kept shapes, one per material, in the cabin's own frame, for drawing every cabin of every gondola at once
+ * (instanced): `paint` (belly, corner posts, roof; each cabin's paint is its instance color), `white` (middle posts, belt
+ * stripe, the dome over the hanger's mount), `dark` (door line, ski racks), `glass` (the windows), and one `ski` with
+ * where the eight go and their colors.
  */
-function skiCabin(tint: number): THREE.Group {
-  const B = BUCKET, g = new THREE.Group(), paint = mat(tint, { roughness: 0.35 }), white = mat(0xfafafa, { roughness: 0.4 }), dark = mat(INK, { roughness: 0.5 });
-  const hx = B.halfLen + 0.04, hz = B.halfWide + 0.04, bot = -B.floor - 0.12, belt = -B.floor + 0.14, top = B.wall - B.floor;
-  const add = (o: THREE.Mesh) => { o.castShadow = true; g.add(o); return o; };
-  // The belly: a rounded box under the floor and up to the belt line.
-  const belly = add(new THREE.Mesh(new RoundedBoxGeometry(2 * hx + 0.04, belt - bot, 2 * hz + 0.04, 3, 0.07), paint));
-  belly.position.y = (bot + belt) / 2;
-  // Windows: tinted glass all round, from the belt line to the roof.
-  const glassMat = mat(0xbfe6ff, { transparent: true, opacity: 0.28, roughness: 0.05, depthWrite: false, side: THREE.DoubleSide });
-  const pane = (w: number, x: number, z: number, ry: number) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, top - belt), glassMat); m.position.set(x, (belt + top) / 2, z); m.rotation.y = ry; m.renderOrder = 2; g.add(m); };
-  pane(2 * hx, 0, hz, 0); pane(2 * hx, 0, -hz, 0); pane(2 * hz, hx, 0, Math.PI / 2); pane(2 * hz, -hx, 0, Math.PI / 2);
-  // Corner posts and a post in the middle of each long side (the outer one is the door's edge).
-  for (const [x, z] of [[hx, hz], [hx, -hz], [-hx, hz], [-hx, -hz], [0, hz], [0, -hz]]) {
-    const post = add(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, top - belt + 0.02, 8), x === 0 ? white : paint)); post.position.set(x, (belt + top) / 2, z);
+function cabinShapes() {
+  const B = BUCKET, hx = B.halfLen + 0.04, hz = B.halfWide + 0.04, bot = -B.floor - 0.12, belt = -B.floor + 0.14, top = B.wall - B.floor;
+  const post = () => new THREE.CylinderGeometry(0.03, 0.03, top - belt + 0.02, 8);
+  const paint = merged('gondola-cabin-paint', () => {
+    // The roof: a rounded frame round a hatch big enough for a marble.
+    const shape = new THREE.Shape(), hole = new THREE.Path(), rr = (path: THREE.Path | THREE.Shape, w: number, d: number, r: number) => {
+      path.moveTo(-w + r, -d); path.lineTo(w - r, -d); path.quadraticCurveTo(w, -d, w, -d + r); path.lineTo(w, d - r); path.quadraticCurveTo(w, d, w - r, d);
+      path.lineTo(-w + r, d); path.quadraticCurveTo(-w, d, -w, d - r); path.lineTo(-w, -d + r); path.quadraticCurveTo(-w, -d, -w + r, -d);
+    };
+    rr(shape, hx + 0.03, hz + 0.03, 0.12); rr(hole, 0.34, 0.27, 0.1); shape.holes.push(hole);
+    const roof = new THREE.ExtrudeGeometry(shape, { depth: 0.04, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.025, bevelSegments: 2, curveSegments: 6 });
+    return [
+      { geo: new RoundedBoxGeometry(2 * hx + 0.04, belt - bot, 2 * hz + 0.04, 3, 0.07), at: [0, (bot + belt) / 2, 0] },
+      ...[[hx, hz], [hx, -hz], [-hx, hz], [-hx, -hz]].map(([x, z]) => ({ geo: post(), at: [x, (belt + top) / 2, z] as [number, number, number] })),
+      { geo: roof, at: [0, top + 0.01, 0], turn: [-Math.PI / 2, 0, 0] },
+    ];
+  });
+  const white = merged('gondola-cabin-white', () => [
+    ...[[0, hz], [0, -hz]].map(([x, z]) => ({ geo: post(), at: [x, (belt + top) / 2, z] as [number, number, number] })),
+    { geo: new RoundedBoxGeometry(2 * hx + 0.06, 0.035, 2 * hz + 0.06, 2, 0.015), at: [0, belt - 0.02, 0] },
+    { geo: new THREE.SphereGeometry(0.11, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), at: [0, top + 0.07, -hz + 0.02], size: [1.4, 0.7, 0.7] },
+  ]);
+  const dark = merged('gondola-cabin-dark', () => [
+    { geo: new THREE.BoxGeometry(0.02, top - bot - 0.1, 0.01), at: [0.25, (bot + top) / 2, hz + 0.035] },
+    ...[-1, 1].map(side => ({ geo: new THREE.BoxGeometry(0.04, 0.04, 0.5), at: [side * (hx + 0.06), belt - 0.05, 0] as [number, number, number] })),
+  ]);
+  const glass = merged('gondola-cabin-glass', () => [
+    { geo: new THREE.PlaneGeometry(2 * hx, top - belt), at: [0, (belt + top) / 2, hz] },
+    { geo: new THREE.PlaneGeometry(2 * hx, top - belt), at: [0, (belt + top) / 2, -hz] },
+    { geo: new THREE.PlaneGeometry(2 * hz, top - belt), at: [hx, (belt + top) / 2, 0], turn: [0, Math.PI / 2, 0] },
+    { geo: new THREE.PlaneGeometry(2 * hz, top - belt), at: [-hx, (belt + top) / 2, 0], turn: [0, Math.PI / 2, 0] },
+  ]);
+  const ski = kept('gondola-ski', () => new RoundedBoxGeometry(0.025, 0.62, 0.05, 2, 0.012));
+  const colors = [0xff4f9a, 0x2ec4ff, 0xffd23f, 0x3ddc84], skis: { at: THREE.Matrix4; color: number }[] = [];
+  for (const side of [-1, 1]) for (const [k, z] of [[0, -0.15], [1, -0.08], [2, 0.08], [3, 0.15]] as const) {
+    const o = new THREE.Object3D(); o.position.set(side * (hx + 0.09), belt + 0.13, z); o.rotation.z = side * 0.06; o.updateMatrix();
+    skis.push({ at: o.matrix.clone(), color: colors[(k + (side > 0 ? 1 : 0)) % 4] });
   }
-  // A white stripe along the belt line.
-  const stripe = add(new THREE.Mesh(new RoundedBoxGeometry(2 * hx + 0.06, 0.035, 2 * hz + 0.06, 2, 0.015), white)); stripe.position.y = belt - 0.02;
-  // The roof: a rounded frame round a hatch big enough for a marble, with a little dome over the hanger's mount.
-  const shape = new THREE.Shape(), hole = new THREE.Path(), rr = (path: THREE.Path | THREE.Shape, w: number, d: number, r: number) => {
-    path.moveTo(-w + r, -d); path.lineTo(w - r, -d); path.quadraticCurveTo(w, -d, w, -d + r); path.lineTo(w, d - r); path.quadraticCurveTo(w, d, w - r, d);
-    path.lineTo(-w + r, d); path.quadraticCurveTo(-w, d, -w, d - r); path.lineTo(-w, -d + r); path.quadraticCurveTo(-w, -d, -w + r, -d);
-  };
-  rr(shape, hx + 0.03, hz + 0.03, 0.12); rr(hole, 0.34, 0.27, 0.1); shape.holes.push(hole);
-  const roofGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.04, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.025, bevelSegments: 2, curveSegments: 6 });
-  const roof = add(new THREE.Mesh(roofGeo, paint)); roof.rotation.x = -Math.PI / 2; roof.position.y = top + 0.01;
-  const dome = add(new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), white)); dome.scale.set(1.4, 0.7, 0.7); dome.position.set(0, top + 0.07, -hz + 0.02);
-  // A dark door line on the outer side, and skis standing in racks on both ends.
-  const door = add(new THREE.Mesh(new THREE.BoxGeometry(0.02, top - bot - 0.1, 0.01), dark)); door.position.set(0.25, (bot + top) / 2, hz + 0.035);
-  const skis = [0xff4f9a, 0x2ec4ff, 0xffd23f, 0x3ddc84];
-  for (const side of [-1, 1]) {
-    const rack = add(new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.5), dark)); rack.position.set(side * (hx + 0.06), belt - 0.05, 0);
-    for (const [k, z] of [[0, -0.15], [1, -0.08], [2, 0.08], [3, 0.15]] as const) {
-      const ski = add(new THREE.Mesh(new RoundedBoxGeometry(0.025, 0.62, 0.05, 2, 0.012), mat(skis[(k + (side > 0 ? 1 : 0)) % 4], { roughness: 0.4 })));
-      ski.position.set(side * (hx + 0.09), belt + 0.13, z); ski.rotation.z = side * 0.06;
-    }
-  }
-  return g;
+  return { paint, white, dark, glass, ski, skis };
 }
 
 /**
  * The gondola, drawn as a ski-resort gondola: a haul rope round two bullwheels, each under a terminal's roof, a steel
  * tower with wheel trains halfway up, and enclosed cabins on curved hangers. The rope runs inside the cabins' path, so
  * the hangers (up from the roof's inner edge, then curving in to the grip) stay clear of the feeder at the bottom.
+ *
+ * Drawn in few calls: everything that stays put is baked into one shape per look (bake), and the cabins' parts, grips
+ * and hanger segments are instanced, each instance placed every frame exactly where its own mesh used to be.
  */
 function gondolaView(g: Gondola, color: number, ground: Ground): MachineView {
-  const s = g.spec, G = GONDOLA, group = new THREE.Group(), paint = mat(color, { roughness: 0.4 }), steel = mat(0x9aa4b1, { metalness: 0.5, roughness: 0.35 }), dark = mat(INK);
-  const white = mat(0xfafafa, { roughness: 0.45 }), snow = mat(0xffffff, { roughness: 0.9 });
+  const s = g.spec, G = GONDOLA, group = new THREE.Group(), still = new THREE.Group();
+  const paint = kitPaint(color), steelM = steel(0x9aa4b1), dark = plastic(INK), white = plastic(0xfafafa), snow = mat(0xffffff, { roughness: 0.9 });
   const IN = 0.95, c = Math.cos(s.yaw), sn = Math.sin(s.yaw);
   const world = (x: number, y: number, z: number) => new THREE.Vector3(s.o.x + x * c - z * sn, s.o.y + y, s.o.z + x * sn + z * c);
-  const local = (o: THREE.Object3D, x: number, y: number, z: number) => { o.position.copy(world(x, y, z)); o.rotation.y = -s.yaw; group.add(o); return o; };
+  const local = (o: THREE.Object3D, x: number, y: number, z: number) => { o.position.copy(world(x, y, z)); o.rotation.y = -s.yaw; still.add(o); return o; };
   const cableAt = (u: number) => { const p = gondolaPath(u); return world(p.x + Math.sin(p.yaw) * IN, p.y + G.cable, p.z - Math.cos(p.yaw) * IN); };
   const pts: THREE.Vector3[] = [];
   for (let u = 0; u < g.length; u += 0.25) pts.push(cableAt(u));
-  group.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), pts.length * 2, 0.035, 6, true), dark));
+  still.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), pts.length * 2, 0.035, 6, true), dark));
   // Terminals: each bullwheel on a steel column, under a housing in the piece's paint with a snowy roof.
   const rc = G.r - IN, tx = G.foot + G.climb + G.top;
   for (const [x, y] of [[0, 0], [tx, G.rise]]) {
-    const hub = world(x, y + G.cable, 0), wheel = new THREE.Mesh(new THREE.CylinderGeometry(rc + 0.06, rc + 0.06, 0.12, 32), steel);
-    wheel.position.copy(hub); wheel.castShadow = true; group.add(wheel);
-    for (let k = 0; k < 3; k++) { const spoke = local(new THREE.Mesh(new THREE.BoxGeometry(2 * rc, 0.05, 0.06), steel), x, y + G.cable + 0.07, 0); spoke.rotation.y = -s.yaw + (k * Math.PI) / 3; }
-    group.add(strut(world(x, y + G.cable + 0.2, 0), new THREE.Vector3(hub.x, ground(hub.x, hub.z), hub.z), 0.14, steel));
+    const hub = world(x, y + G.cable, 0), wheel = new THREE.Mesh(new THREE.CylinderGeometry(rc + 0.06, rc + 0.06, 0.12, 32), steelM);
+    wheel.position.copy(hub); wheel.castShadow = true; still.add(wheel);
+    for (let k = 0; k < 3; k++) { const spoke = local(new THREE.Mesh(new THREE.BoxGeometry(2 * rc, 0.05, 0.06), steelM), x, y + G.cable + 0.07, 0); spoke.rotation.y = -s.yaw + (k * Math.PI) / 3; }
+    still.add(strut(world(x, y + G.cable + 0.2, 0), new THREE.Vector3(hub.x, ground(hub.x, hub.z), hub.z), 0.14, steelM));
     // The housing over the wheel, and its roof: a low gable with snow on it.
     const w = 2 * rc + 0.5, hy = y + G.cable + 0.3;
     local(new THREE.Mesh(new RoundedBoxGeometry(w, 0.34, w, 3, 0.06), paint), x, hy, 0).castShadow = true;
@@ -1691,52 +1720,75 @@ function gondolaView(g: Gondola, color: number, ground: Ground): MachineView {
     const lay = new THREE.Mesh(new THREE.BoxGeometry(long - 0.1, 0.06, wide / 2 / Math.cos(0.3) - 0.1), snow); lay.position.set(0, 0.5 * (wide / 2) * Math.tan(0.3) + 0.06, side * wide / 4); lay.rotation.x = side * 0.3; canopy.add(lay);
   }
   local(canopy, tx - G.top / 2 + 0.2, G.rise + G.cable + 0.95, 0);
-  group.add(strut(world(tx - G.top / 2 + 0.2, G.rise + G.cable + 0.95, 0), world(tx, G.rise + G.cable + 0.6, 0), 0.06, steel));
+  still.add(strut(world(tx - G.top / 2 + 0.2, G.rise + G.cable + 0.95, 0), world(tx, G.rise + G.cable + 0.6, 0), 0.06, steelM));
   // A steel tower halfway up: a tapered column, a cross arm in the piece's paint, and a train of small wheels under each rope.
   const mx = G.foot + G.climb / 2, my = G.rise / 2 + G.cable, foot = world(mx, 0, 0), slope = Math.atan2(G.rise, G.climb);
   const colH = my - 0.25 - (ground(foot.x, foot.z) - s.o.y);
-  const column = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.16, colH, 12), steel); column.castShadow = true;
-  column.position.copy(world(mx, my - 0.25 - colH / 2, 0)); group.add(column);
+  const column = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.16, colH, 12), steelM); column.castShadow = true;
+  column.position.copy(world(mx, my - 0.25 - colH / 2, 0)); still.add(column);
   local(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 2 * rc + 0.5), paint), mx, my - 0.25, 0).castShadow = true;
   for (const side of [-1, 1]) {
     const train = new THREE.Group();
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.06, 0.05), steel); beam.position.y = -0.13; train.add(beam);
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.06, 0.05), steelM); beam.position.y = -0.13; train.add(beam);
     for (let k = 0; k < 4; k++) {
       const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.04, 14), dark); wheel.rotation.x = Math.PI / 2; wheel.position.set(-0.33 + k * 0.22, -0.08, 0); train.add(wheel);
     }
     train.rotation.z = slope;
     const t = local(train, mx, my, side * rc); t.rotation.set(0, -s.yaw, 0); t.rotateZ(slope);
-    group.add(strut(world(mx, my - 0.25, side * rc), world(mx, my - 0.14, side * rc), 0.03, steel));
+    still.add(strut(world(mx, my - 0.25, side * rc), world(mx, my - 0.14, side * rc), 0.03, steelM));
   }
   // A little ladder up the column.
-  for (let y = 0.6; y < colH - 0.4; y += 0.3) local(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.02, 0.02), steel), mx + 0.16, ground(foot.x, foot.z) - s.o.y + y, 0);
-  // Cabins, each in its own paint, on a curved hanger from the roof's inner edge up and over to its grip on the rope.
-  const ARM = 6, top = BUCKET.wall - BUCKET.floor + 0.06;
-  const cabins: { box: THREE.Group; arm: ReturnType<typeof rod>[]; grip: THREE.Mesh }[] = [];
-  for (let k = 0; k < g.cabins; k++) {
-    const box = skiCabin(PAINTS[k % PAINTS.length]), arm = Array.from({ length: ARM }, () => rod(0.032, steel));
-    const grip = new THREE.Mesh(new RoundedBoxGeometry(0.3, 0.13, 0.12, 2, 0.04), dark);
-    group.add(box, grip, ...arm.map(a => a.mesh));
-    cabins.push({ box, arm, grip });
+  for (let y = 0.6; y < colH - 0.4; y += 0.3) local(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.02, 0.02), steelM), mx + 0.16, ground(foot.x, foot.z) - s.o.y + y, 0);
+  const baked = bake(still); group.add(baked); dropBaked(still, baked);
+  // Cabins, each in its own paint, on a curved hanger from the roof's inner edge up and over to its grip on the rope:
+  // each part instanced over the cabins (the hanger's six segments too).
+  const ARM = 6, top = BUCKET.wall - BUCKET.floor + 0.06, n = g.cabins, cab = cabinShapes();
+  // Every cabin stays within reach of the rope's loop: one sphere round that (and a cabin's size) lets the instanced
+  // parts be left out when the whole gondola is out of view, as its separate meshes were.
+  const reach = new THREE.Box3().setFromPoints(pts).expandByScalar(G.cable + 1.2), round = reach.getBoundingSphere(new THREE.Sphere());
+  const many = (geo: THREE.BufferGeometry, m: THREE.Material, count: number, cast: boolean) => {
+    const im = new THREE.InstancedMesh(geo, m, count); im.castShadow = cast; im.boundingSphere = round.clone(); group.add(im); return im;
+  };
+  const glassMat = mat(0xbfe6ff, { transparent: true, opacity: 0.28, roughness: 0.05, depthWrite: false, side: THREE.DoubleSide });
+  const bodies = many(cab.paint, kitPaint(0xffffff), n, true), whites = many(cab.white, white, n, true), darks = many(cab.dark, dark, n, true);
+  const panes = many(cab.glass, glassMat, n, false); panes.renderOrder = 2;
+  const skis = many(cab.ski, plastic(0xffffff), 8 * n, true);
+  const grips = many(kept('gondola-grip', () => new RoundedBoxGeometry(0.3, 0.13, 0.12, 2, 0.04)), dark, n, false);
+  const arms = many(kept('gondola-arm', () => new THREE.CylinderGeometry(0.032, 0.032, 1, 8)), steelM, ARM * n, false);
+  const tint = new THREE.Color();
+  for (let k = 0; k < n; k++) {
+    bodies.setColorAt(k, tint.setHex(PAINTS[k % PAINTS.length]));
+    cab.skis.forEach((ski, i) => skis.setColorAt(8 * k + i, tint.setHex(ski.color)));
   }
   const feed = feederView(g.feed, s.floorY, color), qy = new THREE.Quaternion(), qx = new THREE.Quaternion();
   const mount = new THREE.Vector3(), bend = new THREE.Vector3(), grip = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3();
   const bez = (t: number, out: THREE.Vector3) => out.set(0, 0, 0).addScaledVector(mount, (1 - t) * (1 - t)).addScaledVector(bend, 2 * t * (1 - t)).addScaledVector(grip, t * t);
+  const pos = new THREE.Vector3(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), M = new THREE.Matrix4(), M2 = new THREE.Matrix4();
+  const d = new THREE.Vector3(), rp = new THREE.Vector3(), rq = new THREE.Quaternion(), rs = new THREE.Vector3(), turn = new THREE.Euler();
   group.add(feed.group);
   return {
     group,
     update(clock) {
       feed.update(clock);
-      cabins.forEach((cab, k) => {
+      for (let k = 0; k < n; k++) {
         const at = g.cabin(k), inX = Math.sin(at.yaw), inZ = -Math.cos(at.yaw);
-        cab.box.position.set(at.x, at.y, at.z);
-        cab.box.quaternion.copy(qy.setFromAxisAngle(UP, -at.yaw)).multiply(qx.setFromAxisAngle(X, at.tip));
-        mount.set(0, top + 0.04, -BUCKET.halfWide - 0.02).applyQuaternion(cab.box.quaternion).add(cab.box.position);
+        pos.set(at.x, at.y, at.z);
+        q.copy(qy.setFromAxisAngle(UP, -at.yaw)).multiply(qx.setFromAxisAngle(X, at.tip));
+        M.compose(pos, q, one);
+        bodies.setMatrixAt(k, M); whites.setMatrixAt(k, M); darks.setMatrixAt(k, M); panes.setMatrixAt(k, M);
+        for (let i = 0; i < 8; i++) skis.setMatrixAt(8 * k + i, M2.multiplyMatrices(M, cab.skis[i].at));
+        mount.set(0, top + 0.04, -BUCKET.halfWide - 0.02).applyQuaternion(q).add(pos);
         grip.set(at.x + inX * IN, at.y + G.cable, at.z + inZ * IN);
         bend.set(mount.x, grip.y - 0.1, mount.z);
-        for (let i = 0; i < ARM; i++) cab.arm[i].set(bez(i / ARM, a), bez((i + 1) / ARM, b));
-        cab.grip.position.set(grip.x, grip.y - 0.02, grip.z); cab.grip.rotation.set(0, -at.yaw, 0);
-      });
+        // Each segment of the hanger as the old rods were set: a unit cylinder from a to b.
+        for (let i = 0; i < ARM; i++) {
+          bez(i / ARM, a); bez((i + 1) / ARM, b);
+          d.subVectors(b, a); rp.copy(a).addScaledVector(d, 0.5); rs.set(1, Math.max(1e-3, d.length()), 1); rq.setFromUnitVectors(UP, d.normalize());
+          arms.setMatrixAt(ARM * k + i, M2.compose(rp, rq, rs));
+        }
+        grips.setMatrixAt(k, M2.compose(rp.set(grip.x, grip.y - 0.02, grip.z), rq.setFromEuler(turn.set(0, -at.yaw, 0)), one));
+      }
+      for (const im of [bodies, whites, darks, panes, skis, grips, arms]) im.instanceMatrix.needsUpdate = true;
     },
   };
 }
