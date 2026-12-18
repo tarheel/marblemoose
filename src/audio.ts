@@ -512,8 +512,8 @@ export class Sound {
   chime() { if (this.rec('chime')) return; this.tone('sine', 1047, 1040, 0.08, 0.5); this.tone('sine', 784, 780, 0.07, 0.6, 0.18); }
 
   /** A volcano rumbling: low filtered noise swelling for `secs`. */
-  rumble(secs = 1.4) {
-    if (this.rec('rumble', { loop: true, exact: true, dur: secs + 0.3, fadeIn: secs, fadeOut: 0.3 })) return;
+  rumble(secs = 1.4, fadeIn = secs, vol = 1) {
+    if (this.rec('rumble', { loop: true, exact: true, dur: secs + 0.3, fadeIn, fadeOut: 0.3, vol })) return;
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
     const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     src.buffer = this.noise; src.loop = true; f.type = 'lowpass'; f.frequency.value = 120; f.Q.value = 3;
@@ -532,8 +532,14 @@ export class Sound {
     src.connect(f).connect(g).connect(this.master); src.start(t); src.stop(t + 1.25);
   }
 
-  /** Disasters: a meteor coming in, a roaring whoosh that falls in pitch and swells over `secs` until it lands. */
+  /**
+   * Disasters: a meteor coming in, a roaring whoosh that falls in pitch and swells over `secs` until it lands. Under it,
+   * from the moment it appears, the roar of a burning rock tearing through the air (the fire and rumble recordings,
+   * swelling), so the whole flight is heard and not only its end.
+   */
   whoosh(secs = 1.4) {
+    this.rec('fire', { loop: true, exact: true, rate: 0.7, dur: secs + 0.15, fadeIn: secs * 0.6, fadeOut: 0.15, vol: 2.2 });
+    this.rec('rumble', { loop: true, exact: true, dur: secs + 0.15, fadeIn: secs * 0.8, fadeOut: 0.15, vol: 1.2 });
     const peak = this.bank.secs('whoosh') - 0.5;     // the recording ends half a second after its loudest moment, the landing
     if (this.ctx && this.rec('whoosh', { exact: true, at: this.ctx.currentTime + Math.max(0, secs - peak), offset: Math.max(0, peak - secs) })) return;
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
@@ -558,7 +564,7 @@ export class Sound {
 
   /** Disasters: thunder far away, a soft low roll with no crack. */
   thunderFar() {
-    if (this.rec('thunderFar')) return;
+    if (this.rec('thunderFar', { vol: 2.5 })) return;
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
     const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     src.buffer = this.noise; src.loop = true; f.type = 'lowpass'; f.frequency.value = 160; f.Q.value = 0.7;
@@ -589,7 +595,7 @@ export class Sound {
 
   /** Disasters: a flood, a low rushing of water that swells, holds and fades over `secs`. */
   flood(secs = 10) {
-    if (this.rec('flood', { loop: true, exact: true, dur: secs, fadeIn: secs * 0.3, fadeOut: secs * 0.3 })) return;
+    if (this.rec('flood', { loop: true, exact: true, dur: secs, fadeIn: Math.min(1, secs * 0.3), fadeOut: secs * 0.3, vol: 2.5 })) return;
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
     const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(), wob = ctx.createOscillator(), depth = ctx.createGain();
     src.buffer = this.noise; src.loop = true; f.type = 'lowpass'; f.frequency.value = 650; f.Q.value = 0.8;
@@ -600,7 +606,7 @@ export class Sound {
 
   /** Disasters: a wildfire for `secs`: a soft low roar with crackles and pops scattered through it. */
   fire(secs = 12) {
-    if (this.rec('fire', { loop: true, exact: true, dur: secs, fadeIn: 2, fadeOut: 2 })) return;
+    if (this.rec('fire', { loop: true, exact: true, dur: secs, fadeIn: 2, fadeOut: 2, vol: 2.5 })) return;
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
     const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     src.buffer = this.noise; src.loop = true; f.type = 'lowpass'; f.frequency.value = 500;

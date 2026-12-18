@@ -843,15 +843,15 @@ async function boot() {
         else if (e.type === 'impact') sound.boom();
         else if (e.type === 'strike') sound.thunder();
         else if (e.type === 'far') sound.thunderFar();
-        else if (e.type === 'quake') sound.rumble(e.secs);
+        else if (e.type === 'quake') sound.rumble(e.secs, 0.3, 2);           // heard from the first jolt
         else if (e.type === 'open') sound.boom();
         else if (e.type === 'chomp') sound.chomp();
         else if (e.type === 'fire') sound.fire(e.secs);
-        else if (e.type === 'wave') { sound.rumble(3); sound.flood(e.secs); }
+        else if (e.type === 'wave') { sound.rumble(3, 1, 2); sound.flood(e.secs); }
         else if (e.type === 'slap') sound.slap();
         else if (e.type === 'funnel') { /* its roar is the wind, below */ }
         else if (e.type === 'flood') sound.flood(e.secs);
-        else if (e.type === 'rise') sound.rumble(e.secs);
+        else if (e.type === 'rise') sound.rumble(e.secs, 0.5, 2);
         else if (e.type === 'erupt') { sound.erupt(); sound.boom(); }
         else if (e.type === 'bomb') sound.boom();
         else if (e.type === 'hail') sound.hailStorm(e.secs);
