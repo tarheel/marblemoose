@@ -55,7 +55,7 @@ export class Gallery {
 function card(b: Shared, open: () => void): HTMLElement {
   const c = el('button', 'toy card'); c.type = 'button';
   let pic = '';
-  try { pic = drawRun(new Run(b.data.ids, undefined, b.data.colors ?? [])); } catch { /* a build this game cannot read: no picture */ }
+  try { pic = drawRun(new Run(b.data.ids, b.data.start, b.data.colors ?? [])); } catch { /* a build this game cannot read: no picture */ }
   c.innerHTML = pic;
   c.append(el('b', 'name', b.name), el('span', 'by', b.author), el('span', 'counts', `+${b.plusCount} · ${b.playCount} plays`));
   c.addEventListener('click', open);
