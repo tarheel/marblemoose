@@ -24,13 +24,13 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
 type Rect = readonly [number, number, number, number];
 /** A point in a kit rectangle (fx, fy from its top left, 0 to 1, wrapping) as a texture coordinate, kept 2 pixels inside. */
-function kitUv(r: Rect, fx: number, fy: number): [number, number] {
-  const S = KIT.size, wrap = (f: number) => f - Math.floor(f);
-  return [(r[0] + 2 + wrap(fx) * (r[2] - 4)) / S, 1 - (r[1] + 2 + wrap(fy) * (r[3] - 4)) / S];
+export function kitUv(r: Rect, fx: number, fy: number): [number, number] {
+  const wrap = (f: number) => f - Math.floor(f);
+  return [(r[0] + 2 + wrap(fx) * (r[2] - 4)) / KIT.w, 1 - (r[1] + 2 + wrap(fy) * (r[3] - 4)) / KIT.h];
 }
 
 /** Collects triangles: position, normal, texture coordinate and a color per corner. */
-class Mesher {
+export class Mesher {
   p: number[] = []; n: number[] = []; uv: number[] = []; c: number[] = []; idx: number[] = [];
   get count() { return this.p.length / 3; }
   vert(p: THREE.Vector3, n: THREE.Vector3, uv: [number, number], shade: number | [number, number, number]) {

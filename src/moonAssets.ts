@@ -14,7 +14,7 @@ export const MOON_FILES = {
   regolith: { file: 'regolith.webp', w: 1024, h: 1024, bytes: 184376, from: 'nice', srgb: true },
   rock: { file: 'rock.webp', w: 1024, h: 1024, bytes: 149164, from: 'nice', srgb: true },
   rubble: { file: 'rubble.webp', w: 512, h: 512, bytes: 78784, from: 'nice', srgb: true },
-  kit: { file: 'kit.webp', w: 512, h: 512, bytes: 14566, from: 'nice', srgb: true },
+  kit: { file: 'kit.webp', w: 768, h: 512, bytes: 14566, from: 'nice', srgb: true },
   earth: { file: 'earth.webp', w: 512, h: 512, bytes: 74534, from: 'nice', srgb: true },
   stars: { file: 'stars.bin', w: 0, h: 0, bytes: 50424, from: 'nice', srgb: false },
   regolithN: { file: 'regolith_n.webp', w: 512, h: 512, bytes: 109192, from: 'best', srgb: false },
@@ -32,8 +32,8 @@ export const MOON_BUDGET = 1024 * 1024;
  */
 export const MOON_GROUND = { regolith: 9, rock: 9, rubble: 4, high: 11, gain: { regolith: 1.0, rock: 1.0, rubble: 0.95, high: 1.25 } };
 
-/** The kit (kit.webp): where each surface is, in pixels from the top left of the 512 square. */
-export const KIT = { size: 512, gold: [0, 0, 256, 256], dark: [256, 0, 256, 256], panel: [0, 256, 256, 256], white: [256, 256, 256, 256] } as const;
+/** The kit (kit.webp, 768 by 512): where each surface is, in pixels from its top left. */
+export const KIT = { w: 768, h: 512, gold: [0, 0, 256, 256], dark: [256, 0, 256, 256], skin: [512, 0, 256, 256], panel: [0, 256, 256, 256], white: [256, 256, 256, 256], mesh: [512, 256, 256, 256] } as const;
 
 /**
  * The stars (stars.bin, from the Yale Bright Star Catalogue to magnitude 6.5): 6 bytes a star, little-endian: right

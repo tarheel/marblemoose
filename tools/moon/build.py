@@ -19,7 +19,7 @@ What is made (sizes in src/moonAssets.ts must match):
   rock.webp       1024  grey rock, for slopes and the boulders
   rock_n.webp      512  its normal map (Best)
   rubble.webp      512  fine grey gravel (the ground's fourth photo, low down)
-  kit.webp         512  the lander's and antenna's surfaces: gold foil, dark foil, grey panels, white paint (KIT in src/moonAssets.ts)
+  kit.webp     768x512  the props' and passers-by's surfaces: gold foil, dark foil, alien skin; grey panels, white paint, wire mesh (KIT in src/moonAssets.ts)
   earth.webp       512  the Earth, a disc on transparent black
   stars.bin             the stars to magnitude 6.5: per star 2 x uint16 (right ascension, declination), 1 byte
                         magnitude, 1 byte colour temperature (see src/moonAssets.ts, STARS)
@@ -192,8 +192,23 @@ def kit():
     # White paint, faintly dusty toward the bottom of the square.
     white = np.full((q, q, 3), 0.9, np.float32) * (1 - 0.12 * (yy / q))[..., None]
     white += (np.random.default_rng(4).random((q, q, 1)) - 0.5) * 0.03
-    a = np.zeros((512, 512, 3), np.float32)
-    a[:q, :q] = gold; a[:q, q:] = dark; a[q:, :q] = panel; a[q:, q:] = white
+    # Alien skin: a cool grey-green, finely mottled, with faint darker wrinkles.
+    rng = np.random.default_rng(5)
+    noise = np.zeros((q, q), np.float32)
+    for f, amp in ((8, 0.5), (16, 0.3), (32, 0.2), (64, 0.12)):
+        g = rng.random((f, f)).astype(np.float32)
+        noise += amp * np.asarray(Image.fromarray((g * 255).astype(np.uint8)).resize((q, q), Image.BICUBIC), np.float32) / 255
+    noise = (noise - noise.mean()) / (noise.std() + 1e-6)
+    wr = np.abs(np.sin(yy * 0.35 + noise * 2.0))
+    shade = 0.78 + noise * 0.06 - (wr < 0.12) * 0.07
+    skin = np.stack([0.56 * shade, 0.62 * shade, 0.56 * shade], -1)
+    # Wire mesh (the buggy's wheels): a woven grid of thin bright wires over dark.
+    mesh = np.full((q, q), 0.2, np.float32)
+    mesh[((xx + yy) % 16 < 2) | ((xx - yy) % 16 < 2)] = 0.75
+    mesh = np.repeat(mesh[..., None], 3, -1)
+    a = np.zeros((512, 768, 3), np.float32)
+    a[:q, :q] = gold; a[:q, q:2 * q] = dark; a[:q, 2 * q:] = skin
+    a[q:, :q] = panel; a[q:, q:2 * q] = white; a[q:, 2 * q:] = mesh
     save(to_img(a), 'kit.webp', 82)
 
 # ---------- Stars ----------
