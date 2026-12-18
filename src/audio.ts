@@ -11,8 +11,8 @@ import { SfxBank, type PlayOpts } from './sfx';
 
 /** How loud a tune plays, before the player's music volume: the ambient tunes sit under the sound effects; the Ferris wheel's waltz is a feature. */
 const AMBIENT_LEVEL = 0.6, WALTZ_LEVEL = 1, OLD_WALTZ_LEVEL = 0.35;
-/** Studio music while building sits a little under the race theme (about 3 dB). */
-const BUILD_LEVEL = 0.7, RACE_LEVEL = 1;
+/** Studio music while building sits well under the race theme (about 9.5 dB), and both sit under the sound effects. */
+const BUILD_LEVEL = 0.3, RACE_LEVEL = 0.9;
 /** At most this many oscillators sounding music at once. A note that would go over is skipped; each step's notes are started loudest first, so the quietest go. */
 const MUSIC_CAP = 36;
 

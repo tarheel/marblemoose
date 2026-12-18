@@ -36,6 +36,12 @@ export interface Cloud {
   slotButtons(slot: Slot): HTMLElement[];
   /** Add the chosen player's runs saved on other devices to the Saves sheet's list. */
   addCloudSlots(list: HTMLElement): void;
+  /** For the parent corner (already past the grown-ups gate): sign in, or manage players and devices. */
+  signedIn(): boolean;
+  signIn(): void;
+  manage(): void;
+  /** Hide or show the Gallery button on this device. */
+  setGalleryHidden(hidden: boolean): void;
 }
 
 const ASIDE = 'marblemoose.aside';
@@ -61,6 +67,10 @@ export function startCloud(game: Game): Cloud | null {
   window.addEventListener('online', () => void pushPending());
 
   return {
+    signedIn: () => !!readStore().token,
+    signIn: () => void account.signIn(true),
+    manage: () => void account.grownUps(true),
+    setGalleryHidden(hidden) { g.hidden = hidden; if (hidden) gallery.close(); },
     saved(slot) { void claim(slot).then(() => game.redrawSaves()); },
     removed(slot) { forgetSlot(slot); },
     slotButtons(slot) {

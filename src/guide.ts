@@ -1,5 +1,6 @@
 import type { GuideStep, Point, Until } from './core/challenge';
 import type { Cat } from './core/pieces';
+import { botFaceSvg } from './brand';
 
 /** What the guide needs from the game. */
 export interface GuideGame {
@@ -15,15 +16,8 @@ export interface GuideGame {
 }
 
 /** Marblebot's face: a robot whose head is a big glass marble. Drawn small in the speech bubble. */
-export const BOT_FACE = `<svg class="face" viewBox="0 0 100 100" aria-hidden="true">
-  <line x1="50" y1="4" x2="50" y2="16" stroke="#46506a" stroke-width="4" stroke-linecap="round"/><circle cx="50" cy="5" r="5" fill="#ff5a5a"/>
-  <defs><radialGradient id="bot-glass" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#e8f6ff"/><stop offset=".45" stop-color="#5cb8ff"/><stop offset="1" stop-color="#1d5fb8"/></radialGradient></defs>
-  <circle cx="50" cy="56" r="40" fill="url(#bot-glass)" stroke="#1b2238" stroke-width="3"/>
-  <path d="M22 70c10-22 34-30 58-18" fill="none" stroke="#ffd34d" stroke-width="5" stroke-linecap="round" opacity=".8"/>
-  <rect x="27" y="40" width="46" height="22" rx="11" fill="#1b2238"/>
-  <circle cx="40" cy="51" r="5" fill="#7cf3ff"/><circle cx="60" cy="51" r="5" fill="#7cf3ff"/>
-  <path d="M38 72 Q50 81 62 72" fill="none" stroke="#1b2238" stroke-width="4" stroke-linecap="round"/>
-  <ellipse cx="36" cy="32" rx="9" ry="5" fill="#fff" opacity=".7"/></svg>`;
+/** Marblebot's face, the Earth marble head (drawn in brand.ts with the logo). A new copy each call, so its ids stay apart. */
+export const botFace = botFaceSvg;
 
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
 
@@ -54,7 +48,7 @@ export class Guide {
   constructor(private g: GuideGame) {
     const b = this.bubble = document.createElement('div');
     b.className = 'toy guide-bubble'; b.hidden = true; b.setAttribute('role', 'status'); b.setAttribute('aria-live', 'polite');
-    b.innerHTML = `${BOT_FACE}<div class="words"><p></p><div class="btns"></div></div>`;
+    b.innerHTML = `${botFace()}<div class="words"><p></p><div class="btns"></div></div>`;
     this.text = b.querySelector('p')!;
     this.buttons = b.querySelector('.btns')!;
     const h = this.hand = document.createElement('div');

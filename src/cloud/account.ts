@@ -32,8 +32,7 @@ export class Account {
     const s = this.section, store = readStore();
     s.querySelectorAll(':scope > :not(h3)').forEach(n => n.remove());
     if (!store.token) {
-      s.append(el('p', 'note', 'Grown-ups can sign in to save runs online and share them.'));
-      s.append(button('Sign in (grown-ups)', () => void this.signIn()));
+      s.append(el('p', 'note', 'A grown-up can sign in under For grown-ups, to save runs online and share them.'));
       return;
     }
     const me = player();
@@ -45,11 +44,11 @@ export class Account {
       box.append(b);
     }
     if (store.players.length) s.append(box);
-    s.append(button('Grown-ups', () => void this.grownUps()));
   }
 
-  private async signIn() {
-    if (!(await grownUpGate())) return;
+  /** Sign-in. The parent corner calls it already past the grown-ups gate. */
+  async signIn(skipGate = false) {
+    if (!skipGate && !(await grownUpGate())) return;
     const sh = makeSheet('signin', 'Sign in');
     sh.body.append(el('p', 'note', 'Sign in with the grown-up\'s Google account. This iPad stays linked until you sign out, so children never need a password.'));
     const where = el('div', 'gbutton'); sh.body.append(where);

@@ -717,6 +717,18 @@ export class View {
   /** Eases the camera to this distance. */
   zoomTo(radius: number) { this.radiusGoal = clamp(radius, 6, 160); }
   twist(angle: number) { this.goal = null; this.cam.theta += angle; }
+  /**
+   * Slides the view with the fingers (or the arrows) in the screen's own plane: sideways, and up and down the screen,
+   * which looks along the ground when the camera looks down and lifts or lowers the view when it looks across.
+   */
+  panScreen(dx: number, dy: number) {
+    this.goal = null;
+    const k = this.cam.radius * 0.0016, e = this.camera.matrixWorld.elements;
+    const rx = e[0], ry = e[1], rz = e[2], ux = e[4], uy = e[5], uz = e[6];
+    this.focus.x += -rx * dx * k + ux * dy * k;
+    this.focus.y = clamp(this.focus.y - ry * dx * k + uy * dy * k, -80, 160);
+    this.focus.z += -rz * dx * k + uz * dy * k;
+  }
   pan(dx: number, dy: number) {
     const k = this.cam.radius * 0.0016, st = Math.sin(this.cam.theta), ct = Math.cos(this.cam.theta);
     this.focus.x += -ct * dx * k - st * dy * k;

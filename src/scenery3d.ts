@@ -204,6 +204,29 @@ const MODELS: Record<string, () => THREE.BufferGeometry> = {
     part(blob(0.08, 0), 0xff4a4a, [0, 2.62, 0]),
   ]),
 
+  /* Jupiter */
+  thunderhead: () => merge([   // drawn 4.6 high, then scaled to the kind's 12
+    // A towering storm cloud: a broad dark-based foot, a column of puffs, a flattened white anvil on top.
+    part(blob(1.6, 1), 0xd9c3a4, [0, 0.8, 0], [0, 0, 0], [1.2, 0.55, 1.1]),
+    part(blob(1.0, 1), 0xf3ead8, [0.7, 1.4, 0.3]), part(blob(1.1, 1), 0xefe4d0, [-0.6, 1.6, -0.2]),
+    part(blob(1.0, 1), 0xfaf5ea, [0.1, 2.6, 0.1]), part(blob(0.8, 1), 0xffffff, [0.5, 3.3, -0.2]),
+    part(blob(1.5, 1), 0xffffff, [0, 4.1, 0], [0, 0.4, 0], [1.4, 0.32, 1.15]),
+  ]).scale(2.6, 2.6, 2.6),
+  puff: () => merge([
+    part(blob(1.0, 1), 0xf6efe2, [0, 0.12, 0], [0, 0, 0], [1, 0.45, 1]), part(blob(0.7, 1), 0xfffbf2, [0.85, 0.1, 0.3], [0, 0, 0], [1, 0.5, 1]),
+    part(blob(0.65, 1), 0xece0cc, [-0.8, 0.08, -0.25], [0, 0, 0], [1, 0.5, 1]), part(blob(0.5, 1), 0xffffff, [0.15, 0.5, 0.1], [0, 0, 0], [1, 0.7, 1]),
+  ]),
+  oval: () => {
+    // A red storm oval lying on the clouds: rings from a dark rusty core out to a pale rim, wound into a spiral.
+    const ring = (c: THREE.Vector3) => { const r = Math.hypot(c.x, c.y), a = Math.atan2(c.y, c.x), k = Math.floor(r * 2.2 + a / Math.PI + 8) & 3;
+      return r > 2.2 ? 0xf1e3c8 : [0xb5482a, 0xcf6a3e, 0xe0956a, 0xc85a34][k]; };
+    return merge([part(new THREE.RingGeometry(0, 2.6, 28, 9), ring, [0, 0.06, 0], [-Math.PI / 2, 0, 0], [1, 0.62, 1])]);
+  },
+  eddy: () => {
+    const sw = (c: THREE.Vector3) => (Math.floor(Math.atan2(c.y, c.x) / (Math.PI / 3) + Math.hypot(c.x, c.y) * 4 + 6) & 1 ? 0xf7efe0 : 0xb98a62);
+    return merge([part(new THREE.RingGeometry(0, 1.2, 18, 5), sw, [0, 0.05, 0], [-Math.PI / 2, 0, 0])]);
+  },
+
   /* Candy */
   lollipop: () => {
     // A flat swirl: color by angle plus distance from the middle, so the bands wind round.
