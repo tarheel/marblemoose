@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type * as THREE_T from 'three';
 import { SKINS, SCATTER, KEEP, placeProps, hiddenBy, skinOf, isSkinId, type Prop, type Skin } from '../src/core/scenery';
-import { FLAT, REACH, CELL, makeTerrain, gridTerrain, type Terrain } from '../src/core/terrain';
+import { FLAT, REACH, CELL, makeTerrain, gridTerrain, defaultSeed, snowLine, type Terrain } from '../src/core/terrain';
 import { Run, DEMO_RUN } from '../src/core/run';
 import { R, WALL } from '../src/core/constants';
 import { loadSettings, SETTINGS_KEY } from '../src/settings';
@@ -67,6 +67,25 @@ describe('placing props', () => {
       });
     }
     expect(bad.slice(0, 5)).toEqual([]);
+  });
+
+  test('no tree, bush, flower, cactus or hay on the snow of either Mountain (the ground shows snow from its snow line)', () => {
+    const leafy = new Set(['tree', 'pine', 'bush', 'flowers', 'hay', 'saguaro', 'barrel', 'drybush', 'log']);
+    for (const id of ['summit', 'mountain'] as const) for (const seed of [defaultSeed(id), 1, 7]) {
+      const t = makeTerrain(id, seed), line = snowLine(t);
+      for (const s of [skinOf('meadow'), skinOf('desert')]) {
+        const props = placeProps(s.id, t);
+        let above = 0;
+        for (const p of props) {
+          const k = s.kinds[p.kind], { r } = sizeOf(s, p);
+          let hi = t.height(p.x, p.z);
+          for (let a = 0; a < 16; a++) hi = Math.max(hi, t.height(p.x + Math.cos(a * Math.PI / 8) * r, p.z + Math.sin(a * Math.PI / 8) * r));
+          if (hi > line) { above++; expect(leafy.has(k.id), `${k.id} in ${s.id} on ${id} ${seed} at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`).toBe(false); }
+        }
+        // Rocks (and fences, rock stacks) still stand up there.
+        if (id === 'summit') expect(above).toBeGreaterThan(0);
+      }
+    }
   });
 
   test('no prop in or at the edge of water', () => {

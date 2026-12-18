@@ -1,4 +1,5 @@
 import { SettingsPanel } from './settingsPanel';
+import { ask } from './ask';
 import { MAPS, MapId, Terrain, makeTerrain, defaultSeed, roll } from './core/terrain';
 
 /** A small drawing for each map's button. */
@@ -10,37 +11,28 @@ const ICON: Record<MapId, string> = {
   summit: '<path d="M4 46l24-26 24 26z" class="rock"/><path d="M14 35l14-15 14 15-4 3-3-3-4 4-3-4-4 4-3-4-4 3z" class="snw"/><path d="M40 43h12v3H40z" class="wtr"/><path d="M4 46l24-26 24 26" class="ln"/><path d="M28 19V5" class="ln"/><path d="M29 5l12 4-12 4z" class="flag"/>',
   canyon: '<path d="M4 22h14l4 6 2 12h8l2-12 4-6h14v24H4z" class="rock"/><path d="M24 40h8v6h-8z" class="wtr"/><path d="M4 22h14l4 6 2 12h8l2-12 4-6h14" class="ln"/>',
 };
-const DICE = '<rect x="7" y="7" width="42" height="42" rx="9" class="die"/><circle cx="18" cy="18" r="4"/><circle cx="28" cy="28" r="4"/><circle cx="38" cy="38" r="4"/><circle cx="38" cy="18" r="4"/><circle cx="18" cy="38" r="4"/>';
 
 /**
- * The Terrain section of Settings: a button per map and, in a row of its own, a "New layout" dice button that keeps
+ * The Terrain section of Settings: a button per map and, in a row of its own, a "Redraw the map" button that keeps
  * the terrain and makes another layout of it. Choosing
- * either with more than the start piece built asks first (the button says "Sure?" for a moment, as Clear does), then
- * starts a new run on that ground.
+ * either with more than the start piece built asks first in a dialog (src/ask.ts), then starts a new run on that ground.
  */
 export function landSection(panel: SettingsPanel, now: () => Terrain, built: () => boolean, choose: (t: Terrain) => void) {
   const box = panel.section('land', 'Terrain');
   const row = document.createElement('div'); row.className = 'choices land'; row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Terrain');
   box.appendChild(row);
-  // The dice sits in a row of its own, apart from the terrain buttons: it keeps the terrain and makes a new layout of it.
-  const more = document.createElement('div'); more.className = 'land relayout-row'; more.setAttribute('role', 'group'); more.setAttribute('aria-label', 'New layout');
+  // The redraw button sits in a row of its own, apart from the terrain buttons: it keeps the terrain and makes a new layout of it.
+  const more = document.createElement('div'); more.className = 'land relayout-row'; more.setAttribute('role', 'group'); more.setAttribute('aria-label', 'Redraw the map');
   box.appendChild(more);
   const buttons: HTMLButtonElement[] = [];
-  let asking: HTMLButtonElement | null = null, timer = 0;
-  const labelOf = (b: HTMLButtonElement) => b.dataset.label!;
-  const settle = () => { if (asking) { asking.classList.remove('ask'); asking.querySelector('span')!.textContent = labelOf(asking); asking = null; } clearTimeout(timer); };
-  /** Runs `go` now, or on a second tap if the run would be lost. */
-  const confirm = (b: HTMLButtonElement, go: () => void) => {
-    if (built() && asking !== b) {
-      settle(); asking = b; b.classList.add('ask'); b.querySelector('span')!.textContent = 'Sure? New run';
-      timer = window.setTimeout(settle, 2500);
-      return;
-    }
-    settle(); go();
+  /** Runs `go` now, or after a yes in a dialog if the run would be lost. */
+  const confirm = (go: () => void) => {
+    if (!built()) return go();
+    void ask('This starts a new run. The run you have built will be cleared.', 'New run').then(ok => { if (ok) go(); });
   };
   const button = (svg: string, label: string, id: string, into: HTMLElement = row) => {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'toy choice'; b.dataset.id = id; b.dataset.label = label;
-    b.innerHTML = `<svg viewBox="0 0 56 56" aria-hidden="true">${svg}</svg><span></span>`;
+    b.innerHTML = (svg ? `<svg viewBox="0 0 56 56" aria-hidden="true">${svg}</svg>` : '') + '<span></span>';
     b.querySelector('span')!.textContent = label;
     into.appendChild(b); buttons.push(b);
     return b;
@@ -49,19 +41,18 @@ export function landSection(panel: SettingsPanel, now: () => Terrain, built: () 
   for (const m of MAPS.filter(m => !m.hidden)) {
     const b = button(ICON[m.id], m.name, m.id);
     // The map already showing, on its own seed, is left alone.
-    b.addEventListener('click', () => { const t = now(); if (t.id !== m.id || t.seed !== defaultSeed(m.id)) confirm(b, () => choose(makeTerrain(m.id, defaultSeed(m.id)))); });
+    b.addEventListener('click', () => { const t = now(); if (t.id !== m.id || t.seed !== defaultSeed(m.id)) confirm(() => choose(makeTerrain(m.id, defaultSeed(m.id)))); });
   }
-  const dice = button(DICE, 'New layout', 'dice', more);
-  dice.className = 'toy relayout';   // a slim dashed pill, not a tile: it is an action on the chosen terrain, not another terrain
-  dice.setAttribute('aria-label', 'New layout of this terrain');
+  const dice = button('', 'Redraw the map', 'dice', more);
+  dice.className = 'toy relayout';   // a solid colored button, not a tile: it is an action on the chosen terrain, not another terrain
+  dice.setAttribute('aria-label', 'Redraw the map: a new layout of this terrain');
   dice.addEventListener('click', () => {
     const t = now();
     if (!t.grid) return;
-    confirm(dice, () => choose(roll(t.id, t.seed)));   // only roomy lands: see roomy() in terrain.ts
+    confirm(() => choose(roll(t.id, t.seed)));   // only roomy lands: see roomy() in terrain.ts
   });
   /** Marks the current map, and shows the dice only for a map with shapes. */
   const refresh = () => {
-    settle();
     const t = now();
     for (const b of buttons) if (b !== dice) b.setAttribute('aria-pressed', String(b.dataset.id === t.id));
     dice.hidden = !t.grid; more.hidden = !t.grid;

@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import type { Pose } from '../core/wander';
 
 /**
  * The contract a skin's realistic look is written against (Nice and Best only; Simple never changes). One file per
@@ -153,7 +154,15 @@ export interface RealProp {
  * number); pivots, copies, motion and per-copy tints stay today's. Each part gets a new geometry (same pivot, facing
  * +z, the same size) and a material (it may use a texture from `files`; keep vertex colors white where a tint should show).
  */
-export interface RealRigPart { geo: THREE.BufferGeometry; mat: THREE.Material }
+export interface RealRigPart {
+  geo: THREE.BufferGeometry; mat: THREE.Material;
+  /**
+   * Optional (added 2026-12-18 for Meadow's butterflies): the color per copy and figure, in place of today's part's
+   * `tint`. Used only on a part whose rig in src/life3d.ts already has a tint (the instance colors exist only there);
+   * ignored elsewhere. Same arguments as today's: the copy (0 to n - 1) and the figure's pose.
+   */
+  tint?: (k: number, p: Pose) => number;
+}
 
 /** Today's sky extras (src/sky3d.ts) that the look may keep or hide. */
 export type SkyExtra = 'clouds' | 'birds' | 'planet' | 'meteors' | 'ufo' | 'rainbow' | 'snow';

@@ -4,7 +4,7 @@ import { MeshData, FinishZone } from './pieces';
 import type { PlacedMachine } from './run';
 import { Machine, MachineEvent, buildMachine } from './machines';
 import { Terrain, FLAT } from './terrain';
-import { R, MR, G0, LIN_DAMP, ANG_DAMP, SPAWN_SPEED, FLOW_RISE, FLOW_BRAKE, BLOWER_SPEED, BLOWER_GRIP, BRAKE_Q, BRAKE_GRIP, ROLL_LOSS, RACERS, MARBLE_KINDS } from './constants';
+import { R, MR, G0, FAN_G, LIN_DAMP, ANG_DAMP, SPAWN_SPEED, FLOW_RISE, FLOW_BRAKE, BLOWER_SPEED, BLOWER_GRIP, BRAKE_Q, BRAKE_GRIP, ROLL_LOSS, RACERS, MARBLE_KINDS } from './constants';
 
 type Rapier = typeof RAPIER_NS;
 
@@ -359,8 +359,11 @@ export class Sim {
         // Air in a lift tube drags the marble toward the air's own speed along the tube.
         const c = 3 * m.at, along = v.x * sw.T[c] + v.y * sw.T[c + 1] + v.z * sw.T[c + 2];
         const rise = sw.flow[m.at] === FLOW_RISE;
-        const target = rise ? BLOWER_SPEED : SPAWN_SPEED * this.scale;
-        const grip = rise ? BLOWER_GRIP : 14 * this.scale;
+        // Above Jupiter's real gravity (the fastest the game ever played until the Jupiter scenery's sped-up gravity) the
+        // fan blows harder in step, or heavy marbles stall in the tube; at or below it nothing changes.
+        const fan = Math.max(1, Math.sqrt(this.g / FAN_G));
+        const target = rise ? BLOWER_SPEED * fan : SPAWN_SPEED * this.scale;
+        const grip = rise ? BLOWER_GRIP * fan : 14 * this.scale;
         const dv = (target - along) * (1 - Math.exp((-grip * STEP) / m.heft));
         m.body.setLinvel({ x: v.x + sw.T[c] * dv, y: v.y + sw.T[c + 1] * dv, z: v.z + sw.T[c + 2] * dv }, true);
       }

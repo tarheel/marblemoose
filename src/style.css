@@ -176,7 +176,6 @@ button.switch[aria-pressed="false"]{background:#c9ccd6;color:var(--mute)}
 .land button.choice{flex-direction:column;justify-content:center;gap:2px;min-height:100px;padding:6px 8px;line-height:1.1}
 .land svg{width:56px;height:44px;flex:none}
 .land .ln{fill:none;stroke:#2f8a4a;stroke-width:4;stroke-linecap:round}.land .soil{fill:#7fd08c}.land .die{fill:#fff;stroke:var(--ink);stroke-width:3}.land circle{fill:var(--ink)}.land .wtr{fill:#4aa8e0}.land .rock{fill:#c9b79c}.land .snw{fill:#fff;stroke:#2f8a4a;stroke-width:2.5;stroke-linejoin:round}.land .flag{fill:#e0453a;stroke:#2f8a4a;stroke-width:2;stroke-linejoin:round}
-.land button.ask{background:var(--go);color:#fff}
 /* Terrain and Scenery each have five choices: keep them on one line (three across on a narrow phone). */
 .choices.land,.choices.scenery{grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
 .choices.land button.choice,.choices.scenery button.choice{font-size:16px;padding:6px 4px;min-width:0}
@@ -184,9 +183,12 @@ button.switch[aria-pressed="false"]{background:#c9ccd6;color:var(--mute)}
 /* "New layout": an action on the chosen terrain, so it does not look like a terrain tile. */
 .relayout-row{display:flex;justify-content:flex-end;margin-top:12px}
 .relayout-row[hidden]{display:none}
-button.toy.relayout{min-height:40px;padding:0 14px 0 10px;border-radius:999px;border:2px dashed var(--ink);box-shadow:none;background:transparent;font-size:16px;gap:6px}
-button.toy.relayout:active{transform:none;background:#ece7d8}
-.land .relayout svg{width:24px;height:24px}
+button.toy.relayout{min-height:48px;padding:0 20px;border-radius:999px;background:var(--ink);color:var(--paper);box-shadow:0 5px 0 rgba(0,0,0,.35);font-size:18px}
+dialog.ask-box{padding:22px 22px 26px;max-width:min(420px,calc(100vw - 40px));color:var(--ink);font-size:20px;font-weight:700}
+dialog.ask-box::backdrop{background:rgba(20,24,40,.45)}
+dialog.ask-box p{margin:0 0 18px;line-height:1.3}
+.ask-row{display:flex;justify-content:flex-end;gap:12px}
+button.toy.ask-yes{background:var(--go);color:#fff}
 .scenery button.choice{flex-direction:column;justify-content:center;gap:4px;min-height:100px;padding:6px 8px;line-height:1.1}
 .scenery svg{width:52px;height:52px;flex:none;border-radius:8px}
 .slide{display:grid;grid-template-columns:150px 1fr;align-items:center;gap:12px;margin:10px 0;font-weight:700}
