@@ -108,6 +108,7 @@ const GINGER: Gait = { hip: 0.42, reach: 0.18, beta: 0.6, lift: 0.05 };
 const ALIEN: Gait = { hip: 0.33, reach: 0.13, beta: 0.58, lift: 0.04 };
 const PENGUIN: Gait = { hip: 0.5, reach: 0.1, beta: 0.55, lift: 0.025 };
 const DEER: Gait = { hip: 0.95, reach: 0.33, beta: 0.65, lift: 0.08 };
+const UNI: Gait = { hip: 0.95, reach: 0.3, beta: 0.6, lift: 0.08 };
 const TORTOISE: Gait = { hip: 0.18, reach: 0.09, beta: 0.75, lift: 0.03 };
 /** Hops: one stride a hop, on the ground for `beta` of it, `high` at the top. */
 interface Hop { len: number; beta: number; high: number; dip: number; pitch: number }
@@ -413,14 +414,18 @@ const RIGS: Record<string, Rig> = {
     body: (p, o) => walker(GINGER, p, o, 0.06, 0.04),
   },
   unicorn: {
-    // Candy's unicorn (src/candyUnicorn3d.ts): a body with neck, head, horn, mane and tail, and four legs that trot.
+    // Candy's unicorn (src/candyUnicorn3d.ts): a body with neck, head, horn, mane and tail, and four legs that trot
+    // (diagonal pairs) with planted hooves; it dips its head to graze.
     parts: [
       { geo: unicornBody, n: 1, at: [[0, 0, 0]], shadow: true,
-        move: (_k, p, o) => { o.rx = p.pause === 'graze' ? 0.12 : 0; } },
+        move: (_k, p, o) => { o.rx = 0.12 * ease(holding(p, 'graze')); } },
       { geo: unicornLeg, n: 4, at: UNICORN.legs, shadow: true,
-        move: (k, p, o) => { o.rx = swing(p, 4.2, 0.55, k === 0 || k === 3 ? 0 : Math.PI); } },
+        move: (k, p, o) => leg(UNI, p, o, TROT4[k]) },
     ],
-    body: (p, o) => { o.y = p.moving ? Math.abs(Math.sin(p.walked * 4.2)) * 0.05 : 0; },
+    body: (p, o) => {
+      const front = legBob(UNI, p, TROT4, 0, 2), back = legBob(UNI, p, TROT4, 2, 4);
+      o.y = (front + back) / 2; o.rx = -(front - back) / 0.9; o.rz = -bank(p);
+    },
   },
   shark: {
     sink: 1.1,
