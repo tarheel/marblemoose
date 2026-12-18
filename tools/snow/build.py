@@ -128,6 +128,39 @@ def snowpatch(size=256):
     a = a * 1.08 + 6
     return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).convert('RGBA')
 
+def fur(size=256, seed=0):
+    """Long shaggy white fur, its strands hanging down the picture (the yeti's): thousands of thin curved strokes, light
+    on top of darker ones, over a shadowed undercoat. Seamless across (it wraps round the body)."""
+    R = random.Random(seed); S = 2; W = size * S
+    im = Image.new('RGB', (W, W), (150, 158, 172)); d = ImageDraw.Draw(im)
+    for layer, (n, lo, hi) in enumerate([(1400, 170, 205), (1600, 200, 235), (1100, 228, 252)]):
+        for _ in range(n):
+            x = R.uniform(0, W); y = R.uniform(-W * 0.1, W); L = R.uniform(0.08, 0.2) * W; bend = R.uniform(-0.25, 0.25)
+            v = R.randint(lo, hi); col = (v - 6, v - 3, min(255, v + 4))
+            pts = [(x + math.sin(t * 1.6) * bend * L * 0.4, y + t * L) for t in (0, 0.33, 0.66, 1)]
+            for dx in (-W, 0, W):
+                d.line([(px + dx, py) for px, py in pts], fill=col, width=max(1, int(S * R.uniform(0.6, 1.4))))
+    return im.filter(ImageFilter.GaussianBlur(0.6)).resize((size, size), Image.LANCZOS).convert('RGBA')
+
+def feathers(size, base, var, seed):
+    """Short overlapping feathers, a fine scaly pattern in one color (the penguins')."""
+    R = np.random.default_rng(seed)
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
+    k = 22.0
+    u = xx / size * k; v = yy / size * k * 1.6
+    row = np.floor(v); u = u + (row % 2) * 0.5
+    fu = u % 1 - 0.5; fv = v % 1
+    scale = np.clip(1 - (fu ** 2 * 3 + (1 - fv) ** 2 * 0.8), 0, 1)
+    n = noise(size, size, 12, seed)
+    t = 0.9 + 0.1 * scale + var * (n - 0.5)
+    return Image.fromarray(np.clip(np.array(base, np.float32) * t[..., None], 0, 255).astype(np.uint8)).convert('RGBA')
+
+def skin(size, seed):
+    """Dark leathery skin (the yeti's face, hands and feet): blue-gray, wrinkled by noise."""
+    n = noise(size, size, 10, seed); m = noise(size, size, 40, seed + 1)
+    t = 0.8 + 0.25 * n + 0.15 * (m - 0.5)
+    return Image.fromarray(np.clip(np.array([92, 98, 112], np.float32) * t[..., None], 0, 255).astype(np.uint8)).convert('RGBA')
+
 def atlas():
     im = Image.new('RGBA', (A, A), (0, 0, 0, 0))
     im.paste(M.tile_strip('bark', 128, 1024, tint=(0.78, 0.78, 0.8)), (0, 0))
@@ -150,6 +183,12 @@ def atlas():
     # Rock for the icy rocks' sides (their tops take the snow patch): the ground's rock photo, a little lighter.
     rk = np.asarray(M.img('srock').resize((256, 256), Image.LANCZOS)).astype(np.float32) * 1.15
     im.paste(Image.fromarray(np.clip(rk, 0, 255).astype(np.uint8)).convert('RGBA'), (256, 768))
+    # The passers-by: the yeti's fur and skin; the penguins' dark back, white front and yellow neck feathers.
+    im.paste(fur(), (512, 768))
+    im.paste(feathers(128, (34, 38, 48), 0.3, 31), (768, 768))
+    im.paste(feathers(128, (238, 238, 232), 0.12, 32), (896, 768))
+    im.paste(feathers(128, (246, 186, 52), 0.2, 33), (768, 896))
+    im.paste(skin(128, 34), (896, 896))
     im = M.bleed(im)
     save(im, 'props.webp', 86)
     im.save('/tmp/snow-atlas.png')
