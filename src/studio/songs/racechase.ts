@@ -6,11 +6,11 @@
 import type { Ev, StudioSong } from '../engine';
 import { bassNote, drums, feel, form, mel, prog, voicing, type Span } from '../compose';
 
-const A = 'Dm:16 Dm:16 Bb:16 C:16 Dm:16 Dm:16 Gm:16 A:16';
-const B = 'Bb:16 C:16 Dm:16 Bb:16 Gm:16 A:16 Dm:16 A:16';
-const { total, part } = form([['a1', prog(A)], ['b1', prog(B)], ['a2', prog(A)], ['b2', prog(B)]]);
-const TA = 'D4/6 A4/2 A4/8 F4/4 A4/4 D5/8 Bb4/6 F4/2 D4/8 C4/4 E4/4 G4/8 D4/6 A4/2 D5/8 D5/4 A4/4 F4/8 G4/4 Bb4/4 D5/8 C#5/8 E4/8';
-const TB = 'F4/4 D4/4 Bb4/8 G4/4 E4/4 C5/8 A4/6 F4/2 D5/8 D5/4 F4/4 Bb4/8 Bb4/6 G4/2 D4/8 E4/4 A4/4 C#5/8 D5/4 A4/4 F4/8 E4/4 C#4/4 A3/8';
+export const CHASE_A = 'Dm:16 Dm:16 Bb:16 C:16 Dm:16 Dm:16 Gm:16 A:16';
+export const CHASE_B = 'Bb:16 C:16 Dm:16 Bb:16 Gm:16 A:16 Dm:16 A:16';
+const { total, part } = form([['a1', prog(CHASE_A)], ['b1', prog(CHASE_B)], ['a2', prog(CHASE_A)], ['b2', prog(CHASE_B)]]);
+export const CHASE_TA = 'D4/6 A4/2 A4/8 F4/4 A4/4 D5/8 Bb4/6 F4/2 D4/8 C4/4 E4/4 G4/8 D4/6 A4/2 D5/8 D5/4 A4/4 F4/8 G4/4 Bb4/4 D5/8 C#5/8 E4/8';
+export const CHASE_TB = 'F4/4 D4/4 Bb4/8 G4/4 E4/4 C5/8 A4/6 F4/2 D5/8 D5/4 F4/4 Bb4/8 Bb4/6 G4/2 D4/8 E4/4 A4/4 C#5/8 D5/4 A4/4 F4/8 E4/4 C#4/4 A3/8';
 type F = (p: Span[]) => Ev[];
 const len = (p: Span[]) => p.reduce((a, s) => a + s.d, 0);
 /** Violins: sixteenths rocking over the chord. */
@@ -29,8 +29,8 @@ export const RACE_CHASE: StudioSong = {
     { name: 'cellos', inst: 'rec:vcellospic', vol: 0.4, pan: 0.2, rev: 0.2, notes: human(part({ a1: drive, b1: drive, a2: drive, b2: drive }), 2) },
     { name: 'timpani', inst: 'rec:timpani', vol: 1.4, rev: 0.4, notes: human(part({ a1: timp, b1: timp, a2: timp, b2: timp }), 3, 0.03) },
     { name: 'drums', inst: 'drums', kit: 'acoustic', vol: 0.45, rev: 0.25, notes: human(part({ b1: snare(0.55), a2: snare(0.6), b2: snare(0.65) }), 4, 0.03) },
-    { name: 'horns', inst: 'rec:vhorn', vol: 0.22, pan: 0.05, rev: 0.35, att: 0.03, notes: human(part({ a1: () => mel(TA, 0, 0.6), b1: () => mel(TB, 0, 0.65), a2: () => mel(TA, 0, 0.65), b2: () => mel(TB, 0, 0.7) }), 5) },
-    { name: 'violas', inst: 'rec:vviolas', vol: 0.6, pan: 0.35, rev: 0.4, att: 0.1, notes: human(part({ a2: () => mel(TA, 0, 0.5).map(e => ({ ...e, m: e.m + 12 })).filter(e => e.m <= 86), b2: () => mel(TB, 0, 0.5).map(e => ({ ...e, m: e.m + 12 })).filter(e => e.m <= 86) }), 6) },
+    { name: 'horns', inst: 'rec:vhorn', vol: 0.22, pan: 0.05, rev: 0.35, att: 0.03, notes: human(part({ a1: () => mel(CHASE_TA, 0, 0.6), b1: () => mel(CHASE_TB, 0, 0.65), a2: () => mel(CHASE_TA, 0, 0.65), b2: () => mel(CHASE_TB, 0, 0.7) }), 5) },
+    { name: 'violas', inst: 'rec:vviolas', vol: 0.6, pan: 0.35, rev: 0.4, att: 0.1, notes: human(part({ a2: () => mel(CHASE_TA, 0, 0.5).map(e => ({ ...e, m: e.m + 12 })).filter(e => e.m <= 86), b2: () => mel(CHASE_TB, 0, 0.5).map(e => ({ ...e, m: e.m + 12 })).filter(e => e.m <= 86) }), 6) },
   ],
 };
 

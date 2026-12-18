@@ -39,6 +39,7 @@ import { SLACKKEY } from './slackkey';
 import { RACE_TURCA } from './raceturca';
 import { RACE_CHASE } from './racechase';
 import { RACE_LIQUID } from './raceliquid';
+import { RACE_IDEAS } from './raceideas';
 import { jackSong } from './jack';
 export { CAROUSEL, jackSong };
 
@@ -47,7 +48,7 @@ export const FX_SONGS: StudioSong[] = [jackSong()];
 
 export const STUDIO_SONGS: StudioSong[] = [
   PSYCH, STARFIELD, DESERT, SOUTHERN, REGGAE, SURF, YACHT, BOSSA, SKA, DANCE, SYNTHPOP, SNOW, SNOWDAY,
-  LOFI, FUNK, GFUNK, GRUNGE, MOUNTAIN_KING, ...RACE_SONGS, CAROUSEL, JUPITER, DRIFT, GYMNOPEDIE, WINTER, CLAIR, SNOWFALL, LUNAR, MIRAGE, ENTERTAINER, REDSPOT, IO, LAGOON, FIREFLIES, CAMPFIRE, GUMDROPS, SLACKKEY, RACE_TURCA, RACE_CHASE, RACE_LIQUID,
+  LOFI, FUNK, GFUNK, GRUNGE, MOUNTAIN_KING, ...RACE_SONGS, CAROUSEL, JUPITER, DRIFT, GYMNOPEDIE, WINTER, CLAIR, SNOWFALL, LUNAR, MIRAGE, ENTERTAINER, REDSPOT, IO, LAGOON, FIREFLIES, CAMPFIRE, GUMDROPS, SLACKKEY, RACE_TURCA, RACE_CHASE, RACE_LIQUID, ...RACE_IDEAS,
 ];
 
 /** The music choice that plays the land's playlist. */

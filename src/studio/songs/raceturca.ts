@@ -7,11 +7,11 @@
 import type { Ev, StudioSong } from '../engine';
 import { drums, feel, mel, seq } from '../compose';
 
-const A = 'B4/1 A4/1 G#4/1 A4/1 C5/2 r/2 D5/1 C5/1 B4/1 C5/1 E5/2 r/2 F5/1 E5/1 D#5/1 E5/1 B5/1 A5/1 G#5/1 A5/1 B5/1 A5/1 G#5/1 A5/1 '
+export const A = 'B4/1 A4/1 G#4/1 A4/1 C5/2 r/2 D5/1 C5/1 B4/1 C5/1 E5/2 r/2 F5/1 E5/1 D#5/1 E5/1 B5/1 A5/1 G#5/1 A5/1 B5/1 A5/1 G#5/1 A5/1 '
   + 'C6/4 A5/2 C6/2 B5/2 F#5+A5/2 E5+G5/2 F#5+A5/2 B5/2 F#5+A5/2 E5+G5/2 F#5+A5/2 B5/2 F#5+A5/2 E5+G5/2 D#5+F#5/2 E5/4';
-const A2 = 'B4/1 A4/1 G#4/1 A4/1 C5/2 r/2 D5/1 C5/1 B4/1 C5/1 E5/2 r/2 F5/1 E5/1 D#5/1 E5/1 B5/1 A5/1 G#5/1 A5/1 B5/1 A5/1 G#5/1 A5/1 '
+export const A2 = 'B4/1 A4/1 G#4/1 A4/1 C5/2 r/2 D5/1 C5/1 B4/1 C5/1 E5/2 r/2 F5/1 E5/1 D#5/1 E5/1 B5/1 A5/1 G#5/1 A5/1 B5/1 A5/1 G#5/1 A5/1 '
   + 'C6/2 r/2 A5/2 B5/2 C6/2 B5/2 A5/2 G#5/2 A5/2 E5/2 F5/2 D5/2 C5/4 B4/3 A4/0.5 B4/0.5 A4/4';
-const B = 'C5+E5/2 D5+F5/2 E5+G5/2 E5+G5/2 A5/1 G5/1 F5/1 E5/1 B4+D5/4 C5+E5/2 D5+F5/2 E5+G5/2 E5+G5/2 A5/1 G5/1 F5/1 E5/1 '
+export const B = 'C5+E5/2 D5+F5/2 E5+G5/2 E5+G5/2 A5/1 G5/1 F5/1 E5/1 B4+D5/4 C5+E5/2 D5+F5/2 E5+G5/2 E5+G5/2 A5/1 G5/1 F5/1 E5/1 '
   + 'B4+D5/4 A4+C5/2 B4+D5/2 C5+E5/2 C5+E5/2 F5/1 E5/1 D5/1 C5/1 G#4+B4/4 A4+C5/2 B4+D5/2 C5+E5/2 C5+E5/2 F5/1 E5/1 D5/1 C5/1 G#4+B4/4';
 const CE = 'C4+E4/2', BE = 'B3+E4/2';
 const LA = `r/4 A3/2 ${CE} ${CE} ${CE} A3/2 ${CE} ${CE} ${CE} A3/2 ${CE} A3/2 ${CE} A3/2 ${CE} ${CE} ${CE} E3/2 ${BE} ${BE} ${BE} E3/2 ${BE} ${BE} ${BE} E3/2 ${BE} B2/2 B3/2 E3/4`;
