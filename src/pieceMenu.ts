@@ -25,6 +25,7 @@ export class PieceMenu {
   private choices: Set<string> | null = null;
   /** In a challenge level: the only pieces on the strip (tabs without any are hidden). Null shows them all. */
   private allow: Set<string> | null = null;
+  private cureTimer = 0;
 
   constructor(private strip: HTMLElement, private bar: HTMLElement, icon: (id: string) => string,
     private o: { pick(id: string, b: HTMLButtonElement): void; say(text: string): void; shake(b: HTMLElement): void; refresh(): void }) {
@@ -56,6 +57,19 @@ export class PieceMenu {
     this.tab = cat;
     this.strip.scrollLeft = 0;
     this.o.refresh();
+  }
+
+  /** Points at the piece that would cure a refusal (the Air lift for "too low"): opens its tab and makes its card glow
+   * for a few seconds. Does nothing on a line, in Swap or Add after, or when a challenge level leaves the piece out. */
+  point(id: string): boolean {
+    const b = this.cards.get(id);
+    if (!b || this.line || this.choices || (this.allow && !this.allow.has(id))) return false;
+    const cat = b.dataset.cat as Cat;
+    if (cat !== this.tab) { this.tab = cat; this.strip.scrollLeft = 0; this.o.refresh(); }
+    b.classList.remove('cure'); void b.offsetWidth; b.classList.add('cure');
+    b.scrollIntoView?.({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+    clearTimeout(this.cureTimer); this.cureTimer = window.setTimeout(() => b.classList.remove('cure'), 3600);
+    return true;
   }
 
   /** Does a tab hold any of the Swap or Add after choices? */

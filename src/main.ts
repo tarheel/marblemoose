@@ -131,6 +131,9 @@ async function boot() {
       shake(b);
       // A finished run: choose the finish, so its Delete button is right there.
       if (why === 'ended') select(run.ids.length - 1);
+      // Point at the piece that cures it, if it would go on now.
+      const cure = why === 'low' || why === 'hill' ? 'lift' : why === 'slow' && run.onLine !== 'coaster' ? 'chute' : null;
+      if (cure && cure !== id && fits(cure)) menu.point(cure);
       return;
     }
     // A challenge level's own limits: coins, and places the run may not go.
@@ -310,7 +313,7 @@ async function boot() {
   }
   function paintPiece(ix: number, color: number | null) {
     const ids = run.ids.slice(), colors = run.colors.slice();
-    if (run.paint(ix, color)) commit(run, { ids, colors, sel: ix });
+    if (run.paint(ix, color)) { commit(run, { ids, colors, sel: ix }); view.quietSel(); }
   }
 
   /* Undo: one step back for any change to the run (adding, deleting, swapping, painting, clearing, opening a save). */
