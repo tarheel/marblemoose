@@ -5,11 +5,11 @@
  */
 import * as THREE from 'three';
 import type { Run } from './core/run';
-import { BEAVERS, Beavers, TSUNAMI, Tsunami, Wildfire, Disaster, DisasterEvent, Earthquake, Flood, HAIL, Hail, METEOR, Meteor, TORNADO_STORM, TornadoStorm, groundAt, middleOf, pointsOf } from './core/disasters';
+import { BEAVERS, Beavers, ERUPTION, Eruption, TSUNAMI, Tsunami, Wildfire, Disaster, DisasterEvent, Earthquake, Flood, HAIL, Hail, METEOR, Meteor, TORNADO_STORM, TornadoStorm, groundAt, middleOf, pointsOf } from './core/disasters';
 import type { View } from './view';
 import type { Terrain } from './core/terrain';
 import { plastic } from './looks';
-import { Particles, Puff, funnelGeometry, funnelMaterial, furTexture, lumpy, rippleNormals, scaleTexture, softDisc } from './fx3d';
+import { Particles, Puff, funnelGeometry, funnelMaterial, furTexture, lumpy, rippleNormals, scaleTexture, softDisc, volcanoMesh } from './fx3d';
 
 /** Rubble stays until Rebuild; past this many chunks the oldest go. */
 const MAX_CHUNKS = 900;
@@ -75,6 +75,9 @@ export class DisasterView {
   /** The funnel's two shells of turning cloud. */
   private shells: THREE.ShaderMaterial[] = [];
   private emitT = 0;
+  /** The eruption: its volcano (made when it rises, kept until Rebuild), how far it has risen, the ash clock, and the bombs in flight. */
+  private volcano: { mesh: THREE.Mesh; base: number; tall: number; t: number; rise: number; ash: number; top: THREE.Vector3 } | null = null;
+  private bombMesh: THREE.InstancedMesh;
   private craters: THREE.Object3D[] = [];
   private shake = 0;
   /** A storm: how long the sky stays dark and how far into it we are; the bolt and how long it has shown. */
@@ -106,6 +109,11 @@ export class DisasterView {
     this.group.add(this.chunkMesh);
 
     this.group.add(this.smoke.mesh, this.fire.mesh);
+    this.bombMesh = new THREE.InstancedMesh(lumpy(1, 1, 0.3), new THREE.MeshStandardMaterial({ color: 0x2a201c, emissive: 0xff5a14, emissiveIntensity: 1.4, roughness: 0.9, flatShading: true }), ERUPTION.bombs);
+    this.bombMesh.count = 0; this.bombMesh.frustumCulled = false; this.bombMesh.castShadow = true;
+    this.group.add(this.bombMesh);
+    // Never drawn: a small volcano so the warm-up prepares its material's shader before one rises mid-race.
+    const warm = volcanoMesh(6, 2); warm.visible = false; this.group.add(warm);
     // The meteor: a lumpy dark rock, its front white-hot, inside a soft glow; its fiery tail and smoke trail are particles.
     this.rock = new THREE.Group();
     const stone = new THREE.Mesh(lumpy(1.1, 2, 0.28), new THREE.MeshStandardMaterial({ color: 0x3a2c25, emissive: 0xff6a1a, emissiveIntensity: 1.2, roughness: 0.95, flatShading: true }));
@@ -187,6 +195,25 @@ export class DisasterView {
     else if (e.type === 'strike') { this.strike(e.x, e.y, e.z); this.shake = Math.max(this.shake, 0.6); this.flash.position.set(e.x, e.y + 3, e.z); this.flash.intensity = 500; }
     else if (e.type === 'far') this.sheetT = 0;
     else if (e.type === 'funnel') this.stormClouds(TORNADO_STORM.secs + 1);
+    else if (e.type === 'rise') {
+      if (this.volcano) { this.group.remove(this.volcano.mesh); this.volcano.mesh.geometry.dispose(); (this.volcano.mesh.material as THREE.Material).dispose(); }
+      const tall = e.y - e.base, sink = 14, mesh = volcanoMesh(tall, sink, e.foot);
+      mesh.position.set(e.x, e.base - tall - sink, e.z);
+      this.group.add(mesh);
+      this.volcano = { mesh, base: e.base, tall, t: 0, rise: e.secs, ash: 0, top: new THREE.Vector3(e.x, e.y, e.z) };
+    }
+    else if (e.type === 'erupt') {
+      if (this.volcano) this.volcano.ash = e.secs;
+      this.shake = Math.max(this.shake, 1);
+      this.flash.position.set(e.x, e.y + 4, e.z); this.flash.intensity = 600;
+      this.blast(e.x, e.y, e.z, 4, 1.4);
+    }
+    else if (e.type === 'bomb') {
+      this.flash.position.set(e.x, e.y + 2, e.z); this.flash.intensity = Math.max(this.flash.intensity, 150);
+      this.shake = Math.max(this.shake, 0.5);
+      this.blast(e.x, e.y, e.z, e.r, 0.45);
+      this.crater(run, e.x, e.z, e.r * 0.7);
+    }
     else if (e.type === 'crack') this.faultLine(run, e.points);
     else if (e.type === 'ignite') this.ignite(run, e.piece, e.burn);
     else if (e.type === 'fire') this.fireT = 0;
@@ -283,21 +310,21 @@ export class DisasterView {
    * The meteor's blast: a fireball that billows up and cools to smoke, a ring of dust racing out low over the ground,
    * a column of dirt and smoke, and clods and stones thrown out.
    */
-  private blast(x: number, y: number, z: number, r: number) {
+  private blast(x: number, y: number, z: number, r: number, k = 1) {
     const v = new THREE.Vector3();
-    for (let i = 0; i < 46; i++) {
+    for (let i = 0; i < 46 * k; i++) {
       v.randomDirection(); v.y = Math.abs(v.y) * 1.4 + 0.2;
       this.fire.emit({ p: new THREE.Vector3(x, y + 0.6, z), v: v.clone().multiplyScalar(5 + Math.random() * 8), size: 2, grow: 4 + Math.random() * 3, life: 0.45 + Math.random() * 0.45, alpha: 0.22, color: 0xffd890, end: 0xd83a08, drag: 3.5, rise: 3, fadeIn: 0.05 });
     }
-    for (let i = 0; i < 26; i++) {
+    for (let i = 0; i < 26 * k; i++) {
       v.randomDirection(); v.y = Math.abs(v.y) * 2 + 0.6;
       this.dust(x, y + 1, z, i % 3 ? 0x4a403a : 0x6d5d4c, 2.5, 8 + Math.random() * 6, v.clone().multiplyScalar(3 + Math.random() * 5), 5 + Math.random() * 3, 0.85, 0.08 + Math.random() * 0.2, { drag: 1.4, rise: 0.6 });
     }
-    for (let i = 0; i < 40; i++) {
-      const a = (i / 40) * 2 * Math.PI + Math.random() * 0.1;
+    for (let i = 0; i < 40 * k; i++) {
+      const a = (i / (40 * k)) * 2 * Math.PI + Math.random() * 0.1;
       this.dust(x + Math.cos(a) * r * 0.6, y + 0.4, z + Math.sin(a) * r * 0.6, 0xa08d74, 1.5, 4 + Math.random() * 2, new THREE.Vector3(Math.cos(a), 0.12, Math.sin(a)).multiplyScalar(14 + Math.random() * 5), 2.4 + Math.random(), 0.7, 0, { drag: 2.2 });
     }
-    for (let i = 0; i < 16; i++) this.clod(x + (Math.random() - 0.5) * r, y, z + (Math.random() - 0.5) * r, i % 2 ? 0x4e4036 : 0x6b6158, 1.6);
+    for (let i = 0; i < 16 * k; i++) this.clod(x + (Math.random() - 0.5) * r, y, z + (Math.random() - 0.5) * r, i % 2 ? 0x4e4036 : 0x6b6158, 1.6);
   }
 
   /** Dark storm clouds gathering low over the run for `secs`: wide soft puffs drifting slowly round. */
@@ -533,30 +560,43 @@ export class DisasterView {
     if (!d) return;
     const g = this.wave.geometry, pos = g.getAttribute('position') as THREE.BufferAttribute, col = g.getAttribute('color') as THREE.BufferAttribute;
     const F = d.front, dx = d.dir.x, dz = d.dir.z, c = d.centre, water = new THREE.Color(0x1d5f72), face = new THREE.Color(0x3d98a0), foam = new THREE.Color(0xf2f8f8), k = new THREE.Color();
-    const coming = d.t < TSUNAMI.come, behind = d.sea + (d.line - d.sea) * d.full;
+    const coming = d.t < TSUNAMI.come + 1, behind = d.sea + (d.line - d.sea) * d.full;
+    // The wall grows out of the sea as it starts, stands tall and leans forward as it runs in, and falls flat once it is in.
+    const crestK = Math.min(1, d.t / 1.2) * (d.t < TSUNAMI.come ? 1 : Math.max(0, 1 - (d.t - TSUNAMI.come)));
     for (let j = 0, i = 0; j <= WAVE_V; j++) for (let q = 0; q <= WAVE_U; q++, i++) {
       // q = 0 at the far back, WAVE_U at the very lip of the front (3 past the crest).
       const u = -WAVE_BACK + (WAVE_BACK + 3) * (q / WAVE_U) ** 0.6, v = (j / WAVE_V - 0.5) * WAVE_WIDE;
-      const x = c.x + dx * (F + u) - dz * v, z = c.z + dz * (F + u) + dx * v;
-      const crest = coming ? TSUNAMI.crest * Math.exp(-(((u + 0.8) / 2.6) ** 2)) * (1 + 0.15 * Math.sin(v * 0.7 + d.t * 3)) : 0;
+      const H = TSUNAMI.crest * 1.25 * crestK * (1 + 0.15 * Math.sin(v * 0.7 + d.t * 3)), crest = H * Math.exp(-(((u + 0.8) / 2.6) ** 2));
+      // The lip: water near the top of the crest is thrown forward over the face.
+      const lean = H * 0.55 * Math.exp(-(((u + 0.4) / 1.1) ** 2)) * Math.min(1, crest / Math.max(0.01, H));
+      const x = c.x + dx * (F + u + lean) - dz * v, z = c.z + dz * (F + u + lean) + dx * v;
       let y = behind + crest;
       if (u > 0) y = behind + crest - (u / 3) ** 1.5 * (behind + crest - d.sea + 1.5);
       pos.setXYZ(i, x, y, z);
       // Deep green-blue behind, lighter where the wall stands up thin against the light, broken white foam on the crest.
-      const f = coming ? Math.max(0, 1 - Math.abs(u + 0.5) / 2.2) : 0, ragged = 0.5 + 0.5 * Math.sin(v * 2.3 + d.t * 4) * Math.sin(v * 0.9 - d.t * 2.6 + q);
-      k.copy(water).lerp(face, coming ? Math.max(0, 1 - Math.abs(u + 2.5) / 4) : 0).lerp(foam, Math.min(1, f * (0.6 + 0.6 * ragged)));
+      // The front face is clear green-blue, darker low down, streaked with foam running down from the white top.
+      const f = coming ? Math.max(0, 1 - Math.abs(u + 0.6) / 1.2) * crestK : 0, ragged = 0.5 + 0.5 * Math.sin(v * 2.3 + d.t * 4) * Math.sin(v * 0.9 - d.t * 2.6 + q);
+      k.copy(water).lerp(face, coming ? Math.max(0, 1 - Math.abs(u + 1.5) / 4) * crestK : 0);
+      if (u > 0 && coming) k.lerp(water, Math.min(1, u / 3) * 0.6).lerp(foam, ragged > 0.85 ? 0.5 * crestK : 0);
+      k.lerp(foam, Math.min(1, f * (0.5 + 0.7 * ragged)));
       if (!coming) k.lerp(foam, 0.25 * Math.max(0, 1 - Math.abs(u) / 3));
       col.setXYZ(i, k.r, k.g, k.b);
     }
     pos.needsUpdate = true; col.needsUpdate = true; g.computeVertexNormals();
     (this.wave.material as THREE.MeshStandardMaterial).normalMap!.offset.set(d.t * 0.03, d.t * 0.05);
     // Spray blown off the crest as it comes, and churned foam where the water meets the ground.
-    if (coming) {
-      const top = behind + TSUNAMI.crest;
+    if (coming && crestK > 0.2) {
+      const top = behind + TSUNAMI.crest * 1.25 * crestK;
       for (let i = 0; i < 3; i++) {
         const v = (Math.random() - 0.5) * WAVE_WIDE * 0.8, x = c.x + dx * F - dz * v, z = c.z + dz * F + dx * v;
         this.smoke.emit({ p: new THREE.Vector3(x, top + Math.random() * 0.5, z), v: new THREE.Vector3(dx * 6, 2.5 + Math.random() * 2, dz * 6),
           size: 1, grow: 2.5 + Math.random() * 2, life: 0.7 + Math.random() * 0.5, alpha: 0.35, color: 0xf4f9fa, drag: 1.2, rise: -2.5 });
+      }
+      // Churned white water boiling up where the front runs over the land.
+      for (let i = 0; i < 2; i++) {
+        const v = (Math.random() - 0.5) * WAVE_WIDE * 0.8, x = c.x + dx * (F + 1.5) - dz * v, z = c.z + dz * (F + 1.5) + dx * v, g = this.run ? groundAt(this.run, x, z) : d.sea;
+        if (g < d.sea - 0.5) continue;
+        this.smoke.emit({ p: new THREE.Vector3(x, Math.max(g, d.sea) + 0.4, z), v: new THREE.Vector3(dx * 4, 1 + Math.random(), dz * 4), size: 1.5, grow: 4, life: 1.2, alpha: 0.5, color: 0xe8f0ee, drag: 1.5 });
       }
     }
   }
@@ -601,6 +641,47 @@ export class DisasterView {
     });
     const counts = [1, 1, 1, 1, 2, 1, 4, 1, 1, 2];
     this.beaverParts.forEach((im, k) => { im.count = list.length * counts[k]; im.instanceMatrix.needsUpdate = true; });
+  }
+
+  /**
+   * The eruption: the volcano pushes up (easing out, rumbling), then a column of ash boils up from its crater with fire
+   * fountaining under it and its lava channels glowing; the bombs fly glowing, trailing fire and smoke.
+   */
+  private drawEruption(dt: number, d: Eruption | null) {
+    const v = this.volcano;
+    if (v) {
+      v.t += dt;
+      const k = Math.min(1, v.t / v.rise), e = 1 - (1 - k) ** 3;
+      v.mesh.position.y = v.base - (v.tall + 14) * (1 - e) + (k < 1 ? (Math.random() - 0.5) * 0.3 : 0);
+      if (k < 1 && Math.random() < dt * 30) {                      // dust and rock pouring off it as it rises
+        const a = Math.random() * 2 * Math.PI, r = v.tall * 1.2 * (0.6 + Math.random() * 0.5);
+        this.dust(v.top.x + Math.cos(a) * r, v.base + 1, v.top.z + Math.sin(a) * r, 0x8a7d6c, 3, 9 + Math.random() * 5, new THREE.Vector3(Math.cos(a) * 2, 2 + Math.random() * 2, Math.sin(a) * 2), 4, 0.6);
+      }
+      const mat = v.mesh.material as THREE.MeshStandardMaterial;
+      if (v.ash > 0) {
+        v.ash -= dt;
+        mat.emissiveIntensity = Math.min(1.6, mat.emissiveIntensity + dt);
+        const top = v.top;
+        for (let i = 0, n = 26 * dt * (this.view.graphics === 'simple' ? 0.6 : 1); i < n || Math.random() < n - i; i++) {
+          this.smoke.emit({ p: new THREE.Vector3(top.x + (Math.random() - 0.5) * 3, top.y + 1, top.z + (Math.random() - 0.5) * 3), v: new THREE.Vector3((Math.random() - 0.5) * 3 + 1, 9 + Math.random() * 6, (Math.random() - 0.5) * 3),
+            size: 5, grow: 22 + Math.random() * 10, life: 7 + Math.random() * 3, alpha: 0.85, color: Math.random() < 0.5 ? 0x2e2b2a : 0x4a4542, drag: 0.35, fadeIn: 0.06, spin: 0.1 });
+        }
+        for (let i = 0; i < 40 * dt; i++) {
+          const o = new THREE.Vector3((Math.random() - 0.5) * 3, 0, (Math.random() - 0.5) * 3);
+          this.fire.emit({ p: top.clone().add(o), v: new THREE.Vector3(o.x * 2, 8 + Math.random() * 8, o.z * 2), size: 3, grow: 1.5, life: 0.6 + Math.random() * 0.5, alpha: 0.7, color: 0xffd070, end: 0xc02000, rise: -14, fadeIn: 0.05 });
+        }
+      } else if (mat.emissiveIntensity > 0.4 && !(d && !d.done)) mat.emissiveIntensity = Math.max(0.4, mat.emissiveIntensity - dt * 0.2);
+    }
+    let n = 0;
+    if (d) for (const b of d.bombs) {
+      const p = d.bombAt(b);
+      if (!p) continue;
+      this.m.compose(new THREE.Vector3(p.x, p.y, p.z), this.q.setFromAxisAngle(Y_AXIS, this.bt * 5 + n), new THREE.Vector3(b.size, b.size, b.size));
+      this.bombMesh.setMatrixAt(n++, this.m);
+      this.fire.emit({ p: new THREE.Vector3(p.x, p.y, p.z), v: new THREE.Vector3((Math.random() - 0.5), (Math.random() - 0.5), (Math.random() - 0.5)), size: b.size * 3, grow: b.size, life: 0.35, alpha: 0.8, color: 0xffc060, end: 0xd03008 });
+      if (Math.random() < 0.6) this.dust(p.x, p.y, p.z, 0x3a3532, b.size * 1.5, 3 + Math.random() * 2, new THREE.Vector3(0, 0.5, 0), 2.5 + Math.random(), 0.55, 0, { drag: 0.5 });
+    }
+    this.bombMesh.count = n; this.bombMesh.instanceMatrix.needsUpdate = true;
   }
 
   /** Moves the whole pieces on: waiting, whirling, flying, settling flat. */
@@ -855,6 +936,7 @@ export class DisasterView {
       this.view.dark = Math.min(up, down);
       if (this.darkT >= this.darkFor) { this.darkFor = 0; this.view.dark = 0; }
     } else if (d instanceof TornadoStorm) this.view.dark = d.done ? 0 : 0.5 * d.level;     // a tornado comes with a dark sky
+    else if (this.volcano) this.view.dark = 0.4 * Math.min(1, Math.max(0, this.volcano.ash) / 2, this.volcano.t > 4 ? 1 : 0);   // and the ash dims it
     this.flashK *= Math.exp(-dt * 6);
     this.view.flash = this.flashK > 0.01 ? this.flashK : 0;
     if (this.bolt) {
@@ -884,6 +966,7 @@ export class DisasterView {
     else if (d instanceof Flood && !d.done) this.floodScenery(d);
     for (const f of this.faults) { f.t += dt; f.mesh.geometry.setDrawRange(0, Math.min(f.n, Math.ceil((f.t / 0.45) * f.n / 6) * 6)); }
     this.drawBeavers(dt, d instanceof Beavers ? d : null);
+    this.drawEruption(dt, d instanceof Eruption ? d : null);
     this.burnOn(dt, d);
     this.drawWave(d instanceof Tsunami && !d.done ? d : null);
     this.fall(dt, d);
@@ -983,7 +1066,7 @@ export class DisasterView {
     if (melt <= 0 && this.ice.length) { this.ice = []; this.iceMelt = -1; }
 
     this.shake *= Math.exp(-dt * 3);
-    const quake = d instanceof Earthquake ? d.level * 0.7 : d instanceof TornadoStorm ? d.level * 0.12 : 0;
+    const quake = d instanceof Earthquake ? d.level * 0.7 : d instanceof TornadoStorm ? d.level * 0.12 : d instanceof Eruption && !d.done ? d.level * 0.5 : 0;
     this.view.shake = Math.max(quake, this.shake > 0.02 ? this.shake : 0);
   }
 
@@ -1001,6 +1084,8 @@ export class DisasterView {
     for (const c of this.craters) { this.group.remove(c); c.traverse(o => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose(); }); }
     this.craters = [];
     this.smoke.clear(); this.fire.clear(); this.later = [];
+    if (this.volcano) { this.group.remove(this.volcano.mesh); this.volcano.mesh.geometry.dispose(); (this.volcano.mesh.material as THREE.Material).dispose(); this.volcano = null; }
+    this.bombMesh.count = 0;
     this.rock.visible = this.trail.visible = false; this.flash.intensity = 0;
     this.shake = 0; this.view.shake = 0;
     this.funnel.visible = false; this.water.visible = false; this.hail.count = 0; this.streaks.count = 0; this.ice = []; this.iceOnGround.count = 0; this.iceMelt = -1;
