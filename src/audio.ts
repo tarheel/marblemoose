@@ -7,6 +7,7 @@ import { WALTZ, SONGS, DRUM_SOUNDS, isInstPart, readPart, type Song, type Voice,
 export { WALTZ, readPart } from './music';
 import { STUDIO_SONGS, LAND_SONG, CAROUSEL, jackSong, landPlaylist, raceTheme } from './studio/songs';
 import { StudioPlayer, bufferJobs } from './studio/engine';
+import { SfxBank, type PlayOpts } from './sfx';
 
 /** How loud a tune plays, before the player's music volume: the ambient tunes sit under the sound effects; the Ferris wheel's waltz is a feature. */
 const AMBIENT_LEVEL = 0.6, WALTZ_LEVEL = 1, OLD_WALTZ_LEVEL = 0.35;
@@ -308,6 +309,14 @@ export class Sound {
   private rollGain: GainNode | null = null;
   private rollTone: BiquadFilterNode | null = null;
   muted = false;
+  /** Recorded sound effects (src/sfx.ts), loaded on the first touch; until then, and for any that fail, the made-up sounds play. */
+  private bank = new SfxBank();
+  /** False to always use the made-up sounds (tools/sfx/loudness.html measures them). */
+  recorded = true;
+  /** Plays a recorded sound effect through the effects fader; false if it is not loaded, so the caller makes its own. */
+  private rec(name: string, o: PlayOpts = {}) {
+    return this.recorded && !!this.ctx && !!this.master && !!this.bank.play(this.ctx, this.master, name, o);
+  }
   /** Loudness of music and of sound effects, 0..1 (from the settings). */
   musicVol = 0.5; sfxVol = 1;
   /** The ambient tune chosen in the settings, by id, or 'off'. */
@@ -324,11 +333,12 @@ export class Sound {
    * them (touchend and click, not pointerdown), and can pause it again ("interrupted"), so each one tries.
    */
   unlock() {
-    if (this.ctx) { const c = this.ctx as AudioContext; if (c.state !== 'running' && c.resume) c.resume().catch(() => {}); return; }
+    if (this.ctx) { const c = this.ctx as AudioContext; if (c.state !== 'running' && c.resume) c.resume().catch(() => {}); this.bank.load(c); return; }
     try {
       const Ctx: typeof AudioContext = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       const ctx = new Ctx();
       this.attach(ctx);
+      this.bank.load(ctx);
       // Older iPads only wake the sound once something has actually played inside the touch.
       const blip = ctx.createBufferSource(); blip.buffer = ctx.createBuffer(1, 1, ctx.sampleRate); blip.connect(ctx.destination); blip.start(0);
       if (ctx.state !== 'running') ctx.resume().catch(() => {});
@@ -386,8 +396,17 @@ export class Sound {
   /** level 0..1: how much rolling is going on. */
   private windGain: GainNode | null = null;
   private windTone: BiquadFilterNode | null = null;
+  private windRec: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
   /** A tornado's roar, 0..1: a low howl of wind that rises and swirls in pitch. Call every frame. */
   wind(level: number) {
+    if (this.recorded && this.ctx && this.master && this.bank.has('wind')) {
+      const t = this.ctx.currentTime, l = Math.max(0, Math.min(1, level));
+      this.windRec ??= this.bank.play(this.ctx, this.master, 'wind', { loop: true, exact: true, vol: 0 });
+      this.windRec!.gain.gain.setTargetAtTime(this.bank.gain('wind') * l, t, 0.3);
+      this.windRec!.src.playbackRate.setTargetAtTime(0.85 + 0.3 * l, t, 0.3);
+      this.windGain?.gain.setTargetAtTime(0, t, 0.3);
+      return;
+    }
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
     if (!this.windGain) {
       const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
@@ -429,6 +448,7 @@ export class Sound {
 
   /** A marble landing in water: a short hiss of spray and a little falling plop. `strength` 0..1 is how fast it fell. */
   splash(strength = 1) {
+    if (this.rec('splash', { vol: 0.3 + 0.7 * Math.max(0, Math.min(1, strength)) })) return;
     const s = 0.3 + 0.7 * Math.max(0, Math.min(1, strength));
     this.burst('bandpass', 1400 + 900 * Math.random(), 0.35 * s, 0.22 + 0.12 * s, 0.9);
     this.tone('sine', 520 + 120 * Math.random(), 170, 0.28 * s, 0.16);
@@ -437,6 +457,7 @@ export class Sound {
 
   /** The trampoline: a springy boing that bends up in pitch, then wobbles; each bounce a little higher than the one before. `which` 2 is the big throw: lower, longer, swooping higher. */
   boing(which = 0, strength = 1) {
+    if (this.rec('boing', { rate: which >= 2 ? 0.75 : Math.pow(1.12, which), vol: (0.25 + 0.5 * Math.max(0, Math.min(1, strength))) / 0.75 })) return;
     const ctx = this.ctx; if (!ctx || !this.master) return;
     const L = which >= 2 ? 1.8 : 1, t = ctx.currentTime, base = which >= 2 ? 110 : 150 * Math.pow(1.19, which), s = 0.25 + 0.5 * Math.max(0, Math.min(1, strength));
     const o = ctx.createOscillator(), g = ctx.createGain(), wob = ctx.createOscillator(), depth = ctx.createGain();
@@ -452,6 +473,7 @@ export class Sound {
 
   /** A bullfrog's croak: a low, buzzy sawtooth pulsed fast, falling a little. `which` varies the pitch hop to hop. */
   croak(which = 0) {
+    if (this.rec('croak', { rate: [1, 0.92, 1.08][which % 3] })) return;
     const ctx = this.ctx; if (!ctx || !this.master) return;
     const t = ctx.currentTime, base = [92, 84, 100][which % 3], o = ctx.createOscillator(), g = ctx.createGain(), am = ctx.createOscillator(), amp = ctx.createGain(), f = ctx.createBiquadFilter();
     o.type = 'sawtooth'; o.frequency.setValueAtTime(base * 1.15, t); o.frequency.exponentialRampToValueAtTime(base * 0.85, t + 0.32);
@@ -465,6 +487,7 @@ export class Sound {
 
   /** A rubber duck's quack: a nasal buzz, bent down in pitch, through a resonant band. */
   quack() {
+    if (this.rec('quack')) return;
     const ctx = this.ctx; if (!ctx || !this.master) return;
     const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain(), f = ctx.createBiquadFilter();
     o.type = 'sawtooth'; o.frequency.setValueAtTime(330, t); o.frequency.exponentialRampToValueAtTime(240, t + 0.18);
@@ -476,6 +499,7 @@ export class Sound {
 
   /** A squeeze toy's squeak, as the rubber duck wobbles over: a whistle that slides up and back down. */
   squeeze() {
+    if (this.rec('squeeze')) return;
     const ctx = this.ctx; if (!ctx || !this.master) return;
     const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
     o.type = 'triangle'; o.frequency.setValueAtTime(900, t); o.frequency.exponentialRampToValueAtTime(1500, t + 0.12); o.frequency.exponentialRampToValueAtTime(1100, t + 0.3);
@@ -485,10 +509,11 @@ export class Sound {
   }
 
   /** A cable car's cabin leaving the bottom station: a soft two-note chime. */
-  chime() { this.tone('sine', 1047, 1040, 0.08, 0.5); this.tone('sine', 784, 780, 0.07, 0.6, 0.18); }
+  chime() { if (this.rec('chime')) return; this.tone('sine', 1047, 1040, 0.08, 0.5); this.tone('sine', 784, 780, 0.07, 0.6, 0.18); }
 
   /** A volcano rumbling: low filtered noise swelling for `secs`. */
   rumble(secs = 1.4) {
+    if (this.rec('rumble', { loop: true, exact: true, dur: secs + 0.3, fadeIn: secs, fadeOut: 0.3 })) return;
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
     const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     src.buffer = this.noise; src.loop = true; f.type = 'lowpass'; f.frequency.value = 120; f.Q.value = 3;
@@ -498,6 +523,7 @@ export class Sound {
 
   /** A volcano blowing: a deep boom and a hiss of steam. */
   erupt() {
+    if (this.rec('erupt')) return;
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
     this.tone('sine', 110, 35, 0.9, 0.9);
     const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
@@ -508,6 +534,8 @@ export class Sound {
 
   /** Disasters: a meteor coming in, a roaring whoosh that falls in pitch and swells over `secs` until it lands. */
   whoosh(secs = 1.4) {
+    const peak = this.bank.secs('whoosh') - 0.5;     // the recording ends half a second after its loudest moment, the landing
+    if (this.ctx && this.rec('whoosh', { exact: true, at: this.ctx.currentTime + Math.max(0, secs - peak), offset: Math.max(0, peak - secs) })) return;
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
     const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     src.buffer = this.noise; src.loop = true; f.type = 'bandpass'; f.Q.value = 1.2;
@@ -519,6 +547,7 @@ export class Sound {
 
   /** Disasters: a big impact, a deep thud that drops away under a rumble of dirt. */
   boom() {
+    if (this.rec('boom')) return;
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
     this.tone('sine', 95, 24, 1, 1.6); this.tone('triangle', 60, 30, 0.5, 1.1);
     const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
@@ -529,6 +558,7 @@ export class Sound {
 
   /** Disasters: thunder far away, a soft low roll with no crack. */
   thunderFar() {
+    if (this.rec('thunderFar')) return;
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
     const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     src.buffer = this.noise; src.loop = true; f.type = 'lowpass'; f.frequency.value = 160; f.Q.value = 0.7;
@@ -539,6 +569,7 @@ export class Sound {
 
   /** Disasters: lightning right here: a tearing crackle, a deafening crack, then a heavy boom that rolls away. */
   thunder() {
+    if (this.rec('thunder')) return;
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
     for (let i = 0; i < 7; i++) {
       const t0 = ctx.currentTime + i * 0.018 + Math.random() * 0.01, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
@@ -558,6 +589,7 @@ export class Sound {
 
   /** Disasters: a flood, a low rushing of water that swells, holds and fades over `secs`. */
   flood(secs = 10) {
+    if (this.rec('flood', { loop: true, exact: true, dur: secs, fadeIn: secs * 0.3, fadeOut: secs * 0.3 })) return;
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
     const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(), wob = ctx.createOscillator(), depth = ctx.createGain();
     src.buffer = this.noise; src.loop = true; f.type = 'lowpass'; f.frequency.value = 650; f.Q.value = 0.8;
@@ -568,6 +600,7 @@ export class Sound {
 
   /** Disasters: a wildfire for `secs`: a soft low roar with crackles and pops scattered through it. */
   fire(secs = 12) {
+    if (this.rec('fire', { loop: true, exact: true, dur: secs, fadeIn: 2, fadeOut: 2 })) return;
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
     const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     src.buffer = this.noise; src.loop = true; f.type = 'lowpass'; f.frequency.value = 500;
@@ -578,6 +611,7 @@ export class Sound {
 
   /** Disasters: a hailstorm's roar of patter for `secs`: bright noise, flickering, that swells in and dies away. */
   hailStorm(secs = 12) {
+    if (this.rec('hailStorm', { loop: true, exact: true, dur: secs, fadeIn: 1.5, fadeOut: 1.5 })) return;
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
     const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(), am = ctx.createGain(), flick = ctx.createOscillator(), depth = ctx.createGain();
     src.buffer = this.noise; src.loop = true; f.type = 'highpass'; f.frequency.value = 2200;
@@ -588,6 +622,7 @@ export class Sound {
 
   /** Disasters: a hailstone landing, a hard icy tick. */
   hail(strength = 0.5) {
+    if (this.rec('hail', { vol: (0.1 + 0.25 * Math.max(0, Math.min(1, strength))) / 0.225 })) return;
     const s = 0.1 + 0.25 * Math.max(0, Math.min(1, strength));
     this.burst('highpass', 3000 + Math.random() * 2000, s, 0.05, 1.5);
     this.tone('triangle', 1800 + Math.random() * 900, 900, s * 0.4, 0.05);
@@ -595,6 +630,7 @@ export class Sound {
 
   /** Disasters: a beaver's bite, a woody crunch: two quick knocks and a scrape. */
   chomp() {
+    if (this.rec('chomp')) return;
     this.tone('square', 210 + Math.random() * 60, 120, 0.12, 0.05);
     this.tone('square', 260 + Math.random() * 60, 140, 0.1, 0.05, 0.07);
     this.burst('bandpass', 1400 + Math.random() * 600, 0.18, 0.12, 4);
@@ -602,18 +638,21 @@ export class Sound {
 
   /** Disasters: a beaver's tail slapping a marble up, a flat smack and a little boing. */
   slap() {
+    if (this.rec('slap')) return;
     this.burst('lowpass', 1200, 0.3, 0.06, 0.7);
     this.tone('sine', 300, 700, 0.12, 0.18, 0.04);
   }
 
   /** Disasters: a piece breaking up, a clatter of short knocks. */
   crumble() {
+    if (this.rec('crumble')) return;
     for (let i = 0; i < 6; i++) this.tone('square', 240 + Math.random() * 260, 70, 0.07, 0.09, i * 0.06 + Math.random() * 0.04);
     this.burst('lowpass', 900, 0.3, 0.5, 0.7);
   }
 
   /** A marble through the black hole and out of the white one: a falling whoosh in, then a twinkle of rising bells out. */
   warp() {
+    if (this.rec('warp')) return;
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
     this.tone('sine', 520, 70, 0.4, 0.3);
     const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
@@ -625,17 +664,20 @@ export class Sound {
 
   /** A pinball bumper: a bright two-note electric ding, pitched by which bumper it was. */
   bumper(which = 0) {
+    if (this.rec('bumper', { exact: true, rate: Math.sqrt([1, 1.12, 1.33, 1.5, 1.19, 1.78][which % 6]) })) return;
     const f = [880, 988, 1175, 1319, 1047, 1568][which % 6];
     this.tone('square', f, f, 0.08, 0.12); this.tone('sine', f * 1.5, f * 1.5, 0.12, 0.25, 0.05);
   }
 
   /** A pinball flipper: the solenoid's sharp clack and a low thump. */
   flip() {
+    if (this.rec('flip')) return;
     this.burst('bandpass', 2200, 0.35, 0.04, 3); this.tone('square', 180, 90, 0.18, 0.06);
   }
 
   /** A slingshot kicking: a rubbery thock and a short high ping. */
   sling() {
+    if (this.rec('sling')) return;
     this.tone('triangle', 330, 200, 0.22, 0.07); this.tone('sine', 1568, 1568, 0.07, 0.12, 0.02);
   }
 
@@ -653,18 +695,21 @@ export class Sound {
 
   /** A domino knocked over: a short wooden click, rising along the row (`along` is 0 at the first, 1 at the last). */
   domino(along = 0) {
+    if (this.rec('domino', { rate: Math.pow(2, along * 0.5) })) return;
     const f = 520 * Math.pow(2, along * 1.5);
     this.tone('triangle', f * 1.5, f, 0.2, 0.05); this.burst('bandpass', f * 4, 0.12, 0.03, 2);
   }
 
   /** A holding gate dropping open: a heavy clunk, then two rising notes. */
   release() {
+    if (this.rec('release')) return;
     this.tone('sine', 150, 60, 0.6, 0.16); this.burst('lowpass', 900, 0.35, 0.08);
     this.tone('triangle', 784, 784, 0.2, 0.14, 0.08); this.tone('triangle', 1175, 1175, 0.22, 0.35, 0.2);
   }
 
   /** The frog spitting: a wet burst of noise and a pop. */
   spit() {
+    if (this.rec('spit')) return;
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
     const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     src.buffer = this.noise; f.type = 'bandpass'; f.frequency.setValueAtTime(2500, t); f.frequency.exponentialRampToValueAtTime(900, t + 0.25); f.Q.value = 1.5;
@@ -675,6 +720,9 @@ export class Sound {
 
   /** A trebuchet letting go: the arm's wooden creak, a swoosh that rises as it swings, and the thump as it hits its stop `swing` seconds later. */
   fling(swing = 1) {
+    if (this.ctx && this.rec('fling', { vol: 0.6, at: this.ctx.currentTime + Math.max(0, swing - 0.25) })) {   // the swish just before the arm hits its stop
+      this.tone('sine', 150, 55, 0.7, 0.2, swing); this.tone('triangle', 420, 300, 0.15, 0.08, swing); return;
+    }
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
     this.tone('sawtooth', 120, 70, 0.1, 0.3);
     const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
@@ -687,6 +735,7 @@ export class Sound {
 
   /** The trebuchet winding back down: a run of ratchet clicks for `secs`. */
   winch(secs = 1.1) {
+    if (this.rec('winch', { loop: true, dur: secs, fadeOut: 0.08, rate: Math.max(0.8, Math.min(1.25, this.bank.secs('winch') / secs)) })) return;
     const n = Math.max(4, Math.round(secs * 9));
     for (let k = 0; k < n; k++) { this.tone('square', 1300, 950, 0.05, 0.02, (k * secs) / n); this.tone('triangle', 520, 420, 0.06, 0.03, (k * secs) / n); }
   }
@@ -701,6 +750,7 @@ export class Sound {
 
   /** The jack-in-the-box popping: a cork's pop and a long springy boing. */
   pop() {
+    if (this.rec('pop')) return;
     this.burst('bandpass', 1800, 0.5, 0.06, 1.5); this.tone('sine', 900, 300, 0.4, 0.08);
     const ctx = this.ctx; if (!ctx || !this.master) return;
     const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain(), wob = ctx.createOscillator(), depth = ctx.createGain();
@@ -713,18 +763,22 @@ export class Sound {
 
   /** A coin going into a slot: a bright clink, then a rattle down inside. */
   coin() {
+    if (this.rec('coin')) return;
     this.tone('sine', 3800, 3600, 0.18, 0.25); this.tone('sine', 5200, 5000, 0.1, 0.18);
     for (let k = 0; k < 3; k++) this.tone('triangle', 2400 - k * 300, 2000 - k * 300, 0.08, 0.06, 0.12 + k * 0.07);
   }
 
   /** The dial of a gumball machine turning: a run of ratchet clicks and a clunk at the end. */
   crank(seconds = 0.66) {
+    if (this.rec('crank', { vol: 0.7, loop: true, dur: seconds, fadeOut: 0.05, rate: Math.max(0.8, Math.min(1.2, this.bank.secs('crank') / seconds)) })) {
+      this.tone('sine', 160, 90, 0.35, 0.12, seconds); return;     // the clunk at the end
+    }
     for (let k = 0; k < 8; k++) { this.tone('square', 1100, 800, 0.06, 0.025, (k * seconds) / 8); this.tone('triangle', 2600, 2200, 0.05, 0.02, (k * seconds) / 8); }
     this.tone('sine', 160, 90, 0.35, 0.12, seconds);
   }
 
   /** A hamster: two quick high chirps. */
-  squeak() { this.tone('sine', 2600, 3400, 0.12, 0.07); this.tone('sine', 2900, 3600, 0.1, 0.06, 0.1); }
+  squeak() { if (this.rec('squeak')) return; this.tone('sine', 2600, 3400, 0.12, 0.07); this.tone('sine', 2900, 3600, 0.1, 0.06, 0.1); }
 
   /** The start light: a beep for each red, a higher, longer one for green. */
   beep(go: boolean) { this.tone('square', go ? 1320 : 880, go ? 1320 : 880, 0.16, go ? 0.6 : 0.18); }
@@ -740,6 +794,10 @@ export class Sound {
    * 0..1 makes it louder (up to 1.6 for an engine climbing a hill); every other beat is a little stronger, as on a real engine.
    */
   chuff(speed: number) {
+    if (this.bank.has('chuff') && this.recorded) {
+      const accent = this.chuffs++ % 2 === 0 ? 1.15 : 0.9;
+      this.rec('chuff', { vol: (0.3 + 0.4 * Math.max(0, Math.min(1.6, speed))) * accent / 0.713 }); return;
+    }
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
     const accent = this.chuffs++ % 2 === 0 ? 1.15 : 0.9, s = (0.3 + 0.4 * Math.max(0, Math.min(1.6, speed))) * accent;
     const t = ctx.currentTime, src = ctx.createBufferSource(); src.buffer = this.noise;
@@ -804,6 +862,8 @@ export class Sound {
 
   /** The drum kit, in the order a marble plays it: hi-hat, snare, high tom, mid tom, floor tom, crash. `strength` 0..1 is how hard the hit was. */
   drum(which: number, strength = 1) {
+    const kit = ['drum-hat', 'drum-snare', 'drum-high', 'drum-high', 'drum-floor', 'drum-crash'][which] ?? 'drum-crash';
+    if (this.rec(kit, { rate: which === 3 ? 0.8 : 1, vol: 0.35 + 0.65 * Math.max(0, Math.min(1, strength)) })) return;   // the mid tom is the high tom, tuned down
     const s = 0.35 + 0.65 * Math.max(0, Math.min(1, strength));
     switch ([4, 1, 2, 3, 0, 5][which] ?? 5) {                     // the voices below, by the kit's order
       case 0: this.tone('sine', 120, 55, 0.95 * s, 0.45); this.tone('triangle', 240, 110, 0.2 * s, 0.12); this.burst('lowpass', 400, 0.3 * s, 0.07); break;     // floor tom: deep and long
@@ -815,10 +875,11 @@ export class Sound {
     }
   }
 
-  plop() { this.tone('sine', 520, 170, 0.35, 0.11); }
+  plop() { if (this.rec('plop')) return; this.tone('sine', 520, 170, 0.35, 0.11); }
 
   /** The flush: water rushing round the bowl, then a gurgle as the drain opens (Toilet.SWIRL and DRAIN, on Earth). */
   flush(slow = 1) {
+    if (this.rec('flush', { exact: true, rate: Math.max(0.75, Math.min(1.25, 1 / slow)) })) return;
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
     const t = ctx.currentTime, swirl = 2.4 * slow, all = (2.4 + 1.8) * slow, src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
     const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.1;
@@ -860,6 +921,7 @@ export class Sound {
 
   /** One clack of the lift hill's chain: a dog dropping over a link. */
   chain() {
+    if (this.ctx && this.rec('chain', { at: this.now() })) return;
     if (!this.ctx || !this.master || !this.noise) return;
     const t = this.now();
     this.hush(t, 'bandpass', 1700 + Math.random() * 300, 0.55, 0.03, 3);
@@ -899,6 +961,8 @@ export class Sound {
     const ctx = this.ctx; if (!ctx || !this.master) return;
     const k = ((who % 4) + 4) % 4, t = this.now() + delay;
     if (this.screaming[k] > t) return;
+    const rate = [1, 0.9, 1.1, 0.95][k] * (1 + 0.1 * big);
+    if (this.rec('scream', { at: t, rate, vol: 0.8 + 0.4 * big })) { this.screaming[k] = t + this.bank.secs('scream') / rate + 0.05; return; }
     const base = [470, 360, 540, 410][k] * (1 + 0.15 * big), vowel = k % 2 === 0 ? [330, 2300] : [800, 1250];
     const len = 1.0 + 0.7 * big + Math.random() * 0.25, end = t + len;
     this.screaming[k] = end + 0.05;
@@ -921,6 +985,7 @@ export class Sound {
 
   /** Brakes: a hiss of air. `strength` 0..1. */
   hiss(strength = 0.5) {
+    if (this.ctx && this.rec('hiss', { at: this.now(), vol: Math.max(0.1, Math.min(1, strength)) / 0.5 })) return;
     if (!this.ctx || !this.master || !this.noise) return;
     const s = Math.max(0.1, Math.min(1, strength));
     this.hush(this.now(), 'highpass', 3200, 0.22 * s, 0.5 + 0.5 * s, 0.7, 0.04);
@@ -928,6 +993,7 @@ export class Sound {
 
   /** One click of a harness's ratchet as it comes down. */
   ratchet(delay = 0) {
+    if (this.ctx && this.rec('ratchet', { at: this.now() + delay })) return;
     if (!this.ctx || !this.master || !this.noise) return;
     const t = this.now() + delay;
     this.hush(t, 'bandpass', 3800, 0.45, 0.014, 4);
@@ -936,6 +1002,7 @@ export class Sound {
 
   /** A harness locking down: a padded clunk. */
   clunk() {
+    if (this.ctx && this.rec('clunk', { at: this.now() })) return;
     if (!this.ctx || !this.master || !this.noise) return;
     const t = this.now();
     this.ping(t, 'sine', 150, 70, 0.45, 0.14);
@@ -954,19 +1021,21 @@ export class Sound {
 
   /** The station's bell as the train leaves: ding, ding. */
   bell() {
+    if (this.ctx && this.rec('bell', { at: this.now() })) return;
     if (!this.ctx || !this.master) return;
     const t = this.now();
     for (const d of [0, 0.32]) { this.ping(t + d, 'sine', 1320, 1316, 0.2, 1.0); this.ping(t + d, 'sine', 1320 * 2.76, 1320 * 2.7, 0.05, 0.25); }
   }
 
   /** A marble dropping into a bucket. */
-  ding() { this.tone('triangle', 880, 875, 0.2, 0.3); }
+  ding() { if (this.rec('ding')) return; this.tone('triangle', 880, 875, 0.2, 0.3); }
 
   /** The feeder's drum turning a notch. */
-  tick() { this.burst('bandpass', 1800, 0.18, 0.03, 4); this.tone('square', 300, 180, 0.05, 0.04); }
+  tick() { if (this.rec('tick')) return; this.burst('bandpass', 1800, 0.18, 0.03, 4); this.tone('square', 300, 180, 0.05, 0.04); }
 
   /** A rocket lifting off: a deep boom and a roar of rushing noise that swells and fades over `secs`. */
   liftoff(secs = 1.7) {
+    if (this.rec('liftoff', { exact: true, dur: secs + 0.2, fadeOut: Math.min(1, secs * 0.4) })) return;
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
     this.tone('sine', 90, 30, 0.8, 0.8);
     const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
@@ -978,6 +1047,7 @@ export class Sound {
 
   /** A rocket setting down on its pad: a soft whoosh of its landing burn and a thump. */
   touchdown() {
+    if (this.rec('touchdown')) return;
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
     this.burst('lowpass', 700, 0.3, 0.35);
     this.tone('sine', 120, 55, 0.5, 0.2, 0.05);
@@ -988,6 +1058,7 @@ export class Sound {
    * slower hum of the claw going down or up on its cable rather than along a rail.
    */
   whirr(cable = false, secs = 0.5) {
+    if (this.rec('whirr', { loop: true, rate: cable ? 0.75 : 1, dur: Math.max(0.2, secs), fadeIn: 0.04, fadeOut: 0.08 })) return;
     const ctx = this.ctx; if (!ctx || !this.master) return;
     const t = ctx.currentTime, end = t + Math.max(0.2, secs), base = cable ? 72 : 104;
     const f = ctx.createBiquadFilter(), g = ctx.createGain();
@@ -1006,7 +1077,7 @@ export class Sound {
   }
 
   /** The claw's fingers snapping shut. */
-  grab() { this.tone('square', 900, 500, 0.08, 0.05); this.burst('bandpass', 2400, 0.2, 0.05, 3); }
+  grab() { if (this.rec('grab')) return; this.tone('square', 900, 500, 0.08, 0.05); this.burst('bandpass', 2400, 0.2, 0.05, 3); }
 
   /** A prize won: a quick climb of arcade notes, a bright held chord, and a shower of twinkles. */
   prize() {
@@ -1017,6 +1088,7 @@ export class Sound {
 
   /** A grab gone wrong: a sad trombone, "wah wah wah waaah", the last note wobbling as it sinks. */
   slip() {
+    if (this.rec('slip', { exact: true })) return;
     const ctx = this.ctx; if (!ctx || !this.master) return;
     const t0 = ctx.currentTime;
     for (const [hz, at, len] of [[392, 0, 0.36], [370, 0.4, 0.36], [349, 0.8, 0.36], [330, 1.2, 1.2]]) {

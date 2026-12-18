@@ -1,0 +1,34 @@
+<!doctype html>
+<!-- Plays each made-up sound effect once, offline, and hands back the result as WAV (tools/sfx/loudness.cjs drives it). -->
+<script type="module">
+import { Sound } from '../../src/audio.ts';
+const ONE = {
+  'clack-glass': s => s.clack(0.8, 'glass'), 'clack-steel': s => s.clack(0.8, 'steel'), 'clack-bubble': s => s.clack(0.8, 'bubble'),
+  splash: s => s.splash(1), plop: s => s.plop(), ding: s => s.ding(), boing: s => s.boing(0, 1), croak: s => s.croak(0), spit: s => s.spit(),
+  quack: s => s.quack(), squeeze: s => s.squeeze(), pop: s => s.pop(), coin: s => s.coin(), crank: s => s.crank(), squeak: s => s.squeak(),
+  domino: s => s.domino(0), release: s => s.release(), tick: s => s.tick(), fling: s => s.fling(1), winch: s => s.winch(1.1), chime: s => s.chime(),
+  warp: s => s.warp(), bumper: s => s.bumper(0), flip: s => s.flip(), sling: s => s.sling(), chuff: s => s.chuff(0.8), chain: s => s.chain(),
+  scream: s => s.scream(0, 0, 0.5), hiss: s => s.hiss(0.5), ratchet: s => s.ratchet(), clunk: s => s.clunk(), bell: s => s.bell(),
+  liftoff: s => s.liftoff(1.7), touchdown: s => s.touchdown(), whirr: s => s.whirr(false, 1), grab: s => s.grab(), slip: s => s.slip(),
+  flush: s => s.flush(1), rumble: s => s.rumble(3), erupt: s => s.erupt(), whoosh: s => s.whoosh(1.4), boom: s => s.boom(),
+  thunderFar: s => s.thunderFar(), thunder: s => s.thunder(), flood: s => s.flood(6), fire: s => s.fire(6), hailStorm: s => s.hailStorm(6),
+  hail: s => s.hail(0.5), chomp: s => s.chomp(), slap: s => s.slap(), crumble: s => s.crumble(), wind: s => s.wind(1),
+  'drum-hat': s => s.drum(0, 1), 'drum-snare': s => s.drum(1, 1), 'drum-high': s => s.drum(2, 1), 'drum-floor': s => s.drum(4, 1), 'drum-crash': s => s.drum(5, 1),
+};
+function wav(buf) {
+  const d = buf.getChannelData(0), n = d.length, b = new ArrayBuffer(44 + n * 2), v = new DataView(b);
+  const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, buf.sampleRate, true); v.setUint32(28, buf.sampleRate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, d[i])) * 32767, true);
+  let s = ''; const u = new Uint8Array(b); for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192));
+  return btoa(s);
+}
+window.names = Object.keys(ONE);
+window.render = async name => {
+  const ctx = new OfflineAudioContext(1, 44100 * 7, 44100), s = new Sound();
+  s.attach(ctx); s.recorded = false; ONE[name](s);
+  return wav(await ctx.startRendering());
+};
+window.ready = true;
+</script>
