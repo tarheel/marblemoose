@@ -16,9 +16,9 @@ export const TURCA: Theme = { key: 'turca', title: 'Rondo alla Turca', steps: 51
 
 const chaseChords = prog([CHASE_A, CHASE_B, CHASE_A, CHASE_B].join(' '));
 const chaseTune = seq(...[CHASE_TA, CHASE_TB, CHASE_TA, CHASE_TB].map((s): [Ev[], number] => [mel(s, 0, 0.8), 128]));
-export const CHASE: Theme = { key: 'chase', title: 'Comet Chase', steps: 512, chords: chaseChords, tune: chaseTune, counter: heldLine(chaseChords, 67) };
+export const CHASE: Theme = { key: 'chase', title: 'Comet Chase', steps: 512, chords: chaseChords, tune: chaseTune, counter: heldLine(chaseChords, 67), drive: true };
 
 export const RACE_IDEAS = [
   ...arrangements(TURCA, { meadow: 0.724, desert: 0.686, snow: 0.538, moon: 0.452, jupiter: 0.464, candy: 0.522, island: 0.563 }),
-  ...arrangements(CHASE, { meadow: 0.705, desert: 0.716, snow: 0.545, moon: 0.438, jupiter: 0.434, candy: 0.531, island: 0.586 }, 168),
+  ...arrangements(CHASE, { meadow: 0.636, desert: 0.716, snow: 0.545, moon: 0.438, jupiter: 0.434, candy: 0.531, island: 0.586 }, 168),
 ];

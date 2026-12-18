@@ -7,7 +7,8 @@
 import type { Ev, StudioSong, Track } from '../engine';
 import { arp, bass, bassNote, comp, drums, feel, mel, prog, seq, voicing, type Span } from '../compose';
 
-export interface Theme { key: string; title: string; steps: number; chords: Span[]; tune: Ev[]; counter: Ev[] }
+/** `drive`: the Meadow hip hop version plays a straight, double-time beat (backbeat on 2 and 4, sixteenth hats, eighth-note bass). */
+export interface Theme { key: string; title: string; steps: number; chords: Span[]; tune: Ev[]; counter: Ev[]; drive?: boolean }
 type Rows = Parameters<typeof drums>[0];
 const BAR = 16;
 
@@ -35,9 +36,13 @@ const human = (ev: Ev[], seed: number) => feel(ev, { seed, time: 0.04, vel: 0.06
 type Style = { id: string; label: string; style: string; reverb: StudioSong['reverb']; delay?: StudioSong['delay']; swing?: number; tracks: (t: Theme) => Track[] };
 const STYLES: Style[] = [
   { id: 'meadow', label: 'Meadow', style: 'hip hop', reverb: { secs: 1.4, bright: 0.45 }, delay: { steps: 3, fb: 0.3 }, swing: 0.08, tracks: t => [
-    { name: 'drums', inst: 'drums', kit: 'boom', vol: 1.1, rev: 0.06, notes: phrased(t.steps, { kick: 'x.....x...x.....', snare: '........x.......', clap: '........x.......', hat: '7.4.7.4.7.4.7.47' }, { kick: 'x.....x...x.....', snare: '........x...x.xx', hat: '7.4.7.4.7.4.7.4.' }) },
-    { name: 'bass', inst: 'moog', vol: 0.8, glide: 0.04, lp: 900, notes: t.chords.flatMap(s => [{ t: s.t, d: Math.min(6, s.d), m: bassNote(s.name, 28), v: 0.9 }, ...(s.d >= 16 ? [{ t: s.t + 10, d: 2, m: bassNote(s.name, 28) + 12, v: 0.6 }] : [])]) },
-    { name: 'piano', inst: 'rec:vpiano', vol: 0.5, pan: 0.15, rev: 0.15, notes: human(comp(t.chords, 'x.....x...x.....', n => voicing(n, 64, 3), 0.6).map(e => ({ ...e, d: 1 })), 1) },
+    t.drive
+      ? { name: 'drums', inst: 'drums', kit: 'boom', vol: 1.0, rev: 0.06, notes: phrased(t.steps, { kick: 'x..x..x...x..x..', snare: '....x.......x...', clap: '....x.......x...', hat: '7474747474747474' }, { kick: 'x..x..x...x.....', snare: '....x...x.x.xxxx', hat: '7474747474747474' }) }
+      : { name: 'drums', inst: 'drums', kit: 'boom', vol: 1.1, rev: 0.06, notes: phrased(t.steps, { kick: 'x.....x...x.....', snare: '........x.......', clap: '........x.......', hat: '7.4.7.4.7.4.7.47' }, { kick: 'x.....x...x.....', snare: '........x...x.xx', hat: '7.4.7.4.7.4.7.4.' }) },
+    t.drive
+      ? { name: 'bass', inst: 'moog', vol: 0.62, glide: 0.03, lp: 900, notes: drive(t.chords, 28, 0.8) }
+      : { name: 'bass', inst: 'moog', vol: 0.8, glide: 0.04, lp: 900, notes: t.chords.flatMap(s => [{ t: s.t, d: Math.min(6, s.d), m: bassNote(s.name, 28), v: 0.9 }, ...(s.d >= 16 ? [{ t: s.t + 10, d: 2, m: bassNote(s.name, 28) + 12, v: 0.6 }] : [])]) },
+    { name: 'piano', inst: 'rec:vpiano', vol: 0.5, pan: 0.15, rev: 0.15, notes: human(comp(t.chords, t.drive ? '..x...x...x...x.' : 'x.....x...x.....', n => voicing(n, 64, 3), 0.6).map(e => ({ ...e, d: 1 })), 1) },
     { name: 'strings', inst: 'rec:vviolins', vol: 1.0, pan: -0.25, rev: 0.35, att: 0.2, notes: fit(half2(t, t.counter), 60, 84) },
     { name: 'whistle', inst: 'whistle', vol: 0.036, pan: 0.1, rev: 0.35, dly: 0.25, glide: 0.04, vib: 14, notes: fit(t.tune, 72, 96) },
   ] },
@@ -99,7 +104,7 @@ export const heldLine = (p: Span[], center: number, v = 0.55): Ev[] => p.map(s =
 
 export function arrangements(t: Theme, levels: Record<string, number>, bpm = 156): StudioSong[] {
   return STYLES.map(s => ({
-    id: `${t.key}-${s.id}`, name: `${t.title} (${s.label})`, style: `Race idea: ${s.style}`, bpm, steps: t.steps, swing: s.swing, swingUnit: 2,
+    id: `${t.key}-${s.id}`, name: `${t.title} (${s.label})`, style: `Race idea: ${s.style}`, bpm, steps: t.steps, swing: t.drive && s.id === 'meadow' ? 0 : s.swing, swingUnit: 2,
     reverb: s.reverb, delay: s.delay, level: levels[s.id] ?? 0.6, tracks: s.tracks(t),
   }));
 }
