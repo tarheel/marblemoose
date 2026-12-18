@@ -15,15 +15,15 @@
 
 <div class="hud top">
   <div class="group">
-    <button class="toy" id="undo" title="Take away the last piece">Delete</button>
     <button class="toy" id="back" title="Undo the last change" aria-disabled="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 3 11l6 6M3.5 11H14a6 6 0 0 1 0 12h-3"/></svg>Undo</button>
-    <button class="toy" id="clear">Clear</button>
-    <button class="toy" id="saves-open">Saves</button>
+    <button class="toy" id="saves-open">My runs</button>
     <button class="toy" id="challenges-open">Challenges</button>
+    <button class="toy round" id="music-toggle" aria-pressed="true" aria-label="Music" title="Music on or off"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="note" d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/><path class="cross" d="M3 3l18 18"/></svg></button>
     <button class="toy gear" id="settings-open" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 2h3.4l.5 2.6 1.9.8 2.2-1.5 2.4 2.4-1.5 2.2.8 1.9 2.6.5v3.4l-2.6.5-.8 1.9 1.5 2.2-2.4 2.4-2.2-1.5-1.9.8-.5 2.6h-3.4l-.5-2.6-1.9-.8-2.2 1.5-2.4-2.4 1.5-2.2-.8-1.9L2 13.7v-3.4l2.6-.5.8-1.9-1.5-2.2 2.4-2.4 2.2 1.5 1.9-.8z"/><circle cx="12" cy="12" r="3.4"/></svg></button>
   </div>
   <div class="scores">
-    <div class="toy score" id="score" aria-live="polite"><b id="home">0</b><span>of</span><b id="total">0</b><span>home</span></div>
+    <ol class="toy board" id="board" aria-label="Race order" hidden></ol>
+    <div class="toy score" id="score" aria-live="polite" hidden><b id="home">0</b><span>of</span><b id="total">0</b><span>home</span></div>
     <ol class="toy podium" id="podium" aria-label="Finishing order" hidden></ol>
   </div>
   <div class="worlds" role="group" aria-label="Gravity" hidden>
@@ -41,17 +41,21 @@
 </div>
 
 <div class="paints-wrap">
-  <h2>Paint</h2>
+  <button class="toy paint-toggle" id="paint-toggle" aria-expanded="false" title="Paint colors"><i class="swatch rainbow"></i>Paint</button>
   <div class="paints" id="paints" role="group" aria-label="Paint color"></div>
 </div>
 
 <div class="hud launch" id="launch">
   <button class="toy" id="rebuild" hidden title="Put every broken piece back and take the marbles off">Rebuild</button>
-  <button class="toy" id="reset" hidden title="Take the marbles off and start again">Reset</button>
+  <button class="toy" id="reset" hidden title="Take the marbles off and start again">Stop</button>
   <button class="toy" id="pause" aria-pressed="false" hidden>Pause</button>
   <button class="toy" id="disasters" title="Make a disaster happen">Disasters</button>
-  <button class="toy" id="follow" aria-pressed="true">Follow</button>
-  <button class="toy" id="ride" aria-pressed="false" hidden title="Ride along on the coaster">Ride</button>
+  <div class="toy cam-group" role="group" aria-label="Camera">
+    <span class="cam-label">Camera</span>
+    <button class="toy" id="view-all" title="Show the whole run">Whole run</button>
+    <button class="toy" id="follow" aria-pressed="true" title="Follow the leading marble">Follow</button>
+    <button class="toy" id="ride" aria-pressed="false" hidden title="Ride along on the coaster">Ride</button>
+  </div>
   <div class="toy stepper">
     <button id="less" aria-label="One less marble">&minus;</button>
     <output id="count" for="less more">5</output>
@@ -68,11 +72,12 @@
 
 <div class="sheet" id="saves" hidden>
   <div class="toy panel" role="dialog" aria-label="Saved runs">
-    <h2>Saved runs</h2>
+    <h2>My runs</h2>
     <ul id="slots"></ul>
     <p class="empty" id="slots-empty">Nothing saved yet.</p>
     <div class="row">
       <button class="toy" id="save-now">Save this run</button>
+      <button class="toy" id="clear">New run</button>
       <button class="toy" id="saves-close">Close</button>
     </div>
   </div>

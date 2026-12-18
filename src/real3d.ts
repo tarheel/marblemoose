@@ -206,7 +206,7 @@ export class RealLook implements RealProps {
     // material, which compileAsync does not foresee: prepare that shader too, as the shadow map will ask for it (a depth
     // material with the picture and the cut-out test, drawn into a render target, for instanced and single props).
     const d = new THREE.Group();
-    const warm = (geo: THREE.BufferGeometry, mat: THREE.Material, tint: boolean, single: boolean) => {
+    const warm = (geo: THREE.BufferGeometry, mat: THREE.Material, tint: boolean, single: boolean, depth = false) => {
       const im = new THREE.InstancedMesh(geo, mat, 1); im.castShadow = true;
       if (tint) im.setColorAt(0, new THREE.Color(1, 1, 1));
       g.add(im);
@@ -217,11 +217,16 @@ export class RealLook implements RealProps {
         const di = new THREE.InstancedMesh(geo, depth, 1); if (tint) di.setColorAt(0, new THREE.Color(1, 1, 1));
         d.add(di);
         if (single) d.add(new THREE.Mesh(geo, depth));
+      } else if (depth) {
+        // A passer-by's part casting into the shadow map: the plain depth shader, on the side the shadow map draws.
+        const side = m.shadowSide ?? (m.side === THREE.FrontSide ? THREE.BackSide : m.side === THREE.BackSide ? THREE.FrontSide : THREE.DoubleSide);
+        const di = new THREE.InstancedMesh(geo, new THREE.MeshDepthMaterial({ side }), 1); if (tint) di.setColorAt(0, new THREE.Color(1, 1, 1));
+        d.add(di);
       }
     };
     for (const p of L.plants.values()) warm(p.geo, p.mat, !!p.tint, true);
     // A passer-by's part has a color per copy or not (its rig's `tint`): prepare both.
-    for (const parts of Object.values(L.life?.rigs ?? {})) for (const p of parts) { warm(p.geo, p.mat, true, false); warm(p.geo, p.mat, false, false); }
+    for (const parts of Object.values(L.life?.rigs ?? {})) for (const p of parts) { warm(p.geo, p.mat, true, false, true); warm(p.geo, p.mat, false, false, true); }
     if (L.sky?.bird) warm(L.sky.bird.geo, L.sky.bird.mat, false, false);
     const extras = new THREE.Group();
     for (const o of L.sky?.extras ?? []) extras.add(o.clone());

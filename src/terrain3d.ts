@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Terrain } from './core/terrain';
+import { SNOW_FROM, type Terrain } from './core/terrain';
 import type { Palette } from './core/scenery';
 import type { RealGround, RealWater } from './real/types';
 
@@ -13,7 +13,7 @@ import type { RealGround, RealWater } from './real/types';
 /** Slopes (rise over run) where grass gives way to rock. */
 const ROCK_FROM = 0.5, ROCK_FULL = 0.8;
 /** Sand by the water's edge (up to this far above it), snow up high (from this height above the start, full 3 higher; a map may set its own: terrain.snow). */
-const SAND_UP = 0.6, SNOW_FROM = 12;
+const SAND_UP = 0.6;
 /** Light tops and deep hollows: height above or below the ground's average within BLUR grid points, for full color. */
 const RELIEF = 3, BLUR = 10;
 

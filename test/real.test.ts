@@ -263,3 +263,66 @@ describe('the realistic looks, by skin (2026-12-18)', () => {
     } finally { g.document = had; }
   });
 });
+
+describe('the realistic Meadow\'s passers-by (2026-12-18)', () => {
+  const tris = (g: THREE.BufferGeometry) => (g.index ? g.index.count : g.getAttribute('position').count) / 3;
+
+  test('a rig for every Meadow species and swimmer, part for part as today\'s; smooth, opaque, modest in triangles', async () => {
+    const { MEADOW } = await import('../src/real/meadow');
+    const { rigOf } = await import('../src/life3d');
+    const { passersOf } = await import('../src/core/wander');
+    const rigs = MEADOW.rigs!({ tex: () => null, bin: () => null, groundMaterial: () => new THREE.MeshStandardMaterial() });
+    const ids = passersOf('meadow').map(s => s.id);
+    expect(Object.keys(rigs).sort()).toEqual([...ids].sort());
+    // Most triangles one figure may have (all its parts and copies); today's: deer 686, rabbit 410, butterfly 66, shark 112, fish 168.
+    const most: Record<string, number> = { deer: 2000, rabbit: 1000, butterfly: 400, shark: 900, fish: 400 };
+    for (const id of ids) {
+      const parts = rigs[id], rig = rigOf(id)!;
+      expect(parts.length, id).toBe(rig.parts.length);
+      let n = 0;
+      parts.forEach((p, i) => {
+        n += tris(p.geo) * rig.parts[i].n;
+        const m = p.mat as THREE.MeshStandardMaterial;
+        expect(m.isMeshStandardMaterial, id).toBe(true);
+        expect(m.transparent || m.alphaTest > 0, id).toBe(false);
+        expect(m.flatShading, id).toBe(false);
+        expect(p.geo.getAttribute('normal'), id).toBeTruthy();
+        // Mirrored copies (the butterfly's second wing is scaled by -1) need both faces.
+        if (id === 'butterfly' && i === 1) expect(m.side).toBe(THREE.DoubleSide);
+        // A tint of its own only where today's part has colors per copy.
+        if (p.tint) expect(rig.parts[i].tint, id).toBeTruthy();
+      });
+      expect(n, id).toBeLessThanOrEqual(most[id]);
+    }
+    // Sharks and fish carry their own colors.
+    expect(MEADOW.tints).toEqual({ shark: 0xffffff, fish: 0xffffff });
+    // Each butterfly's color comes from the wing's tint, in a few natural colors.
+    const wing = rigs.butterfly[1].tint!, pose = { seed: 0 } as Parameters<typeof wing>[1];
+    expect(new Set([0, 0.15, 0.3, 0.45, 0.6, 0.75].map(seed => wing(0, { ...pose, seed }))).size).toBeGreaterThan(2);
+  });
+
+  test('the look\'s wing color replaces today\'s on the same meshes, and today\'s comes back', async () => {
+    const { buildLook } = await import('../src/real3d');
+    const { LifeView } = await import('../src/life3d');
+    const { MEADOW } = await import('../src/real/meadow');
+    const F: RealFiles = { tex: () => null, bin: () => null, groundMaterial: () => new THREE.MeshStandardMaterial() };
+    const built = buildLook(MEADOW, F, 'meadow'), life = new LifeView(), run = new Run(DEMO_RUN, undefined, [], HILLS);
+    life.update('meadow', run);
+    const inner = life as unknown as { kinds: { id: string; tints: unknown[]; meshes: THREE.InstancedMesh[] }[] };
+    const fly = inner.kinds.find(k => k.id === 'butterfly')!, own = fly.tints[1];
+    life.setReal(built.life);
+    expect(fly.tints[1]).toBe(built.life!.rigs.butterfly[1].tint);
+    expect(fly.meshes[0].geometry).toBe(built.life!.rigs.butterfly[0].geo);
+    // The deer's parts have no colors per copy: none is made up.
+    expect(inner.kinds.find(k => k.id === 'deer')!.tints.every(t => t === undefined)).toBe(true);
+    life.setReal(null);
+    expect(fly.tints[1]).toBe(own);
+  });
+
+  test('the flock\'s bird: a flat V with a body and tail, both faces drawn (its flap scales its height through zero)', async () => {
+    const { MEADOW } = await import('../src/real/meadow');
+    const bird = MEADOW.extras!.bird!({ tex: () => null, bin: () => null, groundMaterial: () => new THREE.MeshStandardMaterial() });
+    expect(bird.mat.side).toBe(THREE.DoubleSide);
+    expect(tris(bird.geo)).toBeLessThanOrEqual(32);
+  });
+});

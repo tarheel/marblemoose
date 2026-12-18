@@ -43,7 +43,7 @@ export interface Terrain {
   height(x: number, z: number): number;
   /** The highest the ground gets within `r` of here (cautious: it may overshoot a little, never undershoot by much). */
   highest(x: number, z: number, r: number): number;
-  /** Where snow starts (a height; full 3 higher), if the map sets its own. Missing: 12 above the start (SNOW_FROM in terrain3d.ts). */
+  /** Where snow starts (a height; full 3 higher), if the map sets its own. Missing: 12 above the start (SNOW_FROM). */
   readonly snow?: number;
 }
 
@@ -67,6 +67,11 @@ export const isMapId = (id: unknown): id is MapId => MAPS.some(m => m.id === id)
 export interface SavedMap { id: string; seed: number }
 export const mapOf = (t: Terrain): SavedMap | undefined => (t.grid ? { id: t.id, seed: t.seed } : undefined);
 /** The ground a save was built on. Missing, or a map this version does not know, is Flat. */
+/** Where the ground shows snow on a map that sets none: from this height (above the start), full 3 higher (src/terrain3d.ts). */
+export const SNOW_FROM = 12;
+/** The height from which a land's ground shows snow. */
+export const snowLine = (t: Terrain): number => t.snow ?? SNOW_FROM;
+
 export const terrainOf = (m?: SavedMap | null): Terrain => (m && isMapId(m.id) && Number.isFinite(m.seed) ? makeTerrain(m.id, m.seed) : FLAT);
 
 const cache = new Map<string, Terrain>();
