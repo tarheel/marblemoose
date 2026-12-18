@@ -4,8 +4,9 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 /**
  * A unicorn for the Candy scene: a white horse, smooth and pearly, with a golden twisted horn, a pastel rainbow mane and
  * tail, and (for the ones that fly) feathered wings. Built from smooth shapes with a color per corner, facing +z,
- * standing on y = 0, about 2 high at the head. Parts are kept apart so they can move: the body (with neck, head, horn,
- * mane and tail), each leg (hung from its hip, top at the origin), and each wing (from its shoulder, spreading along +x).
+ * standing on y = 0, about 2 high at the head. Parts are kept apart so they can move: the body (barrel, chest and
+ * tail), the neck and head with horn and mane (from a pivot low in the chest), the tail alone (for the flyer), each leg
+ * (hung from its hip, top at the origin), and each wing (from its shoulder, spreading along +x).
  * Used by the walking unicorn (life3d.ts and the realistic rig in candyLife3d.ts) and the flying ones (candySky3d.ts).
  */
 
@@ -29,13 +30,38 @@ const put = (g: THREE.BufferGeometry, at: number[], rot: number[] = [0, 0, 0], s
 };
 const ball = (r: number, w = 16, h = 12) => new THREE.SphereGeometry(r, w, h);
 
-/** The body, neck, head, horn, mane and tail, in one piece. */
-export function unicornBody(): THREE.BufferGeometry {
+/**
+ * The body: barrel and chest, and (unless `tail` is false) the tail; with `head`, also the neck, head, horn and mane
+ * in one piece. The walker (life3d.ts) draws the head as its own part (`unicornHead`, so it can nod and graze); the
+ * flyer (candySky3d.ts) the head and the tail.
+ */
+export function unicornBody(head = false, tail = true): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   // Barrel and chest: a long soft body, a little fuller at the chest.
   parts.push(paint(put(ball(1, 22, 16), [0, 1.17, 0], [0, 0, 0], [0.32, 0.34, 0.74]), WHITE));
   parts.push(paint(put(ball(1, 16, 12), [0, 1.22, 0.36], [0, 0, 0], [0.29, 0.33, 0.36]), WHITE));
   parts.push(paint(put(ball(1, 16, 12), [0, 1.2, -0.4], [0, 0, 0], [0.3, 0.32, 0.36]), WHITE));
+  if (head) parts.push(headParts());
+  if (tail) parts.push(tailParts());
+  return mergeGeometries(parts)!;
+}
+
+/** The neck, head, horn, ears, eyes and mane, with its pivot (UNICORN.head, low in the chest) at the origin. */
+export function unicornHead(): THREE.BufferGeometry {
+  const g = headParts(), [x, y, z] = UNICORN.head;
+  g.translate(-x, -y, -z);
+  return g;
+}
+
+/** The tail's locks, with its pivot (UNICORN.tail, at the rump) at the origin. */
+export function unicornTail(): THREE.BufferGeometry {
+  const g = tailParts(), [x, y, z] = UNICORN.tail;
+  g.translate(-x, -y, -z);
+  return g;
+}
+
+function headParts(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
   // Neck: rising forward from the chest.
   const neck = new THREE.CylinderGeometry(0.15, 0.24, 0.8, 14, 4); put(neck, [0, 1.62, 0.62], [0.6, 0, 0]);
   parts.push(paint(neck, WHITE));
@@ -60,7 +86,12 @@ export function unicornBody(): THREE.BufferGeometry {
     parts.push(paint(put(ball(1, 10, 8), [0, y, z], [0.6, 0, 0], [0.08, 0.17, 0.1]), MANE[k % MANE.length]));
   }
   parts.push(paint(put(ball(1, 10, 8), [0, 2.18, 0.98], [-0.6, 0, 0], [0.06, 0.12, 0.08]), MANE[0])); // forelock
+  return mergeGeometries(parts)!;
+}
+
+function tailParts(): THREE.BufferGeometry {
   // Tail: curling locks behind, the same colors.
+  const parts: THREE.BufferGeometry[] = [];
   for (let k = 0; k < 7; k++) {
     const t = k / 6, y = 1.28 - t * 0.55, z = -0.78 - Math.sin(t * 1.4) * 0.25;
     parts.push(paint(put(ball(1, 10, 8), [0, y, z], [0.4 + t, 0, 0], [0.08, 0.17, 0.09]), MANE[(k + 2) % MANE.length]));
@@ -90,8 +121,10 @@ export function unicornWing(): THREE.BufferGeometry {
   return mergeGeometries(parts)!;
 }
 
-/** Where the legs hang from (hips), and the wings' shoulders, in the body's frame. */
+/** Where the legs hang from (hips), the wings' shoulders, the head's pivot (low in the chest) and the tail's (at the rump), in the body's frame. */
 export const UNICORN = {
+  head: [0, 1.38, 0.46] as [number, number, number],
+  tail: [0, 1.3, -0.72] as [number, number, number],
   legs: [[0.16, 0.95, 0.45], [-0.16, 0.95, 0.45], [0.16, 0.95, -0.45], [-0.16, 0.95, -0.45]] as [number, number, number][],
   wings: [[0.18, 1.45, 0.25], [-0.18, 1.45, 0.25]] as [number, number, number][],
 };

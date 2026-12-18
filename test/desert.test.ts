@@ -51,9 +51,9 @@ describe('the realistic Desert (2026-12-18)', () => {
     }
   });
 
-  test('the passers-by keep today\'s part counts (tumbleweed 1, lizard 1, tortoise 3), and the vulture is one shape', async () => {
+  test('the passers-by keep today\'s part counts (tumbleweed 1, lizard 3, tortoise 3), and the vulture is one shape', async () => {
     const { DESERT_LIFE, DESERT_VULTURE } = await import('../src/real/desertLife');
-    expect(Object.fromEntries(Object.entries(DESERT_LIFE).map(([k, v]) => [k, v.parts.length]))).toEqual({ tumbleweed: 1, lizard: 1, tortoise: 3 });
+    expect(Object.fromEntries(Object.entries(DESERT_LIFE).map(([k, v]) => [k, v.parts.length]))).toEqual({ tumbleweed: 1, lizard: 3, tortoise: 3 });
     for (const v of Object.values(DESERT_LIFE)) for (const make of v.parts) {
       const g = make(), p = g.getAttribute('position');
       for (let i = 0; i < p.count * 3; i++) expect(Number.isFinite((p.array as Float32Array)[i])).toBe(true);

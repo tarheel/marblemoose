@@ -38,6 +38,10 @@ export interface Species {
   wind?: boolean; near?: string; loop?: boolean; jump?: boolean; slide?: boolean;
   /** About how long its walk lasts, in seconds (sets the path's length). */
   secs?: number;
+  /** Seconds to reach a new speed (MOTION.tau if missing): short for a quick darter. */
+  tau?: number;
+  /** It hurries over the last part of its walk, this many times its speed (a deer's or unicorn's trot). */
+  hurry?: number;
 }
 
 const sp = (id: string, medium: Medium, r: number, h: number, speed: number, group: [number, number], o: Partial<Species> = {}): Species =>
@@ -46,13 +50,14 @@ const sp = (id: string, medium: Medium, r: number, h: number, speed: number, gro
 /** Who passes by, per skin. Sharks and fish come on any skin but the Moon's, wherever there is deep enough water. */
 export const PASSERS: Record<SkinId, Species[]> = {
   meadow: [
-    sp('deer', 'land', 1.0, 1.7, 1.3, [2, 3], { spacing: 2.6, weight: 3, pause: { every: [5, 10], secs: [3, 6], kind: 'graze' }, secs: 70 }),
+    sp('deer', 'land', 1.0, 1.7, 1.3, [2, 3], { spacing: 2.6, weight: 3, pause: { every: [5, 10], secs: [3, 6], kind: 'graze' }, secs: 70, hurry: 2.2 }),
     sp('rabbit', 'land', 0.35, 0.5, 1.7, [1, 2], { spacing: 1.4, weight: 3, pause: { every: [3, 6], secs: [1, 3], kind: 'rest' }, secs: 40 }),
     sp('butterfly', 'air', 0.3, 1.4, 1.0, [1, 2], { spacing: 1.2, weight: 2, near: 'flowers', secs: 30 }),
   ],
   desert: [
     sp('tumbleweed', 'land', 0.7, 1.4, 3.2, [1, 1], { weight: 4, max: 2, wind: true, slope: 0.6, secs: 30 }),
-    sp('lizard', 'land', 0.4, 0.3, 1.5, [1, 1], { weight: 2, pause: { every: [2, 5], secs: [1, 3], kind: 'rest' }, secs: 40 }),
+    // Quick darts and still pauses.
+    sp('lizard', 'land', 0.4, 0.3, 1.1, [1, 1], { weight: 2, pause: { every: [1.5, 4], secs: [0.8, 2.5], kind: 'rest' }, secs: 40, tau: 0.15 }),
     sp('tortoise', 'land', 0.7, 0.7, 0.35, [1, 1], { weight: 2, slope: 0.3, pause: { every: [8, 14], secs: [3, 5], kind: 'look' }, secs: 160 }),
   ],
   snow: [
@@ -72,7 +77,7 @@ export const PASSERS: Record<SkinId, Species[]> = {
   candy: [
     sp('gummysnake', 'land', 0.5, 0.4, 0.5, [1, 1], { weight: 3, slope: 0.35, secs: 110 }),
     sp('gingerbread', 'land', 0.5, 1.3, 1.0, [1, 2], { spacing: 1.6, weight: 2, pause: { every: [7, 12], secs: [2, 3], kind: 'look' }, secs: 80 }),
-    sp('unicorn', 'land', 1.0, 2.4, 1.6, [1, 2], { spacing: 2.8, weight: 2, slope: 0.4, pause: { every: [8, 14], secs: [2, 4], kind: 'graze' }, secs: 60 }),
+    sp('unicorn', 'land', 1.0, 2.4, 1.6, [1, 2], { spacing: 2.8, weight: 2, slope: 0.4, pause: { every: [8, 14], secs: [2, 4], kind: 'graze' }, secs: 60, hurry: 1.8 }),
   ],
 };
 export const SWIMMERS: Species[] = [
@@ -325,8 +330,8 @@ export class Wander {
       p.slide = Math.max(0, Math.min(1, p.slide + (p.sliding ? dt : -dt) / MOTION.slide));
       want *= 1 + 1.6 * p.slide;
     }
-    // A deer group trots off at the end of its walk.
-    if (S.id === 'deer' && p.dir > 0 && p.s > p.len[p.n - 1] * 0.7) want *= 2.2;
+    // A deer group (or a unicorn) trots off at the end of its walk.
+    if (S.hurry && p.dir > 0 && p.s > p.len[p.n - 1] * 0.7) want *= S.hurry;
     if (p.state === 'pause') {
       // Slow to a stop, then ease into the pose; the pause's time runs once it is in it.
       want = 0;
@@ -344,7 +349,7 @@ export class Wander {
     // Facing the way it goes takes priority: it slows while it turns far round (a sharp bend, or turning back).
     const err = Math.abs(wrap(this.tangent(p, p.s) - p.head[0]));
     if (S.medium === 'land') want *= Math.max(0, Math.min(1, 1.4 - err));
-    p.speed += (want - p.speed) * (1 - Math.exp(-dt / MOTION.tau));
+    p.speed += (want - p.speed) * (1 - Math.exp(-dt / (S.tau ?? MOTION.tau)));
     if (want === 0 && p.speed < 0.01 * S.speed) p.speed = 0;
     const ds = p.speed * dt;
     p.s += p.dir * ds; p.walked += ds;

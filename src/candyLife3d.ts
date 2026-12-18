@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CANDY_ATLAS, into, candyMaterial } from './candy3d';
-import { unicornBody, unicornLeg, unicornMaterial } from './candyUnicorn3d';
+import { unicornBody, unicornHead, unicornLeg, unicornMaterial } from './candyUnicorn3d';
 
 /**
  * The realistic Candy trial's passers-by: the same figures as today's (src/life3d.ts RIGS: gummy snake, gingerbread
@@ -84,7 +84,7 @@ export const CANDY_LIFE: Record<string, (() => THREE.BufferGeometry)[]> = {
     },
   ],
   // The unicorn is already smooth (src/candyUnicorn3d.ts); the realistic look only gives it its pearly material.
-  unicorn: [unicornBody, unicornLeg],
+  unicorn: [() => unicornBody(), unicornHead, unicornLeg],
   fish: [
     () => {
       const tail = new THREE.Shape(); tail.moveTo(0, 0); tail.lineTo(-0.12, 0.12); tail.quadraticCurveTo(-0.08, 0, -0.12, -0.12); tail.lineTo(0, 0);

@@ -4,7 +4,7 @@ import { placeProps, type Built, type SkinId } from './core/scenery';
 import { Wander, MAX, passersOf, newPose, ease, type Pose } from './core/wander';
 import { FLAT, type Terrain } from './core/terrain';
 import type { RealRigPart } from './real/types';
-import { unicornBody, unicornLeg, UNICORN } from './candyUnicorn3d';
+import { unicornBody, unicornHead, unicornLeg, UNICORN } from './candyUnicorn3d';
 
 /**
  * Drawing the passers-by (src/core/wander.ts decides where they go). Each kind is a small rig of rigid low-poly parts
@@ -15,7 +15,7 @@ import { unicornBody, unicornLeg, UNICORN } from './candyUnicorn3d';
  */
 
 /** A part's motion this frame, in the figure's own frame (it faces +z): offset, turn and scale. */
-export interface Move { x: number; y: number; z: number; rx: number; ry: number; rz: number; sx: number; s: number }
+export interface Move { x: number; y: number; z: number; rx: number; ry: number; rz: number; sx: number; s: number; sy?: number }
 export interface RigPart {
   geo: () => THREE.BufferGeometry;
   /** Copies per figure (4 legs, 2 wings...), and where each copy's pivot is. */
@@ -24,6 +24,12 @@ export interface RigPart {
   /** A color per copy and figure, multiplied over the model's colors (white where it shows). */
   tint?: (k: number, p: Pose) => number;
   shadow?: boolean;
+  /**
+   * A foot (2026-12-18, slopes): where its sole is in the part's own frame, and how it is brought onto the ground under
+   * it when the ground is not where the figure's own (level or tilted) stance puts it: `stretch` lengthens or shortens
+   * the leg along itself, `shift` moves the part up or down.
+   */
+  foot?: { at: [number, number, number]; fit: 'stretch' | 'shift' };
 }
 export interface Rig {
   parts: RigPart[];
@@ -31,6 +37,11 @@ export interface Rig {
   body?: (p: Pose, o: Move) => void;
   /** Swimmers sink and rise instead of growing and shrinking. */
   sink?: number;
+  /**
+   * How much of the ground's slope under it the figure leans with (pitch, roll; land kinds only). Missing: all of it.
+   * Animals on four legs follow the ground; walkers on two keep more upright and let their legs take up the rest.
+   */
+  tilt?: [number, number];
 }
 
 const cyl = (r0: number, r1: number, h: number, seg = 7) => new THREE.CylinderGeometry(r1, r0, h, seg, 1);
@@ -38,6 +49,12 @@ const ball = (r: number, w = 10, h = 7) => new THREE.SphereGeometry(r, w, h);
 const blob = (r: number, d = 0) => new THREE.IcosahedronGeometry(r, d);
 const cone = (r: number, h: number, seg = 8) => new THREE.ConeGeometry(r, h, seg, 1);
 const box = (x: number, y: number, z: number) => new THREE.BoxGeometry(x, y, z);
+/** A tapering rod from point `a` (radius r0) to `b` (r1). */
+const rod = (a: number[], b: number[], r0: number, r1: number, seg = 5) => {
+  const A = new THREE.Vector3(a[0], a[1], a[2]), B = new THREE.Vector3(b[0], b[1], b[2]), d = B.clone().sub(A), g = cyl(r0, r1, d.length(), seg);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
+  return g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+};
 /** A limb hanging from its pivot: a cylinder whose top is at the origin. */
 const limb = (r0: number, r1: number, len: number, color: number, foot?: number): Part[] => [
   part(cyl(r0, r1, len, 6), color, [0, -len / 2, 0]),
@@ -108,7 +125,7 @@ const GINGER: Gait = { hip: 0.42, reach: 0.18, beta: 0.6, lift: 0.05 };
 const ALIEN: Gait = { hip: 0.33, reach: 0.13, beta: 0.58, lift: 0.04 };
 const PENGUIN: Gait = { hip: 0.5, reach: 0.1, beta: 0.55, lift: 0.025 };
 const DEER: Gait = { hip: 0.95, reach: 0.33, beta: 0.65, lift: 0.08 };
-const UNI: Gait = { hip: 0.95, reach: 0.3, beta: 0.6, lift: 0.08 };
+const UNI: Gait = { hip: 0.95, reach: 0.3, beta: 0.65, lift: 0.08 };
 const TORTOISE: Gait = { hip: 0.18, reach: 0.09, beta: 0.75, lift: 0.03 };
 /** Hops: one stride a hop, on the ground for `beta` of it, `high` at the top. */
 interface Hop { len: number; beta: number; high: number; dip: number; pitch: number }
@@ -130,17 +147,63 @@ function hopDip(H: Hop, p: Pose) {
   let u = p.pace / H.len; u -= Math.floor(u);
   return u < H.beta ? H.dip * Math.sin((Math.PI * u) / H.beta) * Math.min(1.3, p.gait) : 0;
 }
-/** A deer between walk (0) and trot (1), by gait. */
+/** A four-legged walker (deer, unicorn) between walk (0) and trot (1), by gait. */
 const trot = (p: Pose) => ease((p.gait - 1.1) / 0.3);
-const deerOff = (k: number, p: Pose) => { const t = trot(p); return WALK4[k] + (TROT4[k] - WALK4[k]) * t; };
+const quadOff = (k: number, p: Pose) => { const t = trot(p); return WALK4[k] + (TROT4[k] - WALK4[k]) * t; };
 // (Never under a half: one foot of each pair is always down, so the body never drops at once.)
-const deerBeta = (p: Pose) => 0.65 - 0.15 * trot(p);
+const quadBeta = (G: Gait, p: Pose) => G.beta - 0.15 * trot(p);
+/** A walk-to-trot leg: reach grows into the trot so the stride's length stays the same (the phase never jumps). */
+function quadLeg(G: Gait, k: number, p: Pose, o: Move) {
+  const b = quadBeta(G, p), f = step(p, G, quadOff(k, p), b);
+  o.rx = -legAngle(G, (f.x * b) / G.beta, p); o.y = f.lift * G.lift * Math.min(1, p.gait);
+}
+/** Front and back each ride on their most upright planted leg: the body bobs and rocks a little (`len` hips to shoulders). */
+function quadBody(G: Gait, len: number, p: Pose, o: Move) {
+  const b = quadBeta(G, p);
+  for (let k = 0; k < 4; k++) QUAD_OFFS[k] = quadOff(k, p);
+  const R = QUAD_NOW; R.hip = G.hip; R.lift = G.lift; R.reach = (G.reach * b) / G.beta; R.beta = b;
+  const front = legBob(R, p, QUAD_OFFS, 0, 2, b), back = legBob(R, p, QUAD_OFFS, 2, 4, b);
+  o.y = (front + back) / 2; o.rx = -(front - back) / len; o.rz = -bank(p);
+}
 /** The penguin's waddle: rocked over its planted foot (foot 0, on its left, planted mid-way at a quarter stride). */
 const penguinRoll = (p: Pose) => -0.13 * Math.min(1.3, p.gait) * (1 - p.slide) * Math.sin(2 * Math.PI * (p.pace / stride(PENGUIN) - PENGUIN.beta / 2 + 0.25)) - bank(p);
+/** The unicorn's body tips forward a little as it grazes. */
+const uniGraze = (p: Pose) => 0.08 * holding(p, 'graze');
 /** Into a pause's pose of this kind: 0 to 1, eased (wander.ts). */
 const holding = (p: Pose, kind: Pose['pause']) => (p.pause === kind ? p.hold : 0);
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
-const DEER_OFFS = [0, 0, 0, 0], DEER_NOW: Gait = { ...DEER };
+const QUAD_OFFS = [0, 0, 0, 0], QUAD_NOW: Gait = { ...DEER };
+
+/*
+ * The lizard (2026-12-18): a sprawled trot. Legs stand out sideways from the body, diagonal pairs (left fore with right
+ * hind) step together, each planted foot still on the ground while its leg swings round the hip; the body bends side to
+ * side in time with them (the C-shaped standing wave of a trotting lizard: as a fore foot reaches forward and touches
+ * down, the trunk is bent convex on that side, so the shoulder on that side is carried forward). The body is two parts,
+ * front (chest, head) and rear (hips, tail), turning about a joint in the middle of the trunk.
+ */
+const LIZ: Gait = { hip: 0.07, reach: 0.09, beta: 0.5, lift: 0.035 };
+/** Legs: left fore, right fore, left hind, right hind (as the other four-legged rigs); diagonal pairs step together. */
+const LIZ4 = [0, 0.5, 0.5, 0] as const;
+const LIZARD = {
+  /** The trunk's joint (z), the hips' and shoulders' places (x out, y up, z), the feet's sideways place, the leg's reach out (as modelled). */
+  joint: 0.04, hipX: 0.08, hipY: 0.07, fore: 0.22, hind: -0.16, footX: 0.25, legOut: 0.17,
+  /** The body's swing each way (rad). */
+  wave: 0.17,
+};
+/** The trunk's turn, front half (the rear half turns the other way). */
+const lizardWave = (p: Pose) => -LIZARD.wave * Math.min(1.2, p.gait) * Math.cos(2 * Math.PI * (p.pace / stride(LIZ) + LIZ4[0]));
+/** A lizard leg: from its hip (carried by its half of the trunk) out to its foot, planted or stepping forward. */
+function lizardLeg(k: number, p: Pose, o: Move) {
+  const L = LIZARD, side = k % 2 ? -1 : 1, front = k < 2, zh = front ? L.fore : L.hind;
+  const f = step(p, LIZ, LIZ4[k]), w = (front ? 1 : -1) * lizardWave(p);
+  // The hip, carried round the trunk's joint by its half's turn.
+  const rx = side * L.hipX, rz = zh - L.joint, c = Math.cos(w), sn = Math.sin(w);
+  const hx = rx * c + rz * sn, hz = L.joint - rx * sn + rz * c;
+  // The foot: out to the side, forward or back along the body by its step.
+  const dx = side * L.footX - hx, dz = zh + f.x * LIZ.reach * p.gait - hz;
+  o.x = hx - rx; o.z = hz - zh; o.y = f.lift * LIZ.lift * Math.min(1, p.gait);
+  o.ry = Math.atan2(-side * dz, side * dx); o.sx = side * Math.hypot(dx, dz) / L.legOut;
+}
 
 const GUMMY = [0xff4f6d, 0xffa23f, 0xffe14f, 0x6fdc6a, 0x4fb3ff, 0xb57cff];
 const WINGS = [0xffa63f, 0xffe14f, 0x8fd0ff, 0xff9ad0], ALIENS = [0x7fe07a, 0xb88cff, 0x5fd6d0], FLOATERS = [0xffffff, 0xffd8e8, 0xd8ecff];
@@ -166,20 +229,10 @@ const RIGS: Record<string, Rig> = {
           o.rx = mix(mix(nod, 1.5 + Math.sin(p.age * 3) * 0.08 * ease(holding(p, 'graze') * 2 - 1), holding(p, 'graze')), -0.2, holding(p, 'look'));
         } },
       { geo: () => merge(limb(0.055, 0.04, 0.9, 0xa8693a, 0x3a2a20)), n: 4, at: [[0.16, 0.95, 0.42], [-0.16, 0.95, 0.42], [0.16, 0.95, -0.4], [-0.16, 0.95, -0.4]],
-        move: (k, p, o) => {
-          // Reach grows into the trot so the stride's length stays the same (the phase never jumps).
-          const b = deerBeta(p), G = DEER, f = step(p, G, deerOff(k, p), b);
-          o.rx = -legAngle(G, (f.x * b) / G.beta, p); o.y = f.lift * G.lift * Math.min(1, p.gait);
-        } },
+        move: (k, p, o) => quadLeg(DEER, k, p, o), foot: { at: [0, -0.95, 0], fit: 'stretch' } },
     ],
-    body: (p, o) => {
-      // Front and back each ride on their most upright planted leg: the body bobs and rocks a little.
-      const b = deerBeta(p);
-      for (let k = 0; k < 4; k++) DEER_OFFS[k] = deerOff(k, p);
-      const R = DEER_NOW; R.reach = (DEER.reach * b) / DEER.beta; R.beta = b;
-      const front = legBob(R, p, DEER_OFFS, 0, 2, b), back = legBob(R, p, DEER_OFFS, 2, 4, b);
-      o.y = (front + back) / 2; o.rx = -(front - back) / 0.82; o.rz = -bank(p);
-    },
+    body: (p, o) => quadBody(DEER, 0.82, p, o),
+    tilt: [0.85, 0.85],
   },
   rabbit: {
     parts: [{ geo: () => merge([
@@ -243,17 +296,37 @@ const RIGS: Record<string, Rig> = {
       return merge(parts);
     }, n: 1, at: [[0, 0, 0]], shadow: true }],
     body: (p, o) => { o.y = 0.62 + Math.abs(Math.sin(p.walked * 0.8)) * 0.5; o.rx = p.walked / 0.62; },
+    tilt: [0, 0],
   },
   lizard: {
-    parts: [{ geo: () => merge([
-      part(ball(1, 9, 6), (c) => (c.y > 0.5 && Math.floor(c.z * 4) % 2 ? 0x4e9a58 : 0x6fbf6a), [0, 0.09, 0], [0, 0, 0], [0.12, 0.07, 0.28]),
-      part(ball(1, 8, 5), 0x6fbf6a, [0, 0.1, 0.32], [0, 0, 0], [0.09, 0.06, 0.12]),
-      part(cone(0.07, 0.6, 6), 0x5aae5f, [0, 0.07, -0.55], [-Math.PI / 2, 0, 0]),
-      ...[[1, 1], [-1, 1], [1, -1], [-1, -1]].map(([sx, sz]) => part(cyl(0.025, 0.02, 0.2, 4), 0x5aae5f, [sx * 0.15, 0.05, sz * 0.12], [0, sz * 0.6, sx * 1.2])),
-      ...eyes(0.06, 0.14, 0.36, 0.02),
-    ]), n: 1, at: [[0, 0, 0]] }],
-    // A sprawling scurry: the body bends side to side, one wave a stride (its legs are part of the body).
-    body: (p, o) => { o.ry = Math.sin(2 * Math.PI * p.pace / 0.7) * 0.25 * Math.min(1.2, p.gait); },
+    parts: [
+      // Front half: chest, head and eyes (turning about the trunk's joint).
+      { geo: () => { const g = merge([
+        part(ball(1, 9, 6), (c) => (c.y > 0.5 && Math.floor(c.z * 4) % 2 ? 0x4e9a58 : 0x6fbf6a), [0, 0.09, 0.1], [0, 0, 0], [0.12, 0.07, 0.2]),
+        part(ball(1, 8, 5), 0x6fbf6a, [0, 0.1, 0.32], [0, 0, 0], [0.09, 0.06, 0.12]),
+        ...eyes(0.06, 0.14, 0.36, 0.02),
+      ]); g.translate(0, 0, -LIZARD.joint); return g; }, n: 1, at: [[0, 0, LIZARD.joint]],
+        move: (_k, p, o) => {
+          o.ry = lizardWave(p);
+          // Resting: head up, and now and then a few push-ups.
+          const h = holding(p, 'rest');
+          o.rx = -h * (0.12 + 0.07 * Math.max(0, Math.sin(p.age * 9)) * ease(Math.sin(p.age * 0.9 + p.seed) * 3 - 1));
+        } },
+      // Rear half: hips and the long tail.
+      { geo: () => { const g = merge([
+        part(ball(1, 9, 6), (c) => (c.y > 0.5 && Math.floor(c.z * 4) % 2 ? 0x4e9a58 : 0x6fbf6a), [0, 0.085, -0.1], [0, 0, 0], [0.11, 0.065, 0.2]),
+        part(cone(0.07, 0.6, 6), 0x5aae5f, [0, 0.07, -0.55], [-Math.PI / 2, 0, 0]),
+      ]); g.translate(0, 0, -LIZARD.joint); return g; }, n: 1, at: [[0, 0, LIZARD.joint]],
+        move: (_k, p, o) => { o.ry = -lizardWave(p); } },
+      // Legs (2026-12-18, were part of the body): out sideways from the hip, then down to a foot; modelled for the left
+      // side (the right is mirrored), swung round the hip so the foot keeps its place on the ground.
+      { geo: () => merge([
+        part(rod([0, 0, 0], [0.1, 0.03, 0], 0.026, 0.022), 0x5aae5f),
+        part(rod([0.1, 0.03, 0], [0.165, -0.06, 0], 0.022, 0.018), 0x5aae5f),
+        part(ball(0.032, 6, 4), 0x4e9a58, [0.17, -0.062, 0.012], [0, 0, 0], [1, 0.35, 1.4]),
+      ]), n: 4, at: [[LIZARD.hipX, LIZARD.hipY, LIZARD.fore], [-LIZARD.hipX, LIZARD.hipY, LIZARD.fore], [LIZARD.hipX, LIZARD.hipY, LIZARD.hind], [-LIZARD.hipX, LIZARD.hipY, LIZARD.hind]],
+        move: lizardLeg, foot: { at: [LIZARD.legOut, -LIZARD.hipY, 0], fit: 'shift' } },
+    ],
   },
   tortoise: {
     parts: [
@@ -264,7 +337,7 @@ const RIGS: Record<string, Rig> = {
       { geo: () => merge([part(ball(1, 8, 6), 0xa3b47c, [0, 0, 0.12], [0, 0, 0], [0.12, 0.11, 0.16]), ...eyes(0.07, 0.04, 0.22, 0.02)]), n: 1, at: [[0, 0.2, 0.55]],
         move: (_k, p, o) => { o.z = mix(0.02 * Math.sin(p.age), 0.06, p.pause ? p.hold : 0); } },
       { geo: () => merge(limb(0.09, 0.08, 0.18, 0xa3b47c)), n: 4, at: [[0.3, 0.18, 0.32], [-0.3, 0.18, 0.32], [0.3, 0.18, -0.32], [-0.3, 0.18, -0.32]],
-        move: (k, p, o) => leg(TORTOISE, p, o, WALK4[k]) },
+        move: (k, p, o) => leg(TORTOISE, p, o, WALK4[k]), foot: { at: [0, -0.18, 0], fit: 'stretch' } },
     ],
     body: (p, o) => { o.y = legBob(TORTOISE, p, WALK4) * 0.5; o.rz = 0.03 * Math.min(1, p.gait) * Math.sin(2 * Math.PI * p.pace / stride(TORTOISE)); },
   },
@@ -286,10 +359,11 @@ const RIGS: Record<string, Rig> = {
           if (h > 0) { o.rx *= 1 - h; o.rz = mix(o.rz, 2.5 + Math.sin(p.age * 6) * 0.35 * ease(2 * h - 1), h); }
         } },
       { geo: () => merge(limb(0.28, 0.26, 0.6, 0xf4f6fa, 0xc9d6e4)), n: 2, at: [[0.38, 0.62, 0], [-0.38, 0.62, 0]],
-        move: (k, p, o) => leg(YETI, p, o, BIPED[k]) },
+        move: (k, p, o) => leg(YETI, p, o, BIPED[k]), foot: { at: [0, -0.62, 0], fit: 'stretch' } },
     ],
     // A heavy trudge: two dips a stride, a sway over the planted foot, leaning a little into the walk.
     body: (p, o) => walker(YETI, p, o, 0.07, 0.05),
+    tilt: [0.45, 0.6],
   },
   penguin: {
     parts: [
@@ -307,12 +381,13 @@ const RIGS: Record<string, Rig> = {
       // Feet (2026-12-18, were part of the body): short shuffling steps, the planted one flat on the ground.
       { geo: () => merge([part(box(0.1, 0.03, 0.16), 0xffa13f, [0, 0.015, 0.06])]), n: 2, at: [[0.09, 0, 0], [-0.09, 0, 0]],
         move: (k, p, o) => {
-          const sl = p.slide, f = step(p, PENGUIN, BIPED[k]), g = p.gait * (1 - sl);
+          // (Steps die away quickly into a slide: it speeds up as it goes down on its belly.)
+          const sl = p.slide, f = step(p, PENGUIN, BIPED[k]), g = Math.min(1.2, p.gait) * (1 - sl) * (1 - sl);
           o.z = f.x * PENGUIN.reach * g; o.y = f.lift * PENGUIN.lift * Math.min(1, g);
           // The waddle tips the body over the planted foot: that foot stays flat; tucked back in a slide.
           if (f.down) o.rz = -penguinRoll(p);
           o.rx = 0.5 * sl;
-        } },
+        }, foot: { at: [0, 0, 0], fit: 'shift' } },
     ],
     // The waddle: the body rocks onto the planted foot (lifting the other) and swivels a little; or a belly slide.
     body: (p, o) => {
@@ -320,6 +395,7 @@ const RIGS: Record<string, Rig> = {
       o.rz = r; o.y = 0.09 * Math.abs(Math.sin(r)) + 0.27 * sl; o.rx = 1.4 * sl;
       o.ry = 0.1 * Math.min(1.3, p.gait) * (1 - sl) * Math.sin(2 * Math.PI * p.pace / stride(PENGUIN));
     },
+    tilt: [0.4, 0.5],
   },
   alien: {
     parts: [
@@ -336,13 +412,14 @@ const RIGS: Record<string, Rig> = {
         move: (k, p, o) => {
           const f = step(p, ALIEN, BIPED[k]), x = f.x * ALIEN.reach * p.gait, H = ALIEN.hip;
           o.z = x; o.y = H - Math.sqrt(Math.max(0, H * H - x * x)) + f.lift * ALIEN.lift * Math.min(1, p.gait);
-        } },
+        }, foot: { at: [0, -0.13, 0], fit: 'shift' } },
       // Legs (2026-12-18): thin, straight down from the hips (inside the body) to the feet.
       { geo: () => merge([part(cyl(0.035, 0.03, 0.33, 5), 0x4a4f63, [0, -0.165, 0])]), n: 2, at: [[0.15, 0.46, 0], [-0.15, 0.46, 0]],
-        move: (k, p, o) => leg(ALIEN, p, o, BIPED[k]) },
+        move: (k, p, o) => leg(ALIEN, p, o, BIPED[k]), foot: { at: [0, -0.33, 0], fit: 'stretch' } },
     ],
     // A bouncy little walk: two dips a stride, a sway, a lean.
     body: (p, o) => walker(ALIEN, p, o, 0.08, 0.05),
+    tilt: [0.3, 0.45],
   },
   astronaut: {
     // A toy astronaut in a white suit and gold visor, bounding along in low gravity (both feet together, high hops).
@@ -362,10 +439,11 @@ const RIGS: Record<string, Rig> = {
       { geo: () => merge([part(cyl(0.08, 0.075, 0.12, 6), 0x8a8f99, [0, 0, 0]), part(box(0.15, 0.06, 0.26), 0x6f747e, [0, -0.1, 0.04])]), n: 2,
         at: [[0.16, 0.13, 0], [-0.16, 0.13, 0]],
         // The boots stay on the ground while the body crouches into a landing.
-        move: (_k, p, o) => { o.y = hopDip(ASTRO, p); } },
+        move: (_k, p, o) => { o.y = hopDip(ASTRO, p); }, foot: { at: [0, -0.13, 0], fit: 'shift' } },
     ],
     // Moon gravity: slow, high, two-footed hops (still on the ground, then a long float), leaning forward a little.
     body: (p, o) => { hop(ASTRO, p, o); o.rx += 0.1 * Math.min(1, p.gait); o.rz = -bank(p); },
+    tilt: [0.3, 0.45],
   },
   rover: {
     parts: [
@@ -409,23 +487,32 @@ const RIGS: Record<string, Rig> = {
       { geo: () => merge([part(cyl(0.09, 0.08, 0.36, 8), 0xc27a3e, [0, -0.18, 0], [0, 0, 0], [1, 1, 0.7]), part(box(0.16, 0.03, 0.08), 0xffffff, [0, -0.3, 0.05])]),
         n: 2, at: [[0.34, 0.85, 0], [-0.34, 0.85, 0]], move: (k, p, o) => { o.rz = (k ? -1 : 1) * 0.9; o.rx = armSwing(GINGER, p, BIPED[k], 0.4); } },
       { geo: () => merge([part(cyl(0.1, 0.1, 0.42, 8), 0xc27a3e, [0, -0.21, 0], [0, 0, 0], [1, 1, 0.7])]), n: 2, at: [[0.14, 0.42, 0], [-0.14, 0.42, 0]],
-        move: (k, p, o) => leg(GINGER, p, o, BIPED[k]) },
+        move: (k, p, o) => leg(GINGER, p, o, BIPED[k]), foot: { at: [0, -0.42, 0], fit: 'stretch' } },
     ],
     body: (p, o) => walker(GINGER, p, o, 0.06, 0.04),
+    tilt: [0.3, 0.45],
   },
   unicorn: {
-    // Candy's unicorn (src/candyUnicorn3d.ts): a body with neck, head, horn, mane and tail, and four legs that trot
-    // (diagonal pairs) with planted hooves; it dips its head to graze.
+    // Candy's unicorn (src/candyUnicorn3d.ts): a body with its tail, the neck and head with horn and mane as a part of
+    // their own, four legs. It walks like the deer (four-beat walk, blending into a diagonal trot as it hurries at the
+    // end of its walk) with planted hooves, the body riding its legs, the head nodding twice a stride (the mane with it),
+    // and eases its head down to graze and back up.
     parts: [
-      { geo: unicornBody, n: 1, at: [[0, 0, 0]], shadow: true,
-        move: (_k, p, o) => { o.rx = 0.12 * ease(holding(p, 'graze')); } },
+      { geo: () => unicornBody(), n: 1, at: [[0, 0, 0]], shadow: true,
+        move: (_k, p, o) => { o.rx = uniGraze(p); } },
+      { geo: unicornHead, n: 1, at: [UNICORN.head], shadow: true,
+        move: (_k, p, o) => {
+          // Carried round with the body's graze tilt, then nodding, or down to graze (chewing), eased by hold.
+          const a = uniGraze(p), y = UNICORN.head[1], z = UNICORN.head[2], c = Math.cos(a), sn = Math.sin(a);
+          o.y = y * c - z * sn - y; o.z = y * sn + z * c - z;
+          const nod = 0.06 * Math.min(1.3, p.gait) * Math.sin(4 * Math.PI * p.pace / stride(UNI) + 0.4), g = holding(p, 'graze');
+          o.rx = a + mix(nod, 1.1 + Math.sin(p.age * 3) * 0.07 * ease(g * 2 - 1), g);
+        } },
       { geo: unicornLeg, n: 4, at: UNICORN.legs, shadow: true,
-        move: (k, p, o) => leg(UNI, p, o, TROT4[k]) },
+        move: (k, p, o) => quadLeg(UNI, k, p, o), foot: { at: [0, -0.94, 0], fit: 'stretch' } },
     ],
-    body: (p, o) => {
-      const front = legBob(UNI, p, TROT4, 0, 2), back = legBob(UNI, p, TROT4, 2, 4);
-      o.y = (front + back) / 2; o.rx = -(front - back) / 0.9; o.rz = -bank(p);
-    },
+    body: (p, o) => quadBody(UNI, 0.9, p, o),
+    tilt: [0.85, 0.85],
   },
   shark: {
     sink: 1.1,
@@ -458,6 +545,8 @@ const RIGS: Record<string, Rig> = {
     },
   },
 };
+/** Leaning with the ground: all of the slope, and how quickly it follows (seconds). */
+const ONE: [number, number] = [1, 1], LEAN_TAU = 0.2, LEAN_RATE = 1.2, LEG_UP = 0.4;
 /** Sharks and fish: gray and orange, or gummy on Candy (set per skin, or by a realistic look). */
 const SHARK_TINT = { value: 0x6f7f90 }, FISH_TINT = { value: 0xff9a3c };
 
@@ -483,7 +572,9 @@ export class LifeView {
   private pose: Pose = newPose();
   private body: Move = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, sx: 1, s: 1 };
   private mv: Move = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, sx: 1, s: 1 };
-  private tmp = { base: new THREE.Matrix4(), local: new THREE.Matrix4(), q: new THREE.Quaternion(), e: new THREE.Euler(0, 0, 0, 'YXZ'), p: new THREE.Vector3(), s: new THREE.Vector3(), c: new THREE.Color() };
+  private tmp = { base: new THREE.Matrix4(), flat: new THREE.Matrix4(), local: new THREE.Matrix4(), w: new THREE.Matrix4(), q: new THREE.Quaternion(), e: new THREE.Euler(0, 0, 0, 'YXZ'), p: new THREE.Vector3(), s: new THREE.Vector3(), c: new THREE.Color(), a: new THREE.Vector3(), b: new THREE.Vector3() };
+  /** Per figure (party slot, member): how far it leans with the ground now (pitch, roll), and its party's age when last drawn. */
+  private lean = new Float32Array(MAX.parties * 4 * 3);
   /** Draw calls and triangles shown now (for the notes). */
   stats = { figures: 0, draws: 0, triangles: 0 };
   /** The realistic look's passers-by while it is on (null: today's). */
@@ -552,6 +643,25 @@ export class LifeView {
     }
   }
 
+  /**
+   * Puts a foot (the part in `tmp.local`, in the figure's frame) on the ground under it: where the figure's stance would
+   * put its sole on level ground (`tmp.flat`: no lean) is how high above the ground it should be (0 while planted, up
+   * while stepping); where it is now (`tmp.base`: leaning with the slope) is compared with the ground right under it,
+   * and the leg is lengthened or shortened along itself (or the part moved up or down) by the difference, within limits.
+   */
+  private place(foot: NonNullable<RigPart['foot']>, P: Pose, size: number) {
+    const T = this.tmp, f = foot.at;
+    // (Never under the ground: a biped's sway and lean tip a planted sole a little below it on level ground.)
+    const want = Math.max(0, T.a.set(f[0], f[1], f[2]).applyMatrix4(T.w.multiplyMatrices(T.flat, T.local)).y - P.y);
+    const sole = T.b.set(f[0], f[1], f[2]).applyMatrix4(T.w.multiplyMatrices(T.base, T.local));
+    // (Not while a penguin slides on its belly: its feet are tucked up.)
+    const dy = (this.ground.height(sole.x, sole.z) + want - sole.y) * (1 - P.slide);
+    if (foot.fit === 'shift') { T.local.elements[13] += Math.max(-0.3, Math.min(0.3, dy / size)); return; }
+    // How far the sole hangs below the leg's top, in the world: the leg stretches along itself by dy over that.
+    const drop = T.w.elements[13] - sole.y;
+    if (drop > 0.05 * size) { const k = Math.max(0.7, Math.min(1.3, 1 - dy / drop)); T.local.scale(T.s.set(1, k, 1)); }
+  }
+
   /** Moves everyone on by `dt` seconds of the view's time and poses them. `look` is where the camera looks: new paths mostly pass near it. */
   tick(dt: number, look?: THREE.Vector3) {
     if (look) { const f = this.wander.focus; f.x = look.x; f.y = look.y; f.z = look.z; f.on = true; }
@@ -564,6 +674,7 @@ export class LifeView {
       const kind = this.byId[party.spec.id];
       if (!kind) continue;
       const rig = kind.rig, S = party.spec;
+      const pIndex = W.parties.indexOf(party), land = S.medium === 'land', tilt = rig.tilt ?? ONE;
       for (let m = 0; m < party.members; m++) {
         W.pose(party, m, P);
         if (S.medium !== 'water') P.y = this.ground.height(P.x, P.z);
@@ -573,16 +684,38 @@ export class LifeView {
         // Swimmers rise and sink; the rest grow and shrink.
         const sink = rig.sink !== undefined ? (1 - P.size) * (rig.sink + 0.4) : 0, size = rig.sink !== undefined ? 1 : Math.max(0.001, P.size);
         const sh = Math.sin(P.heading), ch = Math.cos(P.heading);
+        // Leaning with the ground (2026-12-18): the slope under it, from the ground's height a little ahead, behind and to
+        // each side (over the figure's footprint, so a crease between the ground's triangles does not jolt it), eased.
+        let lp = 0, lr = 0;
+        if (land && (tilt[0] || tilt[1])) {
+          const g = this.ground, a = Math.max(0.3, S.r * 0.8) * size, i = (pIndex * 4 + m) * 3, L = this.lean;
+          const along = (g.height(P.x + sh * a, P.z + ch * a) - g.height(P.x - sh * a, P.z - ch * a)) / (2 * a);
+          const across = (g.height(P.x + ch * a, P.z - sh * a) - g.height(P.x - ch * a, P.z + sh * a)) / (2 * a);
+          const tp = -Math.atan(along) * tilt[0], tr = Math.atan(across) * tilt[1];
+          if (!(L[i + 2] > 0) || party.age < L[i + 2]) { L[i] = tp; L[i + 1] = tr; }
+          else {
+            // Eased, and never faster than LEAN_RATE (turning on the spot on a steep slope swaps pitch and roll quickly).
+            const k = 1 - Math.exp(-dt / LEAN_TAU), top = LEAN_RATE * dt;
+            L[i] += Math.max(-top, Math.min(top, (tp - L[i]) * k)); L[i + 1] += Math.max(-top, Math.min(top, (tr - L[i + 1]) * k));
+          }
+          L[i + 2] = party.age;
+          lp = L[i]; lr = L[i + 1];
+        }
         T.p.set(P.x + sh * B.z * size, P.y + B.y * size - sink, P.z + ch * B.z * size);
-        T.q.setFromEuler(T.e.set(B.rx, P.heading + B.ry, B.rz, 'YXZ'));
+        const fit = land && this.ground.grid !== null;
+        if (fit) T.flat.compose(T.p, T.q.setFromEuler(T.e.set(B.rx, P.heading + B.ry, B.rz, 'YXZ')), T.s.setScalar(size));
+        T.q.setFromEuler(T.e.set(B.rx + lp, P.heading + B.ry, B.rz + lr, 'YXZ'));
         T.base.compose(T.p, T.q, T.s.setScalar(size));
         for (let pi = 0; pi < rig.parts.length; pi++) {
-          const pt = rig.parts[pi], mesh = kind.meshes[pi], tint = kind.tints[pi];
+          const pt = rig.parts[pi], mesh = kind.meshes[pi], tint = kind.tints[pi], foot = fit ? pt.foot : undefined;
           for (let k = 0; k < pt.n; k++) {
-            M.x = M.y = M.z = M.rx = M.ry = M.rz = 0; M.sx = 1; M.s = 1;
+            M.x = M.y = M.z = M.rx = M.ry = M.rz = 0; M.sx = 1; M.s = 1; M.sy = 1;
             pt.move?.(k, P, M);
+            // Legs hang nearer upright than the body leans (as an animal's do on a slope).
+            if (foot?.fit === 'stretch') { M.rx -= LEG_UP * lp; M.rz -= LEG_UP * lr; }
             const a = pt.at[k];
-            T.local.compose(T.p.set(a[0] + M.x, a[1] + M.y, a[2] + M.z), T.q.setFromEuler(T.e.set(M.rx, M.ry, M.rz, 'XYZ')), T.s.set(M.s * M.sx, M.s, M.s));
+            T.local.compose(T.p.set(a[0] + M.x, a[1] + M.y, a[2] + M.z), T.q.setFromEuler(T.e.set(M.rx, M.ry, M.rz, 'XYZ')), T.s.set(M.s * M.sx, M.s * (M.sy ?? 1), M.s));
+            if (foot) this.place(foot, P, size);
             const i = kind.used[pi]++;
             mesh.setMatrixAt(i, T.local.premultiply(T.base));
             if (tint) mesh.setColorAt(i, T.c.setHex(tint(k, P)));

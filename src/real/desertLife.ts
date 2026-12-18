@@ -32,12 +32,13 @@ class Mesher {
   /**
    * A tube along z from `z0` to `z1` with an elliptical section (`rx(t)`, `ry(t)` at t 0 to 1, `cy(t)` its center's
    * height), `seg` sides; the picture `r` is wrapped with its x along the tube (t, or 1 - t if `flip`) and its y round
-   * it (0.5 on top). Its ends are closed by its radii going to zero, as the caller gives them.
+   * it (0.5 on top). Its ends are closed by its radii going to zero, as the caller gives them. With `ta`, `tb` only
+   * that stretch of it is made (t from ta to tb), and an open end there is closed by a flat cap.
    */
-  tube(z0: number, z1: number, n: number, seg: number, rx: (t: number) => number, ry: (t: number) => number, cy: (t: number) => number, r: Rect, flip = false, shade = (_t: number, _up: number) => 1, x0 = 0) {
+  tube(z0: number, z1: number, n: number, seg: number, rx: (t: number) => number, ry: (t: number) => number, cy: (t: number) => number, r: Rect, flip = false, shade = (_t: number, _up: number) => 1, x0 = 0, ta = 0, tb = 1) {
     const start = this.count, v = V(), nn = V();
     for (let i = 0; i <= n; i++) {
-      const t = i / n, z = z0 + (z1 - z0) * t, a = rx(t), b = ry(t), c = cy(t);
+      const t = ta + (tb - ta) * i / n, z = z0 + (z1 - z0) * t, a = rx(t), b = ry(t), c = cy(t);
       for (let s = 0; s <= seg; s++) {
         const th = s / seg * Math.PI * 2, sx = Math.sin(th), sy = Math.cos(th);   // s 0: the top
         v.set(x0 + sx * a, c + sy * b, z); nn.set(sx * b, sy * a, 0);
@@ -48,6 +49,16 @@ class Mesher {
     for (let i = 0; i < n; i++) for (let s = 0; s < seg; s++) {
       const a = start + i * (seg + 1) + s, b = a + seg + 1;
       this.tri(a, b, a + 1); this.tri(a + 1, b, b + 1);
+    }
+    // Caps where a stretch ends inside the tube (a fan round the middle, facing out along it).
+    for (const [t, i, out] of [[ta, 0, -1], [tb, n, 1]] as const) {
+      if ((out < 0 && ta <= 0) || (out > 0 && tb >= 1)) continue;
+      const z = z0 + (z1 - z0) * t, c = this.count, dir = Math.sign(z1 - z0) * out;
+      this.vert(V(x0, cy(t), z), V(0, 0, dir), uvIn(r, flip ? 1 - t : t, 0.5), shade(t, 1));
+      for (let s = 0; s < seg; s++) {
+        const a = start + i * (seg + 1) + s;
+        dir > 0 === Math.sign(z1 - z0) > 0 ? this.tri(c, a, a + 1) : this.tri(c, a + 1, a);
+      }
     }
   }
   /** A flat polygon (`pts` in the plane of `right` and `up` round `at`) showing atlas rectangle `r` stretched over [-w/2, w/2] by [-h/2, h/2]; normals from `normal(p)`. */
@@ -87,28 +98,41 @@ function tumbleweed(): THREE.BufferGeometry {
 
 /**
  * A desert lizard about 1.3 long nose to tail tip (as today's): a flattened body, a wedge head, a long tapering tail,
- * four splayed legs, the hide picture wrapped along it (back up, cream belly below).
+ * the hide picture wrapped along it (back up, cream belly below). Three parts, as life3d.ts's rig: the front half
+ * (snout to mid trunk) and the rear half (mid trunk to tail tip), each about the trunk's joint (z 0.04, they overlap
+ * there), and a leg.
  */
-function lizard(): THREE.BufferGeometry {
-  const m = new Mesher(), r = DESERT_LIFE_ATLAS.lizard, s = DESERT_LIFE_ATLAS.skin;
-  // From the snout (z 0.46) to the tail tip (z -0.85): widths and heights along it.
-  const W = [[0, 0.0], [0.03, 0.035], [0.09, 0.06], [0.16, 0.055], [0.24, 0.1], [0.4, 0.12], [0.55, 0.1], [0.62, 0.06], [0.78, 0.03], [1, 0.004]];
-  const H = [[0, 0.0], [0.03, 0.025], [0.09, 0.04], [0.16, 0.04], [0.24, 0.06], [0.4, 0.07], [0.55, 0.06], [0.62, 0.04], [0.78, 0.02], [1, 0.004]];
+const LIZ_W = [[0, 0.0], [0.03, 0.035], [0.09, 0.06], [0.16, 0.055], [0.24, 0.1], [0.4, 0.12], [0.55, 0.1], [0.62, 0.06], [0.78, 0.03], [1, 0.004]];
+const LIZ_H = [[0, 0.0], [0.03, 0.025], [0.09, 0.04], [0.16, 0.04], [0.24, 0.06], [0.4, 0.07], [0.55, 0.06], [0.62, 0.04], [0.78, 0.02], [1, 0.004]];
+const LIZ_JOINT = 0.04;
+function lizardHalf(ta: number, tb: number, n: number): THREE.BufferGeometry {
+  const m = new Mesher(), r = DESERT_LIFE_ATLAS.lizard;
   const at = (tab: number[][], t: number) => { for (let i = 1; i < tab.length; i++) if (t <= tab[i][0]) { const f = (t - tab[i - 1][0]) / (tab[i][0] - tab[i - 1][0]); return tab[i - 1][1] + (tab[i][1] - tab[i - 1][1]) * f; } return tab[tab.length - 1][1]; };
-  m.tube(0.46, -0.85, 24, 8, t => at(W, t), t => at(H, t), t => 0.07 - 0.03 * Math.max(0, t - 0.6), r, false, (_t, up) => 0.82 + 0.18 * (up * 0.5 + 0.5));
-  // Legs: from the shoulders and hips out sideways and down, bent at the knee.
-  for (const [sx, z] of [[1, 0.24], [-1, 0.24], [1, -0.16], [-1, -0.16]] as const) {
-    const a = V(sx * 0.08, 0.07, z), b = V(sx * 0.2, 0.08, z + (z > 0 ? 0.04 : -0.02)), c = V(sx * 0.25, 0.0, z + (z > 0 ? 0.09 : -0.07));
-    for (const [p, q] of [[a, b], [b, c]] as const) {
-      const d = V().subVectors(q, p), len = d.length(), mid = V().addVectors(p, q).multiplyScalar(0.5);
-      const g = new Mesher(); g.tube(-len / 2, len / 2, 1, 4, () => 0.022, () => 0.02, () => 0, s);
-      const q4 = new THREE.Quaternion().setFromUnitVectors(V(0, 0, 1), d.normalize());
-      const mat = new THREE.Matrix4().compose(mid, q4, V(1, 1, 1)), nm = new THREE.Matrix3().getNormalMatrix(mat), base = m.count;
-      for (let i = 0; i < g.count; i++) {
-        m.vert(V(g.p[3 * i], g.p[3 * i + 1], g.p[3 * i + 2]).applyMatrix4(mat), V(g.n[3 * i], g.n[3 * i + 1], g.n[3 * i + 2]).applyMatrix3(nm).normalize(), [g.uv[2 * i], g.uv[2 * i + 1]], 0.85);
-      }
-      for (const k of g.idx) m.idx.push(base + k);
+  // From the snout (z 0.46) to the tail tip (z -0.85): widths and heights along it.
+  m.tube(0.46, -0.85, n, 8, t => at(LIZ_W, t), t => at(LIZ_H, t), t => 0.07 - 0.03 * Math.max(0, t - 0.6), r, false, (_t, up) => 0.82 + 0.18 * (up * 0.5 + 0.5), 0, ta, tb);
+  const g = m.build(); g.translate(0, 0, -LIZ_JOINT);
+  return g;
+}
+/** The front half: snout, head and chest (to t 0.4, z -0.06). */
+const lizardFront = () => lizardHalf(0, 0.4, 10);
+/** The rear half: hips and tail (from t 0.3, z 0.07). */
+const lizardRear = () => lizardHalf(0.3, 1, 16);
+/**
+ * A lizard leg for the left side (the rig mirrors it for the right), from its hip at the origin: out sideways and a
+ * little up to the knee, down to the foot (sole at x 0.17, y -0.07, as the rig's), and a long-toed foot.
+ */
+function lizardLeg(): THREE.BufferGeometry {
+  const m = new Mesher(), s = DESERT_LIFE_ATLAS.skin;
+  const pts = [[V(0, 0, 0), V(0.1, 0.03, 0), 0.024], [V(0.1, 0.03, 0), V(0.165, -0.06, 0), 0.02], [V(0.155, -0.064, -0.02), V(0.19, -0.064, 0.05), 0.016]] as const;
+  for (const [p, q, rad] of pts) {
+    const d = V().subVectors(q, p), len = d.length(), mid = V().addVectors(p, q).multiplyScalar(0.5);
+    const g = new Mesher(); g.tube(-len / 2, len / 2, 1, 5, () => rad, () => rad * 0.85, () => 0, s);
+    const q4 = new THREE.Quaternion().setFromUnitVectors(V(0, 0, 1), d.normalize());
+    const mat = new THREE.Matrix4().compose(mid, q4, V(1, 1, 1)), nm = new THREE.Matrix3().getNormalMatrix(mat), base = m.count;
+    for (let i = 0; i < g.count; i++) {
+      m.vert(V(g.p[3 * i], g.p[3 * i + 1], g.p[3 * i + 2]).applyMatrix4(mat), V(g.n[3 * i], g.n[3 * i + 1], g.n[3 * i + 2]).applyMatrix3(nm).normalize(), [g.uv[2 * i], g.uv[2 * i + 1]], 0.85);
     }
+    for (const k of g.idx) m.idx.push(base + k);
   }
   return m.build();
 }
@@ -187,10 +211,10 @@ function vulture(): THREE.BufferGeometry {
   return m.build();
 }
 
-/** The Desert's passers-by, part by part, in life3d.ts's RIGS order (tumbleweed: 1 part; lizard: 1; tortoise: shell, head, legs). */
+/** The Desert's passers-by, part by part, in life3d.ts's RIGS order (tumbleweed: 1 part; lizard: front, rear, legs; tortoise: shell, head, legs). */
 export const DESERT_LIFE: Record<string, { parts: (() => THREE.BufferGeometry)[]; cut?: boolean }> = {
   tumbleweed: { parts: [tumbleweed], cut: true },
-  lizard: { parts: [lizard] },
+  lizard: { parts: [lizardFront, lizardRear, lizardLeg] },
   tortoise: { parts: [tortoiseShell, tortoiseHead, tortoiseLeg] },
 };
 /** The sky's vulture (cut out: its fingered wing tips). */
