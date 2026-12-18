@@ -1,7 +1,7 @@
 /*
  * "In the Hall of the Mountain King" (Edvard Grieg, 1875; public domain), arranged for a symphony
- * orchestra of recorded instruments. The theme goes round four times, louder and faster each time, as in
- * the original:
+ * orchestra of recorded instruments. The theme goes round six times, louder and faster as it goes, as in
+ * the original (rounds 1 and 2 each come twice):
  *   1. bassoons creep in low over pizzicato basses and a soft horn pedal;
  *   2. oboe and clarinet take the tune, pizzicato strings double it, bowed strings hold the harmony;
  *   3. the whole string section bows it (violins high, cellos low), horns and trombones punch the
@@ -39,7 +39,10 @@ const TIMP3 = perBar(r => `${r === 'B' ? 'B2' : 'F#2'}/4@0.8 r/4 ${r === 'B' ? '
 const TIMP4 = perBar(r => { const a = r === 'B' ? 'B2' : 'F#2', b = r === 'B' ? 'F#2' : 'C#3'; return `${a}/2 ${a}/2@0.6 ${b}/2 ${b}/2@0.6 ${a}/2 ${a}/2@0.6 ${b}/2 ${b}/2@0.6`; });
 
 const ENDING = (c: string) => `${c}/4 r/4 ${c}/4 r/4 ${c}/16 r/16`;     // crash, crash, and the last long one
-const endAt = 4 * T, total = endAt + 4 * BAR;
+// Six times round: the quiet first two kinds of round each come twice (a little louder the second time), as
+// Grieg lets the theme creep on for a long while before it breaks loose.
+const ROLE = [0, 0, 1, 1, 2, 3], GROW = [1, 1.3, 1, 1.2, 1, 1];
+const endAt = ROLE.length * T, total = endAt + 4 * BAR;
 
 /** Speeds up evenly from 1x to `top`x by the start of the ending, then holds: maps a note's written time to its played time. */
 function warp(ev: Ev[], top = 1.9): Ev[] {
@@ -51,13 +54,13 @@ const playedLength = Math.ceil((endAt / 0.9) * Math.log(1.9) + (total - endAt) /
 
 /** A part over the four rounds (`per(k)` for round k, or nothing), then its ending. */
 const rounds = (per: (k: number) => Ev[] | null, ending: Ev[] = []) =>
-  warp([...seq(...[0, 1, 2, 3].map(k => [per(k) ?? [], T] as [Ev[], number]), [[], 4 * BAR]), ...ending.map(e => ({ ...e, t: e.t + endAt }))]);
+  warp([...seq(...ROLE.map((k, i) => [vol(per(k) ?? [], GROW[i]), T] as [Ev[], number]), [[], 4 * BAR]), ...ending.map(e => ({ ...e, t: e.t + endAt }))]);
 const L = [0.4, 0.55, 0.75, 1];                     // louder each round
 const only = (ks: number[], f: (k: number) => Ev[]) => (k: number) => (ks.includes(k) ? vol(f(k), L[k]) : null);
 
 export const MOUNTAIN_KING: StudioSong = {
   id: 'mountainking', name: 'In the Hall of the Mountain King', style: 'Mountain King', bpm: 104, steps: playedLength,
-  reverb: { secs: 2.8, bright: 0.45 }, level: 0.412,
+  reverb: { secs: 2.8, bright: 0.45 }, level: 0.448,
   tracks: [
     // Woodwinds
     { name: 'bassoons', inst: 'rec:bassoon', vol: 0.9, pan: 0.2, rev: 0.3, notes: rounds(only([0, 1], () => up(tune(), -12))) },
