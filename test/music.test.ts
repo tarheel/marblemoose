@@ -193,8 +193,8 @@ describe('settings', () => {
 
   test('settings round-trip, and do not touch the saved runs', () => {
     const store = memory({ 'marblemoose.v2': '{"v":2}' });
-    saveSettings({ v: 1, sound: false, music: 'parade', musicVol: 0.25, sfxVol: 0.7, skin: 'desert', graphics: 'best', showFps: true }, store);
-    expect(loadSettings(store)).toEqual({ v: 1, sound: false, music: 'parade', musicVol: 0.25, sfxVol: 0.7, skin: 'desert', graphics: 'best', showFps: true });
+    saveSettings({ v: 1, sound: false, music: 'off', musicVol: 0.25, sfxVol: 0.7, skin: 'desert', graphics: 'best', showFps: true }, store);
+    expect(loadSettings(store)).toEqual({ v: 1, sound: false, music: 'off', musicVol: 0.25, sfxVol: 0.7, skin: 'desert', graphics: 'best', showFps: true });
     expect(store.m.get('marblemoose.v2')).toBe('{"v":2}');
     expect([...store.m.keys()].sort()).toEqual(['marblemoose.v2', SETTINGS_KEY].sort());
   });
@@ -204,14 +204,16 @@ describe('settings', () => {
     expect(loadSettings(memory({ [SETTINGS_KEY]: '{"music":"nope","musicVol":7,"sfxVol":"x"}' }))).toEqual(DEFAULT_SETTINGS);
     expect(loadSettings(memory({ [SETTINGS_KEY]: '{not json' }))).toEqual(DEFAULT_SETTINGS);
     expect(loadSettings(memory({ [SETTINGS_KEY]: '{"music":"off"}' })).music).toBe('off');
-    expect(loadSettings(memory({ [SETTINGS_KEY]: '{"music":"midi:Demo"}' })).music).toBe('midi:Demo');
+    // Music follows rules now: any tune chosen before counts as music on.
+    expect(loadSettings(memory({ [SETTINGS_KEY]: '{"music":"midi:Demo"}' })).music).toBe('land');
+    expect(loadSettings(memory({ [SETTINGS_KEY]: '{"music":"parade"}' })).music).toBe('land');
   });
 
   test('graphics start on Auto with no frame rate shown; settings saved before these fields keep the rest', () => {
     expect(DEFAULT_SETTINGS.graphics).toBe('auto');
     expect(DEFAULT_SETTINGS.showFps).toBe(false);
     const old = loadSettings(memory({ [SETTINGS_KEY]: '{"v":1,"sound":false,"music":"parade","musicVol":0.25,"sfxVol":0.7,"skin":"snow"}' }));
-    expect(old).toEqual({ v: 1, sound: false, music: 'parade', musicVol: 0.25, sfxVol: 0.7, skin: 'snow', graphics: 'auto', showFps: false });
+    expect(old).toEqual({ v: 1, sound: false, music: 'land', musicVol: 0.25, sfxVol: 0.7, skin: 'snow', graphics: 'auto', showFps: false });
     for (const g of ['simple', 'nice', 'best', 'auto'] as const) expect(loadSettings(memory({ [SETTINGS_KEY]: JSON.stringify({ graphics: g }) })).graphics).toBe(g);
     expect(loadSettings(memory({ [SETTINGS_KEY]: '{"graphics":"ultra","showFps":"yes"}' }))).toEqual(DEFAULT_SETTINGS);
     expect(loadSettings(memory({ [SETTINGS_KEY]: '{"graphics":2,"showFps":1}' }))).toEqual(DEFAULT_SETTINGS);

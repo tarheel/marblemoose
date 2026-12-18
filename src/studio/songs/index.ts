@@ -28,18 +28,30 @@ export const STUDIO_SONGS: StudioSong[] = [
 /** The music choice that plays the land's playlist. */
 export const LAND_SONG = 'land';
 
-/** Songs that suit each land, played in turn. Keys are scenery skins, and 'island' for the Island map in the meadow look. */
+/**
+ * The songs each scenery plays while you build, best first. The music follows rules, not a choice: the scenery's
+ * own songs, and on the Island terrain the island songs first, whatever the scenery.
+ */
 export const PLAYLISTS: Record<string, string[]> = {
-  moon: ['psych', 'starfield'],
+  meadow: ['lofi', 'grunge', 'gfunk', 'funk', 'mountainking'],
   desert: ['desert', 'southern'],
-  island: ['reggae', 'surf', 'yacht', 'bossa'],
-  candy: ['ska', 'dance', 'synthpop'],
   snow: ['snow', 'snowday'],
-  meadow: ['lofi', 'funk', 'gfunk', 'grunge', 'bossa', 'mountainking', 'yacht'],
+  moon: ['psych', 'starfield'],
+  candy: ['dance', 'ska', 'synthpop'],
+};
+/** What the Island terrain adds, to every scenery. */
+export const ISLAND_SONGS = ['bossa', 'yacht', 'reggae', 'surf'];
+/** The race theme in each scenery's style; the Island terrain gets the island version. */
+export const RACE_THEMES: Record<string, string> = {
+  meadow: 'race-island', desert: 'race-island', snow: 'race-island', moon: 'race-moon', candy: 'race-island', island: 'race-island',
 };
 
-/** The playlist for a scenery skin on a map: the skin decides, except the plain meadow look on the Island map, which gets the island songs. */
+/** The building playlist for a scenery skin on a terrain (map id). */
 export function landPlaylist(skin: string, map: string): string[] {
-  if (skin === 'meadow' && map === 'island') return PLAYLISTS.island;
-  return PLAYLISTS[skin] ?? PLAYLISTS.meadow;
+  const core = PLAYLISTS[skin] ?? PLAYLISTS.meadow;
+  return map === 'island' ? [...ISLAND_SONGS, ...core] : core;
+}
+/** The race theme for a scenery skin on a terrain. */
+export function raceTheme(skin: string, map: string): string {
+  return map === 'island' ? RACE_THEMES.island : RACE_THEMES[skin] ?? RACE_THEMES.meadow;
 }

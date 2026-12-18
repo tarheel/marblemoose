@@ -5,11 +5,13 @@
 
 import { WALTZ, WEASEL, SONGS, DRUM_SOUNDS, isInstPart, readPart, type Song, type Voice, type Inst, type DrumSound, type Note } from './music';
 export { WALTZ, readPart } from './music';
-import { STUDIO_SONGS, LAND_SONG, landPlaylist } from './studio/songs';
+import { STUDIO_SONGS, LAND_SONG, landPlaylist, raceTheme } from './studio/songs';
 import { StudioPlayer } from './studio/engine';
 
 /** How loud a tune plays, before the player's music volume: the ambient tunes sit under the sound effects; the Ferris wheel's waltz is a feature. */
 const AMBIENT_LEVEL = 0.6, WALTZ_LEVEL = 0.35;
+/** Studio music while building sits a little under the race theme (about 3 dB). */
+const BUILD_LEVEL = 0.7, RACE_LEVEL = 1;
 /** At most this many oscillators sounding music at once. A note that would go over is skipped; each step's notes are started loudest first, so the quietest go. */
 const MUSIC_CAP = 36;
 
@@ -369,10 +371,13 @@ export class Sound {
   private landList: string[] = [];
   private landKey = '';
   private landIx = Math.floor(Math.random() * 64);
-  /** Tells the music which land is showing (skin and map ids); a new playlist starts at a random song. */
+  private raceId = '';
+  private race: StudioPlayer | null = null;   // the race theme, while marbles race
+  private calmFor = 99;                       // seconds since the last race
+  /** Tells the music which land is showing (skin and map ids); a new playlist starts from its best song. */
   setLand(skin: string, map: string) {
     const key = skin + '/' + map; if (key === this.landKey) return;
-    this.landKey = key; this.landList = landPlaylist(skin, map); this.landIx = Math.floor(Math.random() * this.landList.length);
+    this.landKey = key; this.landList = landPlaylist(skin, map); this.landIx = 0; this.raceId = raceTheme(skin, map);
   }
 
   /** level 0..1: how much rolling is going on. */
@@ -1033,9 +1038,9 @@ export class Sound {
    * ride picks it up where it stopped, and the ambient tune fades back in where it left off.
    * `pace` speeds the waltz up or slows it down (the wheel turns faster on heavier worlds).
    */
-  music(wheel: boolean, _dt: number, pace = 1) {
+  music(wheel: boolean, dt: number, pace = 1, racing = false) {
     const ctx = this.ctx, rig = this.rig; if (!ctx || !rig || !this.musicBus) return;
-    // In the land playlist each song plays once, then the next one starts.
+    // While building, the land's playlist: each song once, then the next, a little quieter than the race.
     const byLand = this.songId === LAND_SONG && this.landList.length > 0;
     if (byLand && this.ambient instanceof StudioPlayer && this.ambient.ended) this.landIx++;
     const want = byLand ? this.landList[this.landIx % this.landList.length] : this.songId;
@@ -1045,11 +1050,24 @@ export class Sound {
       this.ambient = song ? new Player(song, rig, this.musicBus) : studio ? new StudioPlayer(studio, ctx, this.musicBus) : null;
       if (this.ambient instanceof StudioPlayer) this.ambient.once = byLand;
     }
+    // While marbles race, the race theme takes over (the building song waits where it was). A race after a
+    // pause of more than a few seconds starts the theme again from its hook.
+    const raceOn = byLand && racing && !wheel;
+    this.calmFor = raceOn ? 0 : this.calmFor + dt;
+    if (raceOn && (!this.race || this.race.song.id !== this.raceId)) {
+      if (this.race) this.leaving.push(this.race);
+      const s = STUDIO_SONGS.find(x => x.id === this.raceId);
+      this.race = s ? new StudioPlayer(s, ctx, this.musicBus) : null;
+    }
+    if (this.race && !raceOn && this.calmFor > 6) { this.leaving.push(this.race); this.race = null; }
+    this.race?.update(raceOn ? RACE_LEVEL : 0, raceOn ? 0.3 : 0.8);
     this.waltz ??= new Player(WALTZ, rig, this.musicBus);
     this.waltz.update(wheel ? WALTZ_LEVEL : 0, wheel ? 0.15 : 0.5, Math.max(0.75, Math.min(1.3, pace)));
     // A studio song carries its own loudness trim (measured to sit with the tunes at the default settings).
-    if (this.ambient) this.ambient.update(wheel ? 0 : this.ambient instanceof StudioPlayer ? 1 : AMBIENT_LEVEL * this.ambient.song.level, wheel ? 0.4 : 0.8);
+    const calm = wheel || raceOn ? 0 : this.ambient instanceof StudioPlayer ? (byLand ? BUILD_LEVEL : 1) : AMBIENT_LEVEL * (this.ambient?.song.level ?? 0);
+    if (this.ambient) this.ambient.update(calm, wheel ? 0.4 : raceOn ? 0.3 : 0.8);
     for (const p of this.leaving) p.update(0, 0.5);
     this.leaving = this.leaving.filter(p => { if (p.quiet < 3) return true; p.stop(); return false; });
   }
+
 }

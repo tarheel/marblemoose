@@ -1,5 +1,4 @@
-import { SONGS } from './music';
-import { STUDIO_SONGS, LAND_SONG } from './studio/songs';
+import { LAND_SONG } from './studio/songs';
 import { DEFAULT_SKIN, isSkinId, type SkinId } from './core/scenery';
 
 /**
@@ -10,7 +9,7 @@ export interface Settings {
   v: 1;
   /** Sound on or off altogether. */
   sound: boolean;
-  /** The ambient tune's id (see SONGS in music.ts, STUDIO_SONGS in studio/songs), 'land' for the land's playlist, or 'off'. */
+  /** 'land' (music on: the land's playlist and race theme) or 'off'. */
   music: string;
   /** Loudness of the music and of the sound effects, 0..1. */
   musicVol: number;
@@ -49,7 +48,8 @@ export function loadSettings(store: Store | null = storage()): Settings {
     const raw = JSON.parse(store.getItem(SETTINGS_KEY) || 'null');
     if (raw && typeof raw === 'object') {
       if (typeof raw.sound === 'boolean') s.sound = raw.sound;
-      if (raw.music === 'off' || raw.music === LAND_SONG || SONGS.some(t => t.id === raw.music) || STUDIO_SONGS.some(t => t.id === raw.music)) s.music = raw.music;
+      // Music is on (the land's songs) or off; a tune chosen before the music followed rules counts as on.
+      if (typeof raw.music === 'string') s.music = raw.music === 'off' ? 'off' : LAND_SONG;
       s.musicVol = unit(raw.musicVol, s.musicVol); s.sfxVol = unit(raw.sfxVol, s.sfxVol);
       if (isSkinId(raw.skin)) s.skin = raw.skin;
       if (isGraphics(raw.graphics)) s.graphics = raw.graphics;

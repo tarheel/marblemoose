@@ -416,12 +416,9 @@ async function boot() {
   panel.toggle(sounds, 'sound', 'Sound', settings.sound, on => { settings.sound = on; sound.setMuted(!on); keep(); });
   panel.slider(sounds, 'sfx-vol', 'Sound effects', settings.sfxVol, v => { settings.sfxVol = v; sound.setVolumes(settings.musicVol, v); keep(); });
   const tunes = panel.section('music', 'Music');
-  // Choosing a tune starts it at once (the tap has already woken the sound), so it can be tried out.
-  // Two groups that act as one choice: the game's tunes (and Off), and the studio songs in many styles (src/studio).
-  const pickTune = (id: string) => { settings.music = id; sound.setSong(id); keep(); };
-  const markTunes = panel.choices(tunes, 'Music', [...SONGS.map(t => ({ id: t.id, label: t.name })), { id: 'off', label: 'Off' }], settings.music, id => { markStyles(id); pickTune(id); });
-  const stylesHead = document.createElement('p'); stylesHead.className = 'choices-head'; stylesHead.textContent = 'New styles'; tunes.appendChild(stylesHead);
-  const markStyles = panel.choices(tunes, 'Music styles', [{ id: LAND_SONG, label: 'Matches the land' }, ...STUDIO_SONGS.map(t => ({ id: t.id, label: t.style }))], settings.music, id => { markTunes(id); pickTune(id); });
+  // The music follows rules (the scenery's songs while building, the race theme while racing), so there is no
+  // tune to choose: only music on or off.
+  panel.toggle(tunes, 'music-on', 'Music', settings.music !== 'off', on => { settings.music = on ? LAND_SONG : 'off'; sound.setSong(settings.music); keep(); });
   panel.slider(tunes, 'music-vol', 'Music volume', settings.musicVol, v => { settings.musicVol = v; sound.setVolumes(v, settings.sfxVol); keep(); });
   // Land: the map the run is built on. Choosing one starts a new run on it (after asking, if anything is built).
   const refreshLand = landSection(panel, () => terrain, () => run.ids.length > 1, t => {
@@ -833,7 +830,7 @@ async function boot() {
     sound.roar(paused ? 0 : roar);
     // The Ferris wheel has its own tune, which plays while marbles ride it and a little after.
     sound.setLand(settings.skin, terrain.id);
-    sound.music(!paused && sim.machines.some(m => m instanceof Wheel && m.busy && m.spec.look !== 'hamster'), dt, 1 / slow);
+    sound.music(!paused && sim.machines.some(m => m instanceof Wheel && m.busy && m.spec.look !== 'hamster'), dt, 1 / slow, !paused && (sim.marbles.length > 0 || queue.length > 0));
     // A busy hamster squeaks now and then.
     if (!paused && sim.machines.some(m => m instanceof Wheel && m.busy && m.spec.look === 'hamster') && Math.random() < dt / 2.5) sound.squeak();
     tests.before();
