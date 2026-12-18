@@ -2,7 +2,7 @@
 /**
  * Renders studio songs offline in headless Chromium: loudness, peaks, notes dropped by the cap, and a
  * WAV (and MP3, if ffmpeg is there) to listen to.
- *   node tools/dev/studio.mjs [ids...] [--out dir] [--loops n] [--level]   (--level: print the trim to reach -38 dB A)
+ *   node tools/dev/studio.mjs [ids...] [--out dir] [--loops n] [--tempo k] [--level]   (--tempo: play k times as fast; --level: print the trim to reach -38 dB A)
  */
 import { createServer } from 'vite';
 import { createRequire } from 'node:module';
@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args.splice(i, 2)[1] : d; };
-const out = opt('--out', '/tmp/studio'), loops = +opt('--loops', 1), mp3 = !args.includes('--no-mp3');
+const out = opt('--out', '/tmp/studio'), loops = +opt('--loops', 1), tempo = +opt('--tempo', 1), mp3 = !args.includes('--no-mp3');
 const stemsOnly = args.includes('--stems');
 const ids = args.filter(a => !a.startsWith('--'));
 const TARGET = -38;
@@ -31,7 +31,7 @@ try {
   const all = await page.evaluate(p => import(p).then(m => m.STUDIO_SONGS.map(s => s.id)), new URL(base).pathname + 'src/studio/songs/index.ts');
   for (const id of ids.length ? ids : all) {
     if (stemsOnly) { console.log(id, await page.evaluate(([p, id]) => import(p).then(m => m.stems(id)), [new URL(base).pathname + 'src/studio/render.ts', id])); continue; }
-    const r = await page.evaluate(([p, id, loops]) => import(p).then(m => m.render(id, loops)), [new URL(base).pathname + 'src/studio/render.ts', id, Math.max(loops, 2)]);
+    const r = await page.evaluate(([p, id, loops, tempo]) => import(p).then(m => m.render(id, loops, undefined, undefined, tempo)), [new URL(base).pathname + 'src/studio/render.ts', id, Math.max(loops, 2), tempo]);
     const level = await page.evaluate(([p, id]) => import(p).then(m => m.STUDIO_SONGS.find(s => s.id === id).level), [new URL(base).pathname + 'src/studio/songs/index.ts', id]);
     const want = level * 10 ** ((TARGET - r.rmsADb) / 20);
     console.log(`${id}: ${r.seconds.toFixed(1)} s, ${r.rmsADb.toFixed(1)} dB A (level ${level}; for ${TARGET}: ${want.toPrecision(3)}), peak ${r.peakDb.toFixed(1)} dB, clipped ${r.clipped}, most ${r.most}, dropped ${r.dropped}, render ${(r.ms / 1000).toFixed(1)} s`);

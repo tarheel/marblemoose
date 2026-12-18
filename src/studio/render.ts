@@ -14,10 +14,10 @@ const db = (v: number) => 20 * Math.log10(Math.max(v, 1e-9));
  * (or the only one) as the game's tunes are measured: A-weighted, at the default settings (0.6 x 0.5).
  * Returns the stereo audio as 16-bit little-endian PCM, base64.
  */
-export async function render(id: string, loops = 2, level?: number, gain = 0.3) {
+export async function render(id: string, loops = 2, level?: number, gain = 0.3, tempo = 1) {
   const song = STUDIO_SONGS.find(s => s.id === id);
   if (!song) throw new Error('No song ' + id);
-  return renderData(song, loops, level, gain);
+  return renderData(tempo === 1 ? song : { ...song, bpm: song.bpm * tempo }, loops, level, gain);
 }
 
 /** Each track's loudness alone (dB A, one time round), to balance a mix. */
