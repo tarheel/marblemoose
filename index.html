@@ -45,8 +45,12 @@
   <button class="toy" id="reset" hidden title="Take the marbles off and start again">Stop</button>
   <button class="toy" id="pause" aria-pressed="false" hidden>Pause</button>
   <button class="toy" id="disasters" title="Make a disaster happen">Disasters</button>
-  <button class="toy" id="follow" aria-pressed="true">Follow</button>
-  <button class="toy" id="ride" aria-pressed="false" hidden title="Ride along on the coaster">Ride</button>
+  <div class="toy cam-group" role="group" aria-label="Camera">
+    <span class="cam-label">Camera</span>
+    <button class="toy" id="view-all" title="Show the whole run">Whole run</button>
+    <button class="toy" id="follow" aria-pressed="true" title="Follow the leading marble">Follow</button>
+    <button class="toy" id="ride" aria-pressed="false" hidden title="Ride along on the coaster">Ride</button>
+  </div>
   <div class="toy stepper">
     <button id="less" aria-label="One less marble">&minus;</button>
     <output id="count" for="less more">5</output>

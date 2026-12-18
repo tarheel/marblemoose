@@ -421,6 +421,8 @@ async function boot() {
   $('less').addEventListener('click', () => { setCount(count - 1); persist(); });
   $('more').addEventListener('click', () => { setCount(count + 1); persist(); });
   document.querySelectorAll<HTMLElement>('.world').forEach(b => b.addEventListener('click', () => { setWorld(b.dataset.world as WorldName); persist(); }));
+  // The camera's reset: the whole run in view, from the usual angle (and no longer following a marble).
+  $('view-all').addEventListener('click', () => { setFollow(false); view.frame(run, true); });
   function setFollow(on: boolean) { follow = on; $('follow').setAttribute('aria-pressed', String(on)); }
   $('follow').addEventListener('click', () => setFollow(!follow));
   // Ride: while marbles ride a coaster and the camera follows them, it rides along behind the front car. Off at first.
@@ -502,8 +504,8 @@ async function boot() {
     musicOn.disabled = off; musicVol.disabled = off; sfxVol.disabled = off;
     musicVol.closest('.slide')?.classList.toggle('off', off); sfxVol.closest('.slide')?.classList.toggle('off', off);
   }
-  soundOff();
   const musicVol = panel.slider(tunes, 'music-vol', 'Music volume', settings.musicVol, v => { settings.musicVol = v; sound.setVolumes(v, settings.sfxVol); keep(); });
+  soundOff();
   // Land: the map the run is built on. Choosing one starts a new run on it (after asking, if anything is built).
   const refreshLand = landSection(panel, () => terrain, () => run.ids.length > 1, t => {
     touched = true; load(['start'], world, count, [], t, NEW_START_HEIGHT); panel.close(); say('New land! Add a piece.', 0);

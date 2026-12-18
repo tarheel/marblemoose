@@ -267,3 +267,7 @@ body.racing #reset{background:var(--go);color:#fff}
 /* Sound off: the music and volume controls grey out. */
 #music-toggle[aria-disabled="true"],.switch[aria-disabled="true"]{opacity:.4}
 .slide.off{opacity:.4}
+/* The camera's buttons in one labeled group: Whole run (the reset), Follow, Ride. */
+.cam-group{display:flex;align-items:center;gap:6px;padding:4px 6px 4px 10px;background:rgba(255,253,245,.85)}
+.cam-group .cam-label{font-weight:700;font-size:13px;color:var(--mute);writing-mode:vertical-rl;transform:rotate(180deg);letter-spacing:.04em}
+.cam-group button.toy{min-height:44px;padding:0 12px;border-width:2px;box-shadow:0 3px 0 var(--ink)}
