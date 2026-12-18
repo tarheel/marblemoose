@@ -16,6 +16,8 @@ export class RaceBoard {
   private homeCount = 0;
   private drawnKey = '';
   private since = 0;
+  /** The racer the player picked (starred in the list), or -1. */
+  mine = -1;
 
   constructor(private box: HTMLElement) {}
 
@@ -60,12 +62,12 @@ export class RaceBoard {
     this.since = 0;
     const order = [...this.entries.values()].sort((a, b) =>
       (a.place ? 0 : a.out ? 2 : 1) - (b.place ? 0 : b.out ? 2 : 1) || (a.place - b.place) || (b.far - a.far));
-    const key = order.map(e => `${e.racer}${e.place ? 'h' : e.out ? 'o' : ''}`).join(',');
+    const key = this.mine + ':' + order.map(e => `${e.racer}${e.place ? 'h' : e.out ? 'o' : ''}`).join(',');
     if (key === this.drawnKey) return;
     this.drawnKey = key;
     order.forEach((e, i) => {
       const li = this.rows.get(e.racer)!;
-      li.className = e.place ? 'home' + (e.place === 1 ? ' first' : '') : e.out ? 'out' : '';
+      li.className = (e.place ? 'home' + (e.place === 1 ? ' first' : '') : e.out ? 'out' : '') + (e.racer === this.mine ? ' mine' : '');
       (li.firstChild as HTMLElement).textContent = e.out ? '–' : e.place ? ORD(e.place) : String(i + 1);
     });
     this.box.replaceChildren(...order.map(e => this.rows.get(e.racer)!));

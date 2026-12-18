@@ -140,6 +140,10 @@ async function boot() {
   let testing = false;
   /** The live race order (raceBoard.ts), in place of the old "x of y home" count. */
   const board = new RaceBoard($('board'));
+  /** The racer the player picked to cheer for (the camera follows it, and it gets its own cheer home), or -1. */
+  let myMarble = Number(localStorage.getItem('marblemoose.mine') ?? -1);
+  if (!Number.isInteger(myMarble) || myMarble < -1 || myMarble >= RACERS.length) myMarble = -1;
+  board.mine = myMarble;
   /** Challenge mode (challengePanel.ts): null until it is set up near the end of boot. While a level is played, its run is kept with the level's progress, not saved as the player's own. */
   let ch: Challenges | null = null;
   const persist = () => {
@@ -429,7 +433,22 @@ async function boot() {
     applyGravity(settings.skin); view.setWorld(PLAY.look);
     document.querySelectorAll<HTMLElement>('.world').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.world === name)));
   }
-  function setCount(n: number) { count = Math.min(10, Math.max(1, Math.round(n) || 1)); $('count').textContent = String(count); }
+  function setCount(n: number) { count = Math.min(10, Math.max(1, Math.round(n) || 1)); $('count').textContent = String(count); drawPick(); }
+  /** A dot per racer under the count: tap one to pick it as yours, tap it again to not pick any. */
+  function drawPick() {
+    if (myMarble >= count) setMine(-1);
+    $('pick').replaceChildren(...RACERS.slice(0, count).map((r, i) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.style.background = '#' + r.color.toString(16).padStart(6, '0');
+      b.setAttribute('aria-label', `${r.name} is mine`); b.setAttribute('aria-pressed', String(i === myMarble));
+      b.addEventListener('click', () => {
+        setMine(i === myMarble ? -1 : i); drawPick();
+        if (myMarble >= 0) say(`Go, ${r.name}! The camera follows ${r.name}.`);
+      });
+      return b;
+    }));
+  }
+  function setMine(i: number) { myMarble = i; board.mine = i; localStorage.setItem('marblemoose.mine', String(i)); }
   function dropAllMarbles() {
     for (const [, l] of looks) view.removeMarble(l.mesh);
     looks.clear(); sim.clearMarbles(); queue.length = 0; total = 0; board.clear();
@@ -963,7 +982,11 @@ async function boot() {
     // The finishing order, as the physics saw them get home.
     for (const m of sim.finished) if (m.racer >= 0 && !results.includes(m.racer)) {
       results.push(m.racer); showResults(); board.home(m.racer);
-      if (results.length === 1) { bot.cheer(); sound.fanfare(); say(`${RACERS[m.racer].name} wins!`, 3000); ch?.firstHome(sim.clock); }
+      if (results.length === 1) { bot.cheer(); sound.fanfare(); ch?.firstHome(sim.clock); }
+      // The cheer: the winner, or how the picked marble did.
+      const name = RACERS[m.racer].name, place = results.length;
+      if (m.racer === myMarble) say(place === 1 ? `${name} wins! Your marble won!` : place <= 3 ? `${name} came ${ORD[place - 1]}. So close!` : `${name} made it home!`, 3500);
+      else if (place === 1) say(`${name} wins!`, 3000);
     }
     // Sounds for what the mechanisms just did.
     if (tests.active) for (const e of sim.events) tests.notes.event(e.type);
@@ -1041,6 +1064,8 @@ async function boot() {
     if (ch?.level && !sim.marbles.length && !queue.length) ch.raceOver(sim.home);
     ch?.frameTick(dt);
     lead ??= inside;                                                // with nothing left on the track, watch the mechanisms finish
+    // The picked marble, if it is racing and not home yet, is the one the camera follows.
+    if (myMarble >= 0) { const m = sim.marbles.find(x => x.racer === myMarble && !x.home); if (m) lead = m; }
     if (follow && lead) { const p = lead.body.translation(); view.focus.set(p.x, p.y, p.z); }
     const watch = disaster?.focus;                                  // while a disaster is happening, watch it
     if (watch) view.focus.set(watch.x, watch.y, watch.z);
