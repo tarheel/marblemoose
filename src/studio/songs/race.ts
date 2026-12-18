@@ -41,8 +41,8 @@ const surfPick = (ev: Ev[]): Ev[] => ev.flatMap((e, i): Ev[] => {
  */
 const stars = (): Ev[] => Array.from({ length: THEME_LEN / (4 * BAR) }, (_, k) => ({ t: k * 4 * BAR, d: 6, m: 86 - (k % 3) * 5, v: 0.5, bend: 14, bt: 6 }));
 export const RACE_MOON: StudioSong = {
-  id: 'race-moon', name: 'Marble Run Theme (Moon)', style: 'Race: space synths', bpm: 156, steps: THEME_LEN,
-  reverb: { secs: 3.4, bright: 0.5 }, delay: { steps: 3, fb: 0.45 }, level: 0.546,
+  id: 'race-moon', name: 'Marble Run Theme (Moon)', style: 'Race: space synths', bpm: 168, steps: THEME_LEN,
+  reverb: { secs: 3.4, bright: 0.5 }, delay: { steps: 3, fb: 0.45 }, level: 0.532,
   tracks: [
     { name: 'drums', inst: 'drums', kit: 'linn', vol: 0.45, rev: 0.4,
       notes: phrased({ kick: 'x.....x...x.....', snare: '........x.......', hat: '5.3.5.3.5.3.5.3.', tomLo: '..............3.' }, { kick: 'x.....x.........', snare: '........x...x.x.', tomHi: '..........x.....', tomMid: '............x...', tomLo: '..............xx' }) },
@@ -58,8 +58,8 @@ export const RACE_MOON: StudioSong = {
 
 /** Island: surf rock, the tune on a reverb-soaked surf guitar. */
 export const RACE_ISLAND: StudioSong = {
-  id: 'race-island', name: 'Marble Run Theme (Island)', style: 'Race: surf', bpm: 156, steps: THEME_LEN,
-  reverb: { secs: 2.2, bright: 0.55 }, level: 0.576,
+  id: 'race-island', name: 'Marble Run Theme (Island)', style: 'Race: surf', bpm: 168, steps: THEME_LEN,
+  reverb: { secs: 2.2, bright: 0.55 }, level: 0.563,
   tracks: [
     { name: 'drums', inst: 'drums', kit: 'acoustic', vol: 0.85, rev: 0.18,
       notes: phrased({ kick: 'x.....x.x.......', snare: '....x.......x...', hat: 'x.x.x.x.x.x.x.x.', tamb: '..x...x...x...x.' }, { kick: 'x.......', snare: '....x.x.', tomHi: '........x.x.....', tomMid: '..........x.x...', tomLo: '............x.xx' }) },
@@ -82,7 +82,7 @@ const third = (ev: Ev[]): Ev[] => ev.map(e => {
 
 /** Desert: a spaghetti-western gallop. Two mariachi trumpets on the tune, a twangy baritone guitar under them, nylon strums. */
 export const RACE_DESERT: StudioSong = {
-  id: 'race-desert', name: 'Marble Run Theme (Desert)', style: 'Race: western', bpm: 156, steps: THEME_LEN,
+  id: 'race-desert', name: 'Marble Run Theme (Desert)', style: 'Race: western', bpm: 168, steps: THEME_LEN,
   reverb: { secs: 2.4, bright: 0.45 }, level: 0.616,
   tracks: [
     { name: 'drums', inst: 'drums', kit: 'acoustic', vol: 0.65, rev: 0.25,
@@ -99,8 +99,8 @@ export const RACE_DESERT: StudioSong = {
 
 /** Snow: a sleigh ride for orchestra. Sleigh bells, glockenspiel and celesta on the tune, plucked strings, horns. */
 export const RACE_SNOW: StudioSong = {
-  id: 'race-snow', name: 'Marble Run Theme (Snow)', style: 'Race: sleigh ride', bpm: 156, steps: THEME_LEN,
-  reverb: { secs: 2.4, bright: 0.55 }, level: 0.572,
+  id: 'race-snow', name: 'Marble Run Theme (Snow)', style: 'Race: sleigh ride', bpm: 168, steps: THEME_LEN,
+  reverb: { secs: 2.4, bright: 0.55 }, level: 0.552,
   tracks: [
     { name: 'sleigh bells', inst: 'drums', kit: 'acoustic', vol: 1.2, pan: 0.2, rev: 0.3,
       notes: phrased({ jingle: '7.4.7.4.7.4.7.4.', kick: 'x.......x.......', clave: '....x.......x...' }, { jingle: '7.4.7.4.7.4.xxxx', kick: 'x.......x.......', clave: '....x...x.x.x...' }, 0.9) },
@@ -116,8 +116,8 @@ export const RACE_SNOW: StudioSong = {
 
 /** Candy: bouncy ska-pop. Upstroke guitar and organ on the off-beats, a horn section on the tune, sparkly plucks. */
 export const RACE_CANDY: StudioSong = {
-  id: 'race-candy', name: 'Marble Run Theme (Candy)', style: 'Race: ska-pop', bpm: 156, steps: THEME_LEN,
-  reverb: { secs: 1.6, bright: 0.6 }, delay: { steps: 3, fb: 0.3 }, level: 0.511,
+  id: 'race-candy', name: 'Marble Run Theme (Candy)', style: 'Race: ska-pop', bpm: 168, steps: THEME_LEN,
+  reverb: { secs: 1.6, bright: 0.6 }, delay: { steps: 3, fb: 0.3 }, level: 0.497,
   tracks: [
     { name: 'drums', inst: 'drums', kit: 'rock', vol: 0.56, rev: 0.12,
       notes: phrased({ kick: 'x.......x.x.....', snare: '....x.......x...', hat: '5.x.5.x.5.x.5.x.', hatOpen: '..............x.' }, { kick: 'x.......', snare: '....x.x.x.xxxxxx', tomHi: '........x.......' }) },
@@ -131,17 +131,16 @@ export const RACE_CANDY: StudioSong = {
   ],
 };
 
-/** Meadow: a West Coast hip hop version. Half-time boom-bap drums, a gliding synth bass, a piano riff on the chords, the tune on a soft whistle. */
+/** Meadow: a West Coast hip hop version. Straight double-time drums, an eighth-note synth bass, offbeat piano stabs, the tune on a soft whistle. */
 export const RACE_MEADOW: StudioSong = {
-  id: 'race-meadow', name: 'Marble Run Theme (Meadow)', style: 'Race: hip hop', bpm: 156, steps: THEME_LEN, swing: 0.08, swingUnit: 2,
-  reverb: { secs: 1.4, bright: 0.45 }, delay: { steps: 3, fb: 0.3 }, level: 0.753,
+  id: 'race-meadow', name: 'Marble Run Theme (Meadow)', style: 'Race: hip hop', bpm: 168, steps: THEME_LEN,
+  reverb: { secs: 1.4, bright: 0.45 }, delay: { steps: 3, fb: 0.3 }, level: 0.658,
   tracks: [
     { name: 'drums', inst: 'drums', kit: 'boom', vol: 1.1, rev: 0.06,
-      notes: phrased({ kick: 'x.....x...x..... ......x.x.......', snare: '........x....... ........x.......', clap: '........x....... ........x.......', hat: '7.4.7.4.7.4.7.47' },
-        { kick: 'x.....x...x.....', snare: '........x...x.xx', hat: '7.4.7.4.7.4.7.4.' }) },
-    { name: 'bass', inst: 'moog', vol: 0.8, glide: 0.04, lp: 900, notes: THEME_CHORDS.flatMap(s => [
-      { t: s.t, d: Math.min(6, s.d), m: bassNote(s.name, 28), v: 0.9 }, ...(s.d >= 16 ? [{ t: s.t + 10, d: 2, m: bassNote(s.name, 28) + 12, v: 0.6 }, { t: s.t + 12, d: 4, m: bassNote(s.name, 28, 5), v: 0.7 }] : [])]) },
-    { name: 'piano', inst: 'rec:piano', vol: 0.35, pan: 0.15, rev: 0.15, notes: comp(THEME_CHORDS, 'x.....x...x.....', n => voicing(n, 64, 3), 0.6).map(e => ({ ...e, d: 1 })) },
+      notes: phrased({ kick: 'x..x..x...x..x..', snare: '....x.......x...', clap: '....x.......x...', hat: '7474747474747474' },
+        { kick: 'x..x..x...x.....', snare: '....x...x.x.xxxx', hat: '7474747474747474' }) },
+    { name: 'bass', inst: 'moog', vol: 0.62, glide: 0.03, lp: 900, notes: THEME_CHORDS.flatMap(s => Array.from({ length: Math.max(1, Math.floor(s.d / 2)) }, (_, i) => ({ t: s.t + 2 * i, d: 2, m: bassNote(s.name, 28) + [0, 0, 7, 0][i % 4], v: 0.8 * (i % 4 === 0 ? 1 : 0.8) }))) },
+    { name: 'piano', inst: 'rec:piano', vol: 0.35, pan: 0.15, rev: 0.15, notes: comp(THEME_CHORDS, '..x...x...x...x.', n => voicing(n, 64, 3), 0.6).map(e => ({ ...e, d: 1 })) },
     { name: 'strings', inst: 'rec:strings', vol: 0.3, pan: -0.25, rev: 0.35, notes: [...counter(0.6), ...inB(comp(THEME_CHORDS, 'x---------------', n => voicing(n, 57, 3), 0.45))] },
     { name: 'whistle', inst: 'whistle', vol: 0.045, pan: 0.1, rev: 0.35, dly: 0.25, glide: 0.04, vib: 14, notes: tune(0.8) },
   ],
@@ -157,7 +156,7 @@ const storm = (): Ev[] => Array.from({ length: THEME_LEN / (4 * BAR) }, (_, k): 
 const ostinato = (lo: number, v = 0.6): F => p => p.flatMap(s => Array.from({ length: s.d / 2 }, (_, i) => ({ t: s.t + 2 * i, d: 2, m: bassNote(s.name, lo) + [0, 7, 12, 7][i % 4], v: v * (i % 2 ? 0.7 : 1) })));
 /** Jupiter: a stormy space-movie orchestra. Horns carry the tune over racing strings, timpani thunder and big toms. */
 export const RACE_JUPITER: StudioSong = {
-  id: 'race-jupiter', name: 'Marble Run Theme (Jupiter)', style: 'Race: storm orchestra', bpm: 156, steps: THEME_LEN,
+  id: 'race-jupiter', name: 'Marble Run Theme (Jupiter)', style: 'Race: storm orchestra', bpm: 168, steps: THEME_LEN,
   reverb: { secs: 3.2, bright: 0.45 }, level: 0.534,
   tracks: [
     { name: 'drums', inst: 'drums', kit: 'acoustic', vol: 0.6, rev: 0.4,
