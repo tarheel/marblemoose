@@ -51,3 +51,10 @@ Jupiter's sped-up gravity (62.7) checked ahead of the Jupiter scenery: 60 random
 air lift, whose fixed air speed could not lift heavy marbles. Fix in sim.ts: above `FAN_G` (24.79) the fan's speed and
 grip grow with the square root of gravity (nothing changes at or below it). The 14 runs again: 13 clean, one (duck,
 helix, drums, hamster, two lifts) 7 of 8 home with one marble off the track.
+
+## Astronauts (2026-12-18)
+
+The owner wanted both aliens and astronauts on the Moon. Species 'astronaut' in wander.ts PASSERS.moon (land, 1 or 2,
+pauses to look) with a stylized three-part rig in life3d.ts (suit, helmet, two boots at the alien feet's pivots),
+bounding on both feet in slow high hops; the realistic look's rig is moonLife3d.ts. Picture:
+/mnt/project-files/jupiter/passers-by.jpg (top row).

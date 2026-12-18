@@ -383,7 +383,7 @@ async function boot() {
    */
   const PLAY = { look: 'earth' as WorldName, g: WORLDS.jupiter.g };
   const FASTER = WORLDS.jupiter.g / WORLDS.earth.g;
-  const SKIN_WORLD: Partial<Record<SkinId, WorldName>> = { moon: 'moon' };
+  const SKIN_WORLD: Partial<Record<SkinId, WorldName>> = { moon: 'moon', jupiter: 'jupiter' };
   const gravityOf = (skin: SkinId) => WORLDS[SKIN_WORLD[skin] ?? 'earth'].g * FASTER;
   let inLevel = false;                                              // challenge levels always play at the usual pace: their race times are set for it
   /** Sets the gravity the scenery `skin` plays at. Mid-race too: the machines read it every step. */
@@ -543,6 +543,7 @@ async function boot() {
   scenerySection(panel, settings.skin, id => {
     settings.skin = id; view.setSkin(id); applyGravity(id); keep();
     if (SKIN_WORLD[id] === 'moon') say('Moon gravity: everything moves slowly.');
+    else if (SKIN_WORLD[id] === 'jupiter') say('Jupiter gravity: everything moves fast!');
   });
   // Graphics: for a grown-up. The level, a frame rate readout, and test scenes that measure how well this device draws.
   /** Draws at the level now wanted, and redraws the mechanisms so their toy looks (looks.ts) match it. */
