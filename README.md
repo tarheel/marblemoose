@@ -28,7 +28,7 @@ Two promises, kept by different parts of the code:
 
 | Rule | Tag on the piece | What the player does about it |
 |---|---|---|
-| Height: a run starts 10 up, every piece uses some, and nothing may dip to the ground (on shaped land: clear the highest ground under the piece by 0.3) | too low | Add an air lift (+8) |
+| Height: a new run starts 18 up (older saves and challenge levels 10; tap the Start, then Higher or Lower, to move it between 6 and 40), every piece uses some, and nothing may dip to the ground (on shaped land: clear the highest ground under the piece by 0.3) | too low | Add an air lift (+8) |
 | On shaped land, the ground under a piece rises more than 0.5 above the ground where it starts, and the piece would not clear it | hill | Turn, or lift over it |
 | Room: a piece may not pass through anything already built; crossing over needs 1.5 of clearance | no room | Turn, or build elsewhere |
 | A finish tub ends the run, and it needs about 2.2 of height under it | done / too low | Delete, or lift first |

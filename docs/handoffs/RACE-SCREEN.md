@@ -11,4 +11,7 @@ Done on `claude/project-thread-1sjqty`:
 - Paint pots: shown while a piece is chosen, for 5 s after adding one (a pot then paints that piece), or when the Paint button opens them.
 - Debug tools in Settings (frame rate, test scenes) only with `?debug`. tools/dev/shots/test_scenes.cjs and tools/chaos/monkey.cjs updated.
 
+- Start height (owner, 2026-12-18): a new run starts at 18 (`NEW_START_HEIGHT`); older saves, challenge levels and tests keep 10. The Start's bar has Higher and Lower (steps of 2, 6 to 40); a move that would leave a piece too low or high is refused, naming it. Saved as `start` in SavedRun and in undo steps. The height cap is now 120 (`MAX_HEIGHT`) except for the coaster, which keeps 40 (`COASTER_CEILING`).
+- Sound off greys out the music switch, both volume sliders and the music-note button (owner).
+
 Not done: everything else in the plan doc (camera, building help, paint on rail and coaster pieces, pick your marble).

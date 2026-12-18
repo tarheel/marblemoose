@@ -264,3 +264,6 @@ body.racing #reset{background:var(--go);color:#fff}
 /* The piece that would cure a refusal glows for a moment (PieceMenu.point). */
 .piece.cure{animation:cure .6s ease-in-out 6;box-shadow:0 0 0 5px var(--sun),0 4px 0 #000}
 @keyframes cure{50%{transform:translateY(-6px) scale(1.08)}}
+/* Sound off: the music and volume controls grey out. */
+#music-toggle[aria-disabled="true"],.switch[aria-disabled="true"]{opacity:.4}
+.slide.off{opacity:.4}

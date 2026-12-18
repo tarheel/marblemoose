@@ -8,7 +8,7 @@ import { Wheel, Trains, Gumball, Tornado, Gate, Volcano, Coaster, Trebuchet } fr
 import { pieceGeom, pieceDef } from './core/pieces';
 import { PieceMenu } from './pieceMenu';
 import { Rocket } from './core/machines';
-import { WORLDS, WorldName, G0, PAINTS, RACERS } from './core/constants';
+import { WORLDS, WorldName, G0, PAINTS, RACERS, START_HEIGHT, NEW_START_HEIGHT, START_MIN, START_MAX, START_STEP } from './core/constants';
 import { View } from './view';
 import { blocked, pickVantage, eyeAt } from './core/vantage';
 import { loadCurrent, saveCurrent, listSlots, addSlot, removeSlot } from './save';
@@ -76,7 +76,7 @@ async function boot() {
   function endDisaster() { disaster?.dispose(sim); disaster = null; fx.clear(); $('rebuild').hidden = true; if (sim.terrain !== run.terrain) { sim.setTerrain(run.terrain); view.setGround(run.terrain); } }
   /** How long the swap strip's verdicts took last time (for checking on a slow device). */
   const stats = { verdictMs: 0, verdicts: 0, slices: 0 };
-  if (import.meta.env.DEV) (window as unknown as { marblemoose: unknown }).marblemoose = { view, sim, sound, stats, get run() { return run; }, get fx() { return fx; } };      // for poking at it while developing; not in the built site
+  if (import.meta.env.DEV) (window as unknown as { marblemoose: unknown }).marblemoose = { view, sim, sound, stats, get run() { return run; }, select: (i: number) => select(i), get fx() { return fx; } };      // for poking at it while developing; not in the built site
   const settings = loadSettings();
   // Graphics (Settings): Auto draws at 'nice' until the first seconds of a race show this device is slow (see AutoGraphics).
   const auto = new AutoGraphics();
@@ -90,7 +90,7 @@ async function boot() {
   sound.muted = !settings.sound; sound.setVolumes(settings.musicVol, settings.sfxVol); sound.setSong(settings.music);
   // Browsers only allow sound after a touch, so touches switch it on (see Sound.unlock for why so many kinds).
   for (const kind of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) window.addEventListener(kind, () => sound.unlock(), { capture: true, passive: true });
-  let run = new Run(saved?.ids?.length ? saved.ids : DEMO_RUN, undefined, saved?.colors, terrain);
+  let run = new Run(saved?.ids?.length ? saved.ids : DEMO_RUN, saved?.ids?.length ? saved.start : undefined, saved?.colors, terrain);
   let paint: number | null = null;       // the chosen paint pot; null is the rainbow
   let world: WorldName = saved && WORLDS[saved.world] ? saved.world : 'earth';
   let count = Math.min(10, Math.max(1, saved?.count || 5));
@@ -114,7 +114,7 @@ async function boot() {
   const persist = () => {
     if (testing) return;
     if (ch?.level) { ch.update(); return; }
-    saveCurrent({ ids: run.ids, colors: run.colors, world, count, map: mapOf(terrain) });
+    saveCurrent({ ids: run.ids, colors: run.colors, world, count, map: mapOf(terrain), start: run.startHeight });
   };
 
   /* The piece menu: category tabs over the strip (src/pieceMenu.ts) */
@@ -302,6 +302,8 @@ async function boot() {
         for (let k = span[0]; k < span[1]; k++) all.push(...run.centerOf(k));
         view.mark('sel', all);
       }));
+      // The start moves up or down; everything after it moves with it.
+      if (sel === 0) items.push(button('ed-higher', '▲ Higher', () => moveStart(START_STEP)), button('ed-lower', '▼ Lower', () => moveStart(-START_STEP)));
       if (run.swapChoices(sel).length) items.push(button('ed-swap', 'Swap', () => setMode('swap')));
       if (run.insertChoices(sel).length) items.push(button('ed-add', 'Add after', () => setMode('insert')));
       const pb = button('ed-paint', 'Paint', () => paintPiece(sel, paint)), sw = document.createElement('i');
@@ -311,16 +313,29 @@ async function boot() {
     }
     bar.replaceChildren(...items);
   }
+  /** Moves the start (and so the whole run) up or down, if every piece still fits there. */
+  function moveStart(by: number) {
+    const h = run.startHeight + by;
+    if (h < START_MIN || h > START_MAX) { say(by > 0 ? 'That is as high as the start goes.' : 'That is as low as the start goes.'); return; }
+    const next = new Run(run.ids, h, run.colors, terrain);
+    if (next.ids.length < run.ids.length) {
+      const k = next.ids.length;
+      say(`The ${nameOf(run.ids[k])} would be too ${by > 0 ? 'high' : 'low'}.`);
+      view.mark('warn', run.centerOf(k));
+      return;
+    }
+    commit(next, { sel: 0 });
+  }
   function paintPiece(ix: number, color: number | null) {
     const ids = run.ids.slice(), colors = run.colors.slice();
     if (run.paint(ix, color)) { commit(run, { ids, colors, sel: ix }); view.quietSel(); }
   }
 
   /* Undo: one step back for any change to the run (adding, deleting, swapping, painting, clearing, opening a save). */
-  const past: { ids: string[]; colors: (number | null)[] }[] = [];
+  const past: { ids: string[]; colors: (number | null)[]; start: number }[] = [];
   function showUndo() { $('back').setAttribute('aria-disabled', String(!past.length)); }
-  function remember(ids: string[], colors: (number | null)[]) {
-    past.push({ ids, colors }); if (past.length > UNDO_STEPS) past.shift();
+  function remember(ids: string[], colors: (number | null)[], start = run.startHeight) {
+    past.push({ ids, colors, start }); if (past.length > UNDO_STEPS) past.shift();
     showUndo();
   }
   /**
@@ -329,10 +344,10 @@ async function boot() {
    * (as Reset does) and the mechanisms start afresh. A change at the end keeps marbles and mechanisms going.
    */
   function commit(next: Run, o: { ids?: string[]; colors?: (number | null)[]; look?: boolean; sel?: number; undoing?: boolean } = {}) {
-    const ids = o.ids ?? run.ids.slice(), colors = o.colors ?? run.colors.slice();
+    const ids = o.ids ?? run.ids.slice(), colors = o.colors ?? run.colors.slice(), moved = next.startHeight !== run.startHeight;
     if (!o.undoing) remember(ids, colors);
     run = next; touched = true;
-    if (Run.midChange(ids, run.ids)) {
+    if (moved || Run.midChange(ids, run.ids)) {
       if (sim.marbles.length || queue.length) { resetRace(); say('Changed! Marbles back to the start.'); }
       rebuilt(false, true);
     } else if (ids.length === run.ids.length && ids.every((x, k) => x === run.ids[k])) {
@@ -370,10 +385,10 @@ async function boot() {
     for (const [, l] of looks) view.removeMarble(l.mesh);
     looks.clear(); sim.clearMarbles(); queue.length = 0; total = 0; board.clear();
   }
-  function load(ids: string[], w: WorldName, n: number, colors: (number | null)[] = [], ground = terrain) {
+  function load(ids: string[], w: WorldName, n: number, colors: (number | null)[] = [], ground = terrain, start = START_HEIGHT) {
     dropAllMarbles();
     if (ground !== terrain) { terrain = ground; sim.setTerrain(ground); past.length = 0; showUndo(); refreshLand(); }   // undo does not cross a change of ground
-    run = new Run(ids, undefined, colors, terrain);
+    run = new Run(ids, start, colors, terrain);
     setWorld(WORLDS[w] ? w : 'earth'); setCount(n);
     rebuilt(false, true);
     select(-1);
@@ -386,7 +401,7 @@ async function boot() {
     const s = past.pop();
     if (!s) return;
     showUndo();
-    commit(new Run(s.ids, undefined, s.colors, terrain), { undoing: true });
+    commit(new Run(s.ids, s.start, s.colors, terrain), { undoing: true });
   });
   let clearTimer = 0;
   $('clear').addEventListener('click', () => {
@@ -400,7 +415,7 @@ async function boot() {
     $('saves').hidden = true;
     touched = true;
     remember(run.ids.slice(), run.colors.slice());
-    load(['start'], world, count);
+    load(['start'], world, count, [], terrain, NEW_START_HEIGHT);
     say('Add a piece.', 0);
   });
   $('less').addEventListener('click', () => { setCount(count - 1); persist(); });
@@ -467,8 +482,8 @@ async function boot() {
   /* Settings: things not needed mid-build or mid-race. Add a section for each new kind of setting. */
   const panel = new SettingsPanel(), keep = () => saveSettings(settings);
   const sounds = panel.section('sound', 'Sound');
-  panel.toggle(sounds, 'sound', 'Sound', settings.sound, on => { settings.sound = on; sound.setMuted(!on); keep(); });
-  panel.slider(sounds, 'sfx-vol', 'Sound effects', settings.sfxVol, v => { settings.sfxVol = v; sound.setVolumes(settings.musicVol, v); keep(); });
+  panel.toggle(sounds, 'sound', 'Sound', settings.sound, on => { settings.sound = on; sound.setMuted(!on); keep(); soundOff(); });
+  const sfxVol = panel.slider(sounds, 'sfx-vol', 'Sound effects', settings.sfxVol, v => { settings.sfxVol = v; sound.setVolumes(settings.musicVol, v); keep(); });
   const tunes = panel.section('music', 'Music');
   // The music follows rules (the scenery's songs while building, the race theme while racing), so there is no
   // tune to choose: only music on or off.
@@ -479,11 +494,19 @@ async function boot() {
     musicOn.setAttribute('aria-pressed', String(on)); $('music-toggle').setAttribute('aria-pressed', String(on));
   }
   $('music-toggle').setAttribute('aria-pressed', String(settings.music !== 'off'));
-  $('music-toggle').addEventListener('click', () => setMusic(settings.music === 'off'));
-  panel.slider(tunes, 'music-vol', 'Music volume', settings.musicVol, v => { settings.musicVol = v; sound.setVolumes(v, settings.sfxVol); keep(); });
+  $('music-toggle').addEventListener('click', () => { if (!settings.sound) { say('Sound is off. Turn it on in Settings.'); return; } setMusic(settings.music === 'off'); });
+  /** With the sound off, the music and volume controls are greyed out (they would do nothing). */
+  function soundOff() {
+    const off = !settings.sound;
+    for (const el of [musicOn, $('music-toggle')]) el.setAttribute('aria-disabled', String(off));
+    musicOn.disabled = off; musicVol.disabled = off; sfxVol.disabled = off;
+    musicVol.closest('.slide')?.classList.toggle('off', off); sfxVol.closest('.slide')?.classList.toggle('off', off);
+  }
+  soundOff();
+  const musicVol = panel.slider(tunes, 'music-vol', 'Music volume', settings.musicVol, v => { settings.musicVol = v; sound.setVolumes(v, settings.sfxVol); keep(); });
   // Land: the map the run is built on. Choosing one starts a new run on it (after asking, if anything is built).
   const refreshLand = landSection(panel, () => terrain, () => run.ids.length > 1, t => {
-    touched = true; load(['start'], world, count, [], t); panel.close(); say('New land! Add a piece.', 0);
+    touched = true; load(['start'], world, count, [], t, NEW_START_HEIGHT); panel.close(); say('New land! Add a piece.', 0);
   });
   // Scenery: a look for the world (sky, ground colors, props), kept on the device. It never touches the run.
   view.setSkin(settings.skin);
@@ -668,7 +691,7 @@ async function boot() {
       const small = document.createElement('small'); small.textContent = `${s.ids.length - 1} pieces` + (s.map ? `, ${MAPS.find(m => m.id === s.map!.id)?.name ?? 'Flat'}` : '');
       name.appendChild(small);
       const open = document.createElement('button'); open.className = 'toy'; open.textContent = 'Open';
-      open.addEventListener('click', () => { touched = true; remember(run.ids.slice(), run.colors.slice()); load(s.ids, s.world, s.count, s.colors, terrainOf(s.map)); sheet.hidden = true; });
+      open.addEventListener('click', () => { touched = true; remember(run.ids.slice(), run.colors.slice()); load(s.ids, s.world, s.count, s.colors, terrainOf(s.map), s.start); sheet.hidden = true; });
       const del = document.createElement('button'); del.className = 'toy'; del.textContent = 'Delete';
       del.addEventListener('click', () => { removeSlot(s.savedAt); cloud?.removed(s); drawSlots(); });
       li.append(name, open, ...(cloud?.slotButtons(s) ?? []), del); slotList.appendChild(li);
@@ -679,15 +702,15 @@ async function boot() {
   $('saves-close').addEventListener('click', () => { sheet.hidden = true; });
   sheet.addEventListener('click', e => { if (e.target === sheet) sheet.hidden = true; });
   $('save-now').addEventListener('click', () => {
-    const slot = addSlot({ ids: run.ids, colors: run.colors, world, count, map: mapOf(terrain) });
+    const slot = addSlot({ ids: run.ids, colors: run.colors, world, count, map: mapOf(terrain), start: run.startHeight });
     if (!slot) say('No more room. Delete one first.'); else cloud?.saved(slot);
     drawSlots();
   });
 
   /* The online side (src/cloud): players, cloud saves, sharing, the gallery. Null when no server is configured. */
   const cloud: Cloud | null = startCloud({
-    load: r => { touched = true; load(r.ids, r.world, r.count, r.colors, terrainOf(r.map)); },
-    current: () => ({ ids: [...run.ids], colors: [...run.colors], world, count, map: mapOf(terrain) }),
+    load: r => { touched = true; load(r.ids, r.world, r.count, r.colors, terrainOf(r.map), r.start); },
+    current: () => ({ ids: [...run.ids], colors: [...run.colors], world, count, map: mapOf(terrain), start: run.startHeight }),
     say, panel, redrawSaves: () => { if (!sheet.hidden) drawSlots(); },
   });
 
@@ -974,10 +997,10 @@ async function boot() {
   }
 
   /* Challenge mode: levels play on their own land and run; the player's own run is put aside and comes back after. */
-  let mine: { ids: string[]; colors: (number | null)[]; world: WorldName; count: number; terrain: Terrain; past: typeof past } | null = null;
+  let mine: { ids: string[]; colors: (number | null)[]; world: WorldName; count: number; terrain: Terrain; start: number; past: typeof past } | null = null;
   ch = new Challenges({
     enter(l, start) {
-      if (!mine) mine = { ids: run.ids.slice(), colors: run.colors.slice(), world, count, terrain, past: past.splice(0) };
+      if (!mine) mine = { ids: run.ids.slice(), colors: run.colors.slice(), world, count, terrain, start: run.startHeight, past: past.splice(0) };
       past.length = 0;
       resetRace(); hint.hidden = true;
       menu.limit(ch!.allowed());
@@ -987,7 +1010,7 @@ async function boot() {
     leave() {
       const b = mine; mine = null;
       resetRace(); menu.limit(null); view.scenery.restore();
-      if (b) { load(b.ids, b.world, b.count, b.colors, b.terrain); past.length = 0; past.push(...b.past); showUndo(); }
+      if (b) { load(b.ids, b.world, b.count, b.colors, b.terrain, b.start); past.length = 0; past.push(...b.past); showUndo(); }
       say('Back to your own run.');
     },
     run: () => run, racing: () => sim.marbles.length > 0 || queue.length > 0, home: () => sim.home, resetRace,
@@ -1015,7 +1038,7 @@ async function boot() {
   });
   $('challenges-open').addEventListener('click', () => ch!.openMap());
 
-  load(run.ids, world, count, run.colors);
+  load(run.ids, world, count, run.colors, terrain, run.startHeight);
   if (!touched) say('Press GO! To build your own, tap My runs, then New run.', 0);
   else if (run.ids.length < 2) say('Add a piece.', 0);
   requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
