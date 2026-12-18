@@ -237,7 +237,7 @@ function hull(g: THREE.BufferGeometry) {
 /** Merges shapes into one opaque shadow caster (positions only matter). */
 function solid(parts: THREE.BufferGeometry[]) {
   const p: number[] = [];
-  for (const g of parts) { const n = g.toNonIndexed(), a = n.getAttribute('position'); for (let i = 0; i < a.count; i++) p.push(a.getX(i), a.getY(i), a.getZ(i)); n.dispose(); g.dispose(); }
+  for (const g of parts) { const n = g.index ? g.toNonIndexed() : g, a = n.getAttribute('position'); for (let i = 0; i < a.count; i++) p.push(a.getX(i), a.getY(i), a.getZ(i)); n.dispose(); g.dispose(); }
   const out = new THREE.BufferGeometry();
   out.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); out.computeVertexNormals(); out.computeBoundingSphere();
   return out;
