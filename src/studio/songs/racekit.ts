@@ -63,7 +63,7 @@ const STYLES: Style[] = [
     { name: 'bass', inst: 'moog', vol: 0.7, lp: 1100, notes: drive(t.chords, 26) },
     { name: 'sequence', inst: 'arp', vol: 0.28, pan: 0.35, dly: 0.55, rev: 0.3, notes: arp(t.chords, [0, 1, 2, 3, 2, 1], 1, n => voicing(n, 66, 4, true), 0.5) },
     { name: 'halo', inst: 'rec:halopad', vol: 0.5, pan: -0.2, rev: 0.5, notes: comp(t.chords, 'x-------x-------', n => voicing(n, 60, 3), 0.5) },
-    { name: 'theremin', inst: 'sine', vol: 0.075, pan: 0.05, rev: 0.45, dly: 0.35, vib: 38, glide: 0.07, notes: fit(t.tune, 69, 93) },
+    { name: 'theremin', inst: 'sine', vol: 0.13, pan: 0.05, rev: 0.45, dly: 0.35, vib: 38, glide: 0.07, notes: fit(t.tune, 69, 93) },
     { name: 'voices', inst: 'rec:choir', vol: 0.6, pan: -0.3, rev: 0.6, notes: fit(half2(t, t.counter), 55, 76) },
   ] },
   { id: 'jupiter', label: 'Jupiter', style: 'storm orchestra', reverb: { secs: 3.2, bright: 0.45 }, tracks: t => [
@@ -72,8 +72,8 @@ const STYLES: Style[] = [
     { name: 'basses', inst: 'rec:contrabass', vol: 0.6, rev: 0.3, notes: drive(t.chords, 28) },
     { name: 'thunder', inst: 'rec:timpani', vol: 1.6, rev: 0.6, notes: Array.from({ length: t.steps / (4 * BAR) }, (_, k) => [{ t: k * 4 * BAR, d: 8, m: 40, v: 0.9 }, { t: k * 4 * BAR, d: 8, m: 36, v: 0.7 }]).flat() },
     { name: 'strings', inst: 'rec:vviolas', vol: 1.0, pan: 0.25, rev: 0.45, att: 0.15, notes: comp(t.chords, 'x-------x-------', n => voicing(n, 62, 3), 0.5) },
-    { name: 'horns', inst: 'rec:vhorn', vol: 0.2, pan: 0.05, rev: 0.4, att: 0.03, notes: human(fit(t.tune, 50, 77), 6) },
-    { name: 'violins', inst: 'rec:vspic', vol: 0.32, pan: -0.1, rev: 0.45, notes: human(fit(half2(t, t.tune), 67, 91), 7) },
+    { name: 'horns', inst: 'rec:vhorn', vol: 0.34, pan: 0.05, rev: 0.4, att: 0.03, notes: human(fit(t.tune, 50, 77), 6) },
+    { name: 'violins', inst: 'rec:vspic', vol: 0.42, pan: -0.1, rev: 0.45, notes: human(fit(half2(t, t.tune), 67, 91), 7) },
   ] },
   { id: 'candy', label: 'Candy', style: 'ska-pop', reverb: { secs: 1.6, bright: 0.6 }, delay: { steps: 3, fb: 0.3 }, tracks: t => [
     { name: 'drums', inst: 'drums', kit: 'rock', vol: 0.56, rev: 0.12, notes: phrased(t.steps, { kick: 'x.......x.x.....', snare: '....x.......x...', hat: '5.x.5.x.5.x.5.x.', hatOpen: '..............x.' }, { kick: 'x.......', snare: '....x.x.x.xxxxxx', tomHi: '........x.......' }) },

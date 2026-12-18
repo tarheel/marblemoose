@@ -19,6 +19,6 @@ const chaseTune = seq(...[CHASE_TA, CHASE_TB, CHASE_TA, CHASE_TB].map((s): [Ev[]
 export const CHASE: Theme = { key: 'chase', title: 'Comet Chase', steps: 512, chords: chaseChords, tune: chaseTune, counter: heldLine(chaseChords, 67) };
 
 export const RACE_IDEAS = [
-  ...arrangements(TURCA, { meadow: 0.724, desert: 0.686, snow: 0.538, moon: 0.551, jupiter: 0.55, candy: 0.522, island: 0.563 }),
-  ...arrangements(CHASE, { meadow: 0.688, desert: 0.681, snow: 0.588, moon: 0.536, jupiter: 0.541, candy: 0.523, island: 0.626 }),
+  ...arrangements(TURCA, { meadow: 0.724, desert: 0.686, snow: 0.538, moon: 0.452, jupiter: 0.464, candy: 0.522, island: 0.563 }),
+  ...arrangements(CHASE, { meadow: 0.705, desert: 0.716, snow: 0.545, moon: 0.438, jupiter: 0.434, candy: 0.531, island: 0.586 }, 168),
 ];
