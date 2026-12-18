@@ -343,11 +343,11 @@ export class AutoGraphics {
 export class Sharpness {
   static readonly FLOOR = 1;
   static readonly STEP = 0.125;
-  static readonly LOW = 0.9;
+  static readonly LOW = 0.915;
   static readonly HIGH = 0.93;
   /** Under this share of the screen's rate for two seconds running is a slow spell: the device has slowed its own chip. */
   static readonly SPELL = 0.7;
-  static readonly FIRST_WAIT = 8;
+  static readonly FIRST_WAIT = 16;
   static readonly MAX_WAIT = 512;
   static readonly SOON = 4;
   /** The pixel ratio to draw at now. */
@@ -397,7 +397,8 @@ export class Sharpness {
         this.slow = this.low = this.good = 0; this.avg = 0;
         this.cap = Math.max(Sharpness.FLOOR, Math.min(this.cap, this.ratio - Sharpness.STEP));
         if (this.ratio <= Sharpness.FLOOR) return null;
-        this.ratio = Math.max(Sharpness.FLOOR, this.ratio - 2 * Sharpness.STEP);
+        // Straight after a step up, the step below is known to be good: go back to it, not past it.
+        this.ratio = Math.max(Sharpness.FLOOR, this.ratio - (this.sinceRaise <= Sharpness.SOON ? 1 : 2) * Sharpness.STEP);
         return this.ratio;
       }
     } else this.slow = 0;

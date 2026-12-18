@@ -342,6 +342,11 @@ describe('self-adjusting sharpness', () => {
     for (const fps of at) play(t, 1, () => fps);
     expect(t.ratio).toBe(1.25);
   });
+  test('nine seconds at 53 to 54, as the same iPad showed before a spell at 1.38, step down', () => {
+    const s = new Sharpness(2, 1.375); let secs = 0;
+    for (const fps of [57, 55, 55, 56, 56, 57, 55, 57, 54, 53, 54, 53, 54, 53, 54, 55, 54]) { if (s.ratio < 1.375) break; play(s, 1, () => fps); secs++; }
+    expect(s.ratio).toBe(1.25); expect(secs).toBeLessThanOrEqual(13);
+  });
   test('a slow spell drops two steps at once and the sharpness it began at is not tried again', () => {
     const s = new Sharpness(2, 1.5); play(s, 5, () => 57);
     play(s, 3, r => (r >= 1.5 ? 33 : 57));
