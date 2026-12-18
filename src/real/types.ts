@@ -43,10 +43,10 @@ export interface RealFiles {
   /** A 'binary' file's bytes by key, or null. */
   bin(key: string): ArrayBuffer | null;
   /**
-   * A material that draws exactly as the skin's ground does at this level (same photos, sizes, gains, patchiness and
+   * A material that draws as the skin's ground does at Nice (same grass-slot photo, size, gain, patchiness and
    * roughness), projected from above by world position, for a prop that must blend into the ground with no seam (a
-   * Moon crater). Grass slot only (no rock, sand or snow weights), no building grid; works on instanced meshes. Shared
-   * and kept: do not dispose it.
+   * Moon crater). Grass slot only (no rock, sand or snow weights, no normal maps at Best), no building grid; works on
+   * instanced meshes. Shared and kept: do not dispose it.
    */
   groundMaterial(): THREE.MeshStandardMaterial;
 }
