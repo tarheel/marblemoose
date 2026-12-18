@@ -102,7 +102,7 @@ export const LEVELS: Level[] = [
   },
   {
     id: '1-2', chapter: 1, name: 'Around the tree', blurb: 'A big tree is in the way. Turn to get around it.',
-    pieces: TRACK, coins: 8, circle: 2.4, zones: [{ x: 12, z: 0, r: 3.5, look: 'tree' }],
+    pieces: TRACK, coins: 8, circle: 3.0, zones: [{ x: 12, z: 0, r: 3.5, look: 'tree' }],
     goals: [{ kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'coins', max: 6 }],
     solution: ['start', 'curve-l', 'straight', 'curve-r', 'long', 'finish'],
     guide: [
@@ -143,7 +143,7 @@ export const LEVELS: Level[] = [
   },
   {
     id: '1-5', chapter: 1, name: 'Big build', blurb: 'Through both rings, then end in the circle.',
-    pieces: [...TRACK, 'uturn-l', 'uturn-r', 'chute', 'lift'], coins: 12, circle: 2.6,
+    pieces: [...TRACK, 'uturn-l', 'uturn-r', 'chute', 'lift'], coins: 12, circle: 3.5,
     rings: [{ piece: 2 }, { piece: 6 }],
     goals: [{ kind: 'ring', ring: 0 }, { kind: 'ring', ring: 1 }, { kind: 'circle' }, { kind: 'home', n: 8 }],
     bonus: [{ kind: 'coins', max: 10 }, { kind: 'pieces', max: 7 }],

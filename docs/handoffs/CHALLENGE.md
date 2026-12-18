@@ -76,6 +76,6 @@ the solution's slowest race.
 - In levels the start cannot be raised or lowered (rings and circles are placed for the usual height).
 - test/challengeAgree.test.ts checks every tip really fixes the build and is a recorded line, and that the tip for the
   owner's 1-2 run wins its race.
-- Not changed (level design, for the owner): the circles and rings are still the sizes chosen at first. 1-2 has 10 of
+- Circles widened at the owner's choice (2026-12-18): 1-2 2.4 to 3.0, 1-5 2.6 to 3.5; rings unchanged. Before: 1-2 had 10 of
   1,680 builds in the circle at r 2.4 (19 at 3.0, 25 at 4.0); in 1-5 the rings are the narrow part (76 builds through
   both, 9 in the circle at 2.6, 16 at 3.5).
