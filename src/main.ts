@@ -646,7 +646,10 @@ async function boot() {
   gfxRow.appendChild(steadyButton);
   const testNote = document.createElement('p'); testNote.className = 'set-note';
   // The frame rate readout and the test scenes are for finding out how well a device draws: shown only with ?debug in the address.
-  if (!new URLSearchParams(location.search).has('debug')) { gfxRow.hidden = true; testNote.hidden = true; }
+  // Which build this is, to tell whether a change has reached the device yet (date and commit).
+  const verNote = document.createElement('p'); verNote.className = 'set-note'; verNote.id = 'game-version'; verNote.textContent = `Version ${GAME_VERSION}`;
+  gfx.insertBefore(verNote, gfxRow);
+  if (!new URLSearchParams(location.search).has('debug')) { gfxRow.hidden = true; testNote.hidden = true; verNote.hidden = true; }
   testNote.textContent = 'Test scenes plays three races for 20 seconds each and shows how smoothly they ran, ready to copy or screenshot. What costs what plays one short race fifteen times, two minutes in all, leaving one thing out of the picture every other time, to show what slows this device down. Scenery parts does the same with the first race at Nice, changing one part of the realistic scenery every other time, about three minutes (on the scenery shown, or Meadow if it has no realistic look). Steady test holds one still picture for 45 seconds at each of three sharpness levels, to show whether this device slows down by itself. Every test plays on the scenery shown. Your own run comes back afterward.';
   gfx.appendChild(testNote);
   /** What was showing before the test scenes, to put back afterward. */

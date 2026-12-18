@@ -329,8 +329,31 @@ describe('self-adjusting sharpness', () => {
   test('a device whose smooth is 56 on a 60 screen is left alone, and gets its sharpness back', () => {
     const s = new Sharpness(1.5); play(s, 30, () => 56);
     expect(s.ratio).toBe(1.5);
-    const t = new Sharpness(1.5); play(t, 6, () => 36); expect(t.ratio).toBeLessThan(1.5);
+    const t = new Sharpness(1.5); play(t, 6, () => 50); expect(t.ratio).toBeLessThan(1.5);
     play(t, 60, () => 56); expect(t.ratio).toBe(1.5);
+  });
+  test('seconds a little short of smooth, as a base iPad showed before its slow spell, step down before the spell', () => {
+    // The steady test at 1.5 on a base iPad: these seconds, then 33 a second from the 18th on.
+    const s = new Sharpness(2, 1.5);
+    for (const fps of [54, 56, 53, 53, 55, 55, 54, 51, 54, 51, 54, 51]) { if (s.ratio < 1.5) break; play(s, 1, () => fps); }
+    expect(s.ratio).toBe(1.375);
+    // And the same device at 1.25 (56 or so, a 55 now and then) is left alone.
+    const t = new Sharpness(1.25); const at = [58, 56, 57, 56, 56, 56, 57, 55, 56, 57, 55, 57, 56, 56, 56, 57, 56, 56, 55, 55, 57, 55, 55, 55, 57];
+    for (const fps of at) play(t, 1, () => fps);
+    expect(t.ratio).toBe(1.25);
+  });
+  test('nine seconds at 53 to 54, as the same iPad showed before a spell at 1.38, step down', () => {
+    const s = new Sharpness(2, 1.375); let secs = 0;
+    for (const fps of [57, 55, 55, 56, 56, 57, 55, 57, 54, 53, 54, 53, 54, 53, 54, 55, 54]) { if (s.ratio < 1.375) break; play(s, 1, () => fps); secs++; }
+    expect(s.ratio).toBe(1.25); expect(secs).toBeLessThanOrEqual(13);
+  });
+  test('a slow spell drops two steps at once and the sharpness it began at is not tried again', () => {
+    const s = new Sharpness(2, 1.5); play(s, 5, () => 57);
+    play(s, 3, r => (r >= 1.5 ? 33 : 57));
+    expect(s.ratio).toBe(1.25);
+    play(s, 2000, () => 57);
+    expect(s.ratio).toBe(1.375);
+    s.reset(2, 1.5); play(s, 2000, () => 60); expect(s.ratio).toBe(2);
   });
   test('the seconds after a scene is built do not count', () => {
     const s = new Sharpness(1.5); s.hold(3); play(s, 3, () => 30); play(s, 10, () => 57);
