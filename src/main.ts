@@ -21,6 +21,7 @@ import { CoasterSounds, rideEye, rideEyeBuf } from './coasterRide';
 import { DISASTERS, Disaster, DisasterKind, METEOR, TornadoStorm, breakable, offered, startDisaster } from './core/disasters';
 import { DisasterView } from './disasters3d';
 import { startCloud, Cloud } from './cloud';
+import { parentCorner } from './parent/corner';
 import { Terrain, terrainOf, mapOf, MAPS } from './core/terrain';
 import { landSection } from './landPanel';
 import { scenerySection } from './sceneryPanel';
@@ -737,6 +738,8 @@ async function boot() {
     current: () => ({ ids: [...run.ids], colors: [...run.colors], world, count, map: mapOf(terrain), start: run.startHeight }),
     say, panel, redrawSaves: () => { if (!sheet.hidden) drawSlots(); },
   });
+  // The parent corner (src/parent): the last section of Settings, behind the grown-ups question.
+  parentCorner({ panel, cloud, racing: () => sim.marbles.length > 0 });
 
   /* Camera: one finger turns it; two fingers pinch, twist and slide. */
   const touches = new Map<number, { x: number; y: number }>();
