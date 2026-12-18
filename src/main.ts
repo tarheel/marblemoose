@@ -36,6 +36,7 @@ import { GAME_VERSION } from './cloud/config';
 import type { Graphics } from './settings';
 import { Challenges, openChallengeLevel } from './challengePanel';
 import { Splash } from './splash';
+import { BotView } from './bot3d';
 import { Voice, controlNames, type Talk } from './voice';
 import { voice as guideVoice } from './guide';
 import { levelTerrain, spent, price } from './core/challenge';
@@ -74,6 +75,10 @@ async function boot() {
   /** The ground the run is built on (Settings, Land). Saved with the run. */
   let terrain: Terrain = terrainOf(saved?.map);
   const view = new View(canvas), sim = new Sim(RAPIER, terrain), sound = new Sound();
+  // Marblebot 3000 stands near the start (bot3d.ts); the scenery right where it stands is hidden.
+  const bot = new BotView();
+  view.scene.add(bot.group);
+  const standBot = () => { const b = bot.place(run, run.terrain); for (const p of view.scenery.props()) if (Math.hypot(p.x - b.x, p.z - b.z) < b.r + p.r) view.scenery.hide(p.id); };
   view.water.onSplash = s => sound.splash(s);
   // Disasters (core/disasters.ts): the one happening now, if any, and its drawing. Rebuild shows while anything is broken.
   const fx = new DisasterView(view);
@@ -83,7 +88,7 @@ async function boot() {
   function endDisaster() { disaster?.dispose(sim); disaster = null; fx.clear(); $('rebuild').hidden = true; if (sim.terrain !== run.terrain) { sim.setTerrain(run.terrain); view.setGround(run.terrain); } }
   /** How long the swap strip's verdicts took last time (for checking on a slow device). */
   const stats = { verdictMs: 0, verdicts: 0, slices: 0 };
-  if (import.meta.env.DEV) (window as unknown as { marblemoose: unknown }).marblemoose = { view, sim, sound, stats, get run() { return run; }, select: (i: number) => select(i), get fx() { return fx; }, startDisaster };      // for poking at it while developing; not in the built site
+  if (import.meta.env.DEV) (window as unknown as { marblemoose: unknown }).marblemoose = { view, sim, sound, stats, bot, get run() { return run; }, select: (i: number) => select(i), get fx() { return fx; }, startDisaster };      // for poking at it while developing; not in the built site
   const settings = loadSettings();
   // Graphics (Settings): Auto draws at 'nice' until the first seconds of a race show this device is slow (see AutoGraphics).
   const auto = new AutoGraphics();
@@ -100,6 +105,7 @@ async function boot() {
   // Marblebot's voice (voice.ts): guide lines and messages, and with "Everything" the name of each control as it is tapped
   // (a message from the same tap, such as a refusal, cuts the name off).
   const talker = new Voice(sound); talker.talk = settings.talk;
+  talker.onTalk = secs => bot.talk(secs);                           // the 3D Marblebot's mouth moves while it speaks
   guideVoice.speak = t => talker.speak(t); guideVoice.speakAll = t => void talker.speakAll(t); guideVoice.stop = () => talker.stop();
   document.addEventListener('click', e => {
     const b = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('button, [role="button"], [role="tab"]');
@@ -380,6 +386,7 @@ async function boot() {
     endDisaster();                                                  // laying the track again mends anything a disaster broke
     sharp.hold(3);                                                  // a run just built is slow for a moment; not the sharpness's doing
     view.setRun(run);
+    standBot();
     sim.setTrack(run.swept, run.extras, run.finish, run.machines, fresh);
     view.setMachines(sim.machines, run);
     $('ride').hidden = !sim.machines.some(m => m instanceof Coaster);
@@ -927,7 +934,7 @@ async function boot() {
     // The finishing order, as the physics saw them get home.
     for (const m of sim.finished) if (m.racer >= 0 && !results.includes(m.racer)) {
       results.push(m.racer); showResults(); board.home(m.racer);
-      if (results.length === 1) { sound.fanfare(); say(`${RACERS[m.racer].name} wins!`, 3000); ch?.firstHome(sim.clock); }
+      if (results.length === 1) { bot.cheer(); sound.fanfare(); say(`${RACERS[m.racer].name} wins!`, 3000); ch?.firstHome(sim.clock); }
     }
     // Sounds for what the mechanisms just did.
     if (tests.active) for (const e of sim.events) tests.notes.event(e.type);
@@ -1047,6 +1054,7 @@ async function boot() {
     const tDraw = performance.now(), ri = view.renderer.info, progs = ri.programs?.length ?? 0, texs = ri.memory.textures, geos = ri.memory.geometries;
     // A new sharpness clears the picture, so it is set here, just before drawing, never after (the page would flash).
     if (sharpNext !== null) { view.setSharpness(sharpNext); sharpNext = null; }
+    bot.update(paused ? 0 : dt, view.camera.position);
     view.render(dt, sim.clock);
     const tEnd = performance.now(), drawMs = tEnd - tDraw;
     if (tests.active) { const n = tests.notes; n.programs += Math.max(0, (ri.programs?.length ?? 0) - progs); n.textures += Math.max(0, ri.memory.textures - texs); n.geometries += Math.max(0, ri.memory.geometries - geos); }
