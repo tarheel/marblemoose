@@ -25,9 +25,9 @@ const human = (ev: Ev[], seed: number, time = 0.14) => feel(ev, { seed, time, ve
 
 export const CAMPFIRE: StudioSong = {
   id: 'campfire', name: 'Campfire', style: 'Cowboy lullaby, real recordings', bpm: 70, steps: total, swing: 0.12, swingUnit: 2,
-  reverb: { secs: 1.8, bright: 0.45 }, level: 1.24,
+  reverb: { secs: 1.8, bright: 0.45 }, level: 1.26,
   tracks: [
-    { name: 'fire', inst: 'rec:fire', vol: 3.1, pan: -0.2, att: 2, notes: [{ t: 0, d: total - 1, m: 60, v: 0.5 }] },
+    { name: 'fire', inst: 'rec:fire', vol: 0.9, lp: 1500, pan: -0.2, att: 2, notes: [{ t: 0, d: total - 1, m: 60, v: 0.5 }] },
     { name: 'crickets', inst: 'rec:crickets', vol: 0.28, pan: 0.3, att: 4, notes: [{ t: 0, d: total - 1, m: 60, v: 0.5 }] },
     { name: 'guitar', inst: 'rec:nylon', vol: 0.55, pan: -0.25, rev: 0.25, notes: human(part({ intro: pick, a1: pick, a2: pick, b1: pick, a3: pick, b2: pick, a4: pick, out: pick }), 1, 0.08) },
     { name: 'cellos', inst: 'rec:vcellos', vol: 0.6, pan: 0.15, rev: 0.35, att: 0.5, notes: human(part({ a2: cello, b1: cello, a3: cello, b2: cello, a4: cello }), 2, 0.05) },

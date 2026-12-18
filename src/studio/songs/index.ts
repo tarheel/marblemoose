@@ -55,15 +55,14 @@ export const LAND_SONG = 'land';
  * own songs, and on the Island terrain the island songs first, whatever the scenery.
  */
 export const PLAYLISTS: Record<string, string[]> = {
-  meadow: ['lofi', 'grunge', 'gfunk', 'funk', 'mountainking'],
-  desert: ['desert', 'southern'],
-  snow: ['snow', 'snowday'],
-  moon: ['psych', 'starfield'],
-  jupiter: ['jupiter', 'drift'],
-  candy: ['dance', 'ska', 'synthpop'],
+  meadow: ['lofi', 'gymnopedie', 'grunge', 'fireflies', 'gfunk', 'funk', 'mountainking'],
+  desert: ['desert', 'mirage', 'southern', 'campfire'],
+  snow: ['snow', 'winter', 'snowday', 'snowfall'],
+  moon: ['psych', 'clair', 'starfield', 'lunar'],
+  jupiter: ['jupiter', 'redspot', 'drift', 'io'],
+  candy: ['dance', 'entertainer', 'ska', 'gumdrops', 'synthpop'],
 };
-/** What the Island terrain adds, to every scenery. */
-export const ISLAND_SONGS = ['bossa', 'yacht', 'reggae', 'surf'];
+export const ISLAND_SONGS = ['bossa', 'lagoon', 'yacht', 'reggae', 'slackkey', 'surf'];
 /** The race theme in each scenery's style; the Island terrain gets the island version. */
 export const RACE_THEMES: Record<string, string> = { meadow: 'race-meadow', desert: 'race-desert', snow: 'race-snow', moon: 'race-moon', jupiter: 'race-jupiter', candy: 'race-candy', island: 'race-island' };
 

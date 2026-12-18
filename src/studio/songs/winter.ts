@@ -4,8 +4,8 @@
  * the fire while the rain falls outside. The violins' plucked notes are the rain.
  *
  * Another way of making a song: a real composer's notes, played by recorded real players (VSCO-2 CE solo violin,
- * plucked violins, violas, cellos, clarinet, harp), with a player's timing, over recordings of winter wind and a
- * crackling fire. Played twice: as written, then with the tune on a clarinet and a harp joining the rain.
+ * plucked violins, violas, cellos, clarinet, harp), with a player's timing, over a recording of winter wind.
+ * Played twice: as written, then with the tune on a clarinet and a harp joining the rain.
  */
 import type { Ev, StudioSong } from '../engine';
 import { feel, mel, rubato, shift } from '../compose';
@@ -22,10 +22,9 @@ const both = (s: string, v: number, v2 = v) => [...mel(s, 0, v), ...shift(mel(s,
 
 export const WINTER: StudioSong = {
   id: 'winter', name: 'Winter, Largo (Vivaldi)', style: 'Classical, real instruments', bpm: 50, steps: STEPS,
-  reverb: { secs: 2.2, bright: 0.45 }, level: 0.97,
+  reverb: { secs: 2.2, bright: 0.45 }, level: 0.989,
   tracks: [
     { name: 'winter wind', inst: 'rec:snowwind', vol: 0.3, pan: -0.2, att: 3, notes: [{ t: 0, d: STEPS - 1, m: 60, v: 0.6 }] },
-    { name: 'fire', inst: 'rec:fire', vol: 2.5, pan: 0.3, att: 3, notes: [{ t: 0, d: STEPS - 1, m: 60, v: 0.5 }] },
     { name: 'solo violin', inst: 'rec:vsolovln', vol: 0.6, pan: 0.05, rev: 0.35, att: 0.03, notes: played(mel(SOLO, 0, 0.6), 1, 0.12, 0.1) },
     { name: 'clarinet', inst: 'rec:vclarinet', vol: 0.22, pan: 0.05, rev: 0.35, att: 0.03, notes: played(mel(SOLO, PASS, 0.55), 2, 0.12, 0.1) },
     { name: 'violins 1 (plucked)', inst: 'rec:vpizz', vol: 0.4, pan: -0.4, rev: 0.3, notes: played(both(VLN1, 0.5, 0.4), 3, 0.06) },
