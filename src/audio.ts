@@ -3,13 +3,13 @@
  * Browsers only let a page make sound after a touch, so nothing plays until unlock() has run.
  */
 
-import { WALTZ, WEASEL, SONGS, DRUM_SOUNDS, isInstPart, readPart, type Song, type Voice, type Inst, type DrumSound, type Note } from './music';
+import { WALTZ, SONGS, DRUM_SOUNDS, isInstPart, readPart, type Song, type Voice, type Inst, type DrumSound, type Note } from './music';
 export { WALTZ, readPart } from './music';
-import { STUDIO_SONGS, LAND_SONG, landPlaylist, raceTheme } from './studio/songs';
-import { StudioPlayer } from './studio/engine';
+import { STUDIO_SONGS, LAND_SONG, CAROUSEL, jackSong, landPlaylist, raceTheme } from './studio/songs';
+import { StudioPlayer, bufferJobs } from './studio/engine';
 
 /** How loud a tune plays, before the player's music volume: the ambient tunes sit under the sound effects; the Ferris wheel's waltz is a feature. */
-const AMBIENT_LEVEL = 0.6, WALTZ_LEVEL = 0.35;
+const AMBIENT_LEVEL = 0.6, WALTZ_LEVEL = 1, OLD_WALTZ_LEVEL = 0.35;
 /** Studio music while building sits a little under the race theme (about 3 dB). */
 const BUILD_LEVEL = 0.7, RACE_LEVEL = 1;
 /** At most this many oscillators sounding music at once. A note that would go over is skipped; each step's notes are started loudest first, so the quietest go. */
@@ -236,7 +236,7 @@ function playStep(rig: Rig, w: Wires, tune: Tune, step: number, t: number, sixte
  * Plays a whole tune `loops` times into `out`, starting at `t0`: for listening to it outside the game
  * (an OfflineAudioContext in a test page). Uses the same voices as the game.
  */
-export function renderSong(ctx: BaseAudioContext, out: AudioNode, song: Song, t0 = 0, loops = 1, level = (song.id === WALTZ.id ? WALTZ_LEVEL : AMBIENT_LEVEL) * song.level, noise?: AudioBuffer) {
+export function renderSong(ctx: BaseAudioContext, out: AudioNode, song: Song, t0 = 0, loops = 1, level = (song.id === WALTZ.id ? OLD_WALTZ_LEVEL : AMBIENT_LEVEL) * song.level, noise?: AudioBuffer) {
   if (!noise) { noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
   const rig: Rig = { ctx, noise, vib: null, busy: [], dropped: 0, most: 0 }, tune = parse(song), sixteenth = 60 / song.bpm / 4, g = ctx.createGain();
   g.gain.value = level; g.connect(out);
@@ -251,7 +251,7 @@ export function renderSong(ctx: BaseAudioContext, out: AudioNode, song: Song, t0
  * long song up front leaves the render tens of thousands of waiting nodes to step through and makes it
  * crawl. Returns the rendered audio with the cap's counts.
  */
-export async function renderSongOffline(ctx: OfflineAudioContext, out: AudioNode, song: Song, loops = 1, level = (song.id === WALTZ.id ? WALTZ_LEVEL : AMBIENT_LEVEL) * song.level) {
+export async function renderSongOffline(ctx: OfflineAudioContext, out: AudioNode, song: Song, loops = 1, level = (song.id === WALTZ.id ? OLD_WALTZ_LEVEL : AMBIENT_LEVEL) * song.level) {
   const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = noise.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   const rig: Rig = { ctx, noise, vib: null, busy: [], dropped: 0, most: 0 }, tune = parse(song), sixteenth = 60 / song.bpm / 4, g = ctx.createGain();
@@ -315,7 +315,9 @@ export class Sound {
   private rig: Rig | null = null;
   private ambient: Player | StudioPlayer | null = null;     // the chosen tune
   private leaving: (Player | StudioPlayer)[] = [];            // tunes fading out after a change of tune
-  private waltz: Player | null = null;       // the Ferris wheel's tune
+  private waltz: StudioPlayer | null = null; // the Ferris wheel's tune
+  private waltzPace = 1;
+  private boxes: StudioPlayer[] = [];        // jack-in-the-box tunes playing
 
   /**
    * Call from every kind of touch, click and key press. Safari only lets sound start from some of
@@ -343,6 +345,7 @@ export class Sound {
     const d = this.noise.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     this.rig = { ctx, noise: this.noise, vib: null, busy: [], dropped: 0, most: 0 };
+    for (const job of bufferJobs(ctx, jackSong())) job();     // the music box's notes, ready before the first jack plays
     // A rumble that runs all the time and is turned up and down with how fast marbles are rolling.
     const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
     this.rollTone = ctx.createBiquadFilter(); this.rollTone.type = 'lowpass'; this.rollTone.frequency.value = 300;
@@ -688,12 +691,12 @@ export class Sound {
     for (let k = 0; k < n; k++) { this.tone('square', 1300, 950, 0.05, 0.02, (k * secs) / n); this.tone('triangle', 520, 420, 0.06, 0.03, (k * secs) / n); }
   }
 
-  /** The jack-in-the-box's music box: "Pop Goes the Weasel" once, on bells, `pace` times as fast as on Earth (machines run faster on heavier worlds). */
+  /** The jack-in-the-box's music box: "Pop Goes the Weasel" once, `pace` times as fast as on Earth (machines run faster on heavier worlds). */
   jingle(pace = 1) {
-    const ctx = this.ctx; if (!ctx || !this.master || !this.rig) return;
-    const t0 = ctx.currentTime + 0.02, sixteenth = 60 / (WEASEL.bpm * pace) / 4;
-    for (const [ev, vol] of [[WEASEL.ev, 0.22], [WEASEL.low, 0.1]] as const)
-      for (const n of readPart(ev).notes) for (const f of n.freqs) note(this.rig, this.master, 'bell', f, t0 + n.at * sixteenth, n.len * sixteenth, vol);
+    const ctx = this.ctx; if (!ctx || !this.master) return;
+    const p = new StudioPlayer(jackSong(pace), ctx, this.master); p.once = true;
+    p.update(1, 0.005);
+    this.boxes.push(p);
   }
 
   /** The jack-in-the-box popping: a cork's pop and a long springy boing. */
@@ -1061,8 +1064,13 @@ export class Sound {
     }
     if (this.race && !raceOn && this.calmFor > 6) { this.leaving.push(this.race); this.race = null; }
     this.race?.update(raceOn ? RACE_LEVEL : 0, raceOn ? 0.3 : 0.8);
-    this.waltz ??= new Player(WALTZ, rig, this.musicBus);
-    this.waltz.update(wheel ? WALTZ_LEVEL : 0, wheel ? 0.15 : 0.5, Math.max(0.75, Math.min(1.3, pace)));
+    // The waltz keeps time with the wheel (it turns faster on heavier worlds): a new pace starts it afresh.
+    const wp = Math.round(Math.max(0.75, Math.min(1.3, pace)) * 20) / 20;
+    if (wheel && this.waltz && wp !== this.waltzPace) { this.leaving.push(this.waltz); this.waltz = null; }
+    if (!this.waltz) { this.waltzPace = wp; this.waltz = new StudioPlayer({ ...CAROUSEL, bpm: CAROUSEL.bpm * wp }, ctx, this.musicBus); }
+    this.waltz.update(wheel ? WALTZ_LEVEL : 0, wheel ? 0.15 : 0.5);
+    for (const b of this.boxes) b.update(1, 0.005);
+    this.boxes = this.boxes.filter(b => { if (!b.ended) return true; b.stop(); return false; });
     // A studio song carries its own loudness trim (measured to sit with the tunes at the default settings).
     const calm = wheel || raceOn ? 0 : this.ambient instanceof StudioPlayer ? (byLand ? BUILD_LEVEL : 1) : AMBIENT_LEVEL * (this.ambient?.song.level ?? 0);
     if (this.ambient) this.ambient.update(calm, wheel ? 0.4 : raceOn ? 0.3 : 0.8);

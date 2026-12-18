@@ -32,7 +32,7 @@ try {
   for (const id of ids.length ? ids : all) {
     if (stemsOnly) { console.log(id, await page.evaluate(([p, id]) => import(p).then(m => m.stems(id)), [new URL(base).pathname + 'src/studio/render.ts', id])); continue; }
     const r = await page.evaluate(([p, id, loops, tempo]) => import(p).then(m => m.render(id, loops, undefined, undefined, tempo)), [new URL(base).pathname + 'src/studio/render.ts', id, Math.max(loops, 2), tempo]);
-    const level = await page.evaluate(([p, id]) => import(p).then(m => m.STUDIO_SONGS.find(s => s.id === id).level), [new URL(base).pathname + 'src/studio/songs/index.ts', id]);
+    const level = await page.evaluate(([p, id]) => import(p).then(m => [...m.STUDIO_SONGS, ...m.FX_SONGS].find(s => s.id === id).level), [new URL(base).pathname + 'src/studio/songs/index.ts', id]);
     const want = level * 10 ** ((TARGET - r.rmsADb) / 20);
     console.log(`${id}: ${r.seconds.toFixed(1)} s, ${r.rmsADb.toFixed(1)} dB A (level ${level}; for ${TARGET}: ${want.toPrecision(3)}), peak ${r.peakDb.toFixed(1)} dB, clipped ${r.clipped}, most ${r.most}, dropped ${r.dropped}, render ${(r.ms / 1000).toFixed(1)} s`);
     // A listening copy: one time round plus the tail, normalized to -1 dB peak.

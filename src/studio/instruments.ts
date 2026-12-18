@@ -171,6 +171,8 @@ const MALLET: Record<string, { ps: (f: number) => [number, number, number][]; du
   glock: { ps: () => [[1, 1, 1.6], [2.76, 0.4, 0.5], [5.4, 0.25, 0.2], [8.93, 0.1, 0.08]], dur: 1.6 },
   celesta: { ps: () => [[1, 1, 1.1], [2, 0.3, 0.5], [3, 0.12, 0.25], [4.1, 0.05, 0.1]], dur: 1.2 },
   kalimba: { ps: () => [[1, 1, 1.2], [5.6, 0.18, 0.12], [11.2, 0.05, 0.05]], dur: 1.3 },
+  // A music box's steel tine rings like a little cantilever: its overtones sit at 6.27 and 17.55 times the note.
+  musicbox: { ps: f => [[1, 1, 1.9 * (440 / f) ** 0.3], [2, 0.06, 0.5], [6.27, 0.32, 0.3], [17.55, 0.1, 0.06]], dur: 2.2 },
   tubular: { ps: () => [[1, 0.5, 4], [2.76, 1, 3.5], [5.4, 0.6, 2.5], [8.93, 0.3, 1.5], [13.3, 0.15, 0.8]], dur: 4 },
 };
 
@@ -229,9 +231,9 @@ const ANALOG: Record<'synbass' | 'moog' | 'arp' | 'pluck', Analog> = {
 
 export type BufInst =
   | 'nylon' | 'steel' | 'mute' | 'pizz' | 'harp' | 'upright' | 'fingerbass' | 'clav'
-  | 'piano' | 'rhodes' | 'dxpiano' | 'vibes' | 'marimba' | 'glock' | 'celesta' | 'kalimba' | 'tubular'
+  | 'piano' | 'rhodes' | 'dxpiano' | 'vibes' | 'marimba' | 'glock' | 'celesta' | 'kalimba' | 'tubular' | 'musicbox'
   | 'synbass' | 'moog' | 'arp' | 'pluck';
-export const BUF_INSTS: BufInst[] = ['nylon', 'steel', 'mute', 'pizz', 'harp', 'upright', 'fingerbass', 'clav', 'piano', 'rhodes', 'dxpiano', 'vibes', 'marimba', 'glock', 'celesta', 'kalimba', 'tubular', 'synbass', 'moog', 'arp', 'pluck'];
+export const BUF_INSTS: BufInst[] = ['nylon', 'steel', 'mute', 'pizz', 'harp', 'upright', 'fingerbass', 'clav', 'piano', 'rhodes', 'dxpiano', 'vibes', 'marimba', 'glock', 'celesta', 'kalimba', 'tubular', 'musicbox', 'synbass', 'moog', 'arp', 'pluck'];
 
 /** Each instrument's range (MIDI notes), release (seconds, after the written length), and how many velocity layers it has. */
 export const BUF_SPEC: Record<BufInst, { range: [number, number]; rel: number; layers: number }> = {
@@ -243,7 +245,7 @@ export const BUF_SPEC: Record<BufInst, { range: [number, number]; rel: number; l
   dxpiano: { range: [28, 100], rel: 0.15, layers: 1 }, vibes: { range: [53, 89], rel: 0.6, layers: 1 },
   marimba: { range: [45, 96], rel: 0.2, layers: 1 }, glock: { range: [67, 108], rel: 0.4, layers: 1 },
   celesta: { range: [60, 108], rel: 0.3, layers: 1 }, kalimba: { range: [55, 91], rel: 0.3, layers: 1 },
-  tubular: { range: [55, 84], rel: 1, layers: 1 },
+  tubular: { range: [55, 84], rel: 1, layers: 1 }, musicbox: { range: [55, 103], rel: 0.8, layers: 1 },
   synbass: { range: [24, 60], rel: 0.04, layers: 1 }, moog: { range: [24, 64], rel: 0.06, layers: 1 },
   arp: { range: [36, 96], rel: 0.05, layers: 1 }, pluck: { range: [40, 96], rel: 0.08, layers: 1 },
 };

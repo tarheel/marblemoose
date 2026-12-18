@@ -3,7 +3,7 @@
  * Not part of the game.
  */
 import { renderStudio, studioSeconds, type StudioSong } from './engine';
-import { STUDIO_SONGS } from './songs';
+import { FX_SONGS, STUDIO_SONGS } from './songs';
 import { rmsA } from '../loudness';
 
 const SR = 44100;
@@ -15,14 +15,14 @@ const db = (v: number) => 20 * Math.log10(Math.max(v, 1e-9));
  * Returns the stereo audio as 16-bit little-endian PCM, base64.
  */
 export async function render(id: string, loops = 2, level?: number, gain = 0.3, tempo = 1) {
-  const song = STUDIO_SONGS.find(s => s.id === id);
+  const song = [...STUDIO_SONGS, ...FX_SONGS].find(s => s.id === id);
   if (!song) throw new Error('No song ' + id);
   return renderData(tempo === 1 ? song : { ...song, bpm: song.bpm * tempo }, loops, level, gain);
 }
 
 /** Each track's loudness alone (dB A, one time round), to balance a mix. */
 export async function stems(id: string) {
-  const song = STUDIO_SONGS.find(s => s.id === id)!, out: Record<string, number> = {};
+  const song = [...STUDIO_SONGS, ...FX_SONGS].find(s => s.id === id)!, out: Record<string, number> = {};
   const all = await renderData(song, 1, undefined, 0.3, false);
   out['(all)'] = +all.rmsADb.toFixed(1);
   for (let i = 0; i < song.tracks.length; i++) {

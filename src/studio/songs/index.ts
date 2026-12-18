@@ -19,10 +19,16 @@ import { SNOW } from './snow';
 import { SNOWDAY } from './snowday';
 import { STARFIELD } from './starfield';
 import { RACE_SONGS } from './race';
+import { CAROUSEL } from './carousel';
+import { jackSong } from './jack';
+export { CAROUSEL, jackSong };
+
+/** Short pieces for the machines (rendered by the dev tools, never in a playlist). */
+export const FX_SONGS: StudioSong[] = [jackSong()];
 
 export const STUDIO_SONGS: StudioSong[] = [
   PSYCH, STARFIELD, DESERT, SOUTHERN, REGGAE, SURF, YACHT, BOSSA, SKA, DANCE, SYNTHPOP, SNOW, SNOWDAY,
-  LOFI, FUNK, GFUNK, GRUNGE, MOUNTAIN_KING, ...RACE_SONGS,
+  LOFI, FUNK, GFUNK, GRUNGE, MOUNTAIN_KING, ...RACE_SONGS, CAROUSEL,
 ];
 
 /** The music choice that plays the land's playlist. */
