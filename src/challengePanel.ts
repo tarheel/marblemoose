@@ -3,7 +3,7 @@ import type { Run } from './core/run';
 import type { Cat } from './core/pieces';
 import { CHAPTERS, LEVELS, goalText, isRaceGoal, met, places, price, refuse, spent, stars, unlocked, type Goal, type Level, type Point, type Progress, type RaceResult } from './core/challenge';
 import { ChallengeView } from './challenge3d';
-import { Guide, BOT_FACE } from './guide';
+import { Guide, botFace } from './guide';
 
 /** What challenge mode needs from the game (main.ts gives it these). */
 export interface ChallengeGame {
@@ -147,7 +147,7 @@ export class Challenges {
     const p = this.card.panel, first = !this.guide.active && this.g.run().ids.length <= 1;
     p.replaceChildren();
     const head = el('div', 'ch-head');
-    head.innerHTML = BOT_FACE;
+    head.innerHTML = botFace();
     const words = el('div');
     words.append(el('h2', '', `${l.id}  ${l.name}`), el('p', 'ch-blurb', l.blurb));
     head.appendChild(words); p.appendChild(head);
@@ -248,7 +248,7 @@ export class Challenges {
     const p = this.result.panel;
     p.replaceChildren();
     const head = el('div', 'ch-head');
-    head.innerHTML = BOT_FACE;
+    head.innerHTML = botFace();
     const words = el('div');
     words.append(el('h2', '', got === 3 ? 'Amazing!' : got ? 'You did it!' : 'So close!'), el('p', 'ch-blurb', got ? `Level ${l.id} passed.` : 'Change your run and try again.'));
     head.appendChild(words); p.appendChild(head);

@@ -2,12 +2,11 @@
 
 Project thread "Add splash screen and logo", branch `claude/project-thread-hnnadk`.
 
-## Name, logo and guide: being chosen
-The owner (2026-12-18) chose a robot guide whose head is a giant marble, Marblebot, likely also the game's name, and
-said the game's world is the robot's home planet. He asked for head "A" with a Planet Earth design; two versions (Earth
-inside a glass marble, or the whole marble as Earth) are with him, with "Marblebot" or "Marblebot 3000". Until he picks,
-the name and logo are placeholders in one file, `src/brand.ts` (`GAME_NAME`, `logoSvg()`). Challenge mode's guide
-face is a stand-in in `src/guide.ts` (`BOT_FACE`); swap the final drawing in there too.
+## Name, logo and guide
+The owner (2026-12-18) chose a robot guide whose head is a marble that looks like the Earth (his pick "A2"), Marblebot,
+also the game's name; the game's world is the robot's home planet. All of it is drawn in `src/brand.ts`: `GAME_NAME`,
+`logoSvg()` (Marblebot waving beside the name), `botSvg()`, and `botFaceSvg()`, which challenge mode's guide uses
+(`botFace` in guide.ts). Each call makes a fresh copy with its own gradient ids, since several show at once.
 
 ## Splash screen (`src/splash.ts`, `src/splash.css`)
 Shows each time the game opens, from the first line of `boot()`, so it covers the loading; its buttons say "Loading…"
