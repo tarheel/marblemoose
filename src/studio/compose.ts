@@ -198,3 +198,46 @@ export function form<S extends string>(order: [S, Span[]][]) {
   };
   return { at, total, part };
 }
+
+/* ---------- Played-in feel ---------- */
+
+/** A small seeded random source, so a song's "played" wobble is the same every time it loads. */
+export function rand(seed: number) {
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+/**
+ * Played, not programmed: every note a little early or late (`time`, in sixteenths), a little louder or
+ * softer (`vel`), phrases that swell toward their middle and relax at their end (`arc`, over `phrase`
+ * sixteenths), and offbeats a touch softer than downbeats (`lilt`).
+ */
+export function feel(ev: Ev[], o: { seed: number; time?: number; vel?: number; arc?: number; phrase?: number; lilt?: number }): Ev[] {
+  const r = rand(o.seed), time = o.time ?? 0.12, vel = o.vel ?? 0.08, arc = o.arc ?? 0.15, P = o.phrase ?? 64, lilt = o.lilt ?? 0.08;
+  return ev.map(e => {
+    const g = () => (r() + r() + r() - 1.5) / 1.5;     // roughly bell-shaped, -1..1
+    const ph = (e.t % P) / P, swell = 1 + arc * (Math.sin(Math.PI * ph) - 0.5);
+    const off = e.t % 4 === 0 ? 1 : e.t % 2 === 0 ? 1 - lilt / 2 : 1 - lilt;
+    return { ...e, t: Math.max(0, e.t + g() * time), v: Math.min(1, Math.max(0.03, e.v * swell * off * (1 + g() * vel))) };
+  });
+}
+/**
+ * Breathing tempo (rubato) for a whole song: each phrase of `phrase` sixteenths pushes on through its middle and
+ * broadens at its ends, by up to `amount` (0.1 = 10%). Apply the same warp to every track. The loop length is kept.
+ */
+export function rubato(ev: Ev[], phrase: number, amount = 0.08): Ev[] {
+  const w = (t: number) => t - amount * phrase / (2 * Math.PI) * Math.sin(2 * Math.PI * t / phrase) * -1;
+  return ev.map(e => { const a = w(e.t), b = w(e.t + e.d); return { ...e, t: a, d: Math.max(0.05, b - a) }; });
+}
+
+/* ---------- Process music ---------- */
+
+/**
+ * A figure repeated every `period` sixteenths from `from` until `total` (a tape loop). Several loops of different,
+ * unrelated lengths drift against each other, so the music keeps meeting new combinations without a written
+ * chord progression (the way Brian Eno's Music for Airports was made). Notes that would run past the end are dropped.
+ */
+export function tapeLoop(figure: string, period: number, from: number, total: number, v = 0.6): Ev[] {
+  const one = mel(figure, 0, v), out: Ev[] = [];
+  for (let at = from; at < total; at += period) for (const e of one) if (at + e.t < total) out.push({ ...e, t: at + e.t, d: Math.min(e.d, total - at - e.t) });
+  return out;
+}

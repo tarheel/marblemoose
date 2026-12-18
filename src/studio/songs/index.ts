@@ -22,6 +22,12 @@ import { RACE_SONGS } from './race';
 import { CAROUSEL } from './carousel';
 import { JUPITER } from './jupiter';
 import { DRIFT } from './drift';
+import { GYMNOPEDIE } from './gymnopedie';
+import { WINTER } from './winter';
+import { CLAIR } from './clair';
+import { SNOWFALL } from './snowfall';
+import { LUNAR } from './lunar';
+import { MIRAGE } from './mirage';
 import { jackSong } from './jack';
 export { CAROUSEL, jackSong };
 
@@ -30,7 +36,7 @@ export const FX_SONGS: StudioSong[] = [jackSong()];
 
 export const STUDIO_SONGS: StudioSong[] = [
   PSYCH, STARFIELD, DESERT, SOUTHERN, REGGAE, SURF, YACHT, BOSSA, SKA, DANCE, SYNTHPOP, SNOW, SNOWDAY,
-  LOFI, FUNK, GFUNK, GRUNGE, MOUNTAIN_KING, ...RACE_SONGS, CAROUSEL, JUPITER, DRIFT,
+  LOFI, FUNK, GFUNK, GRUNGE, MOUNTAIN_KING, ...RACE_SONGS, CAROUSEL, JUPITER, DRIFT, GYMNOPEDIE, WINTER, CLAIR, SNOWFALL, LUNAR, MIRAGE,
 ];
 
 /** The music choice that plays the land's playlist. */

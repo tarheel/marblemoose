@@ -40,8 +40,8 @@ export interface Track {
   glide?: number; vib?: number; bright?: number;
   /** Inserts, in this order: drive (amp and cabinet), lp (a low-pass, Hz), wah (auto-wah rate in 16ths), chorus (0..1), trem (tremolo rate Hz). */
   drive?: number; lp?: number; wah?: number; chorus?: number; trem?: number;
-  /** Recorded instruments: seconds a note takes to die away after its written end (default: the instrument's own). */
-  rel?: number;
+  /** Recorded instruments: seconds a note takes to die away after its written end (default: the instrument's own), and to swell in (default: at once). */
+  rel?: number; att?: number;
   notes: Ev[];
 }
 
@@ -292,8 +292,9 @@ function play(rig: Rig, ti: number, tr: Track, e: Ev, t: number, sp: number) {
       o.connect(dg).connect(src.detune); o.start(t); o.stop(end + 0.05);
     }
     const v = e.v * e.v * 0.9 + 0.1 * e.v;      // recorded at one loudness: shape the gain so soft notes are soft
-    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + 0.004);
-    g.gain.setValueAtTime(v, Math.max(t + 0.004, end - rel)); g.gain.linearRampToValueAtTime(0.0001, end);
+    const att = Math.min(tr.att ?? 0.004, len);
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + att);
+    g.gain.setValueAtTime(v, Math.max(t + att, end - rel)); g.gain.linearRampToValueAtTime(0.0001, end);
     src.connect(g).connect(strip.input); src.start(t); src.stop(end + 0.02);
     return;
   }
