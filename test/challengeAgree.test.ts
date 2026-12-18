@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Run } from '../src/core/run';
-import { LEVELS, levelTerrain, met, isRaceGoal, refuse, places, stars, buildDone, missText, stepDone, RING_HOLE, type Level } from '../src/core/challenge';
+import { LEVELS, levelTerrain, met, isRaceGoal, refuse, places, stars, buildDone, missText, stepDone, RING_HOLE, nearMiss, missHelp, tipLines, tipText, LOOKED, type Level, type NearMiss } from '../src/core/challenge';
 import { raceLevel } from './helpers';
 
 // What the player is told while building must agree with how the race is judged. The owner found the guide cheering
@@ -43,6 +43,9 @@ function variants(l: Level, seed: number, random: number): string[][] {
 }
 
 const PERFECT = { home: 10, winner: 0 };
+/** The run after a near-miss tip is done (with the edit bar's Swap, Delete or Add after). */
+const applyTip = (ids: string[], m: NearMiss) => m.how === 'swap' ? [...ids.slice(0, m.at), m.id!, ...ids.slice(m.at + 1)]
+  : m.how === 'delete' ? [...ids.slice(0, m.at), ...ids.slice(m.at + 1)] : [...ids.slice(0, m.at + 1), m.id!, ...ids.slice(m.at + 1)];
 
 describe('challenge: what the player is told agrees with the race', () => {
   it("1-2: the owner's Left, Right, Long, Finish is not cheered, is told why, and fails the race", () => {
@@ -52,6 +55,31 @@ describe('challenge: what the player is told agrees with the race', () => {
     expect(missText(l, run)).toMatch(/not in the circle/);
     expect(stars(l, run, PERFECT)).toBe(0);
     for (const s of l.guide!) if (s.until && 'goals' in s.until) expect(stepDone(l, s.until, { run, racing: false, home: 0 })).toBe(false);
+  });
+
+  it("1-2: the near-miss tip for the owner's run points at a piece, and doing it passes the race", async () => {
+    const l = LEVELS.find(x => x.id === '1-2')!, run = build(l, ['start', 'curve-l', 'curve-r', 'long', 'finish'])!;
+    const h = missHelp(l, run)!, m = nearMiss(l, run)!;
+    expect(h.parts[0]).toMatch(/not in the circle/);
+    expect(h.parts[1]).toMatch(/^So close!/);
+    expect(h.at).toBe(m.at);
+    const fixed = build(l, applyTip(run.ids, m))!;
+    expect(fixed && buildDone(l, fixed)).toBe(true);
+    const race = await raceLevel(l, 5, fixed.ids);
+    expect(stars(l, fixed, race)).toBeGreaterThan(0);
+  }, 120000);
+
+  it('camera steps wait for a real look around or zoom', () => {
+    const l = LEVELS.find(x => x.id === '1-2')!, run = build(l, ['start'])!;
+    const step = l.guide!.find(s => s.until && 'look' in s.until)!;
+    expect(step).toBeTruthy();
+    const at = (around: number, zoom: number) => stepDone(l, step.until, { run, racing: false, home: 0, looked: { around, zoom } });
+    expect(at(0, 0)).toBe(false);
+    expect(at(LOOKED.around - 1, 0)).toBe(false);
+    expect(at(LOOKED.around, 0)).toBe(true);
+    const z = LEVELS.find(x => x.id === '1-4')!.guide!.find(s => s.until && 'look' in s.until)!;
+    expect(stepDone(l, z.until, { run, racing: false, home: 0, looked: { around: 999, zoom: 0 } })).toBe(false);
+    expect(stepDone(l, z.until, { run, racing: false, home: 0, looked: { around: 0, zoom: LOOKED.zoom } })).toBe(true);
   });
 
   it('guide steps only cheer for something the game can count, and point at pieces on the strip', () => {
@@ -68,7 +96,7 @@ describe('challenge: what the player is told agrees with the race', () => {
   for (const l of LEVELS) {
     it(`${l.id} ${l.name}: cheer, "not quite", goal chips and stars agree on hundreds of runs`, () => {
       const p = places(l);
-      let built = 0, finished = 0, pass = 0, fail = 0;
+      let built = 0, finished = 0, pass = 0, fail = 0, tips = 0;
       for (const ids of variants(l, 17 + l.id.charCodeAt(2), 150)) {
         const run = build(l, ids);
         if (!run) continue;
@@ -92,6 +120,16 @@ describe('challenge: what the player is told agrees with the race', () => {
           if (run.ended && near < RING_HOLE * 0.5) expect({ ids: ids.join(' '), ring: k, ok }).toEqual({ ids: ids.join(' '), ring: k, ok: true });
           if (ok) expect(near).toBeLessThan(RING_HOLE + 0.1);
         });
+        // A near-miss tip, when there is one, is a recorded line and really fixes the build.
+        if (run.ended && !done) {
+          const m = nearMiss(l, run);
+          if (m) {
+            tips++;
+            expect(tipLines(l)).toContain(tipText(m));
+            const fixed = build(l, applyTip(run.ids, m));
+            expect({ ids: ids.join(' '), tip: tipText(m), fixed: !!fixed && buildDone(l, fixed) }).toEqual({ ids: ids.join(' '), tip: tipText(m), fixed: true });
+          }
+        } else expect(nearMiss(l, run)).toBe(null);
         // Bonus goals never count without the main goals.
         expect(win === 0 || l.goals.every(g => isRaceGoal(g) || met(l, g, run, null))).toBe(true);
       }
@@ -100,6 +138,7 @@ describe('challenge: what the player is told agrees with the race', () => {
       expect(finished).toBeGreaterThan(10);
       expect(pass, `${l.id}: no other run passes`).toBeGreaterThan(0);
       expect(fail, `${l.id}: no finished run fails`).toBeGreaterThan(0);
+      expect(tips, `${l.id}: no near miss has a tip`).toBeGreaterThan(0);
     });
 
     it(`${l.id} ${l.name}: other runs that pass while building also pass the race, and runs that miss fail it`, async () => {

@@ -1,4 +1,4 @@
-import { stepDone, missText, type GuideStep, type GuideState, type Level, type Point } from './core/challenge';
+import { stepDone, missHelp, type GuideStep, type GuideState, type Level, type Point } from './core/challenge';
 import type { Cat } from './core/pieces';
 import { botFaceSvg } from './brand';
 
@@ -61,10 +61,13 @@ export class Guide {
 
   get active() { return this.at >= 0; }
 
-  start(steps: GuideStep[]) {
+  /** A short visit (a level without a guide, or after it): only for a finished run that misses; it goes once the run changes. */
+  private brief = false;
+
+  start(steps: GuideStep[], brief = false) {
     this.stop();
     if (!steps.length) return;
-    this.steps = steps;
+    this.steps = steps; this.brief = brief;
     document.body.classList.add('guided');
     this.bubble.hidden = false;
     this.go(0);
@@ -81,7 +84,7 @@ export class Guide {
 
   private go(i: number) {
     if (i >= this.steps.length) { this.stop(); return; }
-    this.at = i; this.cheering = 0; this.builtAt = this.g.state().run.ids.length;
+    this.at = i; this.cheering = 0; this.builtAt = this.g.state().run.ids.length; this.lookedAt = this.g.state().looked;
     const s = this.steps[i];
     this.text.classList.remove('done');
     this.showing = ''; this.show(s.say);
@@ -96,12 +99,25 @@ export class Guide {
   }
 
   /** The rules for each kind of step are in core/challenge.ts (stepDone), where the tests check them. */
-  private done(u: GuideStep['until']): boolean { const l = this.g.level(); return !!l && stepDone(l, u, this.g.state()); }
+  private done(u: GuideStep['until']): boolean {
+    const l = this.g.level(); if (!l) return false;
+    const s = this.g.state(), now = s.looked, from = this.lookedAt;
+    return stepDone(l, u, now && from ? { ...s, looked: { around: now.around - from.around, zoom: now.zoom - from.zoom } } : s);
+  }
+  /** The camera's looking count when the step began (camera steps count from there). */
+  private lookedAt: GuideState['looked'];
   /** The words showing: the step's own, or what is wrong with a finished run that misses a goal. */
   private showing = '';
-  private show(text: string) {
+  private show(text: string, parts = [text]) {
     if (text === this.showing) return;
-    this.showing = text; this.text.textContent = text; voice.speak(text);
+    this.showing = text; this.text.textContent = text; for (const p of parts) voice.speak(p);
+  }
+  /** What is wrong with a finished run that misses a goal, worked out once per run (the near-miss search builds runs). */
+  private help: { key: string; h: ReturnType<typeof missHelp> } = { key: '', h: null };
+  private missHelp(l: Level) {
+    const run = this.g.state().run, key = l.id + ':' + run.ids.join(' ');
+    if (this.help.key !== key) this.help = { key, h: missHelp(l, run) };
+    return this.help.h;
   }
 
   private target(p: Point | undefined): HTMLElement | { x: number; y: number } | null {
@@ -125,11 +141,13 @@ export class Guide {
       if (s.cheer) { this.show(s.cheer); this.text.classList.add('done'); this.cheering = performance.now() + 2200; this.hand.hidden = this.ring.hidden = true; return; }
       this.go(this.at + 1); return;
     }
-    // Finished, but a goal is missed (the finish beside the circle, not in it): say what is wrong, never cheer.
-    const l = this.g.level(), miss = l && s.until && 'goals' in s.until ? missText(l, this.g.state().run) : null;
-    this.show(miss ?? s.say);
+    // Finished, but a goal is missed (the finish beside the circle, not in it): say what is wrong, never cheer. If one change
+    // would fix it, say which and point at the piece; else point at Undo.
+    const l = this.g.level(), miss = l && s.until && 'goals' in s.until ? this.missHelp(l) : null;
+    if (this.brief && !miss) { this.stop(); return; }
+    if (miss) this.show(miss.parts.join(' '), miss.parts); else this.show(s.say);
     this.text.classList.toggle('miss', !!miss);
-    this.place(miss ? document.querySelector<HTMLElement>('#back') : this.target(s.point));
+    this.place(miss ? (miss.at !== null ? this.g.spot({ piece: miss.at }) : document.querySelector<HTMLElement>('#back')) : this.target(s.point));
   }
 
   /** Puts the hand (and a glowing ring, for a button) on the target. Below the screen's middle the hand points down. */

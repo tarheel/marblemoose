@@ -696,12 +696,15 @@ export class View {
     this.zoomTo(clamp(Math.hypot(size.x, size.y, size.z) * 2 + 12, 16, 70));
   }
 
-  orbit(dx: number, dy: number) { this.goal = null; this.cam.theta -= dx * 0.006; this.cam.phi = clamp(this.cam.phi - dy * 0.005, 0.12, 1.5); }
+  /** How much the player has looked around (turned or moved, in pixels) and zoomed (log of the zoom), for the guide's camera steps. */
+  moved = { around: 0, zoom: 0 };
+  orbit(dx: number, dy: number) { this.moved.around += Math.hypot(dx, dy); this.goal = null; this.cam.theta -= dx * 0.006; this.cam.phi = clamp(this.cam.phi - dy * 0.005, 0.12, 1.5); }
   /**
    * Moves the camera nearer (factor below 1) or further. Given a point on the screen, it zooms toward the ground under
    * that point, so what is under the fingers stays there; otherwise toward the middle of the view.
    */
   zoom(factor: number, at?: { x: number; y: number }) {
+    this.moved.zoom += Math.abs(Math.log(factor || 1));
     this.radiusGoal = null;
     const r0 = this.cam.radius, r1 = clamp(r0 * factor, 6, 160), f = r1 / r0;
     this.cam.radius = r1;
@@ -717,12 +720,13 @@ export class View {
   }
   /** Eases the camera to this distance. */
   zoomTo(radius: number) { this.radiusGoal = clamp(radius, 6, 160); }
-  twist(angle: number) { this.goal = null; this.cam.theta += angle; }
+  twist(angle: number) { this.moved.around += Math.abs(angle) * 100; this.goal = null; this.cam.theta += angle; }
   /**
    * Slides the view with the fingers (or the arrows) in the screen's own plane: sideways, and up and down the screen,
    * which looks along the ground when the camera looks down and lifts or lowers the view when it looks across.
    */
   panScreen(dx: number, dy: number) {
+    this.moved.around += Math.hypot(dx, dy);
     this.goal = null;
     const k = this.cam.radius * 0.0016, e = this.camera.matrixWorld.elements;
     const rx = e[0], ry = e[1], rz = e[2], ux = e[4], uy = e[5], uz = e[6];

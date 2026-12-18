@@ -163,7 +163,9 @@ async function boot() {
     if (!v.ok) {
       // "Too slow, add a chute" is no help when a chute would be too low itself: then the cure is a lift.
       const why = v.why === 'slow' && run.onLine !== 'coaster' && !fits('chute') ? 'low' : v.why;
-      say(why === 'slow' && run.onLine === 'coaster' ? WHY_COASTER_SLOW : early(id, why) ? STATION_FIRST[pieceDef(id)?.line ?? 'rail'] : WHY[why], why === 'ended' ? 4200 : undefined);
+      // Straight after a chute, "add a chute first" sounds like the chute did not count: ask for another.
+      const slow = run.ids[run.ids.length - 1] === 'chute' ? 'Still too slow. Add another chute.' : WHY.slow;
+      say(why === 'slow' && run.onLine === 'coaster' ? WHY_COASTER_SLOW : early(id, why) ? STATION_FIRST[pieceDef(id)?.line ?? 'rail'] : why === 'slow' ? slow : WHY[why], why === 'ended' ? 4200 : undefined);
       shake(b);
       // A finished run: choose the finish, so its Delete button is right there.
       if (why === 'ended') select(run.ids.length - 1);
@@ -1173,7 +1175,7 @@ async function boot() {
       if (b) { load(b.ids, b.world, b.count, b.colors, b.terrain, b.start); past.length = 0; past.push(...b.past); showUndo(); }
       say('Back to your own run.');
     },
-    run: () => run, racing: () => sim.marbles.length > 0 || queue.length > 0, home: () => sim.home, resetRace,
+    run: () => run, racing: () => sim.marbles.length > 0 || queue.length > 0, home: () => sim.home, looked: () => ({ ...view.moved }), resetRace,
     tab: () => menu.tab, card: id => cards.get(id), tabEl: cat => document.querySelector<HTMLElement>(`#tabs .tab[data-cat="${cat}"]`),
     toScreen(x, y, z) {
       const p = new THREE.Vector3(x, y, z).project(view.camera);
