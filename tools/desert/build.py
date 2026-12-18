@@ -32,7 +32,6 @@ mb.SOURCES.update({
     'boulderA': ('polyhaven-models-nature-3', 'namaqualand_boulder_03/1k/textures/namaqualand_boulder_03_diff_1k.jpg'),
     'boulderB': ('polyhaven-models-nature-3', 'namaqualand_boulder_04/1k/textures/namaqualand_boulder_04_diff_1k.jpg'),
     'boulderC': ('polyhaven-models-nature-3', 'namaqualand_boulder_06/1k/textures/namaqualand_boulder_06_diff_1k.jpg'),
-    'boulderD': ('polyhaven-models-nature-3', 'namaqualand_boulder_02/1k/textures/namaqualand_boulder_02_diff_1k.jpg'),
     'log': ('polyhaven-models-nature', 'dead_tree_trunk/1k/textures/dead_tree_trunk_diff_1k.jpg'),
 })
 img = mb.img
@@ -184,7 +183,7 @@ def atlas():
     for k, r in enumerate(L['bush']):
         im.alpha_composite(scrub_card(r[2], seed=k + 3), (r[0], r[1]))
     im.alpha_composite(bloom(L['bloom'][2]), (L['bloom'][0], L['bloom'][1]))
-    for name in ('boulderA', 'boulderB', 'boulderC', 'boulderD', 'log'):
+    for name in ('boulderA', 'boulderB', 'boulderC', 'log'):
         put(im, img(name), L[name])
     im = mb.bleed(im)
     mb.save(im, 'props.webp', 86)

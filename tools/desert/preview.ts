@@ -70,7 +70,7 @@ function skyMat(mode: 'dome' | 'env') {
   const v = put(DESERT_VULTURE(), true, 1, q.get('cam') === 'bird' ? 1.6 : 4.6, 4, 0.4, 1.4); v.rotation.x = -0.35;
   (window as any).tris = ((window as any).tris || '') + ` life: tumble ${DESERT_LIFE.tumbleweed.parts[0]().index!.count / 3} lizard ${DESERT_LIFE.lizard.parts[0]().index!.count / 3} vulture ${DESERT_VULTURE().index!.count / 3}`;
   const near = q.get('cam') !== 'far';
-  if (q.get('cam') === 'bird') { cam.position.set(1.5, 0.3, 8); cam.lookAt(1, 1.6, 4); } else if (q.get('cam') === 'life') { cam.position.set(1.5, 2.2, 11.5); cam.lookAt(0.5, 0.9, 5.5); } else if (q.get('cam') === 'close') { const x = (+(q.get('i') || 0) - 2.5) * 4; cam.position.set(x + 2.5, 2.2, 5.5); cam.lookAt(x, 1.3, 0); } else if (q.get('cam') === 'low') { cam.position.set(2, 2.2, 18); cam.lookAt(0, 4.5, -10); } else if (near) { cam.position.set(4, 4.5, 16); cam.lookAt(0, 1.2, 0); } else { cam.position.set(-20, 26, 36); cam.lookAt(0, 0, 0); }
+  if (q.get('cam') === 'top') { const x = (+(q.get('i') || 0) - 2.5) * 4; cam.position.set(x + 1.5, 3.5, 3); cam.lookAt(x, 0.3, 0); } else if (q.get('cam') === 'bird') { cam.position.set(1.5, 0.3, 8); cam.lookAt(1, 1.6, 4); } else if (q.get('cam') === 'life') { cam.position.set(1.5, 2.2, 11.5); cam.lookAt(0.5, 0.9, 5.5); } else if (q.get('cam') === 'close') { const x = (+(q.get('i') || 0) - 2.5) * 4; cam.position.set(x + 2.5, 2.2, 5.5); cam.lookAt(x, 1.3, 0); } else if (q.get('cam') === 'low') { cam.position.set(2, 2.2, 18); cam.lookAt(0, 4.5, -10); } else if (near) { cam.position.set(4, 4.5, 16); cam.lookAt(0, 1.2, 0); } else { cam.position.set(-20, 26, 36); cam.lookAt(0, 0, 0); }
   renderer.render(scene, cam);
   (window as any).done = true;
 })();

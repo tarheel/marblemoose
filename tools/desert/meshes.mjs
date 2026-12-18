@@ -24,10 +24,9 @@ const REPO3 = 'polyhaven-models-nature-3', REPO1 = 'polyhaven-models-nature';
 
 /** name: [repository, model, atlas rect, triangles]. Order is the file's order (DESERT_MESHES in src/real/desertProps.ts). */
 export const MESHES = [
-  ['boulderA', REPO3, 'namaqualand_boulder_03', 'boulderA', 360],
-  ['boulderB', REPO3, 'namaqualand_boulder_04', 'boulderB', 260],
-  ['boulderC', REPO3, 'namaqualand_boulder_06', 'boulderC', 220],
-  ['boulderD', REPO3, 'namaqualand_boulder_02', 'boulderD', 200],
+  ['boulderA', REPO3, 'namaqualand_boulder_03', 'boulderA', 260],
+  ['boulderB', REPO3, 'namaqualand_boulder_04', 'boulderB', 200],
+  ['boulderC', REPO3, 'namaqualand_boulder_06', 'boulderC', 160],
   ['log', REPO1, 'dead_tree_trunk', 'log', 240],
 ];
 

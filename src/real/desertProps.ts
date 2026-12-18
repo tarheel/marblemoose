@@ -16,11 +16,11 @@ export const DESERT_ATLAS = {
   size: 1024,
   saguaro: [0, 0, 128, 512], barrel: [128, 0, 128, 512],
   bush: [[256, 0, 256, 256], [512, 0, 256, 256]], bloom: [768, 0, 128, 128],
-  log: [0, 512, 256, 512], boulderA: [256, 256, 512, 512], boulderB: [768, 256, 256, 256], boulderC: [768, 512, 256, 256], boulderD: [256, 768, 256, 256],
+  log: [0, 512, 256, 512], boulderA: [256, 256, 512, 512], boulderB: [768, 256, 256, 256], boulderC: [768, 512, 256, 256],
 } as const;
 
 /** The scanned meshes in public/desert/meshes.bin, in the file's order (tools/desert/meshes.mjs). */
-export const DESERT_MESHES = ['boulderA', 'boulderB', 'boulderC', 'boulderD', 'log'] as const;
+export const DESERT_MESHES = ['boulderA', 'boulderB', 'boulderC', 'log'] as const;
 export type DesertMesh = typeof DESERT_MESHES[number];
 
 /** Reads meshes.bin into geometries (see tools/desert/meshes.mjs for the layout). Shade 1 everywhere but low down, where it darkens a little (dust and the ground's shadow). */
@@ -127,7 +127,7 @@ function ribbed(m: Mesher, path: THREE.Vector3[], radius: number[], ribs: number
   }
   for (let k = 0; k < path.length - 1; k++) for (let q = 0; q < ribs; q++) for (let h = 0; h < 2; h++) {
     const i0 = start + k * per + q * 3 + h, i1 = i0 + per;
-    m.tri(i0, i1, i0 + 1); m.tri(i0 + 1, i1, i1 + 1);
+    m.tri(i0, i0 + 1, i1); m.tri(i0 + 1, i1 + 1, i1);
   }
 }
 
@@ -136,7 +136,7 @@ function stem(from: THREE.Vector3, dir: THREE.Vector3, L: number, R0: number, R1
   const path: THREE.Vector3[] = [], radius: number[] = [];
   const body = L - cap, n = Math.max(1, Math.round(body / step));
   for (let k = 0; k <= n; k++) { const f = k / n; path.push(from.clone().addScaledVector(dir, body * f)); radius.push(R0 + (R1 - R0) * f); }
-  for (const f of [0.45, 0.78, 0.95, 1]) {
+  for (const f of [0.55, 0.88, 1]) {
     path.push(from.clone().addScaledVector(dir, body + cap * f)); radius.push(R1 * Math.sqrt(Math.max(0, 1 - f * f)));
   }
   return { path, radius };
@@ -144,18 +144,18 @@ function stem(from: THREE.Vector3, dir: THREE.Vector3, L: number, R0: number, R1
 
 /** A saguaro about 3.4 high: a ribbed trunk and two arms that leave it sideways and turn up, rounded tops. */
 function saguaro(): THREE.BufferGeometry {
-  const m = new Mesher(), r = DESERT_ATLAS.saguaro, step = 0.34;
+  const m = new Mesher(), r = DESERT_ATLAS.saguaro, step = 0.45;
   const trunk = stem(V(0, -0.05, 0), V(0, 1, 0), 3.45, 0.31, 0.29, step, 0.3);
-  ribbed(m, trunk.path, trunk.radius, 11, 0.16, r, 0.68);
+  ribbed(m, trunk.path, trunk.radius, 10, 0.16, r, 0.9);
   // Arms: out from the trunk, bending up, then straight up (radius about 0.17).
   for (const [side, y0, reach, rise, turn] of [[1, 1.25, 0.55, 0.95, 0.15], [-1, 1.75, 0.45, 0.72, -0.25]] as const) {
     const dir = V(Math.cos(turn) * side, 0, Math.sin(turn) * side), path: THREE.Vector3[] = [], radius: number[] = [];
-    const elbow = [[0.0, 0.0], [0.32, 0.02], [0.5, 0.1], [0.6, 0.26], [0.63, 0.45]];
+    const elbow = [[0.0, 0.0], [0.4, 0.04], [0.58, 0.2], [0.63, 0.45]];
     for (const [x, y] of elbow) { path.push(V(0, y0 + y * reach / 0.63, 0).addScaledVector(dir, x * reach / 0.63)); radius.push(0.17); }
     const top = path[path.length - 1].clone();
     const s = stem(top, V(0, 1, 0), rise, 0.17, 0.16, step, 0.18);
     for (let k = 1; k < s.path.length; k++) { path.push(s.path[k]); radius.push(s.radius[k]); }
-    ribbed(m, path, radius, 9, 0.16, r, 0.68, 0.95);
+    ribbed(m, path, radius, 8, 0.16, r, 0.9, 0.95);
   }
   return m.build();
 }
@@ -164,9 +164,9 @@ function saguaro(): THREE.BufferGeometry {
 function barrel(): THREE.BufferGeometry {
   const m = new Mesher(), r = DESERT_ATLAS.barrel, path: THREE.Vector3[] = [], radius: number[] = [];
   // Profile from foot to top: widest a third of the way up, rounding in to the crown.
-  const prof = [[0, 0.41], [0.06, 0.44], [0.12, 0.455], [0.24, 0.46], [0.38, 0.45], [0.5, 0.41], [0.58, 0.33], [0.64, 0.22], [0.67, 0.1], [0.68, 0]];
+  const prof = [[0, 0.42], [0.12, 0.455], [0.3, 0.46], [0.46, 0.42], [0.57, 0.33], [0.64, 0.2], [0.68, 0]];
   for (const [y, R] of prof) { path.push(V(0, y - 0.07, 0)); radius.push(R); }
-  ribbed(m, path, radius, 14, 0.18, r, 0.36, 0.8);
+  ribbed(m, path, radius, 12, 0.18, r, 0.36, 0.8);
   // The crown of flowers: a small disc on top, facing up, textured with the bloom picture.
   const b = DESERT_ATLAS.bloom, c = m.count, top = 0.62, rad = 0.17, up = V(0, 1, 0);
   m.vert(V(0, top + 0.03, 0), up, uvIn(b, 0.5, 0.5), 1);
@@ -244,5 +244,5 @@ export function desertPlants(mesh: Record<DesertMesh, THREE.BufferGeometry>): Re
 export const DESERT_CUT_OUT = new Set(['drybush']);
 /** Per-kind material color (multiplies the picture): the granite scans warmed toward red sandstone; the trunk bleached. */
 export const DESERT_COLOR: Record<string, [number, number, number]> = {
-  mesa: [1.08, 0.9, 0.8], redrock: [1.12, 0.88, 0.76], log: [2.0, 1.85, 1.6], saguaro: [1, 1, 1], barrel: [1, 1, 1], drybush: [1.05, 1.02, 0.96],
+  mesa: [1.45, 1.18, 1.0], redrock: [1.5, 1.15, 0.95], log: [2.0, 1.85, 1.6], saguaro: [1.4, 1.4, 1.3], barrel: [1.35, 1.35, 1.25], drybush: [1.6, 1.52, 1.35],
 };
