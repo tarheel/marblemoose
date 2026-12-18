@@ -5,7 +5,7 @@ both CC0; the mirror is github.com/zuujis-cc0). Build-time only: Python 3 with n
   python3 tools/meadow/build.py            # downloads the sources once into ~/.cache/marblemoose-meadow, writes public/meadow/
 
 Every source file is checked against the SHA-256 the mirror lists in its MANIFEST.tsv. Sources, licenses and what is made
-from them: docs/handoffs/SCENERY.md, "The realistic Meadow". The atlas layout must match ATLAS in src/meadowAssets.ts.
+from them: docs/handoffs/SCENERY.md, "The realistic Meadow". The atlas layout must match ATLAS in src/plants3d.ts.
 """
 import hashlib, io, math, os, random, sys, urllib.request
 import numpy as np
@@ -75,7 +75,7 @@ def srgb(x):
     x = np.clip(x, 0, 1)
     return np.where(x <= 0.0031308, 12.92 * x, 1.055 * np.power(x, 1 / 2.4) - 0.055)
 
-# ---------- The sky: the upper half of the HDR, its rows closer near the horizon (SKY_PHOTO.rows in src/meadowAssets.ts) ----------
+# ---------- The sky: the upper half of the HDR, its rows closer near the horizon (sky.rows in src/real/meadow.ts) ----------
 SKY_W, SKY_H, SKY_EXPOSURE, SKY_ROWS = 1024, 512, 0.85, 0.68
 
 def sky():

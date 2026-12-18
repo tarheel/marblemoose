@@ -252,11 +252,11 @@ const SHADOW_FROM = 1.2;
 const ROUGH: Partial<Record<SkinId, number>> = { candy: 0.45, snow: 0.6 };
 
 /**
- * Where realistic models come from (the realistic Meadow, meadow3d.ts): a kind's shared geometry and material, or null to
- * draw today's. `cast` says how a kind tall enough to cast a shadow casts it: 'self' (the model itself, leaf by leaf),
+ * Where realistic models come from (a realistic look, src/real3d.ts): a kind's shared geometry and material on this
+ * skin, or null to draw today's. `cast` says how a kind tall enough to cast a shadow casts it: 'self' (the model itself, leaf by leaf),
  * a simpler solid shape drawn only into the shadow map (SHADOW_ONLY), or 'none'.
  */
-export interface RealProps { prop(kind: string): { geo: THREE.BufferGeometry; mat: THREE.Material; tint?: (x: number, z: number) => number; cast?: 'self' | 'none' | THREE.BufferGeometry } | null }
+export interface RealProps { prop(kind: string, skin: SkinId): { geo: THREE.BufferGeometry; mat: THREE.Material; tint?: (x: number, z: number) => number; cast?: 'self' | 'none' | THREE.BufferGeometry } | null }
 
 /**
  * The layer of shapes drawn only into the shadow map (view.ts turns it on for the sun's shadow camera; the main camera
@@ -278,7 +278,7 @@ export class SceneryView {
   private hidden: Uint8Array = new Uint8Array(0);
   private gone = new Set<number>();
   private meshes: { mesh: THREE.InstancedMesh; list: number[]; tint?: (x: number, z: number) => number; standIn?: THREE.InstancedMesh }[] = [];
-  /** Realistic models in place of the faceted ones, while the realistic Meadow is on (null: today's). */
+  /** Realistic models in place of the faceted ones, while a realistic look is on (null: today's). */
   private real: RealProps | null = null;
   /** How many instances, draw calls (not counting shadows) and triangles are shown now. */
   stats = { props: 0, shown: 0, draws: 0, triangles: 0 };
@@ -391,7 +391,7 @@ export class SceneryView {
     skin.kinds.forEach((k, ki) => {
       const list = this.placed.map((p, i) => (p.kind === ki ? i : -1)).filter(i => i >= 0);
       if (!list.length) return;
-      const real = skinId === 'meadow' ? this.real?.prop(k.id) ?? null : null;   // the realistic models are Meadow's only
+      const real = this.real?.prop(k.id, skinId) ?? null;   // null unless the look is this skin's
       const mat = real ? real.mat : new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: ROUGH[skinId] ?? 0.85 });
       const mesh = new THREE.InstancedMesh(real ? real.geo : MODELS[k.id](), mat, list.length);
       if (TINTS[k.id] || real?.tint) mesh.setColorAt(0, new THREE.Color(0xffffff));

@@ -1,0 +1,39 @@
+<!doctype html><html><body style="margin:0;background:#000"><canvas id="c"></canvas>
+<script type="module">
+import * as THREE from 'three';
+import { MOON_PROPS, propMaterial } from '../../../src/moonProps3d.ts';
+import { MOON_GROUND } from '../../../src/moonAssets.ts';
+import { MoonSky } from '../../../src/moonSky3d.ts';
+const P = new URLSearchParams(location.search);
+const W = +(P.get('w') || 1200), H = +(P.get('h') || 600);
+const r = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, preserveDrawingBuffer: true });
+r.setSize(W, H); r.toneMapping = THREE.NeutralToneMapping; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0);
+const load = u => new Promise(res => new THREE.TextureLoader().load(u, t => { t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; res(t); }));
+const [reg, rock, kit] = await Promise.all(['regolith', 'rock', 'kit'].map(n => load(`/marblemoose/moon/${n}.webp`)));
+// ground plane, regolith by world xz
+const gmat = new THREE.MeshStandardMaterial({ roughness: 0.97 });
+gmat.onBeforeCompile = s => { s.uniforms.reg = { value: reg };
+  s.vertexShader = 'varying vec3 vW;\n' + s.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>\n vW = (modelMatrix*vec4(transformed,1.0)).xyz;');
+  s.fragmentShader = 'uniform sampler2D reg; varying vec3 vW;\n' + s.fragmentShader.replace('#include <map_fragment>', `diffuseColor.rgb *= texture2D(reg, vW.xz / ${MOON_GROUND.regolith.toFixed(1)}).rgb;`); };
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2), gmat); ground.receiveShadow = true; scene.add(ground);
+const sun = new THREE.DirectionalLight(0xffffff, +(P.get('sun') || 3.2)); sun.position.set(22, 60, 26).multiplyScalar(0.5); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20 }); sun.shadow.camera.updateProjectionMatrix(); scene.add(sun, sun.target);
+scene.add(new THREE.HemisphereLight(0x8890a0, 0x605c58, +(P.get('hemi') || 0.25)));
+const kinds = ['crater', 'boulder', 'pebbles', 'lander', 'antenna'], x0 = [-9, -3, 1, 5, 9];
+kinds.forEach((k, i) => {
+  const g = MOON_PROPS[k]();
+  const mat = k === 'crater' ? gmat : propMaterial(k, k === 'lander' || k === 'antenna' ? kit : rock);
+  const s = k === 'crater' ? 0.8 : 1.4;
+  const m = new THREE.InstancedMesh(g, mat, 1); m.setMatrixAt(0, new THREE.Matrix4().compose(new THREE.Vector3(x0[i], 0, 0), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, +(P.get('rot') || 0.5), 0)), new THREE.Vector3(s, s, s)));
+  m.castShadow = m.receiveShadow = true; scene.add(m);
+  console.log(k, g.index.count / 3, 'tris');
+});
+const cam = new THREE.PerspectiveCamera(+(P.get('fov') || 40), W / H, 0.1, 5000);
+const cp = (P.get('cam') || '0,7,16').split(',').map(Number); cam.position.set(...cp); cam.lookAt(...(P.get('at') || '0,0.8,0').split(',').map(Number));
+const sky = new MoonSky(); scene.add(sky.group); sky.group.visible = true;
+const earth = await load('/marblemoose/moon/earth.webp'); earth.wrapS = earth.wrapT = THREE.ClampToEdgeWrapping;
+sky.set(await (await fetch('/marblemoose/moon/stars.bin')).arrayBuffer(), earth);
+sky.update(cam, new THREE.Vector3(22, 60, 26).normalize(), 1);
+r.render(scene, cam); window.done = true;
+</script></body></html>

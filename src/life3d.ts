@@ -3,6 +3,7 @@ import { part, merge, type Part } from './scenery3d';
 import { placeProps, type Built, type SkinId } from './core/scenery';
 import { Wander, MAX, passersOf, type Pose } from './core/wander';
 import { FLAT, type Terrain } from './core/terrain';
+import type { RealRigPart } from './real/types';
 
 /**
  * Drawing the passers-by (src/core/wander.ts decides where they go). Each kind is a small rig of rigid low-poly parts
@@ -13,8 +14,8 @@ import { FLAT, type Terrain } from './core/terrain';
  */
 
 /** A part's motion this frame, in the figure's own frame (it faces +z): offset, turn and scale. */
-interface Move { x: number; y: number; z: number; rx: number; ry: number; rz: number; sx: number; s: number }
-interface RigPart {
+export interface Move { x: number; y: number; z: number; rx: number; ry: number; rz: number; sx: number; s: number }
+export interface RigPart {
   geo: () => THREE.BufferGeometry;
   /** Copies per figure (4 legs, 2 wings...), and where each copy's pivot is. */
   n: number; at: [number, number, number][];
@@ -23,7 +24,7 @@ interface RigPart {
   tint?: (k: number, p: Pose) => number;
   shadow?: boolean;
 }
-interface Rig {
+export interface Rig {
   parts: RigPart[];
   /** The whole figure's motion: a hop, a bounce, a roll, a waddle. */
   body?: (p: Pose, o: Move) => void;
@@ -253,12 +254,18 @@ const RIGS: Record<string, Rig> = {
     },
   },
 };
-/** Sharks and fish: gray and orange, or gummy on Candy (set per skin). */
+/** Sharks and fish: gray and orange, or gummy on Candy (set per skin, or by a realistic look). */
 const SHARK_TINT = { value: 0x6f7f90 }, FISH_TINT = { value: 0xff9a3c };
 
 function mulberry(seed: number) { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
-interface Built3d { id: string; rig: Rig; meshes: THREE.InstancedMesh[]; used: number[] }
+interface Built3d { id: string; rig: Rig; meshes: THREE.InstancedMesh[]; used: number[]; own: { geo: THREE.BufferGeometry; mat: THREE.Material }[] }
+
+/**
+ * A realistic look's passers-by (src/real/types.ts): replacement parts by species, one per part of today's rig (same
+ * pivots, copies and motion), and the sharks' and fish's colors, for one skin. Shared and kept: LifeView never disposes them.
+ */
+export interface RealLife { skin: SkinId; rigs: Record<string, RealRigPart[]>; tints?: { shark?: number; fish?: number } }
 
 export class LifeView {
   readonly group = new THREE.Group();
@@ -275,6 +282,35 @@ export class LifeView {
   private tmp = { base: new THREE.Matrix4(), local: new THREE.Matrix4(), q: new THREE.Quaternion(), e: new THREE.Euler(0, 0, 0, 'YXZ'), p: new THREE.Vector3(), s: new THREE.Vector3(), c: new THREE.Color() };
   /** Draw calls and triangles shown now (for the notes). */
   stats = { figures: 0, draws: 0, triangles: 0 };
+  /** The realistic look's passers-by while it is on (null: today's). */
+  private real: RealLife | null = null;
+
+  /**
+   * Draws the realistic look's rigs and colors (`real`), or today's (null), from now on: each part's geometry and
+   * material swapped on the same meshes, so where everyone is and what they do carry on. A replacement whose part count
+   * differs from today's rig is ignored.
+   */
+  setReal(real: RealLife | null) {
+    if (real === this.real) return;
+    this.real = real;
+    this.tints();
+    for (const k of this.kinds) this.dress(k);
+  }
+
+  /** The look's passers-by if they are for the skin shown. */
+  private mine() { return this.real && this.real.skin === this.skin ? this.real : null; }
+
+  /** The sharks' and fish's colors: the skin's, or the look's. */
+  private tints() {
+    const skin = this.skin, T = this.mine()?.tints;
+    SHARK_TINT.value = T?.shark ?? (skin === 'candy' ? 0x4fb3ff : 0x6f7f90); FISH_TINT.value = T?.fish ?? (skin === 'candy' ? 0xff4f6d : 0xff9a3c);
+  }
+
+  /** Puts a kind's parts in the look's rig if it has one for it, else in its own. */
+  private dress(k: Built3d) {
+    const alt = this.mine()?.rigs[k.id], use = alt && alt.length === k.meshes.length ? alt : k.own;
+    k.meshes.forEach((m, i) => { m.geometry = use[i].geo; m.material = use[i].mat; });
+  }
 
   /** The skin and the run: builds the skin's kinds when the skin or land changes, and tells the walkers where the run is. */
   update(skin: SkinId, run: Built & { terrain: Terrain }) {
@@ -290,9 +326,9 @@ export class LifeView {
   notice(x: number, z: number) { this.wander.notice(x, z); }
 
   private build(skin: SkinId) {
-    for (const k of this.kinds) for (const m of k.meshes) { this.group.remove(m); m.geometry.dispose(); (m.material as THREE.Material).dispose(); m.dispose(); }
+    for (const k of this.kinds) k.meshes.forEach((m, i) => { this.group.remove(m); k.own[i].geo.dispose(); k.own[i].mat.dispose(); m.dispose(); });
     this.kinds = []; this.byId = {};
-    SHARK_TINT.value = skin === 'candy' ? 0x4fb3ff : 0x6f7f90; FISH_TINT.value = skin === 'candy' ? 0xff4f6d : 0xff9a3c;
+    this.tints();
     const shiny = skin === 'candy' ? 0.3 : 0.75;
     for (const S of passersOf(skin)) {
       const rig = RIGS[S.id];
@@ -304,7 +340,8 @@ export class LifeView {
         this.group.add(mesh);
         return mesh;
       });
-      const b = { id: S.id, rig, meshes, used: rig.parts.map(() => 0) };
+      const b = { id: S.id, rig, meshes, used: rig.parts.map(() => 0), own: meshes.map(m => ({ geo: m.geometry, mat: m.material as THREE.Material })) };
+      this.dress(b);
       this.kinds.push(b); this.byId[S.id] = b;
     }
   }
