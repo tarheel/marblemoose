@@ -26,6 +26,7 @@ import { scenerySection } from './sceneryPanel';
 import { DEFAULT_SKIN } from './core/scenery';
 import { FrameMeter, FrameCost, FpsReadout, AutoGraphics, Sharpness, type Quality, type ReportInfo } from './perf';
 import { TestScenes } from './testScenes';
+import { wheelZoomFactor } from './wheelZoom';
 import { GAME_VERSION } from './cloud/config';
 import type { Graphics } from './settings';
 
@@ -655,7 +656,19 @@ async function boot() {
   });
   canvas.addEventListener('pointerup', lift);
   canvas.addEventListener('pointercancel', lift);
-  canvas.addEventListener('wheel', e => { view.zoom(Math.exp(e.deltaY * 0.001), tracking ? undefined : { x: e.clientX, y: e.clientY }); e.preventDefault(); }, { passive: false });
+  // Desktop: the mouse wheel and a trackpad pinch (Chrome and Firefox send it as a wheel event with ctrlKey) zoom.
+  canvas.addEventListener('wheel', e => { view.zoom(wheelZoomFactor(e, canvas.clientHeight), tracking ? undefined : { x: e.clientX, y: e.clientY }); e.preventDefault(); }, { passive: false });
+  // Safari on a Mac sends a trackpad pinch as gesture events instead. On the iPad a pinch also comes as touches, which
+  // already zoom, so these only count while no finger is down.
+  let gScale = 1;
+  const gestureZoom = (e: Event) => {
+    const g = e as Event & { scale: number; clientX: number; clientY: number };
+    e.preventDefault();
+    if (touches.size > 0) { gScale = g.scale; return; }
+    if (e.type !== 'gesturestart' && g.scale > 0) view.zoom(gScale / g.scale, tracking ? undefined : { x: g.clientX, y: g.clientY });
+    gScale = g.scale || 1;
+  };
+  for (const t of ['gesturestart', 'gesturechange', 'gestureend']) canvas.addEventListener(t, gestureZoom, { passive: false });
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   window.addEventListener('resize', () => view.resize());
 
