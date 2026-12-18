@@ -36,10 +36,11 @@ const mesher = () => new Mesher(AT.size, SNOW_OUTLINES);
 /** A snow-laden fir about 4.6 high and 1.2 round (the faceted snowy pine's size): drooping branches in whorls, snow on them. */
 function snowpine(seed = 31): THREE.BufferGeometry {
   const rnd = random(seed), m = mesher(), H = 4.6;
-  m.tube([V(0, -0.05, 0), V(0, 1.4, 0), V(0, 3.1, 0), V(0, H - 0.15, 0)], [0.12, 0.09, 0.05, 0.02], 6, AT.pineBark, 0, 0.9, k => 0.55 + 0.3 * k);
-  const levels = 10, out = V(), right = V(), up = V(), at = V(), nrm = V(), whorls: (() => void)[] = [];
+  m.tube([V(0, -0.05, 0), V(0, 1.4, 0), V(0, 3.1, 0), V(0, H - 0.15, 0)], [0.12, 0.09, 0.05, 0.02], 5, AT.pineBark, 0, 0.9, k => 0.4 + 0.15 * k);
+  const levels = 11, out = V(), right = V(), up = V(), at = V(), nrm = V(), whorls: (() => void)[] = [];
   for (let l = 0; l < levels; l++) {
-    const f = l / (levels - 1), y = 0.55 + f * (H - 1.05), len = 1.45 * (1 - f) + 0.32, per = l > levels - 3 ? 4 : 5;
+    // Whorls closer together toward the top, with more and longer branches there, so the crown is full to its tip.
+    const f = l / (levels - 1), y = 0.55 + Math.pow(f, 0.85) * (H - 1.1), len = 1.4 * (1 - f) + 0.44, per = f > 0.65 ? 6 : f > 0.3 ? 5 : 4;
     for (let k = 0; k < per; k++) {
       // Branches weighed down by snow droop more than the Meadow's fir.
       const a = (k + (l % 2) * 0.5) / per * Math.PI * 2 + rnd() * 0.5, droop = 0.35 + 0.2 * rnd() - f * 0.15;
@@ -50,15 +51,16 @@ function snowpine(seed = 31): THREE.BufferGeometry {
         right.crossVectors(V(0, 1, 0), out).normalize();
         up.crossVectors(out, right).normalize();
         nrm.copy(up).multiplyScalar(0.7).addScaledVector(out, 0.6).normalize();
-        cardAlong(m, at, out, right, len, len * 0.95, cell, nrm, shade);
+        cardAlong(m, at, out, right, len, len * (f < 0.85 ? 0.95 : 1.4), cell, nrm, shade);
         // The standing card's image bottom faces up (cardAlong puts the picture's top along -side), where the snow lies.
-        cardAlong(m, at, out, up, len * 0.92, len * 0.6, cell, nrm, shade * 0.92);
+        // Near the top the branches are short and close together: the lying card alone fills them out.
+        if (f < 0.85) cardAlong(m, at, out, up, len * 0.92, len * 0.6, cell, nrm, shade * 0.92);
       });
     }
   }
   for (const a of [0, Math.PI / 2]) {
     out.set(0, 1, 0); right.set(Math.cos(a), 0, Math.sin(a));
-    cardAlong(m, V(0, H - 0.55, 0), out, right, 0.6, 0.38, AT.fir[0], V(Math.cos(a + 1.57), 0.5, Math.sin(a + 1.57)).normalize(), 1);
+    cardAlong(m, V(0, H - 0.75, 0), out, right, 0.8, 0.5, AT.fir[0], V(Math.cos(a + 1.57), 0.5, Math.sin(a + 1.57)).normalize(), 1);
   }
   for (let k = whorls.length - 1; k >= 0; k--) whorls[k]();
   return m.build();
@@ -113,7 +115,7 @@ function faceOut(m: Mesher, from: number) {
 
 /** A lumpy ball of packed snow (texture from the snow picture: around it, then down it), `r` round at `c`. */
 function snowball(m: Mesher, rnd: () => number, c: THREE.Vector3, r: number, squash = 0.92) {
-  const seg = 12, rings = 8, start = m.count, v = V(), n = V();
+  const seg = 11, rings = 7, start = m.count, v = V(), n = V();
   const bumps = [0, 1, 2, 3].map(() => ({ d: onSphere(rnd, V()), k: 0.04 + rnd() * 0.05 }));
   for (let i = 0; i <= rings; i++) {
     const th = i / rings * Math.PI;
@@ -214,7 +216,7 @@ function icerock(seed = 61): THREE.BufferGeometry {
 
 /** A snow drift about 0.5 high and 2.6 long, lying along the ground: a wind-shaped mound with a steeper lee side. */
 function drift(seed = 71): THREE.BufferGeometry {
-  const rnd = random(seed), m = mesher(), rings = 7, seg = 20, start = m.count, v = V(), n = V();
+  const rnd = random(seed), m = mesher(), rings = 5, seg = 16, start = m.count, v = V(), n = V();
   const ph = [rnd() * 6, rnd() * 6, rnd() * 6];
   const height = (x: number, z: number) => {
     // An elongated mound (1.35 by 0.95), its crest toward the lee (+x), and a smaller lobe beside it.

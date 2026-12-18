@@ -12,14 +12,14 @@ import type { RealSkin, RealProp, RealRigPart } from './types';
 export const SNOW: RealSkin = {
   dir: 'snow/',
   files: {
-    sky: { file: 'snow/sky.webp', w: 1024, h: 512, bytes: 10654, from: 'nice', kind: 'sky' },
+    sky: { file: 'snow/sky.webp', w: 1024, h: 512, bytes: 10366, from: 'nice', kind: 'sky' },
     // Anisotropy 2, not Meadow's 4: snow is nearly even, so the sharper slanted filtering shows nothing and costs on the
     // base iPad, where the ground was the Snow look's biggest cost (Louis's Snow parts run, 2026-12-18).
-    snow: { file: 'snow/snow.webp', w: 1024, h: 1024, bytes: 9548, from: 'nice', kind: 'tile', anisotropy: 2 },
+    snow: { file: 'snow/snow.webp', w: 1024, h: 1024, bytes: 10488, from: 'nice', kind: 'tile', anisotropy: 2 },
     rock: { file: 'snow/rock.webp', w: 1024, h: 1024, bytes: 142780, from: 'nice', kind: 'tile', anisotropy: 2 },
     thaw: { file: 'snow/thaw.webp', w: 512, h: 512, bytes: 65954, from: 'nice', kind: 'tile', anisotropy: 2 },
     deep: { file: 'snow/deep.webp', w: 512, h: 512, bytes: 2184, from: 'nice', kind: 'tile', anisotropy: 2 },
-    props: { file: 'snow/props.webp', w: 1024, h: 1024, bytes: 262846, from: 'nice', kind: 'atlas', anisotropy: 4 },
+    props: { file: 'snow/props.webp', w: 1024, h: 1024, bytes: 250524, from: 'nice', kind: 'atlas', anisotropy: 4 },
     snowN: { file: 'snow/snow_n.webp', w: 512, h: 512, bytes: 27992, from: 'best', kind: 'tile', srgb: false, anisotropy: 2 },
     rockN: { file: 'snow/rock_n.webp', w: 512, h: 512, bytes: 57888, from: 'best', kind: 'tile', srgb: false, anisotropy: 2 },
   },
@@ -42,7 +42,7 @@ export const SNOW: RealSkin = {
   },
   // Poly Haven's "Snow Field (Pure Sky)": a low winter sun through thin cloud, a patch of blue.
   sky: { file: 'sky', sunU: 0.6201, sunUp: 16.6, rows: 0.68, lift: 4 },
-  light: { sun: 0xfff0dc, horizon: 0xbbbab7, envGain: 1.85, envGround: 0xf0f3f6 },
+  light: { sun: 0xfff0dc, horizon: 0xc6c6c2, envGain: 1.85, envGround: 0xf0f3f6 },
   // Cold dark water: a deeper, grayer blue than today's, a soft sheen rather than a mirror of the sun.
   water: { color: 0x3f7f9c, opacity: 0.86, roughness: 0.7 },
   props: files => {

@@ -2,18 +2,17 @@ import * as THREE from 'three';
 import type { Run } from './core/run';
 import { RAIL, STATION, HOPPER, Track, layTracks } from './core/rails';
 import { Trains, TRAIN, SlideGate, VehiclePose } from './core/machines';
-import { plastic, steel, wood, roundedBox, post, merged, kept, part, type Piece } from './looks';
+import { plastic, paint, chrome, steel, wood, roundedBox, post, lathe, ball, merged, kept, part, type Piece } from './looks';
 
 /*
  * Railways are drawn the traditional way, the same on every piece: steel rails on wooden ties
  * on a bed of gray ballast, carried on piers. The player's paint does not apply to them. The fixed parts are drawn as
  * toys with the looks kit (looks.ts): steel rails, varnished ties, cream piers with green caps and feet, and stations
- * of rounded glossy blocks. The trains are as they were.
+ * of rounded glossy blocks. The trains are toys too: each engine and wagon is one merged shape per material (see `engine`).
  */
 const INK = 0x1b2238;
 const mat = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...extra });
-const BALLAST = mat(0x8d8a84, { roughness: 0.95, side: THREE.DoubleSide }), STEEL = mat(0xaeb4bf, { metalness: 0.5, roughness: 0.35 });
-const GLASS = mat(0x9fd4f0, { roughness: 0.15 }), PIER = 0xece5d3;
+const BALLAST = mat(0x8d8a84, { roughness: 0.95, side: THREE.DoubleSide }), PIER = 0xece5d3;
 
 /** Heading and right-hand side of a track at point i, in plan. */
 function frame(t: Track, i: number) {
@@ -172,62 +171,92 @@ export function buildRails(run: Run, postBlocked: (x: number, z: number, below: 
 /** Traditional colors for engines, so trains on one line differ a little: black, green, maroon, blue. */
 const LIVERY = [0x23262d, 0x2e6b3f, 0x7b2632, 0x2b4f86];
 
-/** A small tank engine. Local +X is forward; the origin is on the rails under its middle. Nothing reaches above 1.1, below the loading chute. */
-function engine(livery: number): THREE.Group {
-  const g = new THREE.Group(), body = mat(livery, { roughness: 0.4 }), black = mat(0x15171c, { roughness: 0.5 }), red = mat(0xc0392b), brass = mat(0xd9b04a, { metalness: 0.5, roughness: 0.3 });
-  const L = TRAIN.engine;
-  const add = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; };
-  const across = (o: THREE.Mesh) => { o.rotation.z = Math.PI / 2; return o; }, side = (o: THREE.Mesh) => { o.rotation.x = Math.PI / 2; return o; };
-  add(new THREE.BoxGeometry(L, 0.1, 0.74), black, 0, 0.27, 0);                                          // running board
-  across(add(new THREE.CylinderGeometry(0.26, 0.26, 0.78, 24), body, 0.2, 0.58, 0));                   // boiler
-  across(add(new THREE.CylinderGeometry(0.27, 0.27, 0.16, 24), black, 0.6, 0.58, 0));                  // smokebox
-  across(add(new THREE.CylinderGeometry(0.2, 0.2, 0.03, 20), black, 0.69, 0.58, 0));
-  add(new THREE.SphereGeometry(0.05, 10, 8), brass, 0.71, 0.58, 0);
-  add(new THREE.CylinderGeometry(0.08, 0.1, 0.24, 14), black, 0.54, 0.95, 0);                          // chimney
-  add(new THREE.CylinderGeometry(0.11, 0.08, 0.04, 14), black, 0.54, 1.08, 0);
-  add(new THREE.SphereGeometry(0.11, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), brass, 0.18, 0.82, 0);   // dome
-  for (const z of [0.3, -0.3]) add(new THREE.BoxGeometry(0.62, 0.32, 0.14), body, 0.18, 0.47, z);    // side tanks
-  add(new THREE.BoxGeometry(0.46, 0.62, 0.72), body, -0.4, 0.63, 0);                                    // cab
-  add(new THREE.BoxGeometry(0.56, 0.05, 0.8), black, -0.4, 0.97, 0);
-  for (const z of [0.365, -0.365]) add(new THREE.BoxGeometry(0.2, 0.2, 0.01), GLASS, -0.38, 0.76, z);
-  add(new THREE.BoxGeometry(0.06, 0.13, 0.76), red, L / 2, 0.24, 0);                                    // buffer beams
-  add(new THREE.BoxGeometry(0.06, 0.13, 0.76), red, -L / 2, 0.24, 0);
-  across(add(new THREE.CylinderGeometry(0.06, 0.06, 0.04, 12), mat(0xfff3c4, { emissive: 0x665522 }), L / 2 + 0.02, 0.42, 0));   // lamp
-  const pilot = new THREE.Shape(); pilot.moveTo(0, 0.2); pilot.lineTo(0.18, 0.04); pilot.lineTo(0, 0.04); pilot.closePath();
-  const pg = new THREE.ExtrudeGeometry(pilot, { depth: 0.6, bevelEnabled: false }); pg.translate(0, 0, -0.3);
-  add(pg, red, L / 2 + 0.03, 0, 0);                                                                     // cowcatcher
-  for (const z of [0.31, -0.31]) across(add(new THREE.CylinderGeometry(0.08, 0.08, 0.26, 12), black, 0.45, 0.3, z));   // cylinders
-  for (const x of [0.32, -0.02, -0.36]) for (const z of [0.31, -0.31]) {
-    side(add(new THREE.CylinderGeometry(0.16, 0.16, 0.05, 18), red, x, 0.16, z));
-    side(add(new THREE.CylinderGeometry(0.05, 0.05, 0.06, 10), black, x, 0.16, z * 1.04));
-  }
-  for (const z of [0.345, -0.345]) add(new THREE.BoxGeometry(0.72, 0.035, 0.02), STEEL, -0.02, 0.12, z);   // coupling rods
+/** A wagon's long sides: a low plank and a top rail, this high, with a gap between where the riders show. */
+const SIDE_LOW = 0.15, SIDE_RAIL = 0.1;
+
+/** Each vehicle's parts that share a material, merged into one shape (one draw call), the same shape for every engine or wagon. */
+const ACROSS: [number, number, number] = [0, 0, Math.PI / 2], SIDE: [number, number, number] = [Math.PI / 2, 0, 0];
+const LAMP = new THREE.MeshStandardMaterial({ color: 0xfff3c4, emissive: 0x8a7330, roughness: 0.2 });
+LAMP.userData.keep = true;
+function vehicle(parts: [string, THREE.Material][]): THREE.Group {
+  const g = new THREE.Group();
+  // Small trim (brass, glass, rods, lamp) casts no shadow: a shadow draw each for a few pixels of shadow.
+  for (const [key, m] of parts) { const o = part(SHAPES[key](), m); o.castShadow = !TRIM.has(key); g.add(o); }
   return g;
 }
+const L = TRAIN.engine, H = TRAIN.hold, TRIM = new Set(['brass', 'glass', 'rods', 'lamp']);
+const SHAPES: Record<string, () => THREE.BufferGeometry> = {
+  // The engine. Local +X is forward; the origin is on the rails under its middle. Nothing reaches above 1.1, below the loading chute.
+  body: () => merged('engine-body', () => [
+    { geo: lathe([[0, -0.39], [0.235, -0.39], [0.26, -0.37], [0.26, 0.37], [0.235, 0.39], [0, 0.39]], 28), at: [0.2, 0.58, 0], turn: ACROSS },    // boiler
+    ...[0.3, -0.3].map((z): Piece => ({ geo: roundedBox(0.62, 0.32, 0.14, 0.045, 2), at: [0.18, 0.47, z] })),                                   // side tanks
+    { geo: roundedBox(0.46, 0.62, 0.72, 0.05, 2), at: [-0.4, 0.63, 0] },                                                                       // cab
+  ]),
+  black: () => merged('engine-black', () => [
+    { geo: roundedBox(L, 0.1, 0.74, 0.035, 2), at: [0, 0.27, 0] },                                                                            // running board
+    { geo: lathe([[0, -0.08], [0.25, -0.08], [0.27, -0.06], [0.27, 0.06], [0.25, 0.08], [0, 0.08]], 28), at: [0.6, 0.58, 0], turn: ACROSS }, // smokebox
+    { geo: lathe([[0, 0.04], [0.2, 0.0], [0.2, -0.015], [0, -0.015]], 24), at: [0.68, 0.58, 0], turn: [0, 0, -Math.PI / 2] },              // its door, a little domed
+    { geo: lathe([[0, 0.83], [0.075, 0.83], [0.08, 0.98], [0.11, 1.05], [0.115, 1.1], [0.07, 1.1], [0, 1.08]], 20), at: [0.54, 0, 0] },     // chimney, flared
+    { geo: roundedBox(0.58, 0.06, 0.8, 0.025, 2), at: [-0.4, 0.97, 0] },                                                                       // cab roof
+    ...[0.31, -0.31].map((z): Piece => ({ geo: lathe([[0, -0.13], [0.07, -0.13], [0.08, -0.11], [0.08, 0.11], [0.07, 0.13], [0, 0.13]], 16), at: [0.45, 0.3, z], turn: ACROSS })),   // cylinders
+    ...[0.32, -0.02, -0.36].flatMap(x => [0.31, -0.31].map((z): Piece => ({ geo: post(0.05, 0.06, 10), at: [x, 0.16, z * 1.04], turn: SIDE }))),   // wheel hubs
+  ]),
+  red: () => merged('engine-red', () => {
+    const pilot = new THREE.Shape(); pilot.moveTo(0, 0.2); pilot.lineTo(0.18, 0.04); pilot.lineTo(0, 0.04); pilot.closePath();
+    const pg = new THREE.ExtrudeGeometry(pilot, { depth: 0.6, bevelEnabled: false }); pg.translate(0, 0, -0.3);
+    return [
+      { geo: roundedBox(0.06, 0.13, 0.76, 0.02, 1), at: [L / 2, 0.24, 0] }, { geo: roundedBox(0.06, 0.13, 0.76, 0.02, 1), at: [-L / 2, 0.24, 0] },   // buffer beams
+      { geo: pg, at: [L / 2 + 0.03, 0, 0] },                                                                                                 // cowcatcher
+      ...[0.32, -0.02, -0.36].flatMap(x => [0.31, -0.31].map((z): Piece => ({ geo: lathe([[0, -0.025], [0.15, -0.025], [0.16, -0.012], [0.16, 0.012], [0.15, 0.025], [0, 0.025]], 16), at: [x, 0.16, z], turn: SIDE }))),   // wheels
+    ];
+  }),
+  brass: () => merged('engine-brass', () => [
+    { geo: lathe([[0.125, 0.79], [0.11, 0.83], [0.1, 0.88], [0.07, 0.915], [0, 0.93]], 20), at: [0.18, 0, 0] },                              // dome
+    { geo: ball(0.045, 12), at: [0.715, 0.58, 0] },                                                                                         // door handle
+    ...[0.02, 0.4].map((x): Piece => ({ geo: post(0.267, 0.03, 28), at: [x, 0.58, 0], turn: ACROSS })),                                    // boiler bands
+    { geo: lathe([[0, 0], [0.025, 0], [0.025, 0.06], [0.04, 0.1], [0, 0.1]], 12), at: [-0.14, 0.84, 0] },                                 // whistle, on the cab front
+    { geo: lathe([[0, -0.03], [0.07, -0.03], [0.075, 0.02], [0, 0.02]], 16), at: [L / 2 + 0.02, 0.42, 0], turn: [0, 0, -Math.PI / 2] },  // lamp's rim
+  ]),
+  glass: () => merged('engine-glass', () => [0.36, -0.36].map((z): Piece => ({ geo: roundedBox(0.2, 0.2, 0.02, 0.008, 1), at: [-0.38, 0.76, z] }))),   // cab windows
+  rods: () => merged('engine-rods', () => [0.345, -0.345].map((z): Piece => ({ geo: new THREE.BoxGeometry(0.72, 0.035, 0.02), at: [-0.02, 0.12, z] }))),   // coupling rods
+  lamp: () => kept('engine-lamp', () => new THREE.CylinderGeometry(0.055, 0.055, 0.02, 16).rotateZ(Math.PI / 2).translate(L / 2 + 0.05, 0.42, 0)),
+  // The open wagon: the same box marbles ride in. Planks with rounded edges (no bigger than the old boxes), black irons.
+  wood: () => merged('wagon-wood', () => {
+    const ey = H.floor + H.end / 2;
+    return [
+      { geo: roundedBox(2 * H.halfLen + 0.1, 0.06, 2 * H.halfWide + 0.1, 0.02, 2), at: [0, H.floor - 0.03, 0] },
+      ...[1, -1].map((x): Piece => ({ geo: roundedBox(0.06, H.end, 2 * H.halfWide + 0.1, 0.02, 2), at: [x * (H.halfLen + 0.03), ey, 0] })),
+      // The long sides are a low plank and a top rail with a gap between, so the marbles riding inside show from the
+      // side (the physics' wall is still whole: nothing falls out through the gap).
+      ...[1, -1].flatMap((z): Piece[] => [
+        { geo: roundedBox(2 * H.halfLen + 0.1, SIDE_LOW, 0.06, 0.02, 2), at: [0, H.floor + SIDE_LOW / 2, z * (H.halfWide + 0.03)] },
+        { geo: roundedBox(2 * H.halfLen + 0.1, SIDE_RAIL, 0.06, 0.02, 2), at: [0, H.floor + H.wall - SIDE_RAIL / 2, z * (H.halfWide + 0.03)] },
+      ]),
+    ];
+  }),
+  iron: () => merged('wagon-iron', () => {
+    const wy = H.floor + H.wall / 2;
+    return [
+      ...[1, -1].map((z): Piece => ({ geo: new THREE.BoxGeometry(2 * H.halfLen + 0.12, 0.016, 0.01), at: [0, H.floor + SIDE_LOW / 2, z * (H.halfWide + 0.065)] })),   // plank lines
+      ...[H.halfLen, 0, -H.halfLen].flatMap(x => [1, -1].map((z): Piece => ({ geo: new THREE.BoxGeometry(0.05, H.wall + 0.02, 0.02), at: [x * 0.97, wy, z * (H.halfWide + 0.07)] }))),   // straps
+      { geo: roundedBox(2 * H.halfLen + 0.2, 0.1, 0.6, 0.03, 2), at: [0, H.floor - 0.11, 0] },                                                 // frame
+      ...[H.halfLen - 0.2, -H.halfLen + 0.2].flatMap(x => [0.31, -0.31].map((z): Piece => ({ geo: lathe([[0, -0.025], [0.12, -0.025], [0.13, -0.012], [0.13, 0.012], [0.12, 0.025], [0, 0.025]], 14), at: [x, 0.13, z], turn: SIDE }))),   // wheels
+    ];
+  }),
+};
 
-/** An open wagon of wooden planks on a black frame: the same box marbles ride in. */
+/**
+ * A small tank engine, drawn as a toy: a glossy painted boiler, tanks and cab with rounded edges, black smokebox, flared
+ * chimney and roof, red wheels and buffer beams, a brass dome, bands and whistle, steel rods and a lamp. Everything on it
+ * moves together, so each material is one shape: seven draws (it was about thirty meshes).
+ */
+function engine(livery: number): THREE.Group {
+  return vehicle([['body', paint(livery)], ['black', paint(0x1b1d22)], ['red', plastic(0xc8352a)], ['brass', chrome(0xe9c15a)], ['glass', plastic(0xa9dcf5)], ['rods', steel()], ['lamp', LAMP]]);
+}
+
+/** An open wagon of varnished planks on a black frame: two draws (it was twenty-two meshes). */
 function wagon(tint: number): THREE.Group {
-  const g = new THREE.Group(), H = TRAIN.hold, wood = mat(tint, { roughness: 0.75 }), black = mat(0x15171c), plank = mat(new THREE.Color(tint).multiplyScalar(0.75).getHex());
-  const part = (hx: number, hy: number, hz: number, x: number, y: number, z: number, m: THREE.Material) => { const o = new THREE.Mesh(new THREE.BoxGeometry(2 * hx, 2 * hy, 2 * hz), m); o.position.set(x, y, z); o.castShadow = true; g.add(o); };
-  const wy = H.floor + H.wall / 2;
-  part(H.halfLen + 0.05, 0.03, H.halfWide + 0.05, 0, H.floor - 0.03, 0, wood);
-  const ey = H.floor + H.end / 2;
-  part(0.03, H.end / 2, H.halfWide + 0.05, H.halfLen + 0.03, ey, 0, wood);
-  part(0.03, H.end / 2, H.halfWide + 0.05, -H.halfLen - 0.03, ey, 0, wood);
-  // The long sides are a low plank and a top rail with a gap between, so the marbles riding inside show from the side
-  // (the physics' wall is still whole: nothing falls out through the gap).
-  const low = 0.15, rail = 0.1;
-  for (const z of [1, -1]) {
-    part(H.halfLen + 0.05, low / 2, 0.03, 0, H.floor + low / 2, z * (H.halfWide + 0.03), wood);
-    part(H.halfLen + 0.05, rail / 2, 0.03, 0, H.floor + H.wall - rail / 2, z * (H.halfWide + 0.03), wood);
-    part(H.halfLen + 0.06, 0.008, 0.005, 0, H.floor + low * 0.5, z * (H.halfWide + 0.065), plank);   // plank line
-  }
-  for (const x of [H.halfLen, 0, -H.halfLen]) for (const z of [1, -1]) part(0.025, H.wall / 2 + 0.01, 0.01, x * 0.97, wy, z * (H.halfWide + 0.07), black);   // iron straps
-  part(H.halfLen + 0.1, 0.05, 0.3, 0, H.floor - 0.11, 0, black);
-  for (const x of [H.halfLen - 0.2, -H.halfLen + 0.2]) for (const z of [0.31, -0.31]) {
-    const w = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.05, 14), black); w.rotation.x = Math.PI / 2; w.position.set(x, 0.13, z); g.add(w);
-  }
-  return g;
+  return vehicle([['wood', wood(new THREE.Color(tint).multiplyScalar(1.3).getHex())], ['iron', paint(0x1b1d22)]]);      // the grain darkens it
 }
 
 /** The trains on one line, and the loading gate, moved to where the physics has them. */
@@ -239,8 +268,8 @@ export function trainsView(tr: Trains): { group: THREE.Group; update(clock?: num
   }
   // The gate: a red plate across the end of the queue tube that slides up into a housing to let marbles go.
   const l = tr.spec.loader, ux = Math.cos(l.yaw), uz = Math.sin(l.yaw);
-  const gate = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.9, 0.9), mat(0xc0392b)); gate.rotation.y = -l.yaw; group.add(gate);
-  const housing = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.5, 1.0), mat(0x3a3f4a)); housing.position.set(l.gate.x + ux * 0.05, l.gate.y + 0.95, l.gate.z + uz * 0.05); housing.rotation.y = -l.yaw; group.add(housing);
+  const gate = part(roundedBox(0.08, 0.9, 0.9, 0.03, 2), plastic(0xc8352a)); gate.rotation.y = -l.yaw; gate.castShadow = false; group.add(gate);
+  const housing = part(roundedBox(0.16, 0.5, 1.0, 0.05, 2), paint(0x3a3f4a)); housing.castShadow = false; housing.position.set(l.gate.x + ux * 0.05, l.gate.y + 0.95, l.gate.z + uz * 0.05); housing.rotation.y = -l.yaw; group.add(housing);
   // The chute's door: a clear disc partway down the chute that slides out sideways.
   const D = TRAIN.door, door = new THREE.Mesh(new THREE.CylinderGeometry(HOPPER.r - 0.02, HOPPER.r - 0.02, D.thick, 24), new THREE.MeshStandardMaterial({ color: 0xcfeaff, transparent: true, opacity: 0.45 }));
   group.add(door);

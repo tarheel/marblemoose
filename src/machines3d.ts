@@ -1127,57 +1127,73 @@ function drumsView(d: Drums, color: number, ground: Ground): MachineView {
   };
 }
 
+/** A round bar from a to b, as one part of a merged shape. */
+function bar(a: THREE.Vector3, b: THREE.Vector3, radius: number, segments: number): Piece {
+  const d = b.clone().sub(a), e = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, d.clone().normalize()));
+  const m = a.clone().add(b).multiplyScalar(0.5);
+  return { geo: new THREE.CylinderGeometry(radius, radius, d.length(), segments), at: [m.x, m.y, m.z], turn: [e.x, e.y, e.z] };
+}
+
 function wheelView(w: Wheel, color: number, ground: Ground): MachineView {
   const s = w.spec, group = new THREE.Group(), R = s.radius, B = BUCKET;
   const frame = new THREE.Group();
   frame.position.set(s.c.x, s.c.y, s.c.z); frame.rotation.y = -s.yaw;      // local X runs along the wheel, local Z is the axle
-  const steel = mat(0xf4f1e8), paint = mat(color), wide = B.halfWide + 0.2;
-  const spinner = new THREE.Group(), hamster = s.look === 'hamster';
-  for (const z of [-wide, wide]) {
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(R, 0.07, 10, 72), paint); rim.position.z = z; rim.castShadow = true; spinner.add(rim);
-    if (!hamster) { const inner = new THREE.Mesh(new THREE.TorusGeometry(R * 0.55, 0.045, 8, 48), steel); inner.position.z = z; spinner.add(inner); }
-    // A Ferris wheel has spokes on both sides; a hamster wheel only on the back, leaving its front open for the hamster.
-    if (!hamster || z < 0) for (let k = 0; k < s.seats; k++) {
-      const a = (k / s.seats) * Math.PI * 2;
-      spinner.add(strut(new THREE.Vector3(0, 0, z), new THREE.Vector3(Math.cos(a) * R, Math.sin(a) * R, z), 0.04, steel));
+  // Drawn as a toy (looks.ts): everything that turns together is one shape per material, so the wheel is a few draws
+  // (it was about forty meshes, and the hamster wheel's rungs another forty-eight). Glossy painted rims with hub caps, cream
+  // spokes, inner rings and bucket axles, a chrome hub, painted legs on turned feet.
+  const wide = B.halfWide + 0.2, hamster = s.look === 'hamster', cream = plastic(0xf4f1e8), coat = paint(color);
+  const spinner = new THREE.Group(), key = `${hamster ? 'h' : 'f'}:${R.toFixed(3)}:${s.seats}:${wide.toFixed(3)}`;
+  const rimAt = (a: number, z: number) => new THREE.Vector3(Math.cos(a) * R, Math.sin(a) * R, z), angle = (k: number, n = s.seats) => (k / n) * Math.PI * 2;
+  spinner.add(part(merged('wheel-rims:' + key, () => [
+    ...[-wide, wide].map((z): Piece => ({ geo: new THREE.TorusGeometry(R, 0.07, 10, 72), at: [0, 0, z] })),
+    ...[-1, 1].map((z): Piece => ({ geo: post(0.22, 0.04, 24), at: [0, 0, z * (wide + 0.17)], turn: [Math.PI / 2, 0, 0] })),       // hub caps
+  ]), coat));
+  spinner.add(part(merged('wheel-spokes:' + key, () => {
+    const out: Piece[] = [];
+    for (const z of [-wide, wide]) {
+      if (!hamster) out.push({ geo: new THREE.TorusGeometry(R * 0.55, 0.045, 8, 48), at: [0, 0, z] });
+      // A Ferris wheel has spokes on both sides; a hamster wheel only on the back, leaving its front open for the hamster.
+      if (!hamster || z < 0) for (let k = 0; k < s.seats; k++) out.push(bar(new THREE.Vector3(0, 0, z), rimAt(angle(k), z), 0.04, 8));
     }
-  }
-  if (hamster) for (let k = 0; k < 48; k++) {
     // The wire rungs the hamster runs on.
-    const a = (k / 48) * Math.PI * 2;
-    spinner.add(strut(new THREE.Vector3(Math.cos(a) * R, Math.sin(a) * R, -wide), new THREE.Vector3(Math.cos(a) * R, Math.sin(a) * R, wide), 0.018, steel));
-  }
-  for (let k = 0; k < s.seats; k++) {
-    const a = (k / s.seats) * Math.PI * 2;                                    // the axle each bucket hangs from
-    spinner.add(strut(new THREE.Vector3(Math.cos(a) * R, Math.sin(a) * R, -wide), new THREE.Vector3(Math.cos(a) * R, Math.sin(a) * R, wide), 0.035, steel));
-  }
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 2 * wide + 0.3, 20), mat(INK)); hub.rotation.x = Math.PI / 2; hub.castShadow = true;
-  spinner.add(hub);
+    if (hamster) for (let k = 0; k < 48; k++) out.push(bar(rimAt(angle(k, 48), -wide), rimAt(angle(k, 48), wide), 0.018, 6));
+    for (let k = 0; k < s.seats; k++) out.push(bar(rimAt(angle(k), -wide), rimAt(angle(k), wide), 0.035, 8));    // the axle each bucket hangs from
+    return out;
+  }), cream));
+  const h = wide + 0.15;
+  spinner.add(part(kept('wheel-hub:' + h.toFixed(3), () => lathe([[0, -h], [0.27, -h], [0.34, -h + 0.07], [0.34, h - 0.07], [0.27, h], [0, h]], 24).clone().rotateX(Math.PI / 2)), chrome()));
   // Four legs from the axle down to the ground under each foot (the frame is turned by -yaw, as pieces are placed).
-  const cy = Math.cos(s.yaw), sy = Math.sin(s.yaw);
+  const cy = Math.cos(s.yaw), sy = Math.sin(s.yaw), stands: [THREE.Vector3, THREE.Vector3][] = [];
   for (const z of [-wide - 0.25, wide + 0.25]) for (const x of [-R * 0.5, R * 0.5]) {
     const fz = z * 1.6, foot = ground(s.c.x + x * cy - fz * sy, s.c.z + x * sy + fz * cy) - s.c.y;
-    frame.add(strut(new THREE.Vector3(0, 0, z), new THREE.Vector3(x, foot, fz), 0.1, paint));
+    stands.push([new THREE.Vector3(0, 0, z), new THREE.Vector3(x, foot, fz)]);
   }
+  frame.add(part(merged('wheel-legs:' + key + ':' + stands.map(([, b]) => b.y.toFixed(3)).join(','), () => [
+    ...stands.map(([a, b]) => bar(a, b, 0.1, 12)),
+    ...stands.map(([, b]): Piece => ({ geo: lathe([[0, -0.02], [0.2, -0.02], [0.2, 0.03], [0.13, 0.1], [0.1, 0.16], [0, 0.16]], 16), at: [b.x, b.y, b.z] })),
+  ]), coat));
   frame.add(spinner);
-  // Buckets hang level, and tip over sideways at the top. They are the same boxes the marbles ride in.
-  const buckets: THREE.Group[] = [], qy = new THREE.Quaternion().setFromAxisAngle(UP, -s.yaw), tipQ = new THREE.Quaternion();
-  for (let k = 0; k < s.seats; k++) {
-    // See-through, like the track, so a marble riding inside shows. A solid outline keeps the shape readable.
-    const b = new THREE.Group(), tint = PAINTS[k % PAINTS.length], wy = B.wall / 2 - B.floor;
-    const m = mat(tint, { transparent: true, opacity: 0.38, roughness: 0.15, depthWrite: false, side: THREE.DoubleSide });
-    const edge = new THREE.LineBasicMaterial({ color: new THREE.Color(tint).multiplyScalar(0.7) });
-    const add = (hx: number, hy: number, hz: number, x: number, y: number, z: number) => {
-      const box = new THREE.BoxGeometry(2 * hx, 2 * hy, 2 * hz), part = new THREE.Mesh(box, m), line = new THREE.LineSegments(new THREE.EdgesGeometry(box), edge);
-      part.position.set(x, y, z); line.position.set(x, y, z); part.renderOrder = 2; b.add(part, line);
-    };
-    add(B.halfLen + 0.05, 0.03, B.halfWide + 0.05, 0, -B.floor - 0.03, 0);
-    add(0.03, B.wall / 2, B.halfWide + 0.05, B.halfLen + 0.03, wy, 0);
-    add(0.03, B.wall / 2, B.halfWide + 0.05, -B.halfLen - 0.03, wy, 0);
-    add(B.halfLen + 0.05, B.wall / 2, 0.03, 0, wy, B.halfWide + 0.03);
-    add(B.halfLen + 0.05, B.wall / 2, 0.03, 0, wy, -B.halfWide - 0.03);
-    buckets.push(b); group.add(b);
-  }
+  // Buckets hang level, and tip over sideways at the top. They are the same boxes the marbles ride in: an opaque floor, a rim
+  // round the top and posts at the corners in the bucket's color (all inside the old walls), and clear walls between them so a
+  // marble riding inside shows. All the buckets are two instanced shapes, each bucket its own color.
+  const qy = new THREE.Quaternion().setFromAxisAngle(UP, -s.yaw), tipQ = new THREE.Quaternion();
+  const hl = B.halfLen, hw = B.halfWide, top = B.wall - B.floor, wy = B.wall / 2 - B.floor, low = B.wall - 0.06;
+  const bkey = `${hl}:${hw}:${B.wall}:${B.floor}`;
+  const shell = new THREE.InstancedMesh(merged('bucket-shell:' + bkey, () => [
+    { geo: roundedBox(2 * (hl + 0.05), 0.06, 2 * (hw + 0.05), 0.02, 1), at: [0, -B.floor - 0.03, 0] },
+    ...[1, -1].map((z): Piece => ({ geo: roundedBox(2 * (hl + 0.05), 0.06, 0.06, 0.025, 1), at: [0, top - 0.03, z * (hw + 0.03)] })),
+    ...[1, -1].map((x): Piece => ({ geo: roundedBox(0.06, 0.06, 2 * (hw + 0.05), 0.025, 1), at: [x * (hl + 0.03), top - 0.03, 0] })),
+    ...[1, -1].flatMap(x => [1, -1].map((z): Piece => ({ geo: new THREE.BoxGeometry(0.06, B.wall, 0.06), at: [x * (hl + 0.03), wy, z * (hw + 0.03)] }))),
+  ]), plastic(0xffffff), s.seats);
+  const sides = new THREE.InstancedMesh(merged('bucket-sides:' + bkey, () => [
+    ...[1, -1].map((z): Piece => ({ geo: new THREE.BoxGeometry(2 * hl, low, 0.04), at: [0, -B.floor + low / 2, z * (hw + 0.03)] })),
+    ...[1, -1].map((x): Piece => ({ geo: new THREE.BoxGeometry(0.04, low, 2 * hw), at: [x * (hl + 0.03), -B.floor + low / 2, 0] })),
+  ]), clear(0xffffff, 0.38, true), s.seats);
+  for (let k = 0; k < s.seats; k++) { const c = new THREE.Color(PAINTS[k % PAINTS.length]); shell.setColorAt(k, c); sides.setColorAt(k, c); }
+  sides.renderOrder = 2;        // no shadows, as before (the buckets were all see-through)
+  shell.frustumCulled = sides.frustumCulled = false;       // they move about; their bounds would go stale
+  group.add(shell, sides);
+  const at4 = new THREE.Matrix4(), at3 = new THREE.Vector3(), q4 = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
   // The hamster, running flat out at the bottom of the wheel (it is what turns it, of course). Looks only. It is big, leans
   // into the run, pumps all four legs fast, bobs, flaps its ears and tongue, and kicks up dust, speed streaks and sweat, so
   // it reads as frantic from a normal camera height and not only from a low one.
@@ -1245,11 +1261,12 @@ function wheelView(w: Wheel, color: number, ground: Ground): MachineView {
         puffs.forEach((d, k) => { const u = ((clock * 2.4 + k * 0.2) % 1); d.position.set(-0.1 - u * 0.7, 0.06 + u * 0.22, (k % 2 ? 1 : -1) * (0.15 + 0.05 * k)); d.scale.setScalar(0.6 + u * 1.4); (d.material as THREE.MeshBasicMaterial).opacity = 0.55 * (1 - u); });
         drops.forEach((d, k) => { const u = ((clock * 1.8 + k * 0.34) % 1); d.position.set(0.3 - u * 0.5, 0.75 + Math.sin(u * Math.PI) * 0.45, (k - 1) * 0.2); (d.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - u * u); });
       }
-      buckets.forEach((b, k) => {
+      for (let k = 0; k < s.seats; k++) {
         const at = w.seat(k);
-        b.position.set(at.x, at.y, at.z);
-        b.quaternion.copy(qy).multiply(tipQ.setFromAxisAngle(X, -w.tip[k]));
-      });
+        at4.compose(at3.set(at.x, at.y, at.z), q4.copy(qy).multiply(tipQ.setFromAxisAngle(X, -w.tip[k])), one);
+        shell.setMatrixAt(k, at4); sides.setMatrixAt(k, at4);
+      }
+      shell.instanceMatrix.needsUpdate = sides.instanceMatrix.needsUpdate = true;
     },
   };
 }

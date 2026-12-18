@@ -7,8 +7,8 @@ import { voiceKey, voiceHash } from './voiceKey';
  *
  * Two kinds of line: 'guide' (Marblebot's own words, the game's messages and refusals) and 'ui' (the name of a button,
  * tab or piece as it is tapped). Settings' "Marblebot talks" chooses Everything (both), Guide only, or Off.
- * A new line cuts off the one playing, the music dips while it talks, and the same line tapped again straight away is
- * not repeated. A guide line with no clip is read by the device's own voice instead (and noted in `missing`); a ui
+ * Guide lines wait their turn rather than cut each other off (see speak), the music dips while it talks, and the same
+ * line tapped again straight away is not repeated. A guide line with no clip is read by the device's own voice instead (and noted in `missing`); a ui
  * line with no clip stays quiet.
  */
 export type Talk = 'all' | 'guide' | 'off';
@@ -25,6 +25,12 @@ export interface VoiceOut {
 const base = () => ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/') + 'voice/';
 /** The same line again within this long is not said twice (a child tapping a button over and over). */
 const REPEAT_MS = 1500;
+/** At most this many guide lines wait their turn; one that waited longer than STALE_MS is skipped. */
+const QUEUE_MAX = 2, STALE_MS = 6000;
+/** A breath between one line and the next. */
+const GAP_MS = 250;
+
+interface Item { text: string; kind: LineKind; at: number; keep?: boolean }
 
 export class Voice {
   talk: Talk = 'all';
@@ -34,8 +40,11 @@ export class Voice {
   private loading: Promise<void> | null = null;
   private bufs = new Map<string, Promise<AudioBuffer | null>>();
   private src: AudioBufferSourceNode | null = null;
-  /** Bumped by every new line and by stop(): a clip still loading for an older one is dropped. */
-  private seq = 0;
+  /** The line being said (or loading), and the guide lines waiting their turn. */
+  private cur: Item | null = null;
+  private queue: Item[] = [];
+  /** Bumped by every line started and by stop(): anything still loading or waiting for an older one is dropped. */
+  private gen = 0;
   private last = { key: '', at: 0 };
 
   /** Called as each line starts, with how long it lasts in seconds (a face can move its mouth: bot.talk). */
@@ -57,55 +66,86 @@ export class Voice {
   /** Would a line of this kind be said now? */
   wants(kind: LineKind) { return !this.out.muted && (kind === 'ui' ? this.talk === 'all' : this.talk !== 'off'); }
 
-  /** Says a line (see the class note). Returns at once; the clip may take a moment to arrive the first time. */
+  /** True while a line is being said (or loading). */
+  get speaking() { return !!this.cur; }
+
+  /**
+   * Says a line. Who waits for whom (owner, 2026-12-18: "its next statement cuts off the previous one"):
+   * - a guide line is never cut off by another line: a new one waits its turn (at most QUEUE_MAX wait; one that waited
+   *   longer than STALE_MS is dropped, since what it was about has passed);
+   * - a button's name never interrupts a guide line (it is dropped), but a guide line does cut a name short;
+   * - a name cuts off the name before it (quick taps).
+   */
   speak(text: string, kind: LineKind = 'guide') {
     if (!this.wants(kind)) return;
     const key = voiceKey(text); if (!key) return;
     const now = performance.now();
     if (key === this.last.key && now - this.last.at < REPEAT_MS) return;
     this.last = { key, at: now };
-    const n = ++this.seq;
-    void this.say(text, kind, n);
+    const it: Item = { text, kind, at: now };
+    if (!this.cur || this.cur.kind === 'ui') { if (kind === 'guide' || !this.queue.length) this.start(it); return; }
+    if (kind === 'ui') return;
+    if (voiceKey(this.cur.text) === key || this.queue.some(q => voiceKey(q.text) === key)) return;
+    this.queue.push(it);
+    while (this.queue.length > QUEUE_MAX) { const i = this.queue.findIndex(q => !q.keep); if (i < 0) break; this.queue.splice(i, 1); }
   }
 
-  /** Says lines one after another (the challenge card's "Read it to me"). A new line or stop() ends it. */
-  async speakAll(texts: string[]) {
+  /** Says lines one after another (the challenge card's "Read it to me"): what was being said stops first. */
+  speakAll(texts: string[]) {
     if (!this.wants('guide')) return;
-    const n = ++this.seq; this.last = { key: '', at: 0 };
-    for (const t of texts) {
-      if (n !== this.seq) return;
-      await this.say(t, 'guide', n);
-      await new Promise(r => setTimeout(r, 120));
-    }
+    this.stop();
+    const now = performance.now();
+    this.queue = texts.filter(t => voiceKey(t)).map(text => ({ text, kind: 'guide' as const, at: now, keep: true }));
+    this.next(0);
   }
 
-  /** Stops talking. */
+  /** Stops talking and forgets the lines waiting. */
   stop() {
-    this.seq++;
+    this.gen++; this.queue = []; this.cur = null;
     this.cut();
     try { globalThis.speechSynthesis?.cancel(); } catch { /* none */ }
     this.out.duck(false);
   }
 
-  /** Plays one line if `n` is still the latest; resolves when it has been said (or skipped). */
-  private async say(text: string, kind: LineKind, n: number): Promise<void> {
+  private start(it: Item) {
+    this.cut();
+    try { globalThis.speechSynthesis?.cancel(); } catch { /* none */ }
+    const g = ++this.gen; this.cur = it;
+    void this.say(it, g).then(() => { if (g === this.gen) { this.cur = null; this.next(GAP_MS); } });
+  }
+
+  /** The next waiting line, after a short breath; the music comes back when there is none. */
+  private next(wait: number) {
+    const now = performance.now();
+    while (this.queue.length) {
+      const it = this.queue.shift()!;
+      if (it.keep || now - it.at < STALE_MS) {
+        const g = this.gen; this.cur = it;
+        setTimeout(() => { if (g === this.gen) this.start(it); }, wait);
+        return;
+      }
+    }
+    this.out.duck(false);
+  }
+
+  /** Plays one line while `g` is still the latest; resolves when it has been said (or skipped). */
+  private async say(it: Item, g: number): Promise<void> {
     const o = this.out.voiceOut(); if (!o) return;       // no sound before the first touch
     await this.load();
-    if (n !== this.seq) return;
-    const h = voiceHash(voiceKey(text));
+    if (g !== this.gen) return;
+    const h = voiceHash(voiceKey(it.text));
     if (!this.clips || !(h in this.clips)) {
-      this.missing.add(text);
-      if (kind === 'guide' && this.clips) return this.fallback(text, n);
+      this.missing.add(it.text);
+      if (it.kind === 'guide' && this.clips) return this.fallback(it.text, g);
       return;
     }
     const buf = await this.clip(o.ctx, h);
-    if (!buf || n !== this.seq) return;
-    this.cut();
-    try { globalThis.speechSynthesis?.cancel(); } catch { /* none */ }
+    if (!buf || g !== this.gen) return;
     const src = o.ctx.createBufferSource(); src.buffer = buf; src.connect(o.bus);
     this.src = src; this.out.duck(true); this.onTalk(buf.duration);
     await new Promise<void>(done => {
-      src.onended = () => { if (this.src === src) { this.src = null; this.out.duck(false); } done(); };
+      const t = setTimeout(done, buf.duration * 1000 + 1000);      // in case "ended" never comes
+      src.onended = () => { clearTimeout(t); if (this.src === src) this.src = null; done(); };
       src.start();
     });
   }
@@ -128,18 +168,20 @@ export class Voice {
   }
 
   /** The device's own voice, for a guide line with no recording: British and a little high, to be near Alice. */
-  private fallback(text: string, n: number): Promise<void> {
+  private fallback(text: string, g: number): Promise<void> {
     const synth = globalThis.speechSynthesis; if (!synth || typeof SpeechSynthesisUtterance === 'undefined') return Promise.resolve();
-    this.cut(); synth.cancel();
+    synth.cancel();
     const u = new SpeechSynthesisUtterance(text);
     const voices = synth.getVoices().filter(v => /^en/i.test(v.lang));
     u.voice = voices.find(v => /en.GB/i.test(v.lang) && /female|kate|serena|stephanie|martha|alice/i.test(v.name)) ?? voices.find(v => /en.GB/i.test(v.lang)) ?? voices[0] ?? null;
-    u.pitch = 1.3; u.rate = 1.05;
-    this.out.duck(true);
+    u.pitch = 1.3; u.rate = 0.95;
+    const secs = Math.max(0.6, text.split(/\s+/).length * 0.4);
+    this.out.duck(true); this.onTalk(secs);
     return new Promise(done => {
-      const end = () => { if (n === this.seq) this.out.duck(false); done(); };
+      const t = setTimeout(done, secs * 1000 + 3000);               // iPads sometimes never say "end"
+      const end = () => { clearTimeout(t); done(); };
       u.onend = end; u.onerror = end;
-      synth.speak(u); this.onTalk(Math.max(0.6, text.split(/\s+/).length * 0.36));
+      if (g === this.gen) synth.speak(u); else end();
     });
   }
 }

@@ -17,7 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, '..', '..', 'public', 'voice')
 CACHE = os.path.expanduser('~/.cache/kokoro')
 MODEL_URL = 'https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/'
-VOICE, LANG, SPEED, SEMITONES = 'bf_alice', 'en-gb', 1.05, 3
+VOICE, LANG, SEMITONES = 'bf_alice', 'en-gb', 3
 
 def key(text):  # same as src/voiceKey.ts
     return re.sub(r'[^a-z0-9]+', ' ', re.sub(r"[’']", '', text.lower())).strip()
@@ -40,8 +40,8 @@ def comb(x, sr, ms, g):
 
 def norm(y): return y / (np.max(np.abs(y)) + 1e-9)
 
-def little_robot(x, sr):
-    x = librosa.effects.pitch_shift(x.astype(np.float32), sr=sr, n_steps=SEMITONES).astype(np.float64)
+def little_robot(x, sr, semitones=SEMITONES):
+    x = librosa.effects.pitch_shift(x.astype(np.float32), sr=sr, n_steps=semitones).astype(np.float64)
     ring = 0.5 * comb(x, sr, 3.1, 0.5) + 0.5 * comb(x, sr, 4.7, 0.45)
     return norm(0.65 * norm(x) + 0.35 * norm(ring))
 
@@ -50,6 +50,30 @@ def trim(x, sr, floor=0.01):
     if not len(loud): return x
     a, b = max(0, loud[0] - int(0.02 * sr)), min(len(x), loud[-1] + int(0.08 * sr))
     return x[a:b]
+
+# How Marblebot speaks (owner, 2026-12-18: "a bit rushed", "doesn't pause at the end of a sentence"): each sentence is
+# said on its own, a little slower, with a real pause after it; exclamations a touch quicker and higher.
+STYLE = {'speed': 0.92, 'excl_speed': 1.0, 'excl_semis': 1.0, 'split': True,
+         'gaps': {'.': 0.38, '!': 0.42, '?': 0.45, ':': 0.3, ';': 0.3}}
+
+def sentences(text):
+    parts = [p.strip() for p in re.split(r'(?<=[.!?:;])\s+(?=["“A-Z0-9])', text) if p.strip()]
+    return parts or [text]
+
+def render(k, text, st=None):
+    st = st or STYLE
+    parts = sentences(text) if st['split'] else [text]
+    out, sr = [], 24000
+    for i, p in enumerate(parts):
+        excl = p.rstrip('"”').endswith('!')
+        a, sr = k.create(spoken(p), voice=VOICE, speed=st['excl_speed'] if excl else st['speed'], lang=LANG)
+        y = trim(little_robot(trim(a, sr), sr, SEMITONES + (st['excl_semis'] if excl else 0)), sr)
+        y = y / (np.sqrt(np.mean(y[np.abs(y) > 0.02] ** 2)) + 1e-9)
+        out.append(y)
+        if i < len(parts) - 1: out.append(np.zeros(int(sr * st['gaps'].get(p.rstrip('"”')[-1:], 0.25))))
+    y = np.concatenate(out)
+    y = y / (np.sqrt(np.mean(y[np.abs(y) > 0.02] ** 2)) + 1e-9) * 0.14     # same loudness for every line
+    return np.clip(y, -0.98, 0.98), sr
 
 def main():
     from kokoro_onnx import Kokoro
@@ -70,10 +94,7 @@ def main():
     print(len(lines), 'lines,', len(todo), 'to record')
     tmp = tempfile.mkdtemp()
     for i, (h, t) in enumerate(todo):
-        a, sr = k.create(spoken(t), voice=VOICE, speed=SPEED, lang=LANG)
-        y = trim(little_robot(a, sr), sr)
-        y = y / (np.sqrt(np.mean(y ** 2)) + 1e-9) * 0.12        # same loudness for every line
-        y = np.clip(y, -0.98, 0.98)
+        y, sr = render(k, t)
         w = os.path.join(tmp, 'x.wav'); sf.write(w, y, sr)
         subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', w, '-ac', '1', '-b:a', '32k', os.path.join(OUT, h + '.mp3')], check=True)
         man[h] = round(len(y) / sr, 2)

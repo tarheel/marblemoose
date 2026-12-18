@@ -30,7 +30,7 @@ M.SOURCES.update({
     # Clean wind-smoothed snow, for the high ground (ambientCG Snow004).
     'deep': ('ambientcg-materials-snow', 'Snow004/1K-JPG/Snow004_1K-JPG_Color.jpg'),
 })
-M.SKY_EXPOSURE = 1.25
+M.SKY_EXPOSURE = 1.5
 
 A = 1024
 def save(im, name, q): M.save(im, name, q)
@@ -38,9 +38,24 @@ def save(im, name, q): M.save(im, name, q)
 def ground():
     # The snow photo's weeds and dark grains repeat visibly across a field: soften them (a median filter takes the
     # specks, then the contrast is halved about the mean), keeping the photo's gentle unevenness.
-    g = M.img('snowground').filter(ImageFilter.MedianFilter(5)).resize((1024, 1024), Image.LANCZOS)
+    g = M.img('snowground')
+    a = np.asarray(g).astype(np.float32)
+    # The weeds and grit: anything clearly darker or greener than the snow round it is filled from its surroundings
+    # (a wide blur of the snow alone), so no dark speck is left to repeat across a field.
+    lum = a @ [0.3, 0.59, 0.11]
+    loc = np.asarray(Image.fromarray(np.clip(lum, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(12)), np.float32)
+    bad = (lum < loc - 14) | (a[..., 1] - a[..., 2] > 4)
+    bad = np.asarray(Image.fromarray((bad * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(7)), np.float32) > 0
+    keep = (~bad).astype(np.float32)
+    def blur(x, r): return np.asarray(Image.fromarray(np.clip(x, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(r)), np.float32)
+    w = blur(keep * 255, 16) / 255 + 1e-3
+    fill = np.stack([blur(a[..., c] * keep, 16) for c in range(3)], -1) / w[..., None]
+    a = np.where(bad[..., None], fill, a)
+    g = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).filter(ImageFilter.MedianFilter(3)).resize((1024, 1024), Image.LANCZOS)
     a = np.asarray(g).astype(np.float32); mean = a.reshape(-1, 3).mean(0)
     a = mean + (a - mean) * 0.55
+    # A fine grain of crystals, so the cleaned snow does not look like plaster up close.
+    a = a + np.random.default_rng(5).normal(0, 2.2, a.shape[:2])[..., None]
     save(Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)), 'snow.webp', 80)
     save(M.img('srock').resize((1024, 1024), Image.LANCZOS), 'rock.webp', 78)
     save(M.img('srock_n').resize((512, 512), Image.LANCZOS), 'rock_n.webp', 85)
@@ -146,13 +161,13 @@ def feathers(size, base, var, seed):
     """Short overlapping feathers, a fine scaly pattern in one color (the penguins')."""
     R = np.random.default_rng(seed)
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
-    k = 22.0
+    k = 34.0
     u = xx / size * k; v = yy / size * k * 1.6
     row = np.floor(v); u = u + (row % 2) * 0.5
     fu = u % 1 - 0.5; fv = v % 1
     scale = np.clip(1 - (fu ** 2 * 3 + (1 - fv) ** 2 * 0.8), 0, 1)
     n = noise(size, size, 12, seed)
-    t = 0.9 + 0.1 * scale + var * (n - 0.5)
+    t = 0.95 + 0.05 * scale + var * (n - 0.5)
     return Image.fromarray(np.clip(np.array(base, np.float32) * t[..., None], 0, 255).astype(np.uint8)).convert('RGBA')
 
 def skin(size, seed):
@@ -164,7 +179,7 @@ def skin(size, seed):
 def atlas():
     im = Image.new('RGBA', (A, A), (0, 0, 0, 0))
     im.paste(M.tile_strip('bark', 128, 1024, tint=(0.78, 0.78, 0.8)), (0, 0))
-    im.paste(M.tile_strip('pinebark', 128, 1024), (128, 0))
+    im.paste(M.tile_strip('pinebark', 128, 1024, tint=(0.62, 0.58, 0.56)), (128, 0))   # darker, grayer: a winter trunk in the shade of its branches
     fir = M.sprites('fir', 'fir_a')
     for k, (x, y) in enumerate([(256, 0), (512, 0), (768, 0)]):
         # Two painted branches laid over each other, the second a little turned and shorter: a fuller winter fir branch.
