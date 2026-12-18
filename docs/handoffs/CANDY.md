@@ -44,3 +44,8 @@ Built and checked in headless Chromium at Nice on all five maps (before and afte
 - The sky photo's clouds are grey-lilac; graded lighter, still a little overcast for a candy land.
 - Cotton candy reads as fuzzy balls more than spun sugar at the usual distance.
 - The track and pieces are still today's toys: next to glossy sweets the clear tubes look plain.
+
+## Round 2 (owner's notes, 2026-12-18)
+- Puffy clouds kept (`extras.keep.clouds`), rainbow standing on the far land, winged unicorns flying across the view every 28 to 50 s (src/candySky3d.ts, `debug.flyNow`), unicorns walking past (one species line in core/wander.ts, rig in life3d.ts, model src/candyUnicorn3d.ts).
+- Sweets as heaps and bouquets (swirl lollipop bouquets replace the cotton-candy balls), 64 giant sweets round the horizon, jelly beans in the icing. Props about 200k triangles at most (over the 150k budget): thin the far heaps first if Candy is slow.
+- Candy storm (Candy only): src/core/candyStorm.ts (physics, lazy class to avoid a circular import with disasters.ts), src/candyStorm3d.ts (drawing, vertex-coloured models, about ten draws), test/candyStorm.test.ts. Hooked in (297a5b6): DisasterKind 'candy', DISASTERS entry (breaks, aims), offered() for skin 'candy', startDisaster case `candyStorm(run, random, broken, aim)`, an icon in main.ts, and in disasters3d.ts a CandyStormView (update, clear, add its group), no ice for 'hailstone' when d.kind is 'candy', and the impact calling `candy.burst` instead of blast and crater.

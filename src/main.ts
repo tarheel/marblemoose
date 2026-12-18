@@ -383,7 +383,7 @@ async function boot() {
    */
   const PLAY = { look: 'earth' as WorldName, g: WORLDS.jupiter.g };
   const FASTER = WORLDS.jupiter.g / WORLDS.earth.g;
-  const SKIN_WORLD: Partial<Record<SkinId, WorldName>> = { moon: 'moon' };
+  const SKIN_WORLD: Partial<Record<SkinId, WorldName>> = { moon: 'moon', jupiter: 'jupiter' };
   const gravityOf = (skin: SkinId) => WORLDS[SKIN_WORLD[skin] ?? 'earth'].g * FASTER;
   let inLevel = false;                                              // challenge levels always play at the usual pace: their race times are set for it
   /** Sets the gravity the scenery `skin` plays at. Mid-race too: the machines read it every step. */
@@ -429,6 +429,18 @@ async function boot() {
   $('less').addEventListener('click', () => { setCount(count - 1); persist(); });
   $('more').addEventListener('click', () => { setCount(count + 1); persist(); });
   document.querySelectorAll<HTMLElement>('.world').forEach(b => b.addEventListener('click', () => { setWorld(b.dataset.world as WorldName); persist(); }));
+  // Move: arrow buttons that slide the view while held (for anyone who does not know the two-finger drag).
+  const pad = $('move-pad');
+  $('move-open').addEventListener('click', () => { pad.hidden = !pad.hidden; $('move-open').setAttribute('aria-pressed', String(!pad.hidden)); });
+  let panHeld: [number, number] | null = null;
+  const panTick = () => { if (!panHeld) return; view.panScreen(panHeld[0] * 9, panHeld[1] * 9); requestAnimationFrame(panTick); };
+  pad.querySelectorAll<HTMLButtonElement>('button').forEach(b => {
+    b.addEventListener('pointerdown', e => {
+      e.preventDefault(); if (follow) setFollow(false);
+      const was = panHeld; panHeld = b.dataset.pan!.split(',').map(Number) as [number, number]; if (!was) panTick();
+    });
+    for (const end of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(end, () => { panHeld = null; });
+  });
   // The camera's reset: the whole run in view, from the usual angle (and no longer following a marble).
   $('view-all').addEventListener('click', () => { setFollow(false); view.frame(run, true); });
   function setFollow(on: boolean) { follow = on; $('follow').setAttribute('aria-pressed', String(on)); }
@@ -454,7 +466,7 @@ async function boot() {
   const pickButtons = DISASTERS.map(d => {
     const b = document.createElement('button');
     b.className = 'toy'; b.type = 'button';
-    b.innerHTML = `<span class="big" aria-hidden="true">${{ meteor: '☄️', lightning: '⚡', earthquake: '🫨', tornado: '🌪️', flood: '🌊', hail: '🧊', beavers: '🦫', wildfire: '🔥', tsunami: '🏄', eruption: '🌋' }[d.id]}</span>${d.name}`;
+    b.innerHTML = `<span class="big" aria-hidden="true">${{ meteor: '☄️', lightning: '⚡', earthquake: '🫨', tornado: '🌪️', flood: '🌊', hail: '🧊', beavers: '🦫', wildfire: '🔥', tsunami: '🏄', eruption: '🌋', candy: '🍭' }[d.id]}</span>${d.name}`;
     b.addEventListener('click', () => {
       if (b.getAttribute('aria-disabled') === 'true') { say(breakable(run).length ? 'Nothing left standing. Press Rebuild.' : 'Build some track first.'); return; }
       pick.hidden = true;
@@ -531,6 +543,7 @@ async function boot() {
   scenerySection(panel, settings.skin, id => {
     settings.skin = id; view.setSkin(id); applyGravity(id); keep();
     if (SKIN_WORLD[id] === 'moon') say('Moon gravity: everything moves slowly.');
+    else if (SKIN_WORLD[id] === 'jupiter') say('Jupiter gravity: everything moves fast!');
   });
   // Graphics: for a grown-up. The level, a frame rate readout, and test scenes that measure how well this device draws.
   /** Draws at the level now wanted, and redraws the mechanisms so their toy looks (looks.ts) match it. */
@@ -540,6 +553,12 @@ async function boot() {
     view.setQuality(q); view.setMachines(sim.machines, run);
     sharp.reset(sharpCap(), view.sharpest);
   }
+  // Camera: what one finger does (the owner wants to try both ways, 2026-12-18).
+  const camSet = panel.section('camera', 'Camera');
+  panel.choices(camSet, 'One finger', [{ id: 'turn', label: 'One finger turns' }, { id: 'move', label: 'One finger moves' }], settings.oneFinger, id => { settings.oneFinger = id as 'turn' | 'move'; keep(); });
+  const camNote = document.createElement('p'); camNote.className = 'set-note';
+  camNote.textContent = 'Turns: one finger swings around the run, two fingers move the view, pinch zooms. Moves: one finger slides the view like a map, two fingers swing around it, pinch zooms. Whole run brings the view back; Move shows arrows.';
+  camSet.appendChild(camNote);
   const gfx = panel.section('graphics', 'Graphics');
   panel.choices(gfx, 'Graphics', [{ id: 'auto', label: 'Auto' }, { id: 'simple', label: 'Simple' }, { id: 'nice', label: 'Nice' }, { id: 'best', label: 'Best' }], settings.graphics, id => {
     settings.graphics = id as Graphics; keep(); applyQuality();
@@ -745,6 +764,10 @@ async function boot() {
   const touches = new Map<number, { x: number; y: number }>();
   let tap: { x: number; y: number; t: number; moved: number } | null = null;
   let g0: { cx: number; cy: number; dist: number; ang: number } | null = null;
+  /** A two-finger gesture always pans; pinching and turning only join in once the fingers have clearly spread or turned. */
+  let gStart: { dist: number; ang: number; zoom: boolean; twist: boolean } | null = null;
+  /** Desktop: a right-button or Shift drag pans. */
+  let mousePan = false;
   const gesture = () => {
     const [a, b] = [...touches.values()];
     return { cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, dist: Math.hypot(b.x - a.x, b.y - a.y), ang: Math.atan2(b.y - a.y, b.x - a.x) };
@@ -754,20 +777,31 @@ async function boot() {
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     tap = touches.size === 1 ? { x: e.clientX, y: e.clientY, t: performance.now(), moved: 0 } : null;
     g0 = touches.size === 2 ? gesture() : null;
+    gStart = g0 ? { dist: g0.dist, ang: g0.ang, zoom: false, twist: false } : null;
+    mousePan = e.pointerType === 'mouse' && (e.button === 2 || e.shiftKey);
     e.preventDefault();
   });
   canvas.addEventListener('pointermove', e => {
     const p = touches.get(e.pointerId); if (!p) return;
     const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
     if (tap) tap.moved += Math.abs(dx) + Math.abs(dy);
-    if (touches.size === 1) view.orbit(dx, dy);
+    if (touches.size === 1 && mousePan) { view.panScreen(dx, dy); if (follow) setFollow(false); }
+    else if (touches.size === 1 && settings.oneFinger === 'move' && e.pointerType !== 'mouse') { view.panScreen(dx, dy); if (follow) setFollow(false); }
+    else if (touches.size === 1) view.orbit(dx, dy);
     else if (touches.size === 2) {
       const g1 = gesture();
       if (g0) {
-        view.zoom(g0.dist / Math.max(1, g1.dist), tracking ? undefined : { x: g1.cx, y: g1.cy });   // toward the fingers, unless the camera is following something
+        const st = gStart!;
+        let turned = g1.ang - st.ang; if (turned > Math.PI) turned -= 2 * Math.PI; if (turned < -Math.PI) turned += 2 * Math.PI;
+        st.zoom ||= Math.abs(Math.log(Math.max(1, g1.dist) / Math.max(1, st.dist))) > 0.12;
+        st.twist ||= Math.abs(turned) > 0.3;
+        if (st.zoom) view.zoom(g0.dist / Math.max(1, g1.dist), tracking ? undefined : { x: g1.cx, y: g1.cy });   // toward the fingers, unless the camera is following something
         let da = g1.ang - g0.ang; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI;
-        view.twist(da);
-        if (Math.hypot(g1.cx - g0.cx, g1.cy - g0.cy) > 0.5) { view.pan(g1.cx - g0.cx, g1.cy - g0.cy); if (follow) setFollow(false); }
+        if (st.twist) view.twist(da);
+        if (Math.hypot(g1.cx - g0.cx, g1.cy - g0.cy) > 0.5) {
+          if (settings.oneFinger === 'move') view.orbit(g1.cx - g0.cx, g1.cy - g0.cy);       // one finger moves, so two turn
+          else { view.panScreen(g1.cx - g0.cx, g1.cy - g0.cy); if (follow) setFollow(false); }
+        }
       }
       g0 = g1;
     }
@@ -849,15 +883,15 @@ async function boot() {
         else if (e.type === 'impact') sound.boom();
         else if (e.type === 'strike') sound.thunder();
         else if (e.type === 'far') sound.thunderFar();
-        else if (e.type === 'quake') sound.rumble(e.secs);
+        else if (e.type === 'quake') sound.rumble(e.secs, 0.3, 2);           // heard from the first jolt
         else if (e.type === 'open') sound.boom();
         else if (e.type === 'chomp') sound.chomp();
         else if (e.type === 'fire') sound.fire(e.secs);
-        else if (e.type === 'wave') { sound.rumble(3); sound.flood(e.secs); }
+        else if (e.type === 'wave') { sound.rumble(3, 1, 2); sound.flood(e.secs); }
         else if (e.type === 'slap') sound.slap();
         else if (e.type === 'funnel') { /* its roar is the wind, below */ }
         else if (e.type === 'flood') sound.flood(e.secs);
-        else if (e.type === 'rise') sound.rumble(e.secs);
+        else if (e.type === 'rise') sound.rumble(e.secs, 0.5, 2);
         else if (e.type === 'erupt') { sound.erupt(); sound.boom(); }
         else if (e.type === 'bomb') sound.boom();
         else if (e.type === 'hail') sound.hailStorm(e.secs);

@@ -54,6 +54,7 @@
   <div class="toy cam-group" role="group" aria-label="Camera">
     <span class="cam-label">Camera</span>
     <button class="toy" id="view-all" title="Show the whole run">Whole run</button>
+    <button class="toy" id="move-open" aria-pressed="false" title="Arrows to move the view">Move</button>
     <button class="toy" id="follow" aria-pressed="true" title="Follow the leading marble">Follow</button>
     <button class="toy" id="ride" aria-pressed="false" hidden title="Ride along on the coaster">Ride</button>
   </div>
@@ -64,6 +65,13 @@
     <span>marbles</span>
   </div>
   <button id="go" aria-label="Go: drop the marbles">GO</button>
+</div>
+
+<div class="toy move-pad" id="move-pad" role="group" aria-label="Move the view" hidden>
+  <button data-pan="0,1" class="up" aria-label="Move the view up">▲</button>
+  <button data-pan="1,0" class="left" aria-label="Move the view left">◀</button>
+  <button data-pan="-1,0" class="right" aria-label="Move the view right">▶</button>
+  <button data-pan="0,-1" class="down" aria-label="Move the view down">▼</button>
 </div>
 
 <div class="hud editbar"><div class="toy bar" id="edit" role="toolbar" aria-label="Change the chosen piece" hidden></div></div>
