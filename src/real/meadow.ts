@@ -6,8 +6,8 @@
  * Simple never fetches anything, and no other skin does. The game is playable first: the files are asked for only once
  * the game has drawn for a while, and today's look shows until they have arrived and been handed to the graphics chip.
  */
-import type { Quality } from './perf';
-import type { SkinId } from './core/scenery';
+import type { Quality } from '../perf';
+import type { SkinId } from '../core/scenery';
 
 /** Under public/: where the files are. */
 export const MEADOW_DIR = 'meadow/';

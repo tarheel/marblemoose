@@ -19,7 +19,7 @@ import { SkyView } from './sky3d';
 import { LifeView } from './life3d';
 import type { Quality } from './perf';
 import { setLooksLevel, setLooksEnv, relook, plastic, lathe, ball, merged, kept, type Piece } from './looks';
-import { MeadowLook } from './meadow3d';
+import { MeadowLook } from './real3d';
 
 const LOOK: Record<WorldName, { sky: number; ground: number; hemi: number; bounce: number }> = {
   earth: { sky: 0x8fd0ff, ground: 0x58b973, hemi: 0xffffff, bounce: 0x9fd8ae },

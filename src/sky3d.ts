@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { SkinId } from './core/scenery';
-import { SKY_PHOTO } from './meadowAssets';
+import { SKY_PHOTO } from './real/meadow';
 
 /**
  * Skies per scenery skin: a gradient dome with the sun drawn into it, and a few far things in it (clouds, birds, a

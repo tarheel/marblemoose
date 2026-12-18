@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ATLAS } from './meadowAssets';
+import { ATLAS } from './real/meadow';
 
 /**
  * The realistic Meadow's props (Nice and Best): trees, pines, bushes, flower patches, rocks, hay bales and fences built

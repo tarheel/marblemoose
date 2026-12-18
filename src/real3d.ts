@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MEADOW_DIR, MEADOW_FILES, FETCH_AFTER_FRAMES, filesFor, wantsReal, ALL_PARTS, type MeadowName, type MeadowParts } from './meadowAssets';
+import { MEADOW_DIR, MEADOW_FILES, FETCH_AFTER_FRAMES, filesFor, wantsReal, ALL_PARTS, type MeadowName, type MeadowParts } from './real/meadow';
 import { realGround, type GroundMaps } from './terrain3d';
 import { photoSkyMaterial, SKY_LOOKS } from './sky3d';
 import { PLANTS, CUT_OUT, SHADOW_STAND_INS, fullCardPlant } from './plants3d';

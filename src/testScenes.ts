@@ -2,7 +2,7 @@ import type { View, Probe } from './view';
 import type { Run } from './core/run';
 import { makeTerrain, type Terrain } from './core/terrain';
 import { FrameLog, FrameCost, FrameNotes, StallLog, audioCount, probeAudio, formatReport, thousands, wrap, type SceneResult, type ReportInfo, type Quality } from './perf';
-import { PARTS_RUN, type MeadowParts } from './meadowAssets';
+import { PARTS_RUN, type MeadowParts } from './real/meadow';
 
 /**
  * Test scenes: three fixed runs played one after another, 20 seconds each, with a race and a camera that moves the same

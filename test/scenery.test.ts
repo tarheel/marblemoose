@@ -264,7 +264,7 @@ describe('the realistic Meadow', () => {
 
   test('its files are all there, as listed, and within the budget: sky at most 1k, ground photos 512 to 1k', async () => {
     const fs = await import('node:fs');
-    const { MEADOW_FILES, MEADOW_DIR, MEADOW_BUDGET } = await import('../src/meadowAssets');
+    const { MEADOW_FILES, MEADOW_DIR, MEADOW_BUDGET } = await import('../src/real/meadow');
     const dir = 'public/' + MEADOW_DIR;
     let total = 0;
     for (const [name, f] of Object.entries(MEADOW_FILES)) {
@@ -281,7 +281,7 @@ describe('the realistic Meadow', () => {
   });
 
   test('only Meadow at Nice and Best wants it; Simple fetches nothing; Best adds only its normal maps', async () => {
-    const { wantsReal, filesFor, MEADOW_FILES } = await import('../src/meadowAssets');
+    const { wantsReal, filesFor, MEADOW_FILES } = await import('../src/real/meadow');
     for (const s of SKINS) for (const q of ['simple', 'nice', 'best'] as const) expect(wantsReal(s.id, q), `${s.id} ${q}`).toBe(s.id === 'meadow' && q !== 'simple');
     expect(filesFor('simple')).toEqual([]);
     const nice = filesFor('nice'), best = filesFor('best');
@@ -413,7 +413,7 @@ describe('the realistic Meadow, cost (2026-12-18)', () => {
   });
 
   test('the Meadow parts measurement: All on first, Everything old last, one name each, only known parts', async () => {
-    const { PARTS_RUN, ALL_PARTS } = await import('../src/meadowAssets');
+    const { PARTS_RUN, ALL_PARTS } = await import('../src/real/meadow');
     expect(PARTS_RUN[0]).toEqual({ name: 'All on', parts: {} });
     expect(PARTS_RUN[PARTS_RUN.length - 1].parts).toEqual({ real: false });
     expect(new Set(PARTS_RUN.map(p => p.name)).size).toBe(PARTS_RUN.length);
