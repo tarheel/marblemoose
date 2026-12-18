@@ -1,7 +1,7 @@
-import type { View } from './view';
+import type { View, Probe } from './view';
 import type { Run } from './core/run';
 import { makeTerrain, type Terrain } from './core/terrain';
-import { FrameLog, FrameCost, FrameNotes, StallLog, audioCount, probeAudio, formatReport, type SceneResult, type ReportInfo } from './perf';
+import { FrameLog, FrameCost, FrameNotes, StallLog, audioCount, probeAudio, formatReport, thousands, wrap, type SceneResult, type ReportInfo } from './perf';
 
 /**
  * Test scenes: three fixed runs played one after another, 20 seconds each, with a race and a camera that moves the same
@@ -25,6 +25,47 @@ export const TEST_SCENES: TestScene[] = [
 /** Seconds each scene is measured for, and the second before that, not measured, while it appears and the race lines up. */
 export const SCENE_SECS = 20;
 export const SETTLE_SECS = 1;
+
+/**
+ * "What costs what": the Medium scene played several times, ten seconds each, with one thing left out of the picture
+ * each time (View.probe). The first is the picture as it is; the frame rate gained by leaving a thing out is what that
+ * thing costs on this device.
+ */
+export const COST_SECS = 10;
+export const COSTS: { name: string; probe: Probe }[] = [
+  { name: 'Everything on', probe: 'none' },
+  { name: 'No shadows at all', probe: 'no-shadows' },
+  { name: 'No scenery shadows', probe: 'no-scenery-shadows' },
+  { name: 'No scenery', probe: 'no-scenery' },
+  { name: 'No sky', probe: 'no-sky' },
+  { name: 'Old Meadow look', probe: 'old-meadow' },
+  { name: 'No machines', probe: 'no-pieces' },
+  { name: 'Softer picture (1x)', probe: 'soft-pixels' },
+];
+interface Step { scene: TestScene; name: string; about: string; secs: number; probe: Probe }
+
+export function formatCosts(rows: SceneResult[], info: ReportInfo, cancelled = false): string {
+  const pad = (s: string, n: number) => (s.length >= n ? s : s + ' '.repeat(n - s.length));
+  const base = rows[0]?.fps ?? 0;
+  const lines = [
+    `marblemoose what costs what${cancelled ? ' (stopped early)' : ''}`,
+    `${pad('Left out', 22)}${pad('fps', 5)}${pad('gain', 6)}${pad('slowest', 9)}${pad('idle', 6)}${pad('draws', 7)}triangles`,
+  ];
+  rows.forEach((s, i) => {
+    const gain = Math.round(s.fps) - Math.round(base);
+    lines.push(`${pad(s.name, 22)}${pad(String(Math.round(s.fps)), 5)}${pad(i ? (gain > 0 ? '+' : '') + gain : '', 6)}${pad(Math.round(s.worstMs) + ' ms', 9)}${pad(s.idleMs.toFixed(1), 6)}${pad(String(Math.round(s.calls)), 7)}${thousands(s.tris)}`);
+  });
+  lines.push(
+    ...wrap('How to read it: the ten-machine scene is played once as it is and then with one thing left out each time; gain is the frame rate won by leaving it out, so the biggest gain is the most expensive thing on this device. A screen that tops out at 60 hides gains above it.', 66),
+    '',
+    `Graphics: ${info.graphics}`,
+    `Pixels: ${info.canvas.w} x ${info.canvas.h}, screen pixel ratio ${+info.pixelRatio.toFixed(2)}, drawn at ${+info.drawRatio.toFixed(2)}`,
+    `Device: ${info.device}`,
+    `Graphics chip: ${info.gpu}`,
+    `Version: ${info.version}, ${info.date}`,
+  );
+  return lines.join('\n');
+}
 
 /** Where the camera is `t` seconds into a scene: half a turn round the run's middle, rising and falling a little. */
 export function cameraAt(t: number, radius: number): { theta: number; phi: number; radius: number } {
@@ -102,8 +143,16 @@ export class TestScenes {
     document.body.append(this.bar, this.sheet);
   }
 
-  start() {
+  /** The scenes to play: the three test scenes, or the cost test's one scene with a thing left out each time. */
+  private steps: Step[] = [];
+  private costs = false;
+
+  start(costs = false) {
     if (this.active) return;
+    this.costs = costs;
+    this.steps = costs
+      ? COSTS.map(c => ({ scene: TEST_SCENES[1], name: c.name, about: c.name.toLowerCase(), secs: COST_SECS, probe: c.probe }))
+      : TEST_SCENES.map(sc => ({ scene: sc, name: sc.name, about: sc.about, secs: SCENE_SECS, probe: 'none' as Probe }));
     this.active = true; this.results = []; this.k = -1;
     this.bar.hidden = false; this.sheet.hidden = true;
     probeAudio();
@@ -114,13 +163,15 @@ export class TestScenes {
 
   private next() {
     this.k++;
-    if (this.k >= TEST_SCENES.length) { this.finish(false); return; }
-    const sc = TEST_SCENES[this.k], v = this.host.view, k = this.k, t0 = performance.now();
+    if (this.k >= this.steps.length) { this.finish(false); return; }
+    const step = this.steps[this.k], sc = step.scene, v = this.host.view, k = this.k, t0 = performance.now();
+    v.probe('none');
     const run = this.host.show(sc.ids, makeTerrain(sc.map));
+    v.probe(step.probe);
     v.frame(run);
     this.radius = v.cam.radius;
     this.t = 0; this.log = new FrameLog(); this.stalls = new StallLog(); this.hadPrev = false;
-    this.label.textContent = `Test scene ${this.k + 1} of ${TEST_SCENES.length}: ${sc.about}`;
+    this.label.textContent = `${this.costs ? 'Cost test' : 'Test scene'} ${this.k + 1} of ${this.steps.length}: ${step.about}`;
     // The scene is measured once it is ready: built, and its shaders prepared (see View.warm). That time is reported on
     // its own; before, a long first frame could run past the settling second and count as a stall in the scene.
     this.ready = false; this.shownAt = -1;
@@ -158,7 +209,7 @@ export class TestScenes {
   /** Before a frame is drawn: places the camera on its path. */
   before() {
     if (!this.active) return;
-    const v = this.host.view, c = cameraAt(Math.max(0, this.t - SETTLE_SECS), this.radius);
+    const v = this.host.view, secs = this.steps[this.k]?.secs ?? SCENE_SECS, c = cameraAt(Math.max(0, this.t - SETTLE_SECS) * SCENE_SECS / secs, this.radius);
     v.goal = null; v.radiusGoal = null; v.ride = null;
     v.cam.theta = c.theta; v.cam.phi = c.phi; v.cam.radius = c.radius;
     v.target.copy(v.focus);
@@ -178,9 +229,9 @@ export class TestScenes {
     // This callback's costs and notes wait for the next frame, which shows how long the gap after them was.
     if (cost) { const p = this.prevCost; p.phys = cost.phys; p.draw = cost.draw; p.other = cost.other; p.total = cost.total; }
     this.prevNotes.copy(this.notes); this.notes.clear(); this.hadPrev = true;
-    const left = Math.ceil(SETTLE_SECS + SCENE_SECS - this.t);
+    const secs = this.steps[this.k].secs, left = Math.ceil(SETTLE_SECS + secs - this.t);
     if (left >= 0) this.label.dataset.left = `${left} s`;
-    if (this.t >= SETTLE_SECS + SCENE_SECS) { this.results.push(this.result()); this.next(); }
+    if (this.t >= SETTLE_SECS + secs) { this.results.push(this.result()); this.next(); }
   }
 
   private finish(cancelled: boolean) {
@@ -188,13 +239,15 @@ export class TestScenes {
     this.active = false; this.bar.hidden = true;
     clearInterval(this.beatTimer);
     if (cancelled && this.log.frames > 0) this.results.push(this.result());
+    const info = this.host.info();        // before the picture is put back: the cost test's last step changes its sharpness
+    this.host.view.probe('none');
     this.host.restore();
-    this.text.textContent = formatReport(this.results, this.host.info(), cancelled);
+    this.text.textContent = this.costs ? formatCosts(this.results, info, cancelled) : formatReport(this.results, info, cancelled);
     this.sheet.hidden = false;
   }
 
   private result(): SceneResult {
-    return { ...this.log.result(TEST_SCENES[this.k].name), stalls: this.stalls.list(), stallCount: this.stalls.count, readyMs: this.readyMs };
+    return { ...this.log.result(this.steps[this.k].name), stalls: this.stalls.list(), stallCount: this.stalls.count, readyMs: this.readyMs };
   }
 
   private async copy(b: HTMLButtonElement) {

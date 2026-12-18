@@ -42,6 +42,9 @@ const LIGHT: Record<Quality, { hemi: number; sun: number; env: number; shadowMap
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 
 /** Everything drawn: the ground, the track, marbles, and a camera that orbits a point it glides toward. */
+/** One thing left out of the picture, for the cost test (see View.probe). */
+export type Probe = 'none' | 'no-shadows' | 'no-scenery-shadows' | 'no-scenery' | 'no-sky' | 'no-pieces' | 'old-meadow' | 'soft-pixels';
+
 export class View {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -272,7 +275,7 @@ export class View {
    * its light (setEnv), the ground's photos, and the realistic props. Its shaders are prepared before it says it is ready.
    */
   private applyReal() {
-    const on = this.real.want(this.skin, this.quality), best = this.real.best;
+    const on = this.real.want(this.skin, this.quality) && !this.noReal, best = this.real.best;
     if (on === this.realOn && (!on || best === this.realBest)) return;
     this.realOn = on; this.realBest = best; this.warmWanted = true;
     this.sky.setPhoto(on ? this.real.sky() : null);
@@ -283,6 +286,33 @@ export class View {
     this.scenery.setReal(on ? this.real : null);
   }
   private realBest = false;
+  private noReal = false;
+
+  /**
+   * For the "What costs what" test (testScenes.ts): draws the scene with one thing left out, so a device's frame rate
+   * with and without it can be compared. 'none' puts everything back. Call it after the scene is shown (a new run
+   * rebuilds the scenery); nothing here is saved or reachable any other way.
+   */
+  probe(p: Probe) {
+    this.unprobe?.(); this.unprobe = null;
+    const out = (...gs: THREE.Object3D[]) => { for (const g of gs) this.scene.remove(g); this.unprobe = () => { this.scene.add(...gs); }; };
+    if (p === 'no-shadows') { this.sun.castShadow = false; this.unprobe = () => { this.sun.castShadow = true; }; }
+    else if (p === 'no-scenery-shadows') {
+      const was: THREE.Object3D[] = [];
+      this.scenery.group.traverse(o => { if (o.castShadow) { o.castShadow = false; was.push(o); } });
+      this.unprobe = () => { for (const o of was) o.castShadow = true; };
+    }
+    else if (p === 'no-scenery') out(this.scenery.group, this.life.group);
+    else if (p === 'no-sky') out(this.sky.group, this.sky.world);
+    else if (p === 'no-pieces') out(this.machineGroup);
+    else if (p === 'old-meadow') { this.noReal = true; this.applyReal(); this.unprobe = () => { this.noReal = false; this.applyReal(); }; }
+    else if (p === 'soft-pixels') {
+      this.renderer.setPixelRatio(1); this.resize();
+      this.unprobe = () => { this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, LIGHT[this.quality].pixelRatio)); this.resize(); };
+    }
+    this.warmWanted = true;
+  }
+  private unprobe: (() => void) | null = null;
 
   /**
    * Shader warm-up. three prepares a material's shader the first time something using it is drawn, and on an iPad that
