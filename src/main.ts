@@ -425,6 +425,18 @@ async function boot() {
   $('less').addEventListener('click', () => { setCount(count - 1); persist(); });
   $('more').addEventListener('click', () => { setCount(count + 1); persist(); });
   document.querySelectorAll<HTMLElement>('.world').forEach(b => b.addEventListener('click', () => { setWorld(b.dataset.world as WorldName); persist(); }));
+  // Move: arrow buttons that slide the view while held (for anyone who does not know the two-finger drag).
+  const pad = $('move-pad');
+  $('move-open').addEventListener('click', () => { pad.hidden = !pad.hidden; $('move-open').setAttribute('aria-pressed', String(!pad.hidden)); });
+  let panHeld: [number, number] | null = null;
+  const panTick = () => { if (!panHeld) return; view.panScreen(panHeld[0] * 9, panHeld[1] * 9); requestAnimationFrame(panTick); };
+  pad.querySelectorAll<HTMLButtonElement>('button').forEach(b => {
+    b.addEventListener('pointerdown', e => {
+      e.preventDefault(); if (follow) setFollow(false);
+      const was = panHeld; panHeld = b.dataset.pan!.split(',').map(Number) as [number, number]; if (!was) panTick();
+    });
+    for (const end of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(end, () => { panHeld = null; });
+  });
   // The camera's reset: the whole run in view, from the usual angle (and no longer following a marble).
   $('view-all').addEventListener('click', () => { setFollow(false); view.frame(run, true); });
   function setFollow(on: boolean) { follow = on; $('follow').setAttribute('aria-pressed', String(on)); }
@@ -520,6 +532,12 @@ async function boot() {
     view.setQuality(q); view.setMachines(sim.machines, run);
     sharp.reset(sharpCap(), view.sharpest);
   }
+  // Camera: what one finger does (the owner wants to try both ways, 2026-12-18).
+  const camSet = panel.section('camera', 'Camera');
+  panel.choices(camSet, 'One finger', [{ id: 'turn', label: 'One finger turns' }, { id: 'move', label: 'One finger moves' }], settings.oneFinger, id => { settings.oneFinger = id as 'turn' | 'move'; keep(); });
+  const camNote = document.createElement('p'); camNote.className = 'set-note';
+  camNote.textContent = 'Turns: one finger swings around the run, two fingers move the view, pinch zooms. Moves: one finger slides the view like a map, two fingers swing around it, pinch zooms. Whole run brings the view back; Move shows arrows.';
+  camSet.appendChild(camNote);
   const gfx = panel.section('graphics', 'Graphics');
   panel.choices(gfx, 'Graphics', [{ id: 'auto', label: 'Auto' }, { id: 'simple', label: 'Simple' }, { id: 'nice', label: 'Nice' }, { id: 'best', label: 'Best' }], settings.graphics, id => {
     settings.graphics = id as Graphics; keep(); applyQuality();
@@ -723,6 +741,10 @@ async function boot() {
   const touches = new Map<number, { x: number; y: number }>();
   let tap: { x: number; y: number; t: number; moved: number } | null = null;
   let g0: { cx: number; cy: number; dist: number; ang: number } | null = null;
+  /** A two-finger gesture always pans; pinching and turning only join in once the fingers have clearly spread or turned. */
+  let gStart: { dist: number; ang: number; zoom: boolean; twist: boolean } | null = null;
+  /** Desktop: a right-button or Shift drag pans. */
+  let mousePan = false;
   const gesture = () => {
     const [a, b] = [...touches.values()];
     return { cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, dist: Math.hypot(b.x - a.x, b.y - a.y), ang: Math.atan2(b.y - a.y, b.x - a.x) };
@@ -732,20 +754,31 @@ async function boot() {
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     tap = touches.size === 1 ? { x: e.clientX, y: e.clientY, t: performance.now(), moved: 0 } : null;
     g0 = touches.size === 2 ? gesture() : null;
+    gStart = g0 ? { dist: g0.dist, ang: g0.ang, zoom: false, twist: false } : null;
+    mousePan = e.pointerType === 'mouse' && (e.button === 2 || e.shiftKey);
     e.preventDefault();
   });
   canvas.addEventListener('pointermove', e => {
     const p = touches.get(e.pointerId); if (!p) return;
     const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
     if (tap) tap.moved += Math.abs(dx) + Math.abs(dy);
-    if (touches.size === 1) view.orbit(dx, dy);
+    if (touches.size === 1 && mousePan) { view.panScreen(dx, dy); if (follow) setFollow(false); }
+    else if (touches.size === 1 && settings.oneFinger === 'move' && e.pointerType !== 'mouse') { view.panScreen(dx, dy); if (follow) setFollow(false); }
+    else if (touches.size === 1) view.orbit(dx, dy);
     else if (touches.size === 2) {
       const g1 = gesture();
       if (g0) {
-        view.zoom(g0.dist / Math.max(1, g1.dist), tracking ? undefined : { x: g1.cx, y: g1.cy });   // toward the fingers, unless the camera is following something
+        const st = gStart!;
+        let turned = g1.ang - st.ang; if (turned > Math.PI) turned -= 2 * Math.PI; if (turned < -Math.PI) turned += 2 * Math.PI;
+        st.zoom ||= Math.abs(Math.log(Math.max(1, g1.dist) / Math.max(1, st.dist))) > 0.12;
+        st.twist ||= Math.abs(turned) > 0.3;
+        if (st.zoom) view.zoom(g0.dist / Math.max(1, g1.dist), tracking ? undefined : { x: g1.cx, y: g1.cy });   // toward the fingers, unless the camera is following something
         let da = g1.ang - g0.ang; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI;
-        view.twist(da);
-        if (Math.hypot(g1.cx - g0.cx, g1.cy - g0.cy) > 0.5) { view.pan(g1.cx - g0.cx, g1.cy - g0.cy); if (follow) setFollow(false); }
+        if (st.twist) view.twist(da);
+        if (Math.hypot(g1.cx - g0.cx, g1.cy - g0.cy) > 0.5) {
+          if (settings.oneFinger === 'move') view.orbit(g1.cx - g0.cx, g1.cy - g0.cy);       // one finger moves, so two turn
+          else { view.panScreen(g1.cx - g0.cx, g1.cy - g0.cy); if (follow) setFollow(false); }
+        }
       }
       g0 = g1;
     }

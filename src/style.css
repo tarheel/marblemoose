@@ -273,3 +273,11 @@ body.racing #reset{background:var(--go);color:#fff}
 .cam-group{display:flex;align-items:center;gap:6px;padding:4px 6px 4px 10px;background:rgba(255,253,245,.85)}
 .cam-group .cam-label{font-weight:700;font-size:13px;color:var(--mute);writing-mode:vertical-rl;transform:rotate(180deg);letter-spacing:.04em}
 .cam-group button.toy{min-height:44px;padding:0 12px;border-width:2px;box-shadow:0 3px 0 var(--ink)}
+/* Move: four arrows in a cross, held to slide the view (Camera group's Move button). */
+.move-pad{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:calc(var(--strip) + 140px + env(safe-area-inset-bottom));
+  display:grid;grid-template-columns:repeat(3,56px);grid-template-rows:repeat(3,56px);gap:4px;padding:6px;z-index:4;background:rgba(255,253,245,.85)}
+.move-pad[hidden]{display:none}
+.move-pad button{border:3px solid var(--ink);border-radius:14px;background:var(--paper);font-size:24px;line-height:1;box-shadow:0 3px 0 var(--ink);touch-action:none}
+.move-pad button:active{transform:translateY(2px);box-shadow:0 1px 0 var(--ink);background:var(--sun)}
+.move-pad .up{grid-area:1/2}.move-pad .left{grid-area:2/1}.move-pad .right{grid-area:2/3}.move-pad .down{grid-area:3/2}
+body.racing .move-pad{bottom:calc(120px + env(safe-area-inset-bottom))}
