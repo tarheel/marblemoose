@@ -7,7 +7,7 @@
  * same props. `hiddenBy` says which of them a run hides: anything near what is built, or tall enough to stand between
  * the usual camera and the run close by. The player adds pieces one at a time, so only that is worked out again.
  */
-import type { Terrain } from './terrain';
+import { snowLine, type Terrain } from './terrain';
 import type { Blob } from './pieces';
 import type { Line } from './rails';
 import { R, WALL } from './constants';
@@ -171,6 +171,14 @@ export const SCATTER = {
   tries: 900,
 };
 
+/**
+ * Kinds that never stand where the ground shows snow (src/terrain3d.ts: from `terrain.snow`, or 12 above the start on a
+ * map that sets none), besides every kind in the 'tree' group: Meadow's bushes, flowers and hay, Desert's cacti and dry
+ * bushes. Rocks, fences and the Snow, Moon and Candy kinds that are not trees are fine on snow. A refusal draws no fewer random
+ * numbers, so the props placed after it are the same.
+ */
+const NO_SNOW = new Set(['bush', 'flowers', 'hay', 'saguaro', 'barrel', 'drybush']);
+
 /** A small seeded random number generator (mulberry32). */
 function random(seed: number) {
   let s = seed >>> 0;
@@ -200,6 +208,7 @@ export function placeProps(skinId: string, terrain: Terrain): Prop[] {
   const skin = skinOf(skinId), rnd = random(hash(`${skin.id}:${terrain.id}:${terrain.seed}`)), S = SCATTER;
   const props: Prop[] = [], counts = skin.kinds.map(() => 0);
   const total = skin.kinds.reduce((a, k) => a + k.weight, 0);
+  const snowAt = snowLine(terrain);
   const fits = (x: number, z: number, r: number, k: PropKind) => {
     const d = Math.hypot(x, z);
     if (d < S.clear + r || d < (k.from ?? 0) || d > S.reach) return null;
@@ -215,7 +224,7 @@ export function placeProps(skinId: string, terrain: Terrain): Prop[] {
     for (const [dx, dz] of under) { const h = terrain.height(x + dx, z + dz); lo = Math.min(lo, h); hi = Math.max(hi, h); }
     if (lo < terrain.water + 0.3) return null;                      // in or at the edge of water
     if (hi - lo > 2 * r * k.slope) return null;                     // too steep here
-    if (terrain.snow !== undefined && hi > terrain.snow && (PROP_GROUP[k.id] === 'tree' || k.id === 'flowers' || k.id === 'hay')) return null;   // no trees, flowers or hay on a map's snow
+    if (hi > snowAt && (PROP_GROUP[k.id] === 'tree' || NO_SNOW.has(k.id))) return null;   // no trees, bushes, flowers, cacti or hay on the snow
     for (const p of props) {
       const q = skin.kinds[p.kind], dx = p.x - x, dz = p.z - z, room = q.r * p.size + r * 0.85;
       if (dx * dx + dz * dz < room * room) return null;

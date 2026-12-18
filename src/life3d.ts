@@ -287,7 +287,7 @@ const SHARK_TINT = { value: 0x6f7f90 }, FISH_TINT = { value: 0xff9a3c };
 
 function mulberry(seed: number) { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
-interface Built3d { id: string; rig: Rig; meshes: THREE.InstancedMesh[]; used: number[]; own: { geo: THREE.BufferGeometry; mat: THREE.Material }[] }
+interface Built3d { id: string; rig: Rig; meshes: THREE.InstancedMesh[]; used: number[]; own: { geo: THREE.BufferGeometry; mat: THREE.Material }[]; tints: (RigPart['tint'] | undefined)[] }
 
 /**
  * A realistic look's passers-by (src/real/types.ts): replacement parts by species, one per part of today's rig (same
@@ -336,8 +336,10 @@ export class LifeView {
 
   /** Puts a kind's parts in the look's rig if it has one for it, else in its own. */
   private dress(k: Built3d) {
-    const alt = this.mine()?.rigs[k.id], use = alt && alt.length === k.meshes.length ? alt : k.own;
+    const alt = this.mine()?.rigs[k.id], real = alt && alt.length === k.meshes.length ? alt : null, use = real ?? k.own;
     k.meshes.forEach((m, i) => { m.geometry = use[i].geo; m.material = use[i].mat; });
+    // A look's part may color its copies its own way, only where today's part has colors per copy.
+    k.tints = k.rig.parts.map((pt, i) => (pt.tint ? real?.[i].tint ?? pt.tint : undefined));
   }
 
   /** The skin and the run: builds the skin's kinds when the skin or land changes, and tells the walkers where the run is. */
@@ -368,7 +370,7 @@ export class LifeView {
         this.group.add(mesh);
         return mesh;
       });
-      const b = { id: S.id, rig, meshes, used: rig.parts.map(() => 0), own: meshes.map(m => ({ geo: m.geometry, mat: m.material as THREE.Material })) };
+      const b = { id: S.id, rig, meshes, used: rig.parts.map(() => 0), own: meshes.map(m => ({ geo: m.geometry, mat: m.material as THREE.Material })), tints: rig.parts.map(pt => pt.tint) };
       this.dress(b);
       this.kinds.push(b); this.byId[S.id] = b;
     }
@@ -399,7 +401,7 @@ export class LifeView {
         T.q.setFromEuler(T.e.set(B.rx, P.heading + B.ry, B.rz, 'YXZ'));
         T.base.compose(T.p, T.q, T.s.setScalar(size));
         for (let pi = 0; pi < rig.parts.length; pi++) {
-          const pt = rig.parts[pi], mesh = kind.meshes[pi];
+          const pt = rig.parts[pi], mesh = kind.meshes[pi], tint = kind.tints[pi];
           for (let k = 0; k < pt.n; k++) {
             M.x = M.y = M.z = M.rx = M.ry = M.rz = 0; M.sx = 1; M.s = 1;
             pt.move?.(k, P, M);
@@ -407,7 +409,7 @@ export class LifeView {
             T.local.compose(T.p.set(a[0] + M.x, a[1] + M.y, a[2] + M.z), T.q.setFromEuler(T.e.set(M.rx, M.ry, M.rz, 'XYZ')), T.s.set(M.s * M.sx, M.s, M.s));
             const i = kind.used[pi]++;
             mesh.setMatrixAt(i, T.local.premultiply(T.base));
-            if (pt.tint) mesh.setColorAt(i, T.c.setHex(pt.tint(k, P)));
+            if (tint) mesh.setColorAt(i, T.c.setHex(tint(k, P)));
           }
         }
       }
@@ -425,6 +427,9 @@ export class LifeView {
     this.stats.figures = figures; this.stats.draws = draws; this.stats.triangles = Math.round(tris);
   }
 }
+
+/** Today's rig of a species (for tests: a realistic look's replacement must have as many parts). */
+export const rigOf = (id: string): Rig | undefined => RIGS[id];
 
 /** Triangles of every kind's figure (all its parts and copies), for the notes. */
 export const lifeTriangles = () => Object.fromEntries(Object.entries(RIGS).map(([id, r]) => [id, r.parts.reduce((a, pt) => { const g = pt.geo(), n = g.getAttribute('position').count / 3; g.dispose(); return a + n * pt.n; }, 0)]));
