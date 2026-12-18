@@ -6,7 +6,6 @@ numpy and Pillow (WebP support).
 
   python3 tools/snow/build.py            # downloads the sources once into ~/.cache/marblemoose-meadow, writes public/snow/
 
-Rocks share the Meadow's rock photo (public/meadow/rock.webp and rock_n.webp), so they are not made here.
 Sources and licenses: docs/handoffs/SCENERY.md, "The realistic Snow". The atlas layout must match Snow's atlas in src/.
 """
 import math, os, random, sys
@@ -25,6 +24,9 @@ M.SOURCES.update({
     'snowground_n': ('ambientcg-materials-snow', 'Snow014/1K-JPG/Snow014_1K-JPG_NormalGL.jpg'),
     # Thawing snow over earth, for the low ground by water (ambientCG Snow012).
     'thaw': ('ambientcg-materials-snow', 'Snow012/1K-JPG/Snow012_1K-JPG_Color.jpg'),
+    # Cool gray creased rock for cliffs and steep slopes (ambientCG Rock013), and its normal map for Best.
+    'srock': ('ambientcg-materials-rock', 'Rock013/1K-JPG/Rock013_1K-JPG_Color.jpg'),
+    'srock_n': ('ambientcg-materials-rock', 'Rock013/1K-JPG/Rock013_1K-JPG_NormalGL.jpg'),
     # Clean wind-smoothed snow, for the high ground (ambientCG Snow004).
     'deep': ('ambientcg-materials-snow', 'Snow004/1K-JPG/Snow004_1K-JPG_Color.jpg'),
 })
@@ -34,7 +36,14 @@ A = 1024
 def save(im, name, q): M.save(im, name, q)
 
 def ground():
-    save(M.img('snowground').resize((1024, 1024), Image.LANCZOS), 'snow.webp', 78)
+    # The snow photo's weeds and dark grains repeat visibly across a field: soften them (a median filter takes the
+    # specks, then the contrast is halved about the mean), keeping the photo's gentle unevenness.
+    g = M.img('snowground').filter(ImageFilter.MedianFilter(5)).resize((1024, 1024), Image.LANCZOS)
+    a = np.asarray(g).astype(np.float32); mean = a.reshape(-1, 3).mean(0)
+    a = mean + (a - mean) * 0.55
+    save(Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)), 'snow.webp', 80)
+    save(M.img('srock').resize((1024, 1024), Image.LANCZOS), 'rock.webp', 78)
+    save(M.img('srock_n').resize((512, 512), Image.LANCZOS), 'rock_n.webp', 85)
     save(M.img('thaw').resize((512, 512), Image.LANCZOS), 'thaw.webp', 78)
     save(M.img('deep').resize((512, 512), Image.LANCZOS), 'deep.webp', 78)
     save(M.img('snowground_n').resize((512, 512), Image.LANCZOS), 'snow_n.webp', 85)
@@ -138,8 +147,8 @@ def atlas():
     im.paste(scarf(), (512, 512))
     im.paste(carrot(), (768, 512))
     im.paste(coal(), (896, 512))
-    # Rock for the icy rocks' sides (their tops take the snow patch): the Meadow's rock photo, cooler and darker.
-    rk = np.asarray(M.img('rock').resize((256, 256), Image.LANCZOS)).astype(np.float32) * [0.78, 0.82, 0.9]
+    # Rock for the icy rocks' sides (their tops take the snow patch): the ground's rock photo, a little lighter.
+    rk = np.asarray(M.img('srock').resize((256, 256), Image.LANCZOS)).astype(np.float32) * 1.15
     im.paste(Image.fromarray(np.clip(rk, 0, 255).astype(np.uint8)).convert('RGBA'), (256, 768))
     im = M.bleed(im)
     save(im, 'props.webp', 86)

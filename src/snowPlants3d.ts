@@ -37,9 +37,9 @@ const mesher = () => new Mesher(AT.size, SNOW_OUTLINES);
 function snowpine(seed = 31): THREE.BufferGeometry {
   const rnd = random(seed), m = mesher(), H = 4.6;
   m.tube([V(0, -0.05, 0), V(0, 1.4, 0), V(0, 3.1, 0), V(0, H - 0.15, 0)], [0.12, 0.09, 0.05, 0.02], 6, AT.pineBark, 0, 0.9, k => 0.55 + 0.3 * k);
-  const levels = 12, out = V(), right = V(), up = V(), at = V(), nrm = V(), whorls: (() => void)[] = [];
+  const levels = 10, out = V(), right = V(), up = V(), at = V(), nrm = V(), whorls: (() => void)[] = [];
   for (let l = 0; l < levels; l++) {
-    const f = l / (levels - 1), y = 0.55 + f * (H - 1.05), len = 1.38 * (1 - f) + 0.3, per = l > levels - 3 ? 4 : 6;
+    const f = l / (levels - 1), y = 0.55 + f * (H - 1.05), len = 1.45 * (1 - f) + 0.32, per = l > levels - 3 ? 4 : 6;
     for (let k = 0; k < per; k++) {
       // Branches weighed down by snow droop more than the Meadow's fir.
       const a = (k + (l % 2) * 0.5) / per * Math.PI * 2 + rnd() * 0.5, droop = 0.35 + 0.2 * rnd() - f * 0.15;
@@ -113,7 +113,7 @@ function faceOut(m: Mesher, from: number) {
 
 /** A lumpy ball of packed snow (texture from the snow picture: around it, then down it), `r` round at `c`. */
 function snowball(m: Mesher, rnd: () => number, c: THREE.Vector3, r: number, squash = 0.92) {
-  const seg = 14, rings = 9, start = m.count, v = V(), n = V();
+  const seg = 12, rings = 8, start = m.count, v = V(), n = V();
   const bumps = [0, 1, 2, 3].map(() => ({ d: onSphere(rnd, V()), k: 0.04 + rnd() * 0.05 }));
   for (let i = 0; i <= rings; i++) {
     const th = i / rings * Math.PI;
