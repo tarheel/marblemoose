@@ -133,3 +133,30 @@ export class MoonSky {
   /** The materials, for preparing their shaders before the swap. */
   materials(): THREE.Material[] { return [this.starMat, this.earthMat]; }
 }
+
+/**
+ * What the realistic Moon's surrounding light is made from (a prefiltered environment map, as the Meadow makes one from
+ * its sky photo): a black sky above and the sunlit grey ground below, brightest toward the sun's side, with a soft step
+ * at the horizon. On the Moon nearly all light that is not straight from the sun comes up off the ground; the toys' tops
+ * get only the sun, their sides and undersides a grey bounce. `ground`: the ground's brightness as seen lit (0 to 1).
+ */
+export function moonEnvScene(sunDir: THREE.Vector3, ground = 0.55): THREE.Scene {
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { sunDir: { value: sunDir.clone().normalize() }, ground: { value: ground } },
+    vertexShader: 'varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `
+      uniform vec3 sunDir; uniform float ground; varying vec3 vDir;
+      void main() {
+        vec3 d = normalize(vDir);
+        float below = smoothstep(0.04, -0.12, d.y);
+        vec2 sh = normalize(sunDir.xz + 1e-4);
+        float side = dot(normalize(d.xz + 1e-4), sh) * 0.5 + 0.5;     // the ground lit toward the sun looks brighter
+        vec3 g = vec3(0.98, 0.97, 0.95) * ground * mix(0.7, 1.15, side);
+        gl_FragColor = vec4(g * below, 1.0);
+      }`,
+    side: THREE.BackSide,
+  });
+  const scene = new THREE.Scene();
+  scene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 48, 24), mat));
+  return scene;
+}
