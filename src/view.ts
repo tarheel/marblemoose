@@ -568,6 +568,7 @@ export class View {
     this.machineGroup.traverse(o => {
       const m = o as THREE.Mesh;
       if (m.geometry && !m.geometry.userData.keep) m.geometry.dispose();
+      if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose();     // its per-instance buffers
       const mats = (Array.isArray(m.material) ? m.material : m.material ? [m.material] : []) as (THREE.Material & { map?: THREE.Texture | null })[];
       mats.forEach(mat => { if (mat.userData.keep) return; mat.map?.dispose(); mat.dispose(); });
     });

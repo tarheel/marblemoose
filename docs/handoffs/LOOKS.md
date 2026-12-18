@@ -257,6 +257,54 @@ Judgment calls:
 
 Not done or not checked: Simple and Nice pictures were looked at for all of the above; Best was not. Nothing ran on an iPad. The pier caps and feet add two instanced draws (and their shadow passes) to any run with a railway.
 
+### J. Toy redraws, batch 4 (2026-12-18)
+
+Two goals of equal weight: pieces that read as polished toys, and fewer draw calls (a base iPad is at its frame budget). Drawing only: nothing in `src/core` changed, no shape marbles touch or ride in moved or grew, every moving part keeps its pivot and update code (the wheel's buckets now get the same position and turn written into an instanced shape instead of a group), see-through parts keep render order 2. Pictures in `/mnt/project-files/looks/`: the sheet `toy-batch4-before-after.jpg` (Nice, before above after) and `toy4-<view>.png` after (`rail-anim` a train under way, `rail-side`, `rail-st`, `rail-close`, `wheel-wide`, `wheel-close`, `wheel-anim` turning with a race on, `hamster`; `rail-side-simple` and `wheel-close-simple` at Simple). Befores were taken from this branch before any edit.
+
+What changed:
+
+- **Trains** (`rails3d.ts`, `engine`, `wagon`). Everything on an engine or wagon moves together (the wheels do not turn), so each is one merged shape per material, made once and shared by every train (`SHAPES`). Engine: boiler, side tanks and cab in the livery as glossy paint with rounded edges; black running board, smokebox with a domed door, a flared chimney (still under 1.1, below the chute), cab roof, cylinders and hubs; red plastic wheels with rounded rims, buffer beams and cowcatcher; brass (tinted chrome) dome, boiler bands, whistle, door handle and lamp rim; clear-blue windows; steel rods; the lamp. Seven meshes (were 32); the brass, glass, rods and lamp cast no shadow. Wagon: the five planks in varnished wood (`wood()`, the tint lightened by 1.3 because the grain darkens it) with rounded edges inside the old boxes; plank lines, straps, frame and wheels one black shape. Two meshes (were 22). The loading gate and its housing are rounded kit shapes (same sizes, still two meshes, no shadow as before); the chute's door and the steam are unchanged.
+- **Ferris wheel and hamster wheel** (`wheelView` in machines3d.ts; the hamster itself is not touched). The turning part is three shapes: painted rims with hub caps, cream plastic spokes, inner rings and bucket axles (and the hamster wheel's 48 rungs), and a chrome hub (was a dark cylinder). The four legs are one painted shape with turned feet. The eight buckets are two instanced shapes: an opaque one (floor, a rim round the top and corner posts, all inside the old walls) in each bucket's color, and the clear walls between them, tinted per bucket, render order 2, no shadows as before. Both set `frustumCulled = false` because they move. `View.setMachines` now calls `dispose()` on instanced meshes it clears (their per-instance buffers).
+
+Draw calls and triangles a frame per machine (Nice, ratio 1, headless; a `start long <id> long finish` run, camera 45 from the run's middle; counted as `renderer.info` with the run's mechanism views shown minus hidden, so main pass and shadow pass together, less the start gate's 17). Only the railway and the wheels changed; the rest is the list asked for, measured the same way:
+
+| Machine | Draws before / after | Triangles before / after | Notes |
+|---|---|---|---|
+| Railway (`station rail rail-l rail station-end`, 2 trains) | 211 / 31 | 14,828 / 36,104 | trains, gate, door |
+| Ferris wheel | 206 / 33 | 24,924 / 32,636 | with its feeder (about 20 draws) |
+| Hamster wheel | 354 / 103 | 50,020 / 54,788 | the hamster itself is about 70 of what is left |
+| Gondola (own thread) | 1,031 | 171k | not touched |
+| Claw crane (own thread) | 898 | 203k | not touched |
+| Drums (own thread) | 131 | 25k | not touched |
+| Rocket (own thread) | 130 | 21k | not touched |
+| Jack (own thread) | 112 | 24k | not touched |
+| Bullfrog (own thread) | 95 | 46k | not touched |
+| Trampoline (own thread) | 91 | 20k | not touched |
+| Duck (own thread) | 80 | 51k | not touched |
+| Trebuchet (G) | 69 | 38k | |
+| Lazy Susan (H) | 68 | 52k | |
+| Pinball (own thread) | 35 | 9k | |
+| Coaster cars (`coaster` ... `cst-end`) | 45 | 29k | cars not redrawn |
+| Dominoes (G) | 45 | 33k | |
+| Gumball (G) | 42 | 22k | |
+| Hole (own thread) | 34 | 11k | |
+| Twister (H) | 33 | 12k | at rest |
+| Toilet (G), pile-up (H) | 18 each | 9k, 6k | |
+| Volcano (own thread) | 6 | 3k | |
+| Plinko | 2 | 2k | |
+| Well, rocky road, lanes, lift | 0 | 0 | drawn with the track |
+
+Medium test scene (its ids built as a run in the page, flat ground, camera 70 from the middle, Nice, everything drawn): **854 draws and 421k triangles before, 767 and 430k after** (the mechanisms alone 599 before, 512 after; the Ferris wheel is the change). A railway scene: 434 draws and 219k triangles before, 254 and 241k after.
+
+Judgment calls:
+
+- **The wheel's buckets have opaque floors and colored rims** (they were all see-through with a line outline): a marble riding in one shows through the clear walls and from above, not from below. The outline lines are gone (rims and corner posts do that job).
+- **The wheel's hub is chrome**, not dark blue-black.
+- **The hamster wheel's structure is merged and glossier too** (it is the same code as the Ferris wheel). The hamster, its dust, streaks and sweat are exactly as the leftovers thread drew them.
+- **Wagons are varnished wood with grain**, a shade redder than the flat brown before.
+
+Not done or not checked: the remaining big counts are all pieces with their own threads (gondola and claw above all, then drums, rocket, jack, bullfrog, trampoline, duck); the redrawn trebuchet and Susan could still lose some draws by merging. Remaining unclaimed wins are small, so this batch stopped. The coaster's cars are not redrawn (45 draws). In a headless shot after stepping the physics, a wagon on the curve near the first station rides visibly above the rails; the same in the before picture, so not from this change (not looked into). Best was looked at once (railway); Simple for both pieces. Nothing ran on an iPad.
+
 ## Measured numbers: desktop software rendering, not an iPad
 
 These were measured in headless Chrome on a 4-core Linux container drawing with SwiftShader (software, no graphics chip). They show only that the scenes run and that the levels differ in cost in the expected direction. **They say nothing about how any iPad will do.** Page 1024 by 768.
@@ -281,7 +329,7 @@ Load time (page open to first picture) 1.6 to 2.3 s. What stands out: the Medium
 - Run the test scenes on the owner's iPads (he will send screenshots). Auto's 45 frames a second floor is a guess until then.
 - The skins' skies as the environment (`setEnv`), by the scenery thread.
 - Shadow camera following the zoom (above).
-- Redraw more pieces with the kit, one thread per piece (claw, hamster, bullfrog, wishing well, volcano, trampoline, drums, gondola, jack and pinball belong to other threads). Done so far: gumball, feeder, supports, toilet, start, finish, trebuchet, dominoes (G above); lazy Susan, plinko, pile-up and pen gate, twister, tube rings, and the trays, boards and feeder floors of unclaimed pieces (H); railway and coaster stations, chutes, trays and piers, split lanes, the twister's funnel (I). Next: the trains (engines and wagons, merged).
+- Redraw more pieces with the kit, one thread per piece (claw, hamster, bullfrog, wishing well, volcano, trampoline, drums, gondola, jack and pinball belong to other threads). Done so far: gumball, feeder, supports, toilet, start, finish, trebuchet, dominoes (G above); lazy Susan, plinko, pile-up and pen gate, twister, tube rings, and the trays, boards and feeder floors of unclaimed pieces (H); railway and coaster stations, chutes, trays and piers, split lanes, the twister's funnel (I); the trains, the Ferris and hamster wheels' structure (J). The biggest remaining draw counts are the gondola and claw crane (each about 900 to 1,000 a frame), both with their own threads.
 - Draw calls in mechanisms: merging repeated parts would help the Medium scene most.
 
 ## Tools
