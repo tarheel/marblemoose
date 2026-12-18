@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Run } from './core/run';
 import type { Cat } from './core/pieces';
-import { CHAPTERS, LEVELS, goalText, isRaceGoal, met, places, price, refuse, spent, stars, unlocked, type Goal, type Level, type Point, type Progress, type RaceResult } from './core/challenge';
+import { CHAPTERS, LEVELS, goalText, missText, isRaceGoal, met, places, price, refuse, spent, stars, unlocked, type Goal, type Level, type Point, type Progress, type RaceResult } from './core/challenge';
 import { ChallengeView } from './challenge3d';
 import { Guide, botFace, voice } from './guide';
 
@@ -72,6 +72,8 @@ export class Challenges {
   private chips: HTMLElement;
   private coins: HTMLElement;
   private tries = 0;
+  /** The run last told it misses a goal, so it is said once. */
+  private told = '';
   /** The race under way: game time when the gate opened, and the winner's time. */
   private race: { open: number | null; winner: number | null } | null = null;
 
@@ -201,7 +203,12 @@ export class Challenges {
     this.coins.innerHTML = `<span class="icon">🪙</span><b>${left}</b> left`;
     this.coins.classList.toggle('broke', left <= 0);
     const rings = p.rings.map((_, k) => met(l, { kind: 'ring', ring: k }, run, null));
-    this.view.setMet(rings, met(l, { kind: 'circle' }, run, null));
+    const inCircle = met(l, { kind: 'circle' }, run, null);
+    this.view.setMet(rings, inCircle, run.ended && !!p.circle && !inCircle);
+    // A finished run that misses a goal: say so at once (Marblebot's bubble says it in guided levels).
+    const miss = missText(l, run), key = run.ids.join(' ');
+    if (miss && key !== this.told && !this.guide.active) this.g.say(miss, 5000);
+    this.told = miss ? key : '';
     this.progress.runs[l.id] = { ids: run.ids.slice(), colors: run.colors.slice() };
     this.save();
   }

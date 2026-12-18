@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Places } from './core/challenge';
 
-const GOLD = 0xffc21a, GREEN = 0x3ccf5a;
+const GOLD = 0xffc21a, GREEN = 0x3ccf5a, RED = 0xff4a3d;
 
 /**
  * Drawing for challenge mode (core/challenge.ts): gold rings the track must pass through, the glowing target circle on
@@ -48,10 +48,13 @@ export class ChallengeView {
     for (const z of p.zones) this.group.add(tree(z.x, z.z, z.r, z.y));
   }
 
-  /** Marks met goals green: `rings[k]` for each ring, `circle` for the circle. */
-  setMet(rings: boolean[], circle: boolean) {
+  /**
+   * Marks met goals green: `rings[k]` for each ring, `circle` for the circle. `missed`: the run is finished and its
+   * finish is not in the circle, so the circle turns red (from the usual camera a finish just beside it can look like a hit).
+   */
+  setMet(rings: boolean[], circle: boolean, missed = false) {
     this.rings.forEach((m, k) => paint(m, rings[k] ? GREEN : GOLD));
-    if (this.circle) for (const m of [this.circle.disk, this.circle.edge, this.circle.arrow]) paint(m, circle ? GREEN : GOLD);
+    if (this.circle) for (const m of [this.circle.disk, this.circle.edge, this.circle.arrow]) paint(m, circle ? GREEN : missed ? RED : GOLD);
   }
 
   update(dt: number) {
