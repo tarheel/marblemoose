@@ -34,3 +34,14 @@ Checked in headless Chromium (software rendering): the five maps from the usual 
 Not checked: an iPad; Best by eye; passers-by close up in game; disasters on the new props; the ride view.
 
 Known: the gradient dome's soft sun glow stays (shared sky code; an airless sun would be a crisp disc). The baked small craters repeat every 9 units, visible from high up.
+
+## Moon gravity (2026-12-18)
+
+The owner (beta-test review, package G): the Moon scenery plays at the Moon's gravity; every other scene keeps Jupiter's,
+which the game has always played at. `applyGravity(skin)` in main.ts (table `SKIN_G`) sets it on load, on a scenery change
+(mid-race too: machines read `sim.g` every step), and around Test scenes. Challenge levels always play at Jupiter's,
+because their race-time goals are set for it.
+
+Wide check (throwaway, 45 random 6-piece runs from every piece but trains, 8 racers, start 20, at Jupiter and at Moon
+gravity): every marble home at both, none fell off. Moon races took 3.5 to 4 times as long (typically 1.5 to 3 minutes),
+as the square root of the gravity ratio says (3.9); one run (well, toilet, trebuchet, volcano) took 9.6 times.
