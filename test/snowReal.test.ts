@@ -25,9 +25,9 @@ describe('realistic Snow', () => {
   });
 
   test('the yeti and the penguins have as many parts as their faceted rigs', () => {
-    // life3d.ts RIGS: yeti body, arm, leg; penguin body, flipper.
+    // life3d.ts RIGS: yeti body, arm, leg; penguin body, flipper, foot.
     expect(SNOW_LIFE.yeti.length).toBe(3);
-    expect(SNOW_LIFE.penguin.length).toBe(2);
+    expect(SNOW_LIFE.penguin.length).toBe(3);
     for (const parts of Object.values(SNOW_LIFE)) for (const make of parts) {
       const g = make();
       expect(g.getAttribute('uv') && g.getAttribute('normal')).toBeTruthy();

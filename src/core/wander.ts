@@ -13,6 +13,11 @@
  *
  * Time is the view's own (dt per frame), never the race's: it runs while building too, and stops when the page is
  * hidden (the frame loop stops). Nothing is allocated per step; planning (when a party appears) may allocate a little.
+ *
+ * Motion is smooth everywhere (2026-12-18): speed eases up and down (and drifts a little), each figure's heading follows
+ * the path with a damped spring and a top turn rate, and a pause goes slow down, stop, ease round (to look) and into the
+ * pause's pose, then back out the same way before it sets off. The drawing gets how far into its stride it is (`pace`,
+ * distance scaled by stride length, see `strideScale`) and how big its steps are (`gait`), so feet can stay planted.
  */
 import type { Terrain } from './terrain';
 import { builtPoints, skinOf, type Built, type Prop, type SkinId } from './scenery';
@@ -105,6 +110,10 @@ export interface Party {
   size: number;
   /** Seconds alive, distance walked (for the drawing's steps, hops and rolls), sliding or not. */
   age: number; walked: number; sliding: boolean; slideTimer: number;
+  /** Steps taken: distance over stride scale (see `strideScale`). 0 to 1: into the pause's pose, into a belly slide. */
+  pace: number; hold: number; slide: number;
+  /** Per member: heading now and how fast it turns (radians a second). */
+  head: Float32Array; spin: Float32Array;
   /** Where it looks when it stops to look: a point of the run. */
   lookX: number; lookZ: number;
   /** For sharks: laps left, and the floating marble they are circling (NaN for none). */
@@ -113,8 +122,36 @@ export interface Party {
   side: Float32Array; seed: number;
 }
 
-/** A figure's pose for the drawing: where it stands, which way it faces, how big, and what it is doing. */
-export interface Pose { x: number; y: number; z: number; heading: number; size: number; moving: boolean; walked: number; age: number; pause: Party['pauseKind']; sliding: boolean; member: number; seed: number }
+/**
+ * A figure's pose for the drawing: where it stands, which way it faces, how big, and what it is doing. Added 2026-12-18
+ * for smooth gaits: `speed` (units a second now), `gait` (0 standing to 1 at its usual walk, more when it hurries: how
+ * big its steps are), `pace` (steps taken, see `strideScale`), `hold` (0 to 1, eased: how far into its pause's pose;
+ * `pause` names the pose while `hold` > 0), `turn` (radians a second, + to its left), `slide` (0 to 1, eased).
+ */
+export interface Pose {
+  x: number; y: number; z: number; heading: number; size: number; moving: boolean; walked: number; age: number; pause: Party['pauseKind']; sliding: boolean; member: number; seed: number;
+  speed: number; gait: number; pace: number; hold: number; turn: number; slide: number;
+}
+
+/** A fresh pose to write into. */
+export const newPose = (): Pose => ({ x: 0, y: 0, z: 0, heading: 0, size: 0, moving: false, walked: 0, age: 0, pause: null, sliding: false, member: 0, seed: 0, speed: 0, gait: 0, pace: 0, hold: 0, turn: 0, slide: 0 });
+
+/**
+ * Stride length against speed: at speed ratio `g` (1 its usual walk) a figure's strides are this many times its usual
+ * stride (shorter when slow, longer when hurrying). `pace` grows by distance over this, so a rig whose step size is
+ * `gaitAmp(g)` times its usual keeps its planted feet still on the ground.
+ */
+export const strideScale = (g: number) => (g < 0.3 ? 0.3 : g <= 1 ? g : Math.sqrt(g));
+/** How big the steps are at speed ratio `g`: 0 standing, 1 at its usual walk. */
+export const gaitAmp = (g: number) => (g <= 1 ? Math.max(0, g) : Math.sqrt(g));
+
+/** Smooth 0 to 1. */
+export const ease = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+/** An angle brought into -PI to PI. */
+export const wrap = (a: number) => a - Math.round(a / (2 * Math.PI)) * 2 * Math.PI;
+
+/** Motion settings: seconds to reach a new speed, the heading spring's rate, the top turn rate, seconds into and out of a pause pose. */
+export const MOTION = { tau: 0.45, spring: 5, turn: 2.2, hold: 0.8, slide: 0.45, sub: 1 / 30 };
 
 /** A small seeded random source (mulberry32). */
 export function seeded(seed: number) {
@@ -140,6 +177,8 @@ export class Wander {
   /** Where the camera looks (set by the view each frame): most new paths pass near it, so they are seen. */
   readonly focus = { x: 0, y: 0, z: 0, r: 0, on: false };
   private scratch = { x: 0, z: 0 };
+  private tan0 = { x: 0, z: 0 };
+  private tan1 = { x: 0, z: 0 };
   private lured = { x: 0, z: 0 };
 
   constructor(seed = Math.floor(Math.random() * 1e9)) {
@@ -148,6 +187,7 @@ export class Wander {
       active: false, spec: SWIMMERS[0], n: 0, members: 0, path: new Float32Array(2 * MAX.points), len: new Float32Array(MAX.points), loopFrom: -1,
       s: 0, dir: 1, speed: 0, state: 'walk', timer: 0, pauseKind: null, size: 0, age: 0, walked: 0, sliding: false, slideTimer: 0,
       lookX: 0, lookZ: 0, laps: 0, lureX: NaN, lureZ: NaN, lureWait: 0, side: new Float32Array(4), seed: 0,
+      pace: 0, hold: 0, slide: 0, head: new Float32Array(4), spin: new Float32Array(4),
     });
     this.wait = MAX.first[0] + this.rnd() * (MAX.first[1] - MAX.first[0]);
   }
@@ -193,7 +233,8 @@ export class Wander {
   /** Moves everyone on by `dt` seconds; brings someone new now and then. */
   step(dt: number) {
     if (!this.terrain || !(dt > 0)) return;
-    for (const p of this.parties) if (p.active) this.move(p, dt);
+    // In small steps, so the springs behave the same at any frame rate.
+    for (const p of this.parties) if (p.active) for (let t = dt; t > 1e-9; t -= MOTION.sub) this.move(p, Math.min(t, MOTION.sub));
     this.wait -= dt;
     if (this.wait <= 0) {
       this.wait = 1 + this.rnd() * 2;                       // if nobody fits now, try again soon
@@ -203,24 +244,53 @@ export class Wander {
 
   /** Writes where member `m` of party `p` is and what it is doing into `out`. */
   pose(p: Party, m: number, out: Pose): Pose {
-    const s = p.spec.loop || p.spec.jump ? p.s : p.s - p.dir * m * p.spec.spacing;
-    this.at(p, s, this.scratch);
-    // Facing along the path (the way it walks), from a point a little ahead.
-    const ax = this.scratch.x, az = this.scratch.z;
-    this.at(p, s + p.dir * 0.6, this.scratch);
-    let heading = Math.atan2(this.scratch.x - ax, this.scratch.z - az);
-    // Members walk a little to the side of each other.
-    const off = p.side[m] ?? 0, nx = Math.cos(heading), nz = -Math.sin(heading);
-    out.x = ax + nx * off; out.z = az + nz * off;
-    if (p.state === 'pause' && p.pauseKind === 'look') heading = Math.atan2(p.lookX - out.x, p.lookZ - out.z);
-    const t = this.terrain!;
-    out.y = p.spec.medium === 'water' ? t.water : t.height(out.x, out.z);
-    out.heading = heading; out.size = p.size; out.moving = p.state === 'walk' || p.state === 'leave';
-    out.walked = p.walked; out.age = p.age; out.pause = p.state === 'pause' ? p.pauseKind : null; out.sliding = p.sliding; out.member = m; out.seed = p.seed + m * 0.37;
+    this.spot(p, m, this.scratch);
+    out.x = this.scratch.x; out.z = this.scratch.z;
+    const t = this.terrain!, S = p.spec;
+    out.y = S.medium === 'water' ? t.water : t.height(out.x, out.z);
+    out.heading = p.head[m]; out.size = p.size; out.moving = p.speed > 0;
+    out.walked = p.walked; out.age = p.age; out.pause = p.hold > 0 ? p.pauseKind : null; out.sliding = p.sliding; out.member = m; out.seed = p.seed + m * 0.37;
+    const g = S.speed > 0 ? this.ratio(p) : 0;
+    out.speed = p.speed; out.gait = gaitAmp(g); out.pace = p.pace; out.hold = ease(p.hold); out.turn = p.spin[m]; out.slide = ease(p.slide);
     return out;
   }
 
   /* ---------- Inside ---------- */
+
+  /** Where member `m` stands (x, z into `out`), and the path's heading there (returned). */
+  private spot(p: Party, m: number, out: { x: number; z: number }): number {
+    const s = p.spec.loop || p.spec.jump ? p.s : p.s - p.dir * m * p.spec.spacing;
+    const heading = this.tangent(p, s);
+    this.at(p, s, out);
+    // Members walk a little to the side of each other (square to the path, so turning to look never moves them).
+    const off = p.side[m] ?? 0;
+    out.x += Math.cos(heading) * off; out.z -= Math.sin(heading) * off;
+    return heading;
+  }
+
+  /** The path's heading at `s`, the way the party goes; at the ends, from the last stretch (never from one point). */
+  private tangent(p: Party, s: number): number {
+    if (p.n < 2) return 0;
+    const L = p.len[p.n - 1], d = 0.6;
+    let a = s, b = s + p.dir * d;
+    if (p.loopFrom < 0) {
+      if (p.dir > 0) { a = Math.max(0, Math.min(L - d, s)); b = a + d; }
+      else { a = Math.min(L, Math.max(d, s)); b = a - d; }
+    }
+    this.at(p, a, this.tan0); this.at(p, b, this.tan1);
+    return Math.atan2(this.tan1.x - this.tan0.x, this.tan1.z - this.tan0.z);
+  }
+
+  /** Speed ratio for the gait: speed over its usual, plus a little for turning on the spot (it steps round). */
+  private ratio(p: Party) { return (p.speed + this.turnStep(p)) / p.spec.speed; }
+  /** Turning on the spot counts as a slow walk (its feet step round), at most half its usual speed. */
+  private turnStep(p: Party) { return Math.min(Math.abs(p.spin[0]) * p.spec.r * 0.5, p.spec.speed * 0.5); }
+
+  /** A party's figures start facing along the path, standing still in their turn. */
+  begin(p: Party) {
+    p.pace = 0; p.hold = 0; p.slide = 0;
+    for (let m = 0; m < 4; m++) { p.head[m] = m < p.members ? this.spot(p, m, this.scratch) : 0; p.spin[m] = 0; }
+  }
 
   /** The point `s` along a party's path (looping where it loops, held at the ends). */
   private at(p: Party, s: number, out: { x: number; z: number }) {
@@ -245,22 +315,40 @@ export class Wander {
     if (p.state === 'leave') { p.size -= dt / (MAX.grow * 0.7); if (p.size <= 0) p.active = false; }
     else p.size = Math.min(1, p.size + dt / MAX.grow);
     if (S.jump) { if (p.age >= (S.secs ?? 1.3)) p.active = false; return; }
-    if (p.state === 'pause') {
-      p.timer -= dt;
-      if (p.timer <= 0) { p.state = 'walk'; p.timer = this.pick(S.pause!.every); p.pauseKind = null; }
-      return;
-    }
-    let speed = S.speed;
+    // How fast it wants to go: its usual speed, drifting a little, quicker for a slide or a deer's trot; nothing while
+    // it stops or stands in a pause's pose.
+    let want = S.speed * (1 + 0.07 * Math.sin(p.age * 0.43 + p.seed) + 0.04 * Math.sin(p.age * 1.31 + p.seed * 2.1));
     if (S.slide) {
       p.slideTimer -= dt;
       if (p.slideTimer <= 0) { p.sliding = !p.sliding; p.slideTimer = p.sliding ? 1.5 + this.rnd() * 1.5 : 3 + this.rnd() * 4; }
-      if (p.sliding) speed *= 2.6;
+      p.slide = Math.max(0, Math.min(1, p.slide + (p.sliding ? dt : -dt) / MOTION.slide));
+      want *= 1 + 1.6 * p.slide;
     }
     // A deer group trots off at the end of its walk.
-    if (S.id === 'deer' && p.dir > 0 && p.s > p.len[p.n - 1] * 0.7) speed *= 2.2;
-    p.speed = speed;
-    p.s += p.dir * speed * dt; p.walked += speed * dt;
-    if (p.state === 'walk' && S.pause) {
+    if (S.id === 'deer' && p.dir > 0 && p.s > p.len[p.n - 1] * 0.7) want *= 2.2;
+    if (p.state === 'pause') {
+      // Slow to a stop, then ease into the pose; the pause's time runs once it is in it.
+      want = 0;
+      if (p.speed < 0.12 * S.speed) p.hold = Math.min(1, p.hold + dt / MOTION.hold);
+      if (p.hold >= 1) {
+        p.timer -= dt;
+        if (p.timer <= 0) { p.state = 'walk'; p.timer = this.pick(S.pause!.every); }
+      }
+    } else if (p.hold > 0) {
+      // Out of the pose (and turned back) before it sets off.
+      p.hold = Math.max(0, p.hold - dt / MOTION.hold);
+      if (p.hold > 0.3) want = 0;
+      if (p.hold <= 0) p.pauseKind = null;
+    }
+    // Facing the way it goes takes priority: it slows while it turns far round (a sharp bend, or turning back).
+    const err = Math.abs(wrap(this.tangent(p, p.s) - p.head[0]));
+    if (S.medium === 'land') want *= Math.max(0, Math.min(1, 1.4 - err));
+    p.speed += (want - p.speed) * (1 - Math.exp(-dt / MOTION.tau));
+    if (want === 0 && p.speed < 0.01 * S.speed) p.speed = 0;
+    const ds = p.speed * dt;
+    p.s += p.dir * ds; p.walked += ds;
+    if (S.speed > 0) p.pace += (ds + this.turnStep(p) * dt) / strideScale(this.ratio(p));
+    if (p.state === 'walk' && S.pause && p.hold <= 0) {
       p.timer -= dt;
       if (p.timer <= 0 && p.s > 4 && p.s < p.len[p.n - 1] - 4) {
         p.state = 'pause'; p.pauseKind = S.pause.kind; p.timer = this.pick(S.pause.secs);
@@ -268,18 +356,33 @@ export class Wander {
         p.lookX = a.x; p.lookZ = a.z;
       }
     }
+    this.steer(p, dt);
     const end = p.len[p.n - 1];
     if (p.loopFrom >= 0) {
       // Circling: count laps; when they are done, the fin sinks.
       if (p.s > end) { p.s -= end - p.len[p.loopFrom]; p.laps--; if (p.laps <= 0) this.leave(p); }
       return;
     }
-    // The last member reaches the end (or the start, after turning back): gone.
-    const tail = (p.members - 1) * S.spacing;
-    if (p.state !== 'leave' && ((p.dir > 0 && p.s >= end + tail) || (p.dir < 0 && p.s <= -tail))) this.leave(p);
+    // The first member nears the end (or the start, after turning back): it is gone by the time it gets there, so
+    // nobody ever stands at the end of the path.
+    const near = p.speed * MAX.grow * 0.8 + 0.2;
+    if (p.state !== 'leave' && ((p.dir > 0 && p.s >= end - near) || (p.dir < 0 && p.s <= near))) this.leave(p);
   }
 
-  private leave(p: Party) { if (p.state !== 'leave') { p.state = 'leave'; p.pauseKind = null; } }
+  /** Turns each member toward the path's way (or, in a look, toward the run), as a damped spring with a top rate. */
+  private steer(p: Party, dt: number) {
+    const k = MOTION.spring, look = p.pauseKind === 'look' ? ease(p.hold) : 0;
+    for (let m = 0; m < p.members; m++) {
+      let want = this.spot(p, m, this.scratch);
+      if (look > 0) want += look * wrap(Math.atan2(p.lookX - this.scratch.x, p.lookZ - this.scratch.z) - want);
+      const e = wrap(want - p.head[m]);
+      let w = p.spin[m] + (k * k * e - 2 * k * p.spin[m]) * dt;
+      w = Math.max(-MOTION.turn, Math.min(MOTION.turn, w));
+      p.spin[m] = w; p.head[m] += w * dt;
+    }
+  }
+
+  private leave(p: Party) { if (p.state !== 'leave') p.state = 'leave'; }
 
   private pick(r: [number, number]) { return r[0] + this.rnd() * (r[1] - r[0]); }
 
@@ -325,8 +428,10 @@ export class Wander {
     Object.assign(slot, { active: true, spec: S, members, dir: 1, speed: S.speed, state: 'walk', pauseKind: null, size: 0, age: 0, walked: 0,
       sliding: false, slideTimer: 2 + this.rnd() * 3, laps: 2 + Math.floor(this.rnd() * 2), lureX: NaN, lureZ: NaN, lureWait: 0, seed: this.rnd() * 100 });
     slot.timer = S.pause ? this.pick(S.pause.every) : 0;
-    slot.s = S.loop ? slot.len[slot.loopFrom] : 0;
+    // Every member starts on the path (the last at its start), so none stands waiting at an end.
+    slot.s = S.loop ? slot.len[slot.loopFrom] : S.jump ? 0 : (members - 1) * S.spacing;
     for (let m = 0; m < 4; m++) slot.side[m] = m === 0 ? 0 : (m % 2 ? 1 : -1) * S.spacing * 0.45 * (0.7 + this.rnd() * 0.6);
+    this.begin(slot);
     return true;
   }
 
@@ -430,10 +535,17 @@ export class Wander {
     };
     if (ahead(p.dir)) return;
     if (ahead(-p.dir)) {
-      // Turn round: the last becomes the first, so nobody jumps.
+      // Turn round: the last becomes the first, so nobody jumps. Sides flip with the way (they are measured to the
+      // right of it), and each figure keeps its own heading and turns round on the spot (steer, and the slow-down for
+      // a big turn in move).
       p.s -= p.dir * (p.members - 1) * S.spacing; p.dir = -p.dir;
-      for (let a = 0, b = p.members - 1; a < b; a++, b--) { const t = p.side[a]; p.side[a] = p.side[b]; p.side[b] = t; }
-      if (p.state === 'pause') { p.state = 'walk'; p.pauseKind = null; }
+      for (let a = 0, b = p.members - 1; a < b; a++, b--) {
+        let t = p.side[a]; p.side[a] = p.side[b]; p.side[b] = t;
+        t = p.head[a]; p.head[a] = p.head[b]; p.head[b] = t;
+        t = p.spin[a]; p.spin[a] = p.spin[b]; p.spin[b] = t;
+      }
+      for (let m = 0; m < p.members; m++) p.side[m] = -p.side[m];
+      if (p.state === 'pause') { p.state = 'walk'; p.timer = this.pick(S.pause!.every); }
       return;
     }
     this.leave(p);

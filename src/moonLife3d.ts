@@ -56,8 +56,8 @@ function limbInto(m: Mesher, a: THREE.Vector3, b: THREE.Vector3, r0: number, r1:
 }
 
 /**
- * A realistic alien's figure but its eyes and feet, about 1.2 tall: a slight grey-green body on thin legs (down to the
- * ankles, just above the feet's pivots), long arms hanging with three long fingers, a long neck and a big smooth head.
+ * A realistic alien's figure but its eyes, legs and feet, about 1.2 tall: a slight grey-green body, long arms hanging
+ * with three long fingers, a long neck and a big smooth head.
  */
 function alienFigure(): THREE.BufferGeometry {
   const m = new Mesher(), K = KIT;
@@ -69,8 +69,16 @@ function alienFigure(): THREE.BufferGeometry {
   for (const s of [-1, 1]) {
     limbInto(m, V(s * 0.13, 0.82, 0), V(s * 0.19, 0.42, 0.04), 0.032, 0.022, K.skin, 0.95);    // arm
     for (const a of [-0.35, 0, 0.35]) m.tube(V(s * 0.19, 0.42, 0.04), V(s * (0.19 + Math.sin(a) * 0.05), 0.33, 0.06 + Math.cos(a) * 0.02), 0.012, 0.007, 4, K.skin, 0.9);
-    limbInto(m, V(s * 0.07, 0.46, 0), V(s * 0.16, 0.16, 0), 0.042, 0.028, K.skin, 0.95);       // leg, to just above the foot's pivot
   }
+  return m.build();
+}
+/**
+ * An alien's thin leg (its own part since 2026-12-18, so it can step), from its hip pivot (0.46 up, 0.15 out) straight
+ * down to just above the foot's pivot.
+ */
+function alienLeg(): THREE.BufferGeometry {
+  const m = new Mesher();
+  limbInto(m, V(0, 0.02, 0), V(0, -0.3, 0), 0.042, 0.028, KIT.skin, 0.95);
   return m.build();
 }
 /** The alien's eyes: big, slanted, dark and glossy (their own material). */
@@ -79,7 +87,7 @@ function alienEyes(): THREE.BufferGeometry {
   for (const sx of [-1, 1]) ball(m, M4([sx * 0.08, 1.05, 0.17], [0, sx * 0.35, sx * -0.45], [0.07, 0.035, 0.035]), KIT.dark, 0.3, 10, 6);
   return m.build();
 }
-/** An alien's foot, under its pivot (0.13 up): long and narrow. */
+/** An alien's foot, under its pivot (0.13 up, 0.15 out): long and narrow. */
 function alienFoot(): THREE.BufferGeometry {
   const m = new Mesher();
   ball(m, M4([0, -0.1, 0.06], [0, 0, 0], [0.045, 0.03, 0.1]), KIT.skin, 0.88, 8, 5);
@@ -176,7 +184,7 @@ function buggy(): THREE.BufferGeometry {
 
 /**
  * The realistic Moon's replacement rigs, by species id: one { geo, mat } per part of today's rig in src/life3d.ts
- * (alien: body, face, two feet; rover: body, six wheels; astronaut: suit, helmet, two boots). `kit` is the kit picture.
+ * (alien: body, face, two feet, two legs; rover: body, six wheels; astronaut: suit, helmet, two boots). `kit` is the kit picture.
  */
 export function moonRigs(kit: THREE.Texture | null): Record<string, RealRigPart[]> {
   const mat = moonLifeMaterial(kit);
@@ -185,7 +193,7 @@ export function moonRigs(kit: THREE.Texture | null): Record<string, RealRigPart[
   const visor = new THREE.MeshStandardMaterial({ map: kit, vertexColors: true, roughness: 0.18, metalness: 0.6 });
   visor.userData.keep = true;
   return {
-    alien: [{ geo: alienFigure(), mat }, { geo: alienEyes(), mat: eyes }, { geo: alienFoot(), mat }],
+    alien: [{ geo: alienFigure(), mat }, { geo: alienEyes(), mat: eyes }, { geo: alienFoot(), mat }, { geo: alienLeg(), mat }],
     rover: [{ geo: buggy(), mat }, { geo: wheel(), mat }],
     astronaut: [{ geo: astronautSuit(), mat }, { geo: astronautHelmet(), mat: visor }, { geo: astronautBoot(), mat }],
   };
