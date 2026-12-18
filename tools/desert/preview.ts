@@ -1,6 +1,7 @@
 // Dev only: the realistic Desert's props on its sand under its sky, without the game (npx vite, then open
 // /marblemoose/tools/desert/preview.html?cam=near). Used to judge models and textures before they go into the game.
 import * as THREE from 'three';
+import { DESERT_LIFE, DESERT_VULTURE } from '../../src/real/desertLife';
 import { readDesertMeshes, desertPlants, DESERT_CUT_OUT, DESERT_COLOR } from '../../src/real/desertProps';
 
 const q = new URLSearchParams(location.search);
@@ -55,8 +56,21 @@ function skyMat(mode: 'dome' | 'env') {
     m.position.set((i - 2.5) * 4, 0, 0); scene.add(m);
     (window as any).tris = ((window as any).tris || '') + `${k} ${g.index!.count / 3}; `;
   });
+  // The passers-by, in a row in front (z 6), and the vulture above them.
+  const life = await load('life.webp');
+  const lm = (cut: boolean) => new THREE.MeshStandardMaterial({ map: life, vertexColors: true, roughness: 0.8, alphaTest: cut ? 0.42 : 0, side: THREE.DoubleSide });
+  const put = (g: THREE.BufferGeometry, cut: boolean, x: number, y: number, z: number, ry = 0.6, s = 1) => { const o = new THREE.Mesh(g, lm(cut)); o.position.set(x, y, z); o.rotation.y = ry; o.scale.setScalar(s); o.castShadow = true; scene.add(o); return o; };
+  put(DESERT_LIFE.tumbleweed.parts[0](), true, -3, 0.62, 6, 0.3);
+  put(DESERT_LIFE.lizard.parts[0](), false, 0, 0, 6, 0.9);
+  const tz = 3, tx = 3; put(DESERT_LIFE.tortoise.parts[0](), false, tx, 0.08, tz + 3, 0.6);
+  const head = put(DESERT_LIFE.tortoise.parts[1](), false, 0, 0, 0); head.removeFromParent();
+  const tort = new THREE.Group(); tort.position.set(tx, 0.08, tz + 3); tort.rotation.y = 0.6; scene.add(tort);
+  head.position.set(0, 0.2, 0.55); head.rotation.y = 0; tort.add(head);
+  for (const at of [[0.3, 0.18, 0.32], [-0.3, 0.18, 0.32], [0.3, 0.18, -0.32], [-0.3, 0.18, -0.32]]) { const l = new THREE.Mesh(DESERT_LIFE.tortoise.parts[2](), lm(false)); l.position.set(at[0], at[1], at[2]); tort.add(l); }
+  const v = put(DESERT_VULTURE(), true, 1, q.get('cam') === 'bird' ? 1.6 : 4.6, 4, 0.4, 1.4); v.rotation.x = -0.35;
+  (window as any).tris = ((window as any).tris || '') + ` life: tumble ${DESERT_LIFE.tumbleweed.parts[0]().index!.count / 3} lizard ${DESERT_LIFE.lizard.parts[0]().index!.count / 3} vulture ${DESERT_VULTURE().index!.count / 3}`;
   const near = q.get('cam') !== 'far';
-  if (q.get('cam') === 'close') { const x = (+(q.get('i') || 0) - 2.5) * 4; cam.position.set(x + 2.5, 2.2, 5.5); cam.lookAt(x, 1.3, 0); } else if (q.get('cam') === 'low') { cam.position.set(2, 2.2, 18); cam.lookAt(0, 4.5, -10); } else if (near) { cam.position.set(4, 4.5, 16); cam.lookAt(0, 1.2, 0); } else { cam.position.set(-20, 26, 36); cam.lookAt(0, 0, 0); }
+  if (q.get('cam') === 'bird') { cam.position.set(1.5, 0.3, 8); cam.lookAt(1, 1.6, 4); } else if (q.get('cam') === 'life') { cam.position.set(1.5, 2.2, 11.5); cam.lookAt(0.5, 0.9, 5.5); } else if (q.get('cam') === 'close') { const x = (+(q.get('i') || 0) - 2.5) * 4; cam.position.set(x + 2.5, 2.2, 5.5); cam.lookAt(x, 1.3, 0); } else if (q.get('cam') === 'low') { cam.position.set(2, 2.2, 18); cam.lookAt(0, 4.5, -10); } else if (near) { cam.position.set(4, 4.5, 16); cam.lookAt(0, 1.2, 0); } else { cam.position.set(-20, 26, 36); cam.lookAt(0, 0, 0); }
   renderer.render(scene, cam);
   (window as any).done = true;
 })();
