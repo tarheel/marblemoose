@@ -326,6 +326,16 @@ describe('self-adjusting sharpness', () => {
     const lp = new Sharpness(1.5); play(lp, 30, () => 30, 30);
     expect(lp.ratio).toBe(1.5);
   });
+  test('a device whose smooth is 56 on a 60 screen is left alone, and gets its sharpness back', () => {
+    const s = new Sharpness(1.5); play(s, 30, () => 56);
+    expect(s.ratio).toBe(1.5);
+    const t = new Sharpness(1.5); play(t, 6, () => 36); expect(t.ratio).toBeLessThan(1.5);
+    play(t, 60, () => 56); expect(t.ratio).toBe(1.5);
+  });
+  test('the seconds after a scene is built do not count', () => {
+    const s = new Sharpness(1.5); s.hold(3); play(s, 3, () => 30); play(s, 10, () => 57);
+    expect(s.ratio).toBe(1.5);
+  });
   test('a hidden page moves nothing', () => {
     const s = new Sharpness(1.5);
     for (let i = 0; i < 50; i++) s.feed(0.8);

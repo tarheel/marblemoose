@@ -336,15 +336,15 @@ export class AutoGraphics {
  * Sharpness that adjusts itself (Auto graphics). A screen shows a new picture 60 times a second (120 on some), so a
  * picture that takes a little too long misses its turn and waits for the next: a scene just over the limit runs at
  * 35, not 55. On a base iPad the limit is the number of pixels, so this trims the pixel ratio a step when a second of
- * play falls under `LOW` of the screen's rate twice running, down to `FLOOR`, and tries a step back up after
+ * play falls under `LOW` of the screen's rate twice running (a base iPad's smooth is 55 to 57 on a 60 screen, and a scene over the limit drops to 35 to 48), down to `FLOOR`, and tries a step back up after
  * `wait` good seconds. A step up that fails within `SOON` seconds doubles the wait (up to `MAX_WAIT`), so the picture
  * settles instead of pumping. A frame over half a second (the page hidden) voids its second.
  */
 export class Sharpness {
   static readonly FLOOR = 1;
   static readonly STEP = 0.125;
-  static readonly LOW = 0.9;
-  static readonly HIGH = 0.96;
+  static readonly LOW = 0.87;
+  static readonly HIGH = 0.915;
   static readonly FIRST_WAIT = 8;
   static readonly MAX_WAIT = 128;
   static readonly SOON = 4;
@@ -363,11 +363,15 @@ export class Sharpness {
 
   /** A new level or screen: start again from its full sharpness. */
   reset(cap: number) { this.cap = cap; this.ratio = cap; this.void(); this.low = this.good = 0; this.wait = Sharpness.FIRST_WAIT; this.sinceRaise = 1e9; }
+  /** Leaves the next `secs` seconds out: a scene just built is slow for a moment whatever the sharpness. */
+  hold(secs: number) { this.held = secs; this.void(); this.low = this.good = 0; }
+  private held = 0;
   private void() { this.t = 0; this.n = 0; this.at[0] = this.at[1] = this.at[2] = 0; }
 
   /** One drawn frame and how long it took (seconds). Returns the new pixel ratio on the frame it changes, else null. */
   feed(dt: number): number | null {
     if (!(dt > 0) || dt > 0.5) { this.void(); return null; }
+    if (this.held > 0) { this.held -= dt; return null; }
     this.t += dt; this.n++; this.at[dt < 0.0125 ? 0 : dt < 0.025 ? 1 : 2]++;
     if (this.t < 1) return null;
     // The screen's rate is the fastest that a fifth of the frames kept: a scene missing every other turn still shows it.

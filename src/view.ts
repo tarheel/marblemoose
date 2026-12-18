@@ -754,6 +754,11 @@ export class View {
     const { theta, phi, radius } = this.cam, sp = Math.sin(phi), ex = this.target.x + radius * sp * Math.sin(theta), ez = this.target.z + radius * sp * Math.cos(theta);
     this.camera.position.set(ex, Math.max(this.terrain.height(ex, ez) + EYE_CLEAR, this.target.y + radius * Math.cos(phi)), ez);
     this.camera.lookAt(this.target);
+    // The nearest thing drawn moves out as the camera pulls back (10 cm for a ride or a close look, up to 2 m from far
+    // off). The depth buffer's precision goes with it: with 10 cm always, a far shore's water and ground are too close
+    // to tell apart and the pond's outline shakes as the camera turns.
+    const near = this.ride || this.rideBlend > 0 ? 0.1 : clamp(radius * 0.012, 0.1, 2);
+    if (Math.abs(near - this.camera.near) > 0.02 * this.camera.near) { this.camera.near = near; this.camera.updateProjectionMatrix(); }
     // A storm darkens the sky light, the sun and the environment alike; lightning lights them up for a moment.
     const L = LIGHT[this.quality];
     this.hemi.intensity = L.hemi * (1 - 0.65 * this.dark) + 3 * this.flash;
