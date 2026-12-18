@@ -52,6 +52,7 @@ If a stream needs a change in a file another stream owns, keep it small and addi
 - `package.json` and the lockfile: say in the commit message when you add a dependency.
 
 ## Status
+- 2026-12-18 looks pass, shadows and Auto (branch `claude/project-thread-hhbiwg`): the shadow map's square is 30, 42 or 55 each way by camera distance (was always 55) and its middle moves by whole shadow-map pixels, so shadows are crisper close up and do not crawl on a pan; the camera's near limit is 1.2% of its distance (0.1 to 2); Auto's sharpness starts at Nice's 1.5 and may climb to the screen's full 2 where the device stays smooth. Shared-file changes: view.ts (render), perf.ts, main.ts.
 
 - 2026-12-18 recorded sound effects (branch `claude/project-thread-6m1fr9`, merged): 53 effects play real CC0 recordings from Freesound that the owner chose (`public/sfx`, 3.4 MB, loaded on the first touch; the made-up sounds stay as the fallback). Short hits have up to three takes, loops are seamless, levels match the old sounds. See docs/handoffs/SFX.md.
 - 2026-12-18 terrain (branch `stream/terrain`, merged): water under the realistic Meadow sky is rougher, so a pond no longer flashes as the camera turns past the sun's reflection. The vibrating pond outline is a separate depth-precision fault (looks pass).

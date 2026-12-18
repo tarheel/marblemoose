@@ -346,7 +346,7 @@ export class Sharpness {
   static readonly LOW = 0.87;
   static readonly HIGH = 0.915;
   static readonly FIRST_WAIT = 8;
-  static readonly MAX_WAIT = 128;
+  static readonly MAX_WAIT = 512;
   static readonly SOON = 4;
   /** The pixel ratio to draw at now. */
   ratio: number;
@@ -358,11 +358,11 @@ export class Sharpness {
   private wait = Sharpness.FIRST_WAIT;
   private sinceRaise = 1e9;
 
-  /** `cap` is the most the graphics level allows on this screen. */
-  constructor(public cap: number) { this.ratio = cap; }
+  /** `cap` is the most it may climb to on this screen, and `start` (the graphics level's own sharpness) where it begins. */
+  constructor(public cap: number, start = cap) { this.ratio = Math.min(cap, start); }
 
-  /** A new level or screen: start again from its full sharpness. */
-  reset(cap: number) { this.cap = cap; this.ratio = cap; this.void(); this.low = this.good = 0; this.wait = Sharpness.FIRST_WAIT; this.sinceRaise = 1e9; }
+  /** A new level or screen: start again from the level's own sharpness. */
+  reset(cap: number, start = cap) { this.cap = cap; this.ratio = Math.min(cap, start); this.void(); this.low = this.good = 0; this.wait = Sharpness.FIRST_WAIT; this.sinceRaise = 1e9; }
   /** Leaves the next `secs` seconds out: a scene just built is slow for a moment whatever the sharpness. */
   hold(secs: number) { this.held = secs; this.void(); this.low = this.good = 0; }
   private held = 0;

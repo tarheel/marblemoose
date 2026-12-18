@@ -239,9 +239,9 @@ export class View {
   get graphics(): Quality { return this.quality; }
   /** The most screen pixels per page pixel this level draws on this screen. */
   get sharpest(): number { return Math.min(window.devicePixelRatio || 1, LIGHT[this.quality].pixelRatio); }
-  /** Draws at this pixel ratio from now on (Auto's self-adjusting sharpness, see Sharpness in perf.ts); setQuality puts the level's own back. */
+  /** Draws at this pixel ratio from now on, up to the screen's own or 2 (Auto's self-adjusting sharpness, see Sharpness in perf.ts); setQuality puts the level's own back. */
   setSharpness(ratio: number) {
-    const r = Math.min(this.sharpest, ratio);
+    const r = Math.min(window.devicePixelRatio || 1, 2, ratio);
     if (r === this.renderer.getPixelRatio()) return;
     this.renderer.setPixelRatio(r); this.resize();
   }
@@ -324,6 +324,10 @@ export class View {
     this.warmWanted = true;
   }
   private unprobe: (() => void) | null = null;
+  private snapR = new THREE.Vector3();
+  private snapU = new THREE.Vector3();
+  private snapC = new THREE.Vector3();
+  private snapD = new THREE.Vector3();
 
   /**
    * Shader warm-up. three prepares a material's shader the first time something using it is drawn, and on an iPad that
@@ -767,8 +771,18 @@ export class View {
     if (this.shake > 0) { const k = this.shake; this.camera.position.x += (Math.random() - 0.5) * k; this.camera.position.y += (Math.random() - 0.5) * k; this.camera.position.z += (Math.random() - 0.5) * k; }
     const shade = this.rideView(dt);
     const sa = this.sky.sunAt;
-    this.sun.position.set(shade.x + sa.x, shade.y + sa.y, shade.z + sa.z);
-    this.sun.target.position.copy(shade);
+    // The shadow map covers a square of ground round what the camera looks at: smaller from close up (crisper shadows,
+    // fewer things drawn into it), 55 each way from far off as it always was, in a few fixed sizes so it does not change
+    // all through a zoom. Its middle moves only by whole shadow-map pixels, seen from the sun, so shadows' edges do not
+    // crawl while the camera pans.
+    const half = this.ride || this.rideBlend > 0 ? 55 : radius < 18 ? 30 : radius < 30 ? 42 : 55, sc = this.sun.shadow.camera;
+    if (sc.right !== half) { sc.left = -half; sc.right = half; sc.top = half; sc.bottom = -half; sc.updateProjectionMatrix(); }
+    const mid = this.snapC.copy(shade), dir = this.snapD.set(sa.x, sa.y, sa.z).normalize(), texel = 2 * half / this.sun.shadow.mapSize.x;
+    const right = this.snapR.set(0, 1, 0).cross(dir).normalize(), up = this.snapU.crossVectors(dir, right);
+    const r = Math.round(mid.dot(right) / texel) * texel, u = Math.round(mid.dot(up) / texel) * texel, d = mid.dot(dir);
+    mid.set(right.x * r + up.x * u + dir.x * d, right.y * r + up.y * u + dir.y * d, right.z * r + up.z * u + dir.z * d);
+    this.sun.position.set(mid.x + sa.x, mid.y + sa.y, mid.z + sa.z);
+    this.sun.target.position.copy(mid);
     this.stars.position.copy(this.camera.position);
     this.sky.update(dt, this.camera.position, this.camera.getWorldDirection(this.skyLook));
     this.real.tick();

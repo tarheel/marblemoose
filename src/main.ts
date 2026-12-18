@@ -76,7 +76,9 @@ async function boot() {
   // Graphics (Settings): Auto draws at 'nice' until the first seconds of a race show this device is slow (see AutoGraphics).
   const auto = new AutoGraphics();
   /** Auto also trims the picture's sharpness when the device starts missing the screen's refreshes (see Sharpness). */
-  const sharp = new Sharpness(view.sharpest);
+  /** On Auto the sharpness may climb past Nice's own (1.5) to the screen's full 2 on a device that stays smooth there. */
+  const sharpCap = () => Math.min(window.devicePixelRatio || 1, 2);
+  const sharp = new Sharpness(sharpCap(), view.sharpest);
   const quality = (): Quality => (settings.graphics === 'auto' ? auto.level : settings.graphics);
   view.setQuality(quality());
   sound.muted = !settings.sound; sound.setVolumes(settings.musicVol, settings.sfxVol); sound.setSong(settings.music);
@@ -437,14 +439,14 @@ async function boot() {
     const q = quality();
     if (q === view.graphics) return;
     view.setQuality(q); view.setMachines(sim.machines, run);
-    sharp.reset(view.sharpest);
+    sharp.reset(sharpCap(), view.sharpest);
   }
   const gfx = panel.section('graphics', 'Graphics');
   panel.choices(gfx, 'Graphics', [{ id: 'auto', label: 'Auto' }, { id: 'simple', label: 'Simple' }, { id: 'nice', label: 'Nice' }, { id: 'best', label: 'Best' }], settings.graphics, id => {
     settings.graphics = id as Graphics; keep(); applyQuality();
   });
   const gfxNote = document.createElement('p'); gfxNote.className = 'set-note';
-  gfxNote.textContent = 'Simple is the fastest. Nice adds soft light and shine. Best is Nice, sharper. Auto is Nice, with a slightly softer picture whenever that keeps the game smooth, and Simple on a device that is still slow.';
+  gfxNote.textContent = 'Simple is the fastest. Nice adds soft light and shine. Best is Nice, sharper. Auto is Nice, as sharp as this device can draw smoothly, and Simple on a device that is still slow.';
   gfx.appendChild(gfxNote);
   const readout = new FpsReadout(), meter = new FrameMeter();
   readout.shown = settings.showFps;
