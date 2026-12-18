@@ -1,13 +1,12 @@
-import type { GuideStep, Point, Until } from './core/challenge';
+import { stepDone, missText, type GuideStep, type GuideState, type Level, type Point } from './core/challenge';
 import type { Cat } from './core/pieces';
 import { botFaceSvg } from './brand';
 
 /** What the guide needs from the game. */
 export interface GuideGame {
-  ids(): readonly string[];
-  ended(): boolean;
-  racing(): boolean;
-  home(): number;
+  /** The level being guided, and the game as a step sees it. */
+  level(): Level | null;
+  state(): GuideState;
   tab(): string;
   card(id: string): HTMLElement | undefined;
   tabEl(cat: Cat): HTMLElement | null;
@@ -82,10 +81,10 @@ export class Guide {
 
   private go(i: number) {
     if (i >= this.steps.length) { this.stop(); return; }
-    this.at = i; this.cheering = 0; this.builtAt = this.g.ids().length;
+    this.at = i; this.cheering = 0; this.builtAt = this.g.state().run.ids.length;
     const s = this.steps[i];
-    this.text.textContent = s.say; this.text.classList.remove('done');
-    voice.speak(s.say);
+    this.text.classList.remove('done');
+    this.showing = ''; this.show(s.say);
     const items: HTMLElement[] = [];
     const btn = (label: string, cls: string, f: () => void) => {
       const b = document.createElement('button'); b.type = 'button'; b.className = 'toy ' + cls; b.textContent = label;
@@ -96,14 +95,13 @@ export class Guide {
     this.buttons.replaceChildren(...items);
   }
 
-  private done(u: Until | undefined): boolean {
-    const g = this.g;
-    if (!u) return false;
-    if ('has' in u) return g.ids().filter(x => x === u.has).length >= (u.n ?? 1);
-    if ('race' in u) return g.racing() || g.home() > 0;
-    if ('home' in u) return g.home() >= u.home;
-    if ('finished' in u) return g.ended();
-    return false;
+  /** The rules for each kind of step are in core/challenge.ts (stepDone), where the tests check them. */
+  private done(u: GuideStep['until']): boolean { const l = this.g.level(); return !!l && stepDone(l, u, this.g.state()); }
+  /** The words showing: the step's own, or what is wrong with a finished run that misses a goal. */
+  private showing = '';
+  private show(text: string) {
+    if (text === this.showing) return;
+    this.showing = text; this.text.textContent = text; voice.speak(text);
   }
 
   private target(p: Point | undefined): HTMLElement | { x: number; y: number } | null {
@@ -122,12 +120,16 @@ export class Guide {
     // The player may be ahead of the guide (built on without pressing OK): skip steps already done.
     const next = this.steps[this.at + 1];
     if (next && !(next.until && 'next' in next.until) && this.done(next.until)) { this.go(this.at + 1); return; }
-    if (s.until && 'next' in s.until && this.g.ids().length !== this.builtAt) { this.go(this.at + 1); return; }
+    if (s.until && 'next' in s.until && this.g.state().run.ids.length !== this.builtAt) { this.go(this.at + 1); return; }
     if (this.done(s.until)) {
-      if (s.cheer) { voice.speak(s.cheer); this.text.textContent = s.cheer; this.text.classList.add('done'); this.cheering = performance.now() + 1000; this.hand.hidden = this.ring.hidden = true; return; }
+      if (s.cheer) { this.show(s.cheer); this.text.classList.add('done'); this.cheering = performance.now() + 2200; this.hand.hidden = this.ring.hidden = true; return; }
       this.go(this.at + 1); return;
     }
-    this.place(this.target(s.point));
+    // Finished, but a goal is missed (the finish beside the circle, not in it): say what is wrong, never cheer.
+    const l = this.g.level(), miss = l && s.until && 'goals' in s.until ? missText(l, this.g.state().run) : null;
+    this.show(miss ?? s.say);
+    this.text.classList.toggle('miss', !!miss);
+    this.place(miss ? document.querySelector<HTMLElement>('#back') : this.target(s.point));
   }
 
   /** Puts the hand (and a glowing ring, for a button) on the target. Below the screen's middle the hand points down. */

@@ -48,7 +48,11 @@ export type Goal =
 /** Where the guide's hand points. */
 export type Point = { card: string } | { tab: Cat } | { button: 'go' | 'exit' } | { ring: number } | { circle: true } | { zone: number };
 /** What a guide step waits for. */
-export type Until = { has: string; n?: number } | { race: true } | { home: number } | { next: string } | { finished: true };
+/**
+ * What a guide step waits for. `goals` is every main goal about the run (the ring, the circle...) met with the run
+ * finished: the guide only cheers for what the race will also count (a finish next to the circle is not in it).
+ */
+export type Until = { has: string; n?: number } | { race: true } | { home: number } | { next: string } | { goals: true };
 export interface GuideStep { say: string; point?: Point; until?: Until; cheer?: string }
 
 export interface Level {
@@ -91,7 +95,7 @@ export const LEVELS: Level[] = [
     guide: [
       { say: "Hi! I'm Marblebot. Let's build a marble run together. See the glowing circle? The run has to end there.", point: { circle: true }, until: { next: "Let's go!" } },
       { say: 'Tap Straight to add a piece of track. It costs 1 coin.', point: { card: 'straight' }, until: { has: 'straight' }, cheer: 'Nice!' },
-      { say: 'Now tap Finish. The finish is where the marbles land.', point: { card: 'finish' }, until: { finished: true }, cheer: 'Right in the circle!' },
+      { say: 'Now tap Finish. The finish is where the marbles land.', point: { card: 'finish' }, until: { goals: true }, cheer: 'Right in the circle!' },
       { say: 'Press GO to drop the marbles!', point: { button: 'go' }, until: { race: true } },
       { say: 'Watch them go! Get 8 of them home.', until: { home: 1 } },
     ],
@@ -104,7 +108,7 @@ export const LEVELS: Level[] = [
     guide: [
       { say: 'Uh oh, a tree is in the way! Pieces cannot go through it.', point: { zone: 0 }, until: { next: 'OK' } },
       { say: 'Tap Left to turn the track.', point: { card: 'curve-l' }, until: { has: 'curve-l' }, cheer: 'Good turn!' },
-      { say: 'Now build to the circle. Right turns the other way. Watch your coins!', point: { circle: true }, until: { finished: true }, cheer: 'You made it around!' },
+      { say: 'Now build to the circle. Right turns the other way. Watch your coins!', point: { circle: true }, until: { goals: true }, cheer: 'You made it around!' },
       { say: 'Press GO!', point: { button: 'go' }, until: { race: true } },
     ],
     hint: 'Left, Straight, Right, then a Long and the Finish.',
@@ -117,7 +121,7 @@ export const LEVELS: Level[] = [
     solution: ['start', 'straight', 'curve-r', 'long', 'finish'],
     guide: [
       { say: 'A gold ring! Your track has to go right through it.', point: { ring: 0 }, until: { next: 'OK' } },
-      { say: 'Build toward the ring. The ring turns green when the track goes through it.', point: { ring: 0 }, until: { finished: true } },
+      { say: 'Build toward the ring. The ring turns green when the track goes through it.', point: { ring: 0 }, until: { goals: true } },
       { say: 'Press GO!', point: { button: 'go' }, until: { race: true } },
     ],
     hint: 'Straight, then Right, then Long.',
@@ -130,7 +134,7 @@ export const LEVELS: Level[] = [
     guide: [
       { say: 'The circle is far, far away. Build toward it with Long pieces.', point: { card: 'long' }, until: { has: 'long', n: 3 } },
       { say: 'Every piece goes down a little. When a piece says "too low", the run is near the ground. An Air lift blows the marbles back up!', point: { card: 'lift' }, until: { has: 'lift' }, cheer: 'Whoosh!' },
-      { say: 'Now keep going to the circle.', point: { circle: true }, until: { finished: true }, cheer: 'Made it!' },
+      { say: 'Now keep going to the circle.', point: { circle: true }, until: { goals: true }, cheer: 'Made it!' },
       { say: 'Press GO!', point: { button: 'go' }, until: { race: true } },
     ],
     hint: 'Three Longs, an Air lift, two more Longs, then the Finish.',
@@ -216,11 +220,18 @@ export function places(l: Level): Places {
 /** How a race went, for the race goals. Times are seconds of game time from the gate opening. */
 export interface RaceResult { home: number; winner: number | null }
 
+/** How far from a ring's middle the track's middle may cross it: the ring's hole less the track's half width, so a track that counts is drawn inside the ring. */
+export const RING_HOLE = RING_R - 0.5;
+/** Does the track's middle cross the ring's disk, inside its hole? (Crossing near the ring is not enough.) */
 const throughRing = (run: Run, ring: Places['rings'][number]) => {
+  const ax = Math.cos(ring.pitch) * Math.cos(ring.yaw), ay = Math.sin(ring.pitch), az = Math.cos(ring.pitch) * Math.sin(ring.yaw);
+  const side = (x: number, y: number, z: number) => (x - ring.x) * ax + (y - ring.y) * ay + (z - ring.z) * az;
   for (let i = 0; i < run.ids.length; i++) for (const line of run.centerOf(i)) {
-    for (let k = 0; k < line.length; k += 3) {
-      const dx = line[k] - ring.x, dy = line[k + 1] - ring.y, dz = line[k + 2] - ring.z;
-      if (dx * dx + dy * dy + dz * dz < ring.r * ring.r) return true;
+    for (let k = 3; k < line.length; k += 3) {
+      const a = side(line[k - 3], line[k - 2], line[k - 1]), b = side(line[k], line[k + 1], line[k + 2]);
+      if (a === b || (a > 0 && b > 0) || (a < 0 && b < 0)) continue;
+      const t = a / (a - b), x = line[k - 3] + t * (line[k] - line[k - 3]), y = line[k - 2] + t * (line[k + 1] - line[k - 2]), z = line[k - 1] + t * (line[k + 2] - line[k - 1]);
+      if (Math.hypot(x - ring.x, y - ring.y, z - ring.z) < RING_HOLE) return true;
     }
   }
   return false;
@@ -244,6 +255,37 @@ export function met(l: Level, g: Goal, run: Run, race: RaceResult | null): boole
   }
 }
 export const isRaceGoal = (g: Goal) => g.kind === 'home' || g.kind === 'fast';
+
+/** Every main goal about the run is met, and the run is finished. What the guide waits for before it cheers. */
+export const buildDone = (l: Level, run: Run) => run.ended && l.goals.every(g => isRaceGoal(g) || met(l, g, run, null));
+
+/** What the guide says when the run is finished but a main goal about it is not met; null if there is nothing wrong. */
+export function missText(l: Level, run: Run): string | null {
+  if (!run.ended) return null;
+  const g = l.goals.find(g => !isRaceGoal(g) && !met(l, g, run, null));
+  return g ? missFor(l, g) : null;
+}
+/** The guide's words for a main goal about the run that a finished run misses. */
+export function missFor(l: Level, g: Goal): string {
+  switch (g.kind) {
+    case 'circle': return 'Oops, the finish is not in the circle. Tap Undo and try another way.';
+    case 'ring': return (l.rings?.length ?? 0) > 1 ? `The track missed ring ${g.ring + 1}. Tap Undo and try another way.` : 'The track missed the ring. Tap Undo and try another way.';
+    case 'use': return `You still need ${goalText(l, g).replace(/^Use /, '')}. Tap Undo and add it.`;
+    default: return `${goalText(l, g)}: not yet. Tap Undo and try another way.`;
+  }
+}
+
+/** The game as a guide step sees it. */
+export interface GuideState { run: Run; racing: boolean; home: number }
+/** Has the player done what a guide step waits for? (A step that only tells, `next`, is never done by itself.) */
+export function stepDone(l: Level, u: Until | undefined, s: GuideState): boolean {
+  if (!u) return false;
+  if ('has' in u) return s.run.ids.filter(x => x === u.has).length >= (u.n ?? 1);
+  if ('race' in u) return s.racing || s.home > 0;
+  if ('home' in u) return s.home >= u.home;
+  if ('goals' in u) return buildDone(l, s.run);
+  return false;
+}
 
 /** The words on a goal's chip. */
 export function goalText(l: Level, g: Goal): string {

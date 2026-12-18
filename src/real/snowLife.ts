@@ -129,7 +129,9 @@ function penguinBody(): THREE.BufferGeometry {
         if (y > 0.78) p.z += (y - 0.78) * 0.25;
         n.set(Math.sin(a), -dr, Math.cos(a) / depth).normalize();
         if (ii === 0) n.set(0, -1, 0); if (ii === prof.length - 1) n.set(0, 1, 0);
-        m.vert(p, n, m.uvIn(r, (a / Math.PI + 1) * 2 % 1, y / 1.06), 0.75 + 0.25 * Math.min(1, y / 0.4));
+        // The yellow ear patch is brightest in its middle and darkens toward its edges, so it melts into the dark head.
+        const ear = r === L.yellow ? Math.max(0.3, 1 - 2.4 * Math.max(Math.abs(Math.abs(a * 180 / Math.PI) - 77) / 45, Math.abs(y - 0.83) / 0.14)) : 1;
+        m.vert(p, n, m.uvIn(r, (a / Math.PI + 1) * 2 % 1, y / 1.06), (0.75 + 0.25 * Math.min(1, y / 0.4)) * ear);
       }
       m.tri(i0, i0 + 1, i0 + 2); m.tri(i0 + 1, i0 + 3, i0 + 2);
     }

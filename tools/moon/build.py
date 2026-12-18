@@ -87,10 +87,11 @@ def craters(n, seed=11):
     rng = np.random.default_rng(seed)
     yy, xx = np.mgrid[0:n, 0:n].astype(np.float32)
     h = np.zeros((n, n), np.float32); alb = np.ones((n, n), np.float32)
-    count = 95
+    count = 170
     for k in range(count):
-        # Sizes follow a power law: many tiny, few large (radius 4 to 70 pixels of 1024).
-        r = 3 + 60 * rng.random() ** 4
+        # Sizes follow a power law: many tiny, few large (radius 3 to 25 pixels of 1024). Big ones are left to the crater
+        # props: a big crater baked into the tile repeats every tile and gives the tiling away from high up.
+        r = 3 + 22 * rng.random() ** 3
         cx, cy = rng.random() * n, rng.random() * n
         dx = (xx - cx + n / 2) % n - n / 2; dy = (yy - cy + n / 2) % n - n / 2
         d = np.sqrt(dx * dx + dy * dy) / r
@@ -101,7 +102,7 @@ def craters(n, seed=11):
         age = rng.random()      # old craters are worn soft, fresh ones crisp and bright
         soft = 0.35 + 0.65 * (1 - age)
         h += (bowl + rim + ejecta) * soft
-        fresh = max(0.0, 1 - age * 1.6)
+        fresh = max(0.0, 1 - age * 1.6) * (0.4 if r > 12 else 1)     # bright halos only on small ones: a big bright ring is a landmark that repeats
         alb *= 1 + fresh * 0.25 * np.exp(-np.maximum(d - 0.85, 0) / 0.7) * (d < 4) - 0.05 * (d < 0.8) * soft
     return h, alb
 

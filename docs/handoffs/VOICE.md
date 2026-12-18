@@ -6,9 +6,9 @@ challenge mode.
 
 ## What is in
 
-- `src/voice.ts`: `Voice.speak(text, 'guide' | 'ui')`, `speakAll(texts)`, `stop()`. Lines are recorded clips in
+- `src/voice.ts`: `Voice.speak(text, 'guide' | 'ui')`, `speakAll(texts)`, `stop()`, `speaking`, `onTalk(secs)`. Lines are recorded clips in
   `public/voice/<hash>.mp3` (hash of the line's words, `src/voiceKey.ts`), fetched the first time a line is said and kept.
-  A new line cuts off the old one; the music dips while Marblebot talks (`Sound.duck`); the same line within 1.5 s is not
+  Lines queue (see round 2 below); the music dips while Marblebot talks (`Sound.duck`); the same line within 1.5 s is not
   repeated. It plays through Sound's output (`Sound.voiceOut`), so Sound off silences it, and nothing plays before the first touch.
 - Settings, Sound: "Marblebot talks": Everything (default: also the name of each control tapped), Guide only (its own lines
   and messages), Off. Saved as `settings.talk`.
@@ -21,9 +21,15 @@ challenge mode.
 
 ## The voice
 
-Kokoro v1.0 (Apache 2.0), British voice "bf_alice" at 1.05 speed, then "little robot": 3 semitones up (librosa) and two
+Kokoro v1.0 (Apache 2.0), British voice "bf_alice", then "little robot": 3 semitones up (librosa) and two
 short metal combs (3.1 and 4.7 ms) mixed in at 35%. The owner chose it from a listening page of 17 effects
 (https://claude.ai/artifact/PwCW3Fn869vbMucGNgr1Rr). Every clip is trimmed and set to the same loudness, mono MP3 32 kbps.
+
+Round 2 (owner, 2026-12-18: "a bit rushed", "doesn't pause at the end of a sentence", "its next statement cuts off the
+previous one"): each sentence is recorded on its own at 0.92 speed (exclamations 1.0 and a semitone higher) with a pause
+after it (0.38 s after a full stop, 0.42 after !, 0.45 after ?, 0.3 after : and ;); `STYLE` in build.py. Lines now wait
+their turn: a guide line is never cut off; a new one waits (at most 2 wait, one older than 6 s is skipped); a button's
+name never interrupts a guide line, and a guide line cuts a name short; `speakAll` stops what was being said first.
 
 ## Adding lines (any stream that adds text the player sees)
 

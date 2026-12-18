@@ -31,5 +31,5 @@ parachute. Sky: dark blue overhead, tan haze, a small far sun, thin haze bands, 
 ## Not right yet
 
 - The map is only 1920 pixels round, so the ground tiles are soft close up (made-up grain added).
-- Cloud towers are lumps of billows with flat anvils, closer to toys than real cumulonimbus.
-- The puffs repeat a lot on open ground.
+- 2026-12-18 overnight: cloud towers rebuilt as a skirt, a leaning column and a spread anvil of 27 billows (props at Nice
+  about 122k triangles); clouds get one of six slight tints per instance. Still smoother than real cumulonimbus.

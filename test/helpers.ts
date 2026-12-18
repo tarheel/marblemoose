@@ -3,6 +3,8 @@ import { Run } from '../src/core/run';
 import { Sim, STEP } from '../src/core/sim';
 import { G0, START_HEIGHT } from '../src/core/constants';
 import { Gate } from '../src/core/machines';
+import { WORLDS } from '../src/core/constants';
+import { levelTerrain, type Level, type RaceResult } from '../src/core/challenge';
 
 let ready: Promise<void> | null = null;
 export const rapier = async () => { await (ready ??= RAPIER.init()); return RAPIER; };
@@ -99,4 +101,23 @@ export function shuffle(order: number[]): number {
   let swapped = 0, pairs = 0;
   for (let i = 0; i < order.length; i++) for (let j = i + 1; j < order.length; j++) { pairs++; if (order[i] > order[j]) swapped++; }
   return pairs ? swapped / pairs : 0;
+}
+
+/** Ten racers from the pen, as GO does; the winner's time counts from the gate opening. */
+export async function raceLevel(l: Level, seed: number, ids = l.solution): Promise<RaceResult & { secs: number }> {
+  const R = await rapier(), run = new Run(ids, undefined, [], levelTerrain(l)), sim = new Sim(R, run.terrain);
+  // The game plays every level at Jupiter's gravity (PLAY in main.ts).
+  sim.setGravity(WORLDS.jupiter.g); sim.setTrack(run.swept, run.extras, run.finish, run.machines, true);
+  const gate = sim.machines.find(m => m instanceof Gate) as Gate;
+  let s = seed;
+  const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  gate.race(sim, 10, Gate.randomSpots(gate.spec.spots.length, rand));
+  let t = 0, open: number | null = null, winner: number | null = null;
+  while (t < 120 && sim.home < 10) {
+    sim.step(); t += STEP;
+    for (const e of sim.events) if (e.type === 'start' && open === null) open = t;
+    sim.events.length = 0;
+    if (winner === null && sim.home > 0 && open !== null) winner = t - open;
+  }
+  return { home: sim.home, winner, secs: t };
 }

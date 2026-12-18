@@ -22,13 +22,13 @@ const gain = (k: number) => [k, k, k] as const;
 export const MOON: RealSkin = {
   dir: 'moon/',
   files: {
-    regolith: { file: 'moon/regolith.webp', w: 1024, h: 1024, bytes: 179080, from: 'nice', kind: 'tile', anisotropy: 4 },
+    regolith: { file: 'moon/regolith.webp', w: 1024, h: 1024, bytes: 174722, from: 'nice', kind: 'tile', anisotropy: 4 },
     rock: { file: 'moon/rock.webp', w: 1024, h: 1024, bytes: 149164, from: 'nice', kind: 'tile', anisotropy: 2 },
     rubble: { file: 'moon/rubble.webp', w: 512, h: 512, bytes: 78784, from: 'nice', kind: 'tile', anisotropy: 2 },
     kit: { file: 'moon/kit.webp', w: 768, h: 512, bytes: 44414, from: 'nice', kind: 'atlas', anisotropy: 2 },
     earth: { file: 'moon/earth.webp', w: 512, h: 512, bytes: 74534, from: 'nice', kind: 'atlas' },
     stars: { file: 'moon/stars.bin', bytes: 50424, from: 'nice', kind: 'binary' },
-    regolithN: { file: 'moon/regolith_n.webp', w: 512, h: 512, bytes: 108698, from: 'best', kind: 'tile', srgb: false, anisotropy: 2 },
+    regolithN: { file: 'moon/regolith_n.webp', w: 512, h: 512, bytes: 108138, from: 'best', kind: 'tile', srgb: false, anisotropy: 2 },
     rockN: { file: 'moon/rock_n.webp', w: 512, h: 512, bytes: 53888, from: 'best', kind: 'tile', srgb: false, anisotropy: 2 },
   },
   ground: {

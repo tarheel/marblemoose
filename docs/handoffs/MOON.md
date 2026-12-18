@@ -58,3 +58,9 @@ The owner wanted both aliens and astronauts on the Moon. Species 'astronaut' in 
 pauses to look) with a stylized three-part rig in life3d.ts (suit, helmet, two boots at the alien feet's pivots),
 bounding on both feet in slow high hops; the realistic look's rig is moonLife3d.ts. Picture:
 /mnt/project-files/jupiter/passers-by.jpg (top row).
+
+
+## Ground repetition (2026-12-18)
+
+The regolith tile's baked craters are now radius 3 to 25 pixels (were up to 63) and 170 of them, bright halos only on small
+ones: a big baked crater repeated every 9 units and gave the tiling away from high up. Big craters are the crater props.

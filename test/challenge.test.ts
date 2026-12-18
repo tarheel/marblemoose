@@ -1,37 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { Run } from '../src/core/run';
-import { Sim, STEP } from '../src/core/sim';
-import { Gate } from '../src/core/machines';
-import { WORLDS } from '../src/core/constants';
-import { LEVELS, CHAPTERS, levelTerrain, met, isRaceGoal, refuse, spent, places, stars, price, type Level, type RaceResult } from '../src/core/challenge';
+import { LEVELS, CHAPTERS, levelTerrain, met, isRaceGoal, refuse, spent, places, stars, price } from '../src/core/challenge';
 import { pieceDef } from '../src/core/pieces';
-import { rapier } from './helpers';
+import { raceLevel } from './helpers';
 
 // Every level can be won: its reference solution is built piece by piece with the level's own limits, meets every goal
 // about the run, and in races meets every race goal, the bonus goals included. If a change to a piece or a rule breaks a
 // level, this says which; fix the level (its solution, or a goal's number).
 
-/** The game plays everything at Jupiter's gravity (see PLAY in main.ts). */
-const G = WORLDS.jupiter.g;
 const RACES = 6;
-
-/** Ten racers from the pen, as GO does; the winner's time counts from the gate opening. */
-export async function raceLevel(l: Level, seed: number): Promise<RaceResult & { secs: number }> {
-  const R = await rapier(), run = new Run(l.solution, undefined, [], levelTerrain(l)), sim = new Sim(R, run.terrain);
-  sim.setGravity(G); sim.setTrack(run.swept, run.extras, run.finish, run.machines, true);
-  const gate = sim.machines.find(m => m instanceof Gate) as Gate;
-  let s = seed;
-  const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-  gate.race(sim, 10, Gate.randomSpots(gate.spec.spots.length, rand));
-  let t = 0, open: number | null = null, winner: number | null = null;
-  while (t < 120 && sim.home < 10) {
-    sim.step(); t += STEP;
-    for (const e of sim.events) if (e.type === 'start' && open === null) open = t;
-    sim.events.length = 0;
-    if (winner === null && sim.home > 0 && open !== null) winner = t - open;
-  }
-  return { home: sim.home, winner, secs: t };
-}
 
 describe('challenge levels', () => {
   it('have unique ids, known pieces, and a chapter', () => {
