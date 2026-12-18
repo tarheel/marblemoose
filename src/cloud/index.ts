@@ -4,7 +4,7 @@
  * is unchanged. Nothing waits on the network at startup, and every call fails quietly.
  */
 import type { SettingsPanel } from '../settingsPanel';
-import { addSlot, Slot, SavedRun } from '../save';
+import { Slot, SavedRun } from '../save';
 import { gql, player, readStore, refreshMe } from './api';
 import { Account } from './account';
 import { API_URL, GAME_VERSION } from './config';
@@ -98,7 +98,7 @@ export function startCloud(game: Game): Cloud | null {
 
 /**
  * Playing someone else's shared run. The player's own run is put aside (also in storage, in case the
- * page closes) and comes back on Back. "Make it mine" copies the shared run into the saves.
+ * page closes) and comes back on Back.
  */
 class Visitor {
   private bar: HTMLElement;
@@ -112,7 +112,6 @@ class Visitor {
     this.label = el('span', 'grow');
     this.plus = button('+1', () => void this.togglePlus());
     this.bar.append(this.label, this.plus,
-      button('Make it mine', () => this.keep()),
       button('Back', () => this.back()));
     document.body.append(this.bar);
     // A play counts at the first GO.
@@ -160,16 +159,6 @@ class Visitor {
     if (r?.build) { b.plusCount = r.build.plusCount; b.plusedByMe = r.build.plusedByMe; this.drawPlus(); }
     else if (r?.error === 'INVALID') this.game.say('That one is from your own family.');
     else this.game.say('That did not work. Try again later.');
-  }
-
-  private keep() {
-    const b = this.build;
-    if (!b) return;
-    const slot = addSlot(this.game.current());
-    if (!slot) { this.game.say('No more room in Saves. Delete one first.'); return; }
-    this.end();
-    this.game.say(`Saved as ${slot.name}. It is yours to change.`, 3500);
-    this.game.redrawSaves();
   }
 
   private back() {
