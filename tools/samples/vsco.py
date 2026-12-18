@@ -31,6 +31,8 @@ INSTS = {
     'vhorn':     ('Brass/F Horn/sus/*.wav', '_v1_1', True, 3.0, 34, 77),
     'vmarimba':  ('Percussion/Marimba/*.wav', '', False, 2.5, 41, 96),
     'vpizz':     ('Strings/Violin Section/Pizz/*.wav', '_v1_rr1', False, 1.2, 55, 96),
+    'vspic':     ('Strings/Violin Section/Spic/*.wav', '_v2_rr1', False, 0.8, 55, 96),
+    'vcellospic':('Strings/Cello Section/spic/*.wav', '_v2_RR1', False, 0.8, 36, 76),
 }
 NOTE = {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}
 

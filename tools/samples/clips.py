@@ -31,6 +31,7 @@ CLIPS = {
     'tripbeat':   (385676, None, 'Trip Acoustic Beat (90 bpm)', 0, 32 / 3, 0),
     'loop37':     (104299, None, 'Loop37-01 (90 bpm)', 0, 32 / 3, 0),
     'arabperc':   (322327, None, 'Middle East Ethnic Tribal Percussion (90 bpm)', 0, 32 / 3, 0),
+    'dnbloop':    (170549, None, 'DrumNbass Drumloop 1 (160 BPM), 4 bars', 0, 6.0, 0),
 }
 
 def source(cid):

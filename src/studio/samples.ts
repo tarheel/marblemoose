@@ -29,12 +29,14 @@ export const REC = {
   vcellos: { range: [36, 76], rel: 0.4 }, vsolovln: { range: [55, 98], rel: 0.3 }, vharp: { range: [28, 103], rel: 0.8 },
   vflute: { range: [60, 96], rel: 0.2 }, vclarinet: { range: [50, 91], rel: 0.2 }, voboe: { range: [58, 91], rel: 0.2 },
   vhorn: { range: [34, 77], rel: 0.3 }, vmarimba: { range: [41, 96], rel: 0.6 }, vpizz: { range: [55, 91], rel: 0.2 },
+  vspic: { range: [55, 91], rel: 0.12 }, vcellospic: { range: [36, 76], rel: 0.12 },
   // Real recordings of places and recorded percussion loops (CC0, Freesound; tools/samples/clips.py). Play at 60 for their own
-  // pitch and speed; they loop for as long as a note is held. The loops are 4 bars at 90 beats a minute.
+  // pitch and speed; they loop for as long as a note is held. The percussion loops are 4 bars at 90 beats a minute (dnbloop: 160).
   birds: { range: [55, 65], rel: 2 }, desertwind: { range: [55, 65], rel: 2 }, snowwind: { range: [55, 65], rel: 2 },
   crickets: { range: [55, 65], rel: 2 }, waves: { range: [55, 65], rel: 2 }, rain: { range: [55, 65], rel: 2 },
   storm: { range: [55, 65], rel: 2 }, fire: { range: [55, 65], rel: 2 }, vinyl: { range: [55, 65], rel: 1 },
   tripbeat: { range: [55, 65], rel: 0.05 }, loop37: { range: [55, 65], rel: 0.05 }, arabperc: { range: [55, 65], rel: 0.05 },
+  dnbloop: { range: [55, 65], rel: 0.05 },
 } as const satisfies Record<string, { range: readonly [number, number]; rel: number }>;
 export type RecName = keyof typeof REC;
 /** How a song names a recorded instrument: "rec:trumpet". */
