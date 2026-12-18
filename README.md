@@ -63,9 +63,9 @@ The logic is in `Run` (`src/core/run.ts`): `edit`, `removeAt`, `replaceAt`, `ins
 
 Checking every candidate for the swap strip means laying the rest of the run again for each one. In headless Chrome on the build machine that took up to about 0.4 s for 35 candidates in front of a full coaster line, and 1 to 25 ms for ordinary runs. The strip works it out in slices of at most 12 ms, so the page never stalls; a tag shows "…" until its answer is in, and tapping such a piece just tries it.
 
-## Land
+## Terrain
 
-The run is built on a map, chosen in Settings under Land: **Flat** (the ground at height 0 everywhere; every older save is a Flat run) or **Rolling hills** (soft hills up to 5 above the start and hollows down to 6 below it, with ponds in the deepest hollows). A run always starts in the same place, 10 above a level pad round the start (level within 10, the shapes in full from about 26). Each map opens on one checked land; the dice button ("Another") makes another of the same kind. Choosing a map or rolling the dice with more than the start piece built asks first ("Sure? New run"), then starts a new run on that land. The map and its seed are saved with the run (`map: { id, seed }`; missing means Flat).
+The run is built on a map, chosen in Settings under Terrain: **Flat** (the ground at height 0 everywhere; every older save is a Flat run) or **Rolling hills** (soft hills up to 5 above the start and hollows down to 6 below it, with ponds in the deepest hollows). A run always starts in the same place, 10 above a level pad round the start (level within 10, the shapes in full from about 26). Each terrain opens on one checked layout; the "New layout" button, in a row of its own under the terrain buttons, keeps the terrain and makes another layout of it. Choosing a map or rolling the dice with more than the start piece built asks first ("Sure? New run"), then starts a new run on that land. The map and its seed are saved with the run (`map: { id, seed }`; missing means Flat).
 
 - Heights are generated once from the seed onto a grid (2 units a cell, reaching 180 from the start; beyond it the ground is level forever) by `src/core/terrain.ts`, with its own small seeded noise. The rules (`terrain.height`), the physics (a Rapier heightfield) and the drawing (`src/terrain3d.ts`) cut each grid cell into the same two triangles, so they agree exactly (tested by casting rays at the collider).
 - Generation is frozen: `test/terrain.test.ts` pins a checksum of each map's default land. Changing a map's shape means a new map id.
@@ -250,7 +250,7 @@ Marbles ride a coaster train (design and progress notes in [docs/COASTER.md](doc
 | `src/main.ts` | Controls, piece strip, frame loop. |
 | `src/pieceMenu.ts` | The piece menu's tabs, and which cards of the strip each tab shows. |
 | `src/save.ts` | Local saves. Versioned format (`v: 2`), a run is a list of piece ids, and the land it is built on. |
-| `src/core/terrain.ts`, `src/terrain3d.ts`, `src/landPanel.ts` | The ground: maps generated from a seed onto a height grid, `height(x, z)` (no rendering); drawing shaped ground; the Land section of Settings. |
+| `src/core/terrain.ts`, `src/terrain3d.ts`, `src/landPanel.ts` | The ground: maps generated from a seed onto a height grid, `height(x, z)` (no rendering); drawing shaped ground; the Terrain section of Settings. |
 | `src/core/scenery.ts`, `src/scenery3d.ts`, `src/sceneryPanel.ts` | Scenery skins: palettes, where props go and which a run hides (no rendering); drawing the props; the Scenery section of Settings. |
 | `src/meadowAssets.ts`, `src/meadow3d.ts`, `src/plants3d.ts`, `public/meadow/`, `tools/meadow/` | The realistic Meadow at Nice and Best: its files and when they are fetched; switching it on; the realistic models; the pictures, and the script that makes them from CC0 sources. |
 | `src/sky3d.ts`, `src/core/wander.ts`, `src/life3d.ts` | Skies per skin; passers-by: where they walk (no rendering) and how they are drawn. |

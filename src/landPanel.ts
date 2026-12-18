@@ -12,14 +12,18 @@ const ICON: Record<MapId, string> = {
 const DICE = '<rect x="7" y="7" width="42" height="42" rx="9" class="die"/><circle cx="18" cy="18" r="4"/><circle cx="28" cy="28" r="4"/><circle cx="38" cy="38" r="4"/><circle cx="38" cy="18" r="4"/><circle cx="18" cy="38" r="4"/>';
 
 /**
- * The Land section of Settings: a button per map, and a dice button that makes another land of the same kind. Choosing
+ * The Terrain section of Settings: a button per map and, in a row of its own, a "New layout" dice button that keeps
+ * the terrain and makes another layout of it. Choosing
  * either with more than the start piece built asks first (the button says "Sure?" for a moment, as Clear does), then
  * starts a new run on that ground.
  */
 export function landSection(panel: SettingsPanel, now: () => Terrain, built: () => boolean, choose: (t: Terrain) => void) {
-  const box = panel.section('land', 'Land');
-  const row = document.createElement('div'); row.className = 'choices land'; row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Land');
+  const box = panel.section('land', 'Terrain');
+  const row = document.createElement('div'); row.className = 'choices land'; row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Terrain');
   box.appendChild(row);
+  // The dice sits in a row of its own, apart from the terrain buttons: it keeps the terrain and makes a new layout of it.
+  const more = document.createElement('div'); more.className = 'choices land'; more.setAttribute('role', 'group'); more.setAttribute('aria-label', 'New layout'); more.style.marginTop = '14px';
+  box.appendChild(more);
   const buttons: HTMLButtonElement[] = [];
   let asking: HTMLButtonElement | null = null, timer = 0;
   const labelOf = (b: HTMLButtonElement) => b.dataset.label!;
@@ -33,11 +37,11 @@ export function landSection(panel: SettingsPanel, now: () => Terrain, built: () 
     }
     settle(); go();
   };
-  const button = (svg: string, label: string, id: string) => {
+  const button = (svg: string, label: string, id: string, into: HTMLElement = row) => {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'toy choice'; b.dataset.id = id; b.dataset.label = label;
     b.innerHTML = `<svg viewBox="0 0 56 56" aria-hidden="true">${svg}</svg><span></span>`;
     b.querySelector('span')!.textContent = label;
-    row.appendChild(b); buttons.push(b);
+    into.appendChild(b); buttons.push(b);
     return b;
   };
   for (const m of MAPS) {
@@ -45,8 +49,8 @@ export function landSection(panel: SettingsPanel, now: () => Terrain, built: () 
     // The map already showing, on its own seed, is left alone.
     b.addEventListener('click', () => { const t = now(); if (t.id !== m.id || t.seed !== defaultSeed(m.id)) confirm(b, () => choose(makeTerrain(m.id, defaultSeed(m.id)))); });
   }
-  const dice = button(DICE, 'Another', 'dice');
-  dice.setAttribute('aria-label', 'Another land like this one');
+  const dice = button(DICE, 'New layout', 'dice', more);
+  dice.setAttribute('aria-label', 'New layout of this terrain');
   dice.addEventListener('click', () => {
     const t = now();
     if (!t.grid) return;
@@ -57,8 +61,8 @@ export function landSection(panel: SettingsPanel, now: () => Terrain, built: () 
     settle();
     const t = now();
     for (const b of buttons) if (b !== dice) b.setAttribute('aria-pressed', String(b.dataset.id === t.id));
-    dice.hidden = !t.grid;
-    dice.title = t.grid ? `Land number ${t.seed}` : '';
+    dice.hidden = !t.grid; more.hidden = !t.grid;
+    dice.title = t.grid ? `Layout number ${t.seed}` : '';
   };
   refresh();
   return refresh;
