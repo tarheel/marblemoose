@@ -1,0 +1,86 @@
+import * as THREE from 'three';
+import type { Places } from './core/challenge';
+
+const GOLD = 0xffc21a, GREEN = 0x3ccf5a;
+
+/**
+ * Drawing for challenge mode (core/challenge.ts): gold rings the track must pass through, the glowing target circle on
+ * the ground with an arrow bobbing over it, and big trees standing where the run may not go. Drawing only: none of it is
+ * solid, and marbles never touch it. Rings and the circle turn green once that goal is met.
+ */
+export class ChallengeView {
+  readonly group = new THREE.Group();
+  private rings: THREE.Mesh[] = [];
+  private circle: { disk: THREE.Mesh; edge: THREE.Mesh; arrow: THREE.Mesh; y: number } | null = null;
+  private t = 0;
+
+  constructor(scene: THREE.Scene) {
+    this.group.name = 'challenge';
+    scene.add(this.group);
+  }
+
+  /** Shows a level's rings, circle and trees; null clears them. */
+  show(p: Places | null) {
+    for (const c of [...this.group.children]) {
+      this.group.remove(c);
+      c.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } });
+    }
+    this.rings = []; this.circle = null;
+    if (!p) return;
+    for (const r of p.rings) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(r.r, 0.14, 12, 48), glow(GOLD));
+      const d = new THREE.Vector3(Math.cos(r.pitch) * Math.cos(r.yaw), Math.sin(r.pitch), Math.cos(r.pitch) * Math.sin(r.yaw));
+      ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), d.normalize());
+      ring.position.set(r.x, r.y, r.z);
+      this.group.add(ring); this.rings.push(ring);
+    }
+    if (p.circle) {
+      const c = p.circle, y = c.y + 0.06;
+      const disk = new THREE.Mesh(new THREE.CircleGeometry(c.r, 40), glow(GOLD, 0.28));
+      const edge = new THREE.Mesh(new THREE.RingGeometry(c.r - 0.22, c.r, 48), glow(GOLD, 0.95));
+      for (const m of [disk, edge]) { m.rotation.x = -Math.PI / 2; m.position.set(c.x, y + (m === edge ? 0.01 : 0), c.z); m.renderOrder = 2; this.group.add(m); }
+      const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.6, 1.3, 20), glow(GOLD));
+      arrow.rotation.x = Math.PI;                                    // pointing down at the circle
+      arrow.position.set(c.x, y + 6, c.z);
+      this.group.add(arrow);
+      this.circle = { disk, edge, arrow, y };
+    }
+    for (const z of p.zones) this.group.add(tree(z.x, z.z, z.r, z.y));
+  }
+
+  /** Marks met goals green: `rings[k]` for each ring, `circle` for the circle. */
+  setMet(rings: boolean[], circle: boolean) {
+    this.rings.forEach((m, k) => paint(m, rings[k] ? GREEN : GOLD));
+    if (this.circle) for (const m of [this.circle.disk, this.circle.edge, this.circle.arrow]) paint(m, circle ? GREEN : GOLD);
+  }
+
+  update(dt: number) {
+    this.t += dt;
+    if (this.circle) this.circle.arrow.position.y = this.circle.y + 5.5 + Math.sin(this.t * 3) * 0.5;
+    for (const r of this.rings) (r.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.55 + Math.sin(this.t * 4) * 0.2;
+  }
+}
+
+function glow(color: number, opacity = 1): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.55, roughness: 0.35, metalness: 0.3, transparent: opacity < 1, opacity, depthWrite: opacity >= 1 });
+}
+function paint(m: THREE.Mesh, color: number) {
+  const mat = m.material as THREE.MeshStandardMaterial;
+  mat.color.setHex(color); mat.emissive.setHex(color);
+}
+
+/** A big round-topped tree filling a zone of radius r, standing on the ground at height y. */
+function tree(x: number, z: number, r: number, y: number): THREE.Group {
+  const g = new THREE.Group(), h = 3 + r * 1.6;                 // its top is near zoneTop in core/challenge.ts
+  const bark = new THREE.MeshStandardMaterial({ color: 0x7a4b25, roughness: 0.9 });
+  const leaf = new THREE.MeshStandardMaterial({ color: 0x2f8f3a, roughness: 0.8, flatShading: true });
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.16, r * 0.22, h, 10), bark);
+  trunk.position.y = h / 2; trunk.castShadow = true; g.add(trunk);
+  const blobs: [number, number, number, number][] = [[0, h, 0, r * 0.75], [r * 0.45, h - r * 0.35, r * 0.2, r * 0.55], [-r * 0.4, h - r * 0.3, -r * 0.25, r * 0.55], [0, h + r * 0.55, 0, r * 0.5]];
+  for (const [bx, by, bz, br] of blobs) {
+    const b = new THREE.Mesh(new THREE.IcosahedronGeometry(br, 1), leaf);
+    b.position.set(bx, by, bz); b.castShadow = true; g.add(b);
+  }
+  g.position.set(x, y, z);
+  return g;
+}

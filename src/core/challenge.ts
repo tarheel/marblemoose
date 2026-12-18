@@ -1,0 +1,287 @@
+import { Run } from './run';
+import { pieceDef, catOf, type Cat } from './pieces';
+import { FLAT, terrainOf, type Terrain } from './terrain';
+
+/*
+ * Challenge mode: levels with goals. No drawing here, so tests can check every level in Node.
+ *
+ * A level sets the land, the pieces that may be used, a coin budget (each piece has a price), and goals. Goals about the
+ * run itself (use a loop, go through the ring, finish in the circle) are judged while building; goals about the race
+ * (marbles home, the winner's time) when it ends. Star 1 is every main goal; each bonus goal met adds a star. A level with
+ * no bonus goals gives all three stars when it is passed.
+ *
+ * Every level carries a reference solution: a run that meets all its goals. Rings and target circles are placed from it
+ * (a ring sits in the middle of one of its pieces, the circle under its finish), so they always line up with the pieces as
+ * they are drawn now. test/challenge.test.ts builds each solution, checks the build goals and races it.
+ */
+
+/** A piece's price in coins. Plain track is cheap, thrills and lifts cost more, mechanisms most. */
+const PRICES: Record<string, number> = {
+  start: 0, finish: 1, straight: 1, long: 2, 'curve-l': 1, 'curve-r': 1, 'uturn-l': 1, 'uturn-r': 1, 's-l': 1, 's-r': 1,
+  chute: 2, wave: 2, 'spiral-l': 3, 'spiral-r': 3, 'helix-l': 3, 'helix-r': 3, loop: 3, drop: 3, camelback: 3,
+  corkscrew: 4, lift: 3,
+};
+const CAT_PRICE: Record<Cat, number> = { track: 1, thrills: 3, lifts: 4, toys: 4, trains: 2, coaster: 2 };
+export function price(id: string): number {
+  if (id in PRICES) return PRICES[id];
+  const def = pieceDef(id);
+  return def ? CAT_PRICE[catOf(def)] : 0;
+}
+export const spent = (ids: readonly string[]) => ids.reduce((n, id) => n + price(id), 0);
+
+/** A gold ring the track must pass through: in the middle of piece `piece` of the level's solution. */
+export interface RingSpec { piece: number }
+/** Something the run must keep clear of, standing on the ground (drawn as a big tree). */
+export interface Zone { x: number; z: number; r: number; look: 'tree' }
+/** How tall a zone's tree stands: track may pass over it above this. */
+export const zoneTop = (z: Zone) => 3 + 2.7 * z.r;
+
+export type Goal =
+  | { kind: 'use'; id: string; n?: number }
+  | { kind: 'ring'; ring: number }
+  | { kind: 'circle' }
+  | { kind: 'pieces'; max: number }
+  | { kind: 'coins'; max: number }
+  | { kind: 'home'; n: number }
+  | { kind: 'fast'; secs: number };
+
+/** Where the guide's hand points. */
+export type Point = { card: string } | { tab: Cat } | { button: 'go' | 'exit' } | { ring: number } | { circle: true } | { zone: number };
+/** What a guide step waits for. */
+export type Until = { has: string; n?: number } | { race: true } | { home: number } | { next: string } | { finished: true };
+export interface GuideStep { say: string; point?: Point; until?: Until; cheer?: string }
+
+export interface Level {
+  id: string;
+  chapter: number;
+  name: string;
+  /** One line for the goal card, under the title. */
+  blurb: string;
+  map?: { id: string; seed?: number };
+  /** The pieces on the strip. The start is always there. */
+  pieces: string[];
+  coins: number;
+  goals: Goal[];
+  bonus: Goal[];
+  rings?: RingSpec[];
+  /** A target circle under the solution's finish (radius in world units). */
+  circle?: number;
+  zones?: Zone[];
+  solution: string[];
+  /** Chapter 1 teaches: a guide talks the player through it. */
+  guide?: GuideStep[];
+  /** Shown by the Hint button after a few tries. */
+  hint?: string;
+}
+
+export interface Chapter { n: number; name: string; blurb: string }
+export const CHAPTERS: Chapter[] = [
+  { n: 1, name: 'First runs', blurb: 'Learn to build with Marblebot.' },
+  { n: 2, name: 'Need for speed', blurb: 'Loops, drops and fast races.' },
+];
+
+const TRACK = ['straight', 'long', 'curve-l', 'curve-r', 'finish'];
+
+export const LEVELS: Level[] = [
+  {
+    id: '1-1', chapter: 1, name: 'Reach the circle', blurb: 'Build a run that ends in the glowing circle.',
+    pieces: ['straight', 'finish'], coins: 3, circle: 2.2,
+    goals: [{ kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [],
+    solution: ['start', 'straight', 'finish'],
+    guide: [
+      { say: "Hi! I'm Marblebot. Let's build a marble run together. See the glowing circle? The run has to end there.", point: { circle: true }, until: { next: "Let's go!" } },
+      { say: 'Tap Straight to add a piece of track. It costs 1 coin.', point: { card: 'straight' }, until: { has: 'straight' }, cheer: 'Nice!' },
+      { say: 'Now tap Finish. The finish is where the marbles land.', point: { card: 'finish' }, until: { finished: true }, cheer: 'Right in the circle!' },
+      { say: 'Press GO to drop the marbles!', point: { button: 'go' }, until: { race: true } },
+      { say: 'Watch them go! Get 8 of them home.', until: { home: 1 } },
+    ],
+  },
+  {
+    id: '1-2', chapter: 1, name: 'Around the tree', blurb: 'A big tree is in the way. Turn to get around it.',
+    pieces: TRACK, coins: 8, circle: 2.4, zones: [{ x: 12, z: 0, r: 3.5, look: 'tree' }],
+    goals: [{ kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'coins', max: 6 }],
+    solution: ['start', 'curve-l', 'straight', 'curve-r', 'long', 'finish'],
+    guide: [
+      { say: 'Uh oh, a tree is in the way! Pieces cannot go through it.', point: { zone: 0 }, until: { next: 'OK' } },
+      { say: 'Tap Left to turn the track.', point: { card: 'curve-l' }, until: { has: 'curve-l' }, cheer: 'Good turn!' },
+      { say: 'Now build to the circle. Right turns the other way. Watch your coins!', point: { circle: true }, until: { finished: true }, cheer: 'You made it around!' },
+      { say: 'Press GO!', point: { button: 'go' }, until: { race: true } },
+    ],
+    hint: 'Left, Straight, Right, then a Long and the Finish.',
+  },
+  {
+    id: '1-3', chapter: 1, name: 'Gold ring', blurb: 'Send the track through the gold ring.',
+    pieces: TRACK, coins: 7,
+    rings: [{ piece: 3 }],
+    goals: [{ kind: 'ring', ring: 0 }, { kind: 'home', n: 8 }], bonus: [{ kind: 'coins', max: 5 }, { kind: 'pieces', max: 4 }],
+    solution: ['start', 'straight', 'curve-r', 'long', 'finish'],
+    guide: [
+      { say: 'A gold ring! Your track has to go right through it.', point: { ring: 0 }, until: { next: 'OK' } },
+      { say: 'Build toward the ring. The ring turns green when the track goes through it.', point: { ring: 0 }, until: { finished: true } },
+      { say: 'Press GO!', point: { button: 'go' }, until: { race: true } },
+    ],
+    hint: 'Straight, then Right, then Long.',
+  },
+  {
+    id: '1-4', chapter: 1, name: 'Too low!', blurb: 'The circle is far away. Lift the marbles up to get there.',
+    pieces: [...TRACK, 'chute', 'lift'], coins: 16, circle: 2.6,
+    goals: [{ kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'coins', max: 14 }],
+    solution: ['start', 'long', 'long', 'long', 'lift', 'long', 'long', 'finish'],
+    guide: [
+      { say: 'The circle is far, far away. Build toward it with Long pieces.', point: { card: 'long' }, until: { has: 'long', n: 3 } },
+      { say: 'Every piece goes down a little. When a piece says "too low", the run is near the ground. An Air lift blows the marbles back up!', point: { card: 'lift' }, until: { has: 'lift' }, cheer: 'Whoosh!' },
+      { say: 'Now keep going to the circle.', point: { circle: true }, until: { finished: true }, cheer: 'Made it!' },
+      { say: 'Press GO!', point: { button: 'go' }, until: { race: true } },
+    ],
+    hint: 'Three Longs, an Air lift, two more Longs, then the Finish.',
+  },
+  {
+    id: '1-5', chapter: 1, name: 'Big build', blurb: 'Through both rings, then end in the circle.',
+    pieces: [...TRACK, 'uturn-l', 'uturn-r', 'chute', 'lift'], coins: 12, circle: 2.6,
+    rings: [{ piece: 2 }, { piece: 6 }],
+    goals: [{ kind: 'ring', ring: 0 }, { kind: 'ring', ring: 1 }, { kind: 'circle' }, { kind: 'home', n: 8 }],
+    bonus: [{ kind: 'coins', max: 10 }, { kind: 'pieces', max: 7 }],
+    solution: ['start', 'curve-l', 'long', 'curve-r', 'straight', 'curve-r', 'long', 'finish'],
+    guide: [
+      { say: 'This one is up to you! Two rings, then the circle. Tap a goal at the top any time to see what it means.', until: { next: 'I can do it!' } },
+    ],
+    hint: 'Turn left first. The first ring is on a Long.',
+  },
+  {
+    id: '2-1', chapter: 2, name: 'Loop the loop', blurb: 'Put a loop in your run.',
+    pieces: [...TRACK, 'chute', 'loop', 'lift'], coins: 14,
+    goals: [{ kind: 'use', id: 'loop' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'coins', max: 11 }, { kind: 'pieces', max: 5 }],
+    solution: ['start', 'chute', 'chute', 'loop', 'lift', 'finish'],
+    hint: 'A loop needs speed: two Chutes in a row are fast enough. Then an Air lift, so the finish is not too low.',
+  },
+  {
+    id: '2-2', chapter: 2, name: 'Big drop', blurb: 'Use a Big drop, then a corkscrew.',
+    pieces: [...TRACK, 'chute', 'drop', 'corkscrew', 'lift'], coins: 16,
+    goals: [{ kind: 'use', id: 'drop' }, { kind: 'use', id: 'corkscrew' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'coins', max: 12 }],
+    solution: ['start', 'lift', 'drop', 'corkscrew', 'straight', 'finish'],
+    hint: 'A Big drop needs height: put an Air lift first.',
+  },
+  {
+    id: '2-3', chapter: 2, name: 'Fast lane', blurb: 'Get to the far circle, fast!',
+    pieces: [...TRACK, 'chute', 'drop', 'lift', 'wave'], coins: 14, circle: 2.6,
+    goals: [{ kind: 'circle' }, { kind: 'fast', secs: 9 }, { kind: 'home', n: 8 }], bonus: [{ kind: 'fast', secs: 8 }],
+    solution: ['start', 'lift', 'drop', 'chute', 'finish'],
+    hint: 'Steep is fast. Go up with an Air lift, then down a Big drop.',
+  },
+  {
+    id: '2-4', chapter: 2, name: 'Ring after the loop', blurb: 'Loop the loop, then fly through the ring.',
+    pieces: [...TRACK, 'chute', 'loop', 'lift', 'drop'], coins: 16,
+    rings: [{ piece: 6 }],
+    goals: [{ kind: 'use', id: 'loop' }, { kind: 'ring', ring: 0 }, { kind: 'home', n: 8 }], bonus: [{ kind: 'coins', max: 14 }],
+    solution: ['start', 'chute', 'chute', 'loop', 'lift', 'curve-l', 'long', 'finish'],
+    hint: 'Two Chutes, the Loop, an Air lift, then turn Left toward the ring.',
+  },
+  {
+    id: '2-5', chapter: 2, name: 'Thrill ride', blurb: 'A loop and a corkscrew, and still fast.',
+    pieces: [...TRACK, 'uturn-l', 'uturn-r', 'chute', 'drop', 'loop', 'corkscrew', 'lift', 'wave'], coins: 24,
+    goals: [{ kind: 'use', id: 'loop' }, { kind: 'use', id: 'corkscrew' }, { kind: 'fast', secs: 18 }, { kind: 'home', n: 8 }],
+    bonus: [{ kind: 'fast', secs: 15.5 }, { kind: 'coins', max: 21 }],
+    solution: ['start', 'chute', 'chute', 'loop', 'lift', 'lift', 'drop', 'corkscrew', 'finish'],
+    hint: 'Loops and corkscrews need speed. After the loop, an Air lift and a Big drop.',
+  },
+];
+
+export const levelById = (id: string) => LEVELS.find(l => l.id === id);
+export const levelTerrain = (l: Level): Terrain => (l.map ? terrainOf({ id: l.map.id, seed: l.map.seed ?? 1 }) : FLAT);
+
+/** Rings, the target circle and zones in the world, worked out from the level's solution. */
+export interface Places {
+  rings: { x: number; y: number; z: number; yaw: number; pitch: number; r: number }[];
+  circle: { x: number; y: number; z: number; r: number } | null;
+  zones: (Zone & { y: number })[];
+}
+const placesCache = new Map<string, Places>();
+export const RING_R = 1.6;
+export function places(l: Level): Places {
+  const hit = placesCache.get(l.id);
+  if (hit) return hit;
+  const run = new Run(l.solution, undefined, [], levelTerrain(l));
+  const rings = (l.rings ?? []).map(s => {
+    const line = run.centerOf(s.piece)[0] ?? [];
+    const n = line.length / 3, k = Math.floor(n / 2), a = Math.max(0, k - 1), b = Math.min(n - 1, k + 1);
+    const dx = line[3 * b] - line[3 * a], dy = line[3 * b + 1] - line[3 * a + 1], dz = line[3 * b + 2] - line[3 * a + 2];
+    return { x: line[3 * k], y: line[3 * k + 1], z: line[3 * k + 2], yaw: Math.atan2(dz, dx), pitch: Math.atan2(dy, Math.hypot(dx, dz)), r: RING_R };
+  });
+  const f = run.finish;
+  const p: Places = { rings, circle: l.circle && f ? { x: f.x, y: run.terrain.height(f.x, f.z), z: f.z, r: l.circle } : null, zones: (l.zones ?? []).map(z => ({ ...z, y: run.terrain.height(z.x, z.z) })) };
+  placesCache.set(l.id, p);
+  return p;
+}
+
+/** How a race went, for the race goals. Times are seconds of game time from the gate opening. */
+export interface RaceResult { home: number; winner: number | null }
+
+const throughRing = (run: Run, ring: Places['rings'][number]) => {
+  for (let i = 0; i < run.ids.length; i++) for (const line of run.centerOf(i)) {
+    for (let k = 0; k < line.length; k += 3) {
+      const dx = line[k] - ring.x, dy = line[k + 1] - ring.y, dz = line[k + 2] - ring.z;
+      if (dx * dx + dy * dy + dz * dz < ring.r * ring.r) return true;
+    }
+  }
+  return false;
+};
+
+/** Is this goal met? Race goals are false until there is a race to judge. */
+export function met(l: Level, g: Goal, run: Run, race: RaceResult | null): boolean {
+  const ids = run.ids;
+  switch (g.kind) {
+    case 'use': return ids.filter(x => x === g.id).length >= (g.n ?? 1);
+    case 'ring': { const r = places(l).rings[g.ring]; return !!r && throughRing(run, r); }
+    case 'circle': {
+      const c = places(l).circle, f = run.finish;
+      return !!c && !!f && Math.hypot(f.x - c.x, f.z - c.z) <= c.r;
+    }
+    // Limits only count once the run is finished, so an empty run does not look done.
+    case 'pieces': return run.ended && ids.length - 1 <= g.max;
+    case 'coins': return run.ended && spent(ids) <= g.max;
+    case 'home': return !!race && race.home >= g.n;
+    case 'fast': return !!race && race.winner !== null && race.winner <= g.secs;
+  }
+}
+export const isRaceGoal = (g: Goal) => g.kind === 'home' || g.kind === 'fast';
+
+/** The words on a goal's chip. */
+export function goalText(l: Level, g: Goal): string {
+  switch (g.kind) {
+    case 'use': return `Use ${g.n && g.n > 1 ? g.n + ' ' : 'a '}${(pieceDef(g.id)?.name ?? g.id).toLowerCase()}${g.n && g.n > 1 ? 's' : ''}`;
+    case 'ring': return (l.rings?.length ?? 0) > 1 ? `Through ring ${g.ring + 1}` : 'Through the ring';
+    case 'circle': return 'Finish in the circle';
+    case 'pieces': return `${g.max} pieces or fewer`;
+    case 'coins': return `Spend ${g.max} coins or fewer`;
+    case 'home': return `${g.n} marbles home`;
+    case 'fast': return `Winner home in ${g.secs} seconds`;
+  }
+}
+
+/** Stars for a finished race: 0 if a main goal was missed, else 1, plus 2 shared out over the bonus goals met (3 if there are none). */
+export function stars(l: Level, run: Run, race: RaceResult): number {
+  if (!run.ended || !l.goals.every(g => met(l, g, run, race))) return 0;
+  if (!l.bonus.length) return 3;
+  return 1 + Math.round((2 * l.bonus.filter(g => met(l, g, run, race)).length) / l.bonus.length);
+}
+
+/**
+ * What stops a piece going on in a level, besides the run's own rules: coins, and keep-out zones. `next` is the run as it
+ * would be with the piece; `before` the run as it is (coins are what the change adds).
+ */
+export function refuse(l: Level, next: Run, before: readonly string[]): 'coins' | 'keep' | null {
+  const cost = spent(next.ids);
+  if (cost > l.coins && cost > spent(before)) return 'coins';
+  for (const z of l.zones ?? []) {
+    for (let i = 1; i < next.ids.length; i++) for (const line of next.centerOf(i)) for (let k = 0; k < line.length; k += 3) {
+      const dx = line[k] - z.x, dz = line[k + 2] - z.z;
+      if (dx * dx + dz * dz < z.r * z.r && line[k + 1] < next.terrain.height(z.x, z.z) + zoneTop(z)) return 'keep';
+    }
+  }
+  return null;
+}
+
+/** The player's progress: stars per level and the run last built in each. Kept on the device. */
+export interface Progress { stars: Record<string, number>; runs: Record<string, { ids: string[]; colors: (number | null)[] }> }
+/** Levels open strictly in order: a level opens once the one before it has a star. */
+export function unlocked(p: Progress, ix: number): boolean { return ix === 0 || (p.stars[LEVELS[ix - 1]?.id] ?? 0) > 0; }
