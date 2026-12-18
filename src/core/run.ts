@@ -1,6 +1,6 @@
 import { PieceGeom, pieceGeom, pieceDef, PIECES, MeshData, Blob, FinishZone, MachineSpec, Vec } from './pieces';
 import { PathData, Swept, sweep } from './sweep';
-import { R, WALL, START_HEIGHT, GROUND_CLEAR, MAX_HEIGHT, PAINTS } from './constants';
+import { R, WALL, START_HEIGHT, GROUND_CLEAR, MAX_HEIGHT, COASTER_CEILING, PAINTS } from './constants';
 import { Line, layTracks } from './rails';
 import { CoasterTrack, FLAG_CHAIN, FLAG_LOOP, coasterTrack } from './coaster';
 import { Terrain, FLAT, surface, dry } from './terrain';
@@ -11,7 +11,7 @@ export interface Placement { geom: PieceGeom; at: Pose; from: number; to: number
 export type Verdict = { ok: true } | { ok: false; why: 'ended' | 'low' | 'high' | 'blocked' | 'slow' | 'rails' | 'coaster' | 'short' | 'unknown' | 'hill' | 'wet' };
 
 export const WHY: Record<string, string> = {
-  ended: 'The finish piece is already placed, so the run is finished. Tap Delete to take it off and keep building.',
+  ended: 'Finished! To keep building, delete the finish.',
   low: 'Too low. Add a lift.',
   high: 'Too high.',
   blocked: 'No room. Try a turn.',
@@ -132,7 +132,8 @@ export class Run {
     if (geom.finish) { const f = place(geom.finish, at); if (!dry(this.terrain, f.x, f.z, geom.finish.r)) return { ok: false, why: 'wet' }; }
     let top = -Infinity;
     for (const s of geom.samples) top = Math.max(top, at.y + s.y);
-    if (top > MAX_HEIGHT) return { ok: false, why: 'high' };
+    // The coaster keeps its old ceiling of 40 (its forecast and lift hills were tuned under it); everything else may go far higher.
+    if (top > (def.line === 'coaster' ? COASTER_CEILING : MAX_HEIGHT)) return { ok: false, why: 'high' };
     // Speed: some pieces (loops) only work if marbles arrive fast enough.
     if (geom.minQ > 0) { const sw = this.swept; if (sw.q[sw.n - 1] < geom.minQ) return { ok: false, why: 'slow' }; }
     // On a coaster line: the train must get over every crest and loop top, with the speed the forecast gives it.

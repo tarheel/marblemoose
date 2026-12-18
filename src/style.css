@@ -32,7 +32,7 @@ button:focus-visible{outline:4px solid var(--sun);outline-offset:3px}
 button.toy{min-height:52px;padding:0 16px;display:inline-flex;align-items:center;gap:8px;font-weight:700;transition:transform .06s,box-shadow .06s}
 button.toy:active{transform:translateY(4px);box-shadow:0 1px 0 var(--ink)}
 button.toy[aria-pressed="true"]{background:var(--sun)}
-#clear.ask{background:var(--go);color:#fff}
+
 #back svg{width:24px;height:24px;fill:none;stroke:var(--ink);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
 #back[aria-disabled="true"]{opacity:.45}
 .hud.launch[hidden]{display:none}
@@ -176,7 +176,6 @@ button.switch[aria-pressed="false"]{background:#c9ccd6;color:var(--mute)}
 .land button.choice{flex-direction:column;justify-content:center;gap:2px;min-height:100px;padding:6px 8px;line-height:1.1}
 .land svg{width:56px;height:44px;flex:none}
 .land .ln{fill:none;stroke:#2f8a4a;stroke-width:4;stroke-linecap:round}.land .soil{fill:#7fd08c}.land .die{fill:#fff;stroke:var(--ink);stroke-width:3}.land circle{fill:var(--ink)}.land .wtr{fill:#4aa8e0}.land .rock{fill:#c9b79c}.land .snw{fill:#fff;stroke:#2f8a4a;stroke-width:2.5;stroke-linejoin:round}.land .flag{fill:#e0453a;stroke:#2f8a4a;stroke-width:2;stroke-linejoin:round}
-.land button.ask{background:var(--go);color:#fff}
 /* Terrain and Scenery each have five choices: keep them on one line (three across on a narrow phone). */
 .choices.land,.choices.scenery{grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
 .choices.land button.choice,.choices.scenery button.choice{font-size:16px;padding:6px 4px;min-width:0}
@@ -184,9 +183,12 @@ button.switch[aria-pressed="false"]{background:#c9ccd6;color:var(--mute)}
 /* "New layout": an action on the chosen terrain, so it does not look like a terrain tile. */
 .relayout-row{display:flex;justify-content:flex-end;margin-top:12px}
 .relayout-row[hidden]{display:none}
-button.toy.relayout{min-height:40px;padding:0 14px 0 10px;border-radius:999px;border:2px dashed var(--ink);box-shadow:none;background:transparent;font-size:16px;gap:6px}
-button.toy.relayout:active{transform:none;background:#ece7d8}
-.land .relayout svg{width:24px;height:24px}
+button.toy.relayout{min-height:48px;padding:0 20px;border-radius:999px;background:var(--ink);color:var(--paper);box-shadow:0 5px 0 rgba(0,0,0,.35);font-size:18px}
+dialog.ask-box{padding:22px 22px 26px;max-width:min(420px,calc(100vw - 40px));color:var(--ink);font-size:20px;font-weight:700}
+dialog.ask-box::backdrop{background:rgba(20,24,40,.45)}
+dialog.ask-box p{margin:0 0 18px;line-height:1.3}
+.ask-row{display:flex;justify-content:flex-end;gap:12px}
+button.toy.ask-yes{background:var(--go);color:#fff}
 .scenery button.choice{flex-direction:column;justify-content:center;gap:4px;min-height:100px;padding:6px 8px;line-height:1.1}
 .scenery svg{width:52px;height:52px;flex:none;border-radius:8px}
 .slide{display:grid;grid-template-columns:150px 1fr;align-items:center;gap:12px;margin:10px 0;font-weight:700}
@@ -231,5 +233,46 @@ button.done{min-width:120px;justify-content:center;background:var(--sun)}
 .disaster-grid button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:12px 6px;font-weight:700}
 .disaster-grid button .big{font-size:42px;line-height:1}
 .disaster-grid button[aria-disabled="true"]{opacity:.4}
+.aim-bar{position:fixed;left:50%;top:92px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:8px 10px 8px 16px;z-index:5;font-weight:700;max-width:calc(100% - 24px)}
+.aim-bar[hidden]{display:none}
+.aim-bar button{padding:8px 12px}
 #rebuild{background:#ffd23f}
-#rebuild.ask{background:var(--go);color:#fff}
+
+
+/* Race screen (2026-12-18, owner and play-test): while a race runs almost every control steps aside so it can be watched,
+   and Pause and Stop take GO's place. The live race order stands at the top right. Paint pots come out only when wanted. */
+body.racing .hud.top .group,body.racing .paints-wrap,body.racing .tabs,body.racing .palette,body.racing .stepper,body.racing #go{display:none}
+body.racing #pause,body.racing #reset{min-height:72px;padding:0 26px;font-size:24px}
+body.racing #reset{background:var(--go);color:#fff}
+.set .row[hidden],.set-note[hidden]{display:none}
+.round{width:52px;padding:0!important;justify-content:center}
+#music-toggle svg{width:26px;height:26px;fill:none;stroke:var(--ink);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+#music-toggle .cross{display:none}
+#music-toggle[aria-pressed="false"]{background:var(--paper)}
+#music-toggle[aria-pressed="false"] .cross{display:inline}
+#music-toggle[aria-pressed="false"] .note,#music-toggle[aria-pressed="false"] circle{opacity:.45}
+#music-toggle[aria-pressed="true"]{background:var(--paper)}
+.board{margin:0;padding:6px 10px;list-style:none;display:flex;flex-direction:column;gap:3px;min-width:150px}
+.board[hidden]{display:none}
+.board li{display:grid;grid-template-columns:2.4em 22px 1fr;align-items:center;gap:6px;font-weight:700;font-size:16px;line-height:1.15}
+.board li b{font-family:var(--display);font-weight:400;font-size:18px;text-align:right;font-variant-numeric:tabular-nums}
+.board li i{width:20px;height:20px;border-radius:50%;border:2px solid var(--ink);display:inline-block}
+.board li.home{color:#0d6b2f}
+.board li.first{background:var(--sun);border-radius:10px;margin:0 -6px;padding:0 6px}
+.board li.out{opacity:.4}
+.paint-toggle{pointer-events:auto;min-height:44px!important;padding:0 12px!important;font-size:16px}
+.paint-toggle .swatch{width:24px;height:24px;border-radius:50%;border:3px solid var(--ink);display:inline-block}
+.paint-toggle .swatch.rainbow{background:conic-gradient(#ff4a3d,#ff8a1f,#ffd23f,#3ddc84,#2ec4ff,#9a6bff,#ff4f9a,#ff4a3d)}
+.paint-toggle[aria-expanded="true"]{background:var(--sun)}
+.paints-wrap:not(.open) .paints{display:none}
+@media (max-width:640px){.board li{font-size:13px}.board{min-width:120px}.board li b{font-size:15px}}
+/* The piece that would cure a refusal glows for a moment (PieceMenu.point). */
+.piece.cure{animation:cure .6s ease-in-out 6;box-shadow:0 0 0 5px var(--sun),0 4px 0 #000}
+@keyframes cure{50%{transform:translateY(-6px) scale(1.08)}}
+/* Sound off: the music and volume controls grey out. */
+#music-toggle[aria-disabled="true"],.switch[aria-disabled="true"]{opacity:.4}
+.slide.off{opacity:.4}
+/* The camera's buttons in one labeled group: Whole run (the reset), Follow, Ride. */
+.cam-group{display:flex;align-items:center;gap:6px;padding:4px 6px 4px 10px;background:rgba(255,253,245,.85)}
+.cam-group .cam-label{font-weight:700;font-size:13px;color:var(--mute);writing-mode:vertical-rl;transform:rotate(180deg);letter-spacing:.04em}
+.cam-group button.toy{min-height:44px;padding:0 12px;border-width:2px;box-shadow:0 3px 0 var(--ink)}

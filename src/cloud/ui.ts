@@ -1,4 +1,5 @@
 /** Small DOM helpers for the cloud screens, in the game's own look (.sheet, .toy, .panel). */
+import { ask } from '../ask';
 
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -13,19 +14,9 @@ export function button(label: string, click: () => void, cls = 'toy'): HTMLButto
   return b;
 }
 
-/** A button that asks "Sure?" first, like Clear does. */
-export function sureButton(label: string, click: () => void): HTMLButtonElement {
-  let timer = 0;
-  const b = button(label, () => {
-    if (!b.classList.contains('ask')) {
-      b.classList.add('ask'); b.textContent = 'Sure?';
-      timer = window.setTimeout(() => { b.classList.remove('ask'); b.textContent = label; }, 2500);
-      return;
-    }
-    clearTimeout(timer); b.classList.remove('ask'); b.textContent = label;
-    click();
-  });
-  return b;
+/** A button that asks in a dialog first (ask.ts): "Delete player?" and so on. */
+export function sureButton(label: string, click: () => void, question = `${label}?`): HTMLButtonElement {
+  return button(label, async () => { if (await ask(question, label)) click(); });
 }
 
 export interface Sheet { sheet: HTMLElement; panel: HTMLElement; body: HTMLElement; title: HTMLElement; open(): void; close(): void; onClose: () => void }

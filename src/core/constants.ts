@@ -41,14 +41,17 @@ export const SPAWN_SPEED = 1.2;                       // at Earth gravity
 export const Q_START = (SPAWN_SPEED * SPAWN_SPEED) / G0;
 export const Q_SETTLE = Q_START;                      // v*v/g handed on by a lift
 
-export const START_HEIGHT = 10;   // where a run begins
+export const START_HEIGHT = 10;   // where a run begins (older saves, challenge levels, tests)
+/** Where a new run begins, and how far the player may move its start up or down (the Start piece's Higher and Lower). */
+export const NEW_START_HEIGHT = 18, START_MIN = 6, START_MAX = 40, START_STEP = 2;
 export const GROUND_CLEAR = 0.3;  // lowest a trough may hang above the ground
-export const MAX_HEIGHT = 40;
+export const MAX_HEIGHT = 120, COASTER_CEILING = 40;   // high enough to build as tall as anyone likes (the owner asked for no cap, 2026-12-18)
 export const LIFT_RISE = 8;
 
 export const FLOW_NONE = 0, FLOW_RISE = 1, FLOW_SETTLE = 2, FLOW_BRAKE = 3;
 export const BLOWER_SPEED = 9;    // air speed in a lift tube: fixed, so gravity changes how fast marbles rise
 export const BLOWER_GRIP = 8;     // 1/s, how hard the air drags a marble toward its speed
+export const FAN_G = 24.79;       // above this gravity the lift's air blows harder in step (sim.ts), so lifts still lift
 /**
  * An air brake: a short clear tube where the air in front of a marble resists it, steeply more the faster it goes. Below
  * BRAKE_Q (as v*v/g; the speed marbles have after any slow lead-in) a marble hardly feels it, and it is not modeled; above,
