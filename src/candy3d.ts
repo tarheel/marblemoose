@@ -18,6 +18,7 @@ export const CANDY_ATLAS = {
   size: 1024,
   cane: [0, 0, 256, 1024], swirl: [256, 0, 256, 256], pinwheel: [512, 0, 256, 256], sugar: [768, 0, 256, 256],
   fluff: [[256, 256, 256, 256], [512, 256, 256, 256]], paper: [768, 256, 256, 256],
+  gummy: [256, 512, 256, 256], cookie: [512, 512, 256, 256],
 } as const;
 type Rect = readonly [number, number, number, number];
 
@@ -46,7 +47,7 @@ function uvIn(r: Rect, fx: number, fy: number): [number, number] {
 }
 
 /** Puts a geometry's texture coordinates into an atlas rectangle (its own 0..1 squeezed into the rectangle) and gives every corner a shade. */
-function into(g: THREE.BufferGeometry, r: Rect, shade: number | ((p: THREE.Vector3) => number) = 1, uv?: (p: THREE.Vector3, u: number, v: number) => [number, number]): THREE.BufferGeometry {
+export function into(g: THREE.BufferGeometry, r: Rect, shade: number | ((p: THREE.Vector3) => number) = 1, uv?: (p: THREE.Vector3, u: number, v: number) => [number, number]): THREE.BufferGeometry {
   g = g.index ? g.toNonIndexed() : g;
   const pos = g.getAttribute('position'), src = g.getAttribute('uv'), n = pos.count;
   const out = new Float32Array(n * 2), col = new Float32Array(n * 3), p = new THREE.Vector3();
@@ -181,7 +182,7 @@ export const CANDY_STAND_INS: Record<string, () => THREE.BufferGeometry> = {
  */
 export function candyMaterial(kind: string, atlas: THREE.Texture | null): THREE.MeshStandardMaterial {
   const cut = CANDY_CUT_OUT.has(kind);
-  const glow = kind === 'gumdrop' ? 0.16 : kind === 'cotton' ? 0.16 : 0.1;
+  const glow = kind === 'gumdrop' ? 0.16 : kind === 'cotton' ? 0.16 : kind === 'cookie' ? 0 : 0.1;
   const m = new THREE.MeshStandardMaterial({
     map: atlas, vertexColors: true, roughness: 1, metalness: 0,
     alphaTest: cut ? 0.4 : 0, side: cut ? THREE.DoubleSide : THREE.FrontSide,

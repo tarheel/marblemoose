@@ -182,11 +182,25 @@ def paper(n=256, seed=7):
     f = noise(n, 64, seed) * 0.6 + noise(n, 16, seed + 1) * 0.4
     return pack(np.zeros((n, n)), 0.5 + 0.05 * (f - 0.5), np.full((n, n), 0.1))
 
+def gummy(n=256, seed=21):
+    """A gummy's skin: smooth and glassy, faint sugar dust and a few tiny bubbles."""
+    d = 0.5 + 0.04 * (noise(n, 20, seed) - 0.5)
+    g = np.random.default_rng(seed).random((n, n)); d += 0.12 * (g > 0.996)
+    return pack(np.ones((n, n)), d, np.full((n, n), 0.92))
+
+def cookie(n=256, seed=31):
+    """Baked gingerbread: a mottled crust, darker spots and fine pores (the cookie's color is the tint)."""
+    f = noise(n, 12, seed) * 0.5 + noise(n, 48, seed + 1) * 0.35 + noise(n, 128, seed + 2) * 0.15
+    pores = np.random.default_rng(seed).random((n, n)) > 0.985
+    d = 0.44 + 0.16 * (f - 0.5) * 2 - 0.12 * pores
+    return pack(np.ones((n, n)), d, np.full((n, n), 0.05))
+
 def atlas():
     im = Image.new('RGBA', (A, A), (0, 128, 0, 255))
     im.paste(cane_strip(), (0, 0))
     im.paste(swirl(seed=1), (256, 0)); im.paste(pinwheel(), (512, 0)); im.paste(sugar(), (768, 0))
     im.paste(fluff(seed=11), (256, 256)); im.paste(fluff(seed=12), (512, 256)); im.paste(paper(), (768, 256))
+    im.paste(gummy(), (256, 512)); im.paste(cookie(), (512, 512))
     # Cut-out cells: their color under a transparent edge must not be black (mipmaps would darken the fringe).
     a = np.asarray(im).copy(); m = a[..., 3] < 8; a[m, 0] = 255; a[m, 1] = 128; a[m, 2] = 0
     im = Image.fromarray(a, 'RGBA')
