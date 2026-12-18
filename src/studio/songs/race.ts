@@ -147,4 +147,28 @@ export const RACE_MEADOW: StudioSong = {
   ],
 };
 
-export const RACE_SONGS: StudioSong[] = [RACE_MOON, RACE_ISLAND, RACE_MEADOW, RACE_DESERT, RACE_SNOW, RACE_CANDY];
+
+/** Thunder on the downbeat of every fourth bar, and a rolling swell into each section. */
+const storm = (): Ev[] => Array.from({ length: THEME_LEN / (4 * BAR) }, (_, k): Ev[] => [
+  { t: k * 4 * BAR, d: 8, m: 40, v: 0.9 }, { t: k * 4 * BAR, d: 8, m: 36, v: 0.7 },
+  ...Array.from({ length: 12 }, (_, j) => ({ t: (k + 1) * 4 * BAR - 6 + j * 0.5, d: 0.5, m: 40, v: 0.15 + 0.05 * j })),
+]).flat();
+/** Jupiter: the Moon's theremin take made heavier and stormier: a deeper growling bass, big toms, thunder rolls. */
+export const RACE_JUPITER: StudioSong = {
+  id: 'race-jupiter', name: 'Marble Run Theme (Jupiter)', style: 'Race: storm synths', bpm: 156, steps: THEME_LEN,
+  reverb: { secs: 4, bright: 0.4 }, delay: { steps: 3, fb: 0.45 }, level: 0.534,
+  tracks: [
+    { name: 'drums', inst: 'drums', kit: 'linn', vol: 0.55, rev: 0.45,
+      notes: phrased({ kick: 'x.....x...x...x.', snare: '........x.......', hat: '3.3.3.3.3.3.3.3.', tomLo: 'x.............3.' }, { kick: 'x.....x.........', snare: '........x.......', tomHi: '........x.x.....', tomMid: '..........x.x...', tomLo: '............x.xx' }) },
+    { name: 'bass', inst: 'moog', vol: 0.75, lp: 800, drive: 0.15, notes: drive(24)(THEME_CHORDS) },
+    { name: 'thunder', inst: 'rec:timpani', vol: 1.6, rev: 0.6, notes: storm() },
+    { name: 'sequence', inst: 'arp', vol: 0.24, pan: 0.35, dly: 0.55, rev: 0.35, notes: arp(THEME_CHORDS, [0, 1, 2, 3, 2, 1], 1, n => voicing(n, 62, 4, true), 0.5) },
+    { name: 'dark strings', inst: 'rec:synthstrings', vol: 0.3, pan: -0.2, rev: 0.5, notes: comp(THEME_CHORDS, 'x-------x-------', n => voicing(n, 55, 3), 0.5) },
+    { name: 'halo', inst: 'rec:halopad', vol: 0.4, pan: 0.2, rev: 0.6, notes: inB(comp(THEME_CHORDS, 'x---------------', n => voicing(n, 60, 3), 0.45)) },
+    { name: 'theremin', inst: 'sine', vol: 0.075, pan: 0.05, rev: 0.5, dly: 0.35, vib: 34, glide: 0.08, notes: tune(0.85) },
+    { name: 'low theremin', inst: 'sine', vol: 0.05, pan: -0.05, rev: 0.5, vib: 30, glide: 0.08, notes: tune(0.6, -12) },
+    { name: 'voices', inst: 'rec:oohs', vol: 0.5, pan: -0.3, rev: 0.65, notes: counter(0.55, -12) },
+  ],
+};
+
+export const RACE_SONGS: StudioSong[] = [RACE_MOON, RACE_JUPITER, RACE_ISLAND, RACE_MEADOW, RACE_DESERT, RACE_SNOW, RACE_CANDY];
