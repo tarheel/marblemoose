@@ -266,29 +266,29 @@ What changed:
 - **Trains** (`rails3d.ts`, `engine`, `wagon`). Everything on an engine or wagon moves together (the wheels do not turn), so each is one merged shape per material, made once and shared by every train (`SHAPES`). Engine: boiler, side tanks and cab in the livery as glossy paint with rounded edges; black running board, smokebox with a domed door, a flared chimney (still under 1.1, below the chute), cab roof, cylinders and hubs; red plastic wheels with rounded rims, buffer beams and cowcatcher; brass (tinted chrome) dome, boiler bands, whistle, door handle and lamp rim; clear-blue windows; steel rods; the lamp. Seven meshes (were 32); the brass, glass, rods and lamp cast no shadow. Wagon: the five planks in varnished wood (`wood()`, the tint lightened by 1.3 because the grain darkens it) with rounded edges inside the old boxes; plank lines, straps, frame and wheels one black shape. Two meshes (were 22). The loading gate and its housing are rounded kit shapes (same sizes, still two meshes, no shadow as before); the chute's door and the steam are unchanged.
 - **Ferris wheel and hamster wheel** (`wheelView` in machines3d.ts; the hamster itself is not touched). The turning part is three shapes: painted rims with hub caps, cream plastic spokes, inner rings and bucket axles (and the hamster wheel's 48 rungs), and a chrome hub (was a dark cylinder). The four legs are one painted shape with turned feet. The eight buckets are two instanced shapes: an opaque one (floor, a rim round the top and corner posts, all inside the old walls) in each bucket's color, and the clear walls between them, tinted per bucket, render order 2, no shadows as before. Both set `frustumCulled = false` because they move. `View.setMachines` now calls `dispose()` on instanced meshes it clears (their per-instance buffers).
 
-Draw calls and triangles a frame per machine (Nice, ratio 1, headless; a `start long <id> long finish` run, camera 45 from the run's middle; counted as `renderer.info` with the run's mechanism views shown minus hidden, so main pass and shadow pass together, less the start gate's 17). Only the railway and the wheels changed; the rest is the list asked for, measured the same way:
+Draw calls and triangles a frame per machine (Nice, ratio 1, headless; a `start long <id> long finish` run, camera 45 from the run's middle; counted as `renderer.info` with the run's mechanism views shown minus hidden, so main pass and shadow pass together, less the start gate's 17 draws and 6,732 triangles). Only the railway and the wheels changed; the rest is the list asked for, measured the same way:
 
 | Machine | Draws before / after | Triangles before / after | Notes |
 |---|---|---|---|
-| Railway (`station rail rail-l rail station-end`, 2 trains) | 211 / 31 | 14,828 / 36,104 | trains, gate, door |
-| Ferris wheel | 206 / 33 | 24,924 / 32,636 | with its feeder (about 20 draws) |
-| Hamster wheel | 354 / 103 | 50,020 / 54,788 | the hamster itself is about 70 of what is left |
-| Gondola (own thread) | 1,031 | 171k | not touched |
-| Claw crane (own thread) | 898 | 203k | not touched |
-| Drums (own thread) | 131 | 25k | not touched |
-| Rocket (own thread) | 130 | 21k | not touched |
-| Jack (own thread) | 112 | 24k | not touched |
-| Bullfrog (own thread) | 95 | 46k | not touched |
-| Trampoline (own thread) | 91 | 20k | not touched |
-| Duck (own thread) | 80 | 51k | not touched |
-| Trebuchet (G) | 69 | 38k | |
-| Lazy Susan (H) | 68 | 52k | |
-| Pinball (own thread) | 35 | 9k | |
-| Coaster cars (`coaster` ... `cst-end`) | 45 | 29k | cars not redrawn |
-| Dominoes (G) | 45 | 33k | |
-| Gumball (G) | 42 | 22k | |
-| Hole (own thread) | 34 | 11k | |
-| Twister (H) | 33 | 12k | at rest |
+| Railway (`station rail rail-l rail station-end`, 2 trains) | 211 / 31 | 8,096 / 29,368 | trains, gate, door |
+| Ferris wheel | 206 / 33 | 18,192 / 25,904 | with its feeder (about 20 draws) |
+| Hamster wheel | 354 / 103 | 43,288 / 48,056 | the hamster itself is about 70 of what is left |
+| Gondola (own thread) | 1,031 | 165k | not touched |
+| Claw crane (own thread) | 898 | 197k | not touched |
+| Drums (own thread) | 131 | 18k | not touched |
+| Rocket (own thread) | 130 | 14k | not touched |
+| Jack (own thread) | 112 | 18k | not touched |
+| Bullfrog (own thread) | 95 | 39k | not touched |
+| Trampoline (own thread) | 91 | 13k | not touched |
+| Duck (own thread) | 80 | 44k | not touched |
+| Trebuchet (G) | 69 | 31k | |
+| Lazy Susan (H) | 68 | 46k | |
+| Pinball (own thread) | 35 | 2k | |
+| Coaster cars (`coaster` ... `cst-end`) | 45 | 22k | cars not redrawn |
+| Dominoes (G) | 45 | 27k | |
+| Gumball (G) | 42 | 15k | |
+| Hole (own thread) | 34 | 5k | |
+| Twister (H) | 33 | 5k | at rest |
 | Toilet (G), pile-up (H) | 18 each | 9k, 6k | |
 | Volcano (own thread) | 6 | 3k | |
 | Plinko | 2 | 2k | |
