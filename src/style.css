@@ -81,6 +81,13 @@ button.toy[aria-pressed="true"]{background:var(--sun)}
 .stepper button:active{background:var(--sun)}
 .stepper output{font-family:var(--display);font-size:40px;line-height:1;min-width:1.3em;text-align:center;font-variant-numeric:tabular-nums}
 .stepper span{grid-column:1/-1;font-weight:700;font-size:15px}
+/* Pick your marble: a dot per racer under the count; yours gets a ring and a star, and the camera follows it. */
+.pick{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:center;gap:5px;max-width:170px;padding:4px 0 3px}
+.pick button{width:22px;height:22px;border-radius:50%;border:2px solid var(--ink);padding:0;position:relative}
+.pick button[aria-pressed="true"]{box-shadow:0 0 0 3px var(--paper),0 0 0 5px var(--ink);transform:scale(1.12)}
+.pick button[aria-pressed="true"]::after{content:"★";position:absolute;inset:0;display:grid;place-items:center;font-size:13px;line-height:1;color:var(--ink);text-shadow:0 0 2px #fff}
+.stepper .pick-label{font-size:12px;font-weight:700;opacity:.75}
+.board li.mine span::after{content:" ★"}
 #go{width:104px;height:104px;border-radius:50%;border:4px solid var(--ink);background:var(--go);color:#fff;font-family:var(--display);font-size:42px;
   letter-spacing:.02em;box-shadow:0 7px 0 var(--ink);transition:transform .06s,box-shadow .06s}
 #go:active{transform:translateY(6px);box-shadow:0 1px 0 var(--ink)}

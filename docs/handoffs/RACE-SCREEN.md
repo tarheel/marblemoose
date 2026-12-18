@@ -19,4 +19,6 @@ Done on `claude/project-thread-1sjqty`:
 
 - Panning (owner, 2026-12-18: "try both"): `View.panScreen` slides the view in the screen's plane (sideways, and up or down the screen). Two fingers pan; pinch and twist join only once the fingers have spread (12%) or turned (0.3 rad). Desktop: right-drag or Shift-drag pans. Move in the Camera group shows four held arrows. Settings > Camera: "One finger turns" (default) or "One finger moves" (then two fingers turn). Panning turns Follow off.
 
-Not done: everything else in the plan doc (camera, building help, paint on rail and coaster pieces, pick your marble).
+- Overnight round (2026-12-18): a race that ends with no one home and no Finish says "No one got home. Add a Finish..."; piece icons share one scale (Straight is half of Long); props between the camera and what it follows are left out for now (`SceneryView.veil`, `src/sightline.ts`, checked every 0.15 s); train wagons' long sides drawn as a low plank and a top rail with a gap so riders show (physics wall unchanged); **Pick yours**: a dot per racer under the marble count (`#pick`, kept in localStorage `marblemoose.mine`), the camera follows the picked marble until it is home, the race order stars it, and its own cheer ("Your marble won!", "came 2nd. So close!", "made it home!").
+
+Not done: paint on railway and coaster pieces, suggested pieces, finish replay, a marble's-eye camera.

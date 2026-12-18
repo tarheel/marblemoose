@@ -300,6 +300,8 @@ export class SceneryView {
   /** Which props the run hides (from hiddenBy), and which a disaster took or hid (by id). */
   private hidden: Uint8Array = new Uint8Array(0);
   private gone = new Set<number>();
+  /** Props left out for now because they stand between the camera and the marble it follows (see veil). */
+  private veiled = new Set<number>();
   private meshes: { mesh: THREE.InstancedMesh; list: number[]; tint?: (x: number, z: number) => number; standIn?: THREE.InstancedMesh }[] = [];
   /** Realistic models in place of the faceted ones, while a realistic look is on (null: today's). */
   private real: RealProps | null = null;
@@ -357,6 +359,15 @@ export class SceneryView {
     this.gone.clear(); this.draw();
   }
 
+  /**
+   * Leaves out these props (and shows again any left out before and not listed), for the camera's sake: a tree between
+   * the camera and the marble it follows. Not a disaster's hook: veiled props are still in props() and can be taken.
+   */
+  veil(ids: readonly number[]) {
+    if (ids.length === this.veiled.size && ids.every(i => this.veiled.has(i))) return;
+    this.veiled = new Set(ids); this.draw();
+  }
+
   /** Draws realistic models (`real`) or today's (null) from now on: the same props, places and what is hidden or taken. */
   setReal(real: RealProps | null, again = false) {
     if (real === this.real && !again) return;
@@ -373,7 +384,7 @@ export class SceneryView {
     for (const { mesh, list, tint, standIn } of this.meshes) {
       let n = 0;
       for (const i of list) {
-        if (hidden[i] || this.gone.has(i)) continue;
+        if (hidden[i] || this.gone.has(i) || this.veiled.has(i)) continue;
         const p = this.placed[i];
         m.compose(v.set(0, 0, 0), q.setFromAxisAngle(up, p.turn), s.setScalar(p.size));
         // A prop that lies along the ground is sheared onto its slope (uprights stay upright), then moved into place.
@@ -447,7 +458,7 @@ export class SceneryView {
 
   private clear() {
     this.dropMeshes();
-    this.placed = []; this.hidden = new Uint8Array(0); this.gone.clear();
+    this.placed = []; this.hidden = new Uint8Array(0); this.gone.clear(); this.veiled.clear();
   }
 }
 

@@ -171,6 +171,9 @@ export function buildRails(run: Run, postBlocked: (x: number, z: number, below: 
 /** Traditional colors for engines, so trains on one line differ a little: black, green, maroon, blue. */
 const LIVERY = [0x23262d, 0x2e6b3f, 0x7b2632, 0x2b4f86];
 
+/** A wagon's long sides: a low plank and a top rail, this high, with a gap between where the riders show. */
+const SIDE_LOW = 0.15, SIDE_RAIL = 0.1;
+
 /** Each vehicle's parts that share a material, merged into one shape (one draw call), the same shape for every engine or wagon. */
 const ACROSS: [number, number, number] = [0, 0, Math.PI / 2], SIDE: [number, number, number] = [Math.PI / 2, 0, 0];
 const LAMP = new THREE.MeshStandardMaterial({ color: 0xfff3c4, emissive: 0x8a7330, roughness: 0.2 });
@@ -219,17 +222,22 @@ const SHAPES: Record<string, () => THREE.BufferGeometry> = {
   lamp: () => kept('engine-lamp', () => new THREE.CylinderGeometry(0.055, 0.055, 0.02, 16).rotateZ(Math.PI / 2).translate(L / 2 + 0.05, 0.42, 0)),
   // The open wagon: the same box marbles ride in. Planks with rounded edges (no bigger than the old boxes), black irons.
   wood: () => merged('wagon-wood', () => {
-    const wy = H.floor + H.wall / 2, ey = H.floor + H.end / 2;
+    const ey = H.floor + H.end / 2;
     return [
       { geo: roundedBox(2 * H.halfLen + 0.1, 0.06, 2 * H.halfWide + 0.1, 0.02, 2), at: [0, H.floor - 0.03, 0] },
       ...[1, -1].map((x): Piece => ({ geo: roundedBox(0.06, H.end, 2 * H.halfWide + 0.1, 0.02, 2), at: [x * (H.halfLen + 0.03), ey, 0] })),
-      ...[1, -1].map((z): Piece => ({ geo: roundedBox(2 * H.halfLen + 0.1, H.wall, 0.06, 0.02, 2), at: [0, wy, z * (H.halfWide + 0.03)] })),
+      // The long sides are a low plank and a top rail with a gap between, so the marbles riding inside show from the
+      // side (the physics' wall is still whole: nothing falls out through the gap).
+      ...[1, -1].flatMap((z): Piece[] => [
+        { geo: roundedBox(2 * H.halfLen + 0.1, SIDE_LOW, 0.06, 0.02, 2), at: [0, H.floor + SIDE_LOW / 2, z * (H.halfWide + 0.03)] },
+        { geo: roundedBox(2 * H.halfLen + 0.1, SIDE_RAIL, 0.06, 0.02, 2), at: [0, H.floor + H.wall - SIDE_RAIL / 2, z * (H.halfWide + 0.03)] },
+      ]),
     ];
   }),
   iron: () => merged('wagon-iron', () => {
     const wy = H.floor + H.wall / 2;
     return [
-      ...[1, 2].flatMap(k => [1, -1].map((z): Piece => ({ geo: new THREE.BoxGeometry(2 * H.halfLen + 0.12, 0.016, 0.01), at: [0, H.floor + (k * H.wall) / 3, z * (H.halfWide + 0.065)] }))),   // plank lines
+      ...[1, -1].map((z): Piece => ({ geo: new THREE.BoxGeometry(2 * H.halfLen + 0.12, 0.016, 0.01), at: [0, H.floor + SIDE_LOW / 2, z * (H.halfWide + 0.065)] })),   // plank lines
       ...[H.halfLen, 0, -H.halfLen].flatMap(x => [1, -1].map((z): Piece => ({ geo: new THREE.BoxGeometry(0.05, H.wall + 0.02, 0.02), at: [x * 0.97, wy, z * (H.halfWide + 0.07)] }))),   // straps
       { geo: roundedBox(2 * H.halfLen + 0.2, 0.1, 0.6, 0.03, 2), at: [0, H.floor - 0.11, 0] },                                                 // frame
       ...[H.halfLen - 0.2, -H.halfLen + 0.2].flatMap(x => [0.31, -0.31].map((z): Piece => ({ geo: lathe([[0, -0.025], [0.12, -0.025], [0.13, -0.012], [0.13, 0.012], [0.12, 0.025], [0, 0.025]], 14), at: [x, 0.13, z], turn: SIDE }))),   // wheels
