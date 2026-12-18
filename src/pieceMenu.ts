@@ -23,6 +23,8 @@ export class PieceMenu {
   private adding: Cat = 'track';
   /** In Swap or Add after: the pieces that may go there. Null while adding to the end. */
   private choices: Set<string> | null = null;
+  /** In a challenge level: the only pieces on the strip (tabs without any are hidden). Null shows them all. */
+  private allow: Set<string> | null = null;
 
   constructor(private strip: HTMLElement, private bar: HTMLElement, icon: (id: string) => string,
     private o: { pick(id: string, b: HTMLButtonElement): void; say(text: string): void; shake(b: HTMLElement): void; refresh(): void }) {
@@ -84,6 +86,15 @@ export class PieceMenu {
     this.draw();
   }
 
+  /** A challenge level's pieces (null: all of them). Opens the first tab that has any if the open one has none. */
+  limit(allow: Set<string> | null) {
+    this.allow = allow;
+    if (!this.any(this.tab)) this.tab = CATEGORIES.find(c => this.any(c.id))?.id ?? 'track';
+    this.strip.scrollLeft = 0;
+    this.draw();
+  }
+  private any(cat: Cat): boolean { return !this.allow || [...this.allow].some(id => this.cards.get(id)?.dataset.cat === cat); }
+
   /** Small counts on the tabs in Swap or Add after: how many choices fit, once they are known. Null hides them. */
   setCounts(fit: ((id: string) => boolean | undefined) | null) {
     for (const c of CATEGORIES) {
@@ -102,7 +113,7 @@ export class PieceMenu {
   /** Is this card in the chosen tab (and, in Swap or Add after, one of the choices)? On a line, its station is not. */
   shows(id: string): boolean {
     const b = this.cards.get(id);
-    if (!b || b.dataset.cat !== this.tab) return false;
+    if (!b || b.dataset.cat !== this.tab || (this.allow && !this.allow.has(id))) return false;
     return this.choices ? this.choices.has(id) : !this.line || b.dataset.role === 'rail';
   }
 
@@ -111,6 +122,7 @@ export class PieceMenu {
     for (const [cat, t] of this.tabs) {
       const locked = !this.choices && !!this.line && cat !== LINE_TAB[this.line], none = !!this.choices && !this.has(cat);
       t.setAttribute('aria-selected', String(cat === this.tab));
+      t.hidden = !this.any(cat);
       t.classList.toggle('locked', locked);
       t.classList.toggle('none', none);
       t.setAttribute('aria-disabled', String(locked || none));

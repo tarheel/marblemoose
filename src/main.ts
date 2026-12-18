@@ -1,6 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import './style.css';
+import './challenge.css';
 import { Run, DEMO_RUN, WHY, WHY_COASTER_SLOW, WOULD, EditResult } from './core/run';
 import { Sim, Marble, STEP, along } from './core/sim';
 import { Wheel, Trains, Gumball, Tornado, Gate, Volcano, Coaster, Trebuchet } from './core/machines';
@@ -29,10 +30,12 @@ import { TestScenes } from './testScenes';
 import { wheelZoomFactor } from './wheelZoom';
 import { GAME_VERSION } from './cloud/config';
 import type { Graphics } from './settings';
+import { Challenges } from './challengePanel';
+import { levelTerrain, spent, price } from './core/challenge';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const MAX_MARBLES = 60;
-const TAG: Record<string, string> = { low: 'too low', blocked: 'no room', ended: 'has finish', high: 'too high', slow: 'too slow', rails: '', coaster: '', short: 'too short', unknown: '', hill: 'hill', wet: 'water' };
+const TAG: Record<string, string> = { coins: 'coins', tree: 'tree', low: 'too low', blocked: 'no room', ended: 'has finish', high: 'too high', slow: 'too slow', rails: '', coaster: '', short: 'too short', unknown: '', hill: 'hill', wet: 'water' };
 /** How many earlier versions of the run Undo can go back to. */
 const UNDO_STEPS = 50;
 const nameOf = (id: string) => (pieceDef(id)?.name ?? id).toLowerCase();
@@ -102,7 +105,13 @@ async function boot() {
   }
   /** True while the test scenes play: their runs are never saved (see TestScenes). */
   let testing = false;
-  const persist = () => testing || saveCurrent({ ids: run.ids, colors: run.colors, world, count, map: mapOf(terrain) });
+  /** Challenge mode (challengePanel.ts): null until it is set up near the end of boot. While a level is played, its run is kept with the level's progress, not saved as the player's own. */
+  let ch: Challenges | null = null;
+  const persist = () => {
+    if (testing) return;
+    if (ch?.level) { ch.update(); return; }
+    saveCurrent({ ids: run.ids, colors: run.colors, world, count, map: mapOf(terrain) });
+  };
 
   /* The piece menu: category tabs over the strip (src/pieceMenu.ts) */
   const palette = $('palette');
@@ -116,6 +125,9 @@ async function boot() {
       shake(b);
       return;
     }
+    // A challenge level's own limits: coins, and places the run may not go.
+    const no = ch?.refusal(run, ids);
+    if (no) { run.undo(); say(no.say); shake(b); return; }
     hint.hidden = true;
     commit(run, { ids, colors, look: true });
   }
@@ -132,11 +144,19 @@ async function boot() {
     palette.classList.remove('choosing');
     // While a line (a railway or the coaster) is unfinished the menu holds that line's tab only (the others are locked).
     menu.toEnd(run.onLine);
+    const level = ch?.level ?? null, left = level ? level.coins - spent(run.ids) : 0;
     for (const [id, b] of cards) {
+      if (level) b.dataset.price = String(price(id)); else delete b.dataset.price;
       if (b.hidden) continue;
-      const v = run.check(id);
+      let v = run.check(id) as { ok: boolean; why?: string };
+      // In a challenge level: enough coins left, and clear of the level's trees (tried by adding it and taking it off).
+      if (v.ok && level && price(id) > left) v = { ok: false, why: 'coins' };
+      else if (v.ok && level?.zones?.length) {
+        const before = run.ids.slice();
+        if (run.append(id).ok) { const no = ch!.refusal(run, before); run.undo(); if (no) v = { ok: false, why: no.tag }; }
+      }
       b.classList.toggle('no', !v.ok); b.classList.remove('wait');
-      tag(b, v.ok ? '' : early(id, v.why) ? 'station first' : TAG[v.why]);
+      tag(b, v.ok ? '' : early(id, v.why!) ? 'station first' : TAG[v.why!]);
       b.setAttribute('aria-disabled', String(!v.ok));
     }
   }
@@ -151,8 +171,15 @@ async function boot() {
   /** Verdicts for the strip in swap or insert mode, worked out a slice at a time so the page stays responsive. */
   let verdicts = new Map<string, EditResult>(), verdictJob = 0;
   const bar = $('edit');
-  function choices(): string[] { return mode === 'swap' ? run.swapChoices(sel) : mode === 'insert' ? run.insertChoices(sel) : []; }
-  function attempt(id: string, prefix?: Run): EditResult { return mode === 'swap' ? run.replaceAt(sel, id, prefix) : run.insertAfter(sel, id, paint, prefix); }
+  function choices(): string[] {
+    const all = mode === 'swap' ? run.swapChoices(sel) : mode === 'insert' ? run.insertChoices(sel) : [], allow = ch?.allowed();
+    return allow ? all.filter(id => allow.has(id)) : all;
+  }
+  function attempt(id: string, prefix?: Run): EditResult {
+    const r = mode === 'swap' ? run.replaceAt(sel, id, prefix) : run.insertAfter(sel, id, paint, prefix);
+    const no = r.ok ? ch?.refusal(r.run, run.ids) : null;
+    return no ? { ok: false, why: no.tag as 'blocked', at: mode === 'swap' ? sel : sel + 1, id } : r;
+  }
   /** A verdict's tag: the trouble with the piece itself ("too low"), or with a later piece ("loop too slow"). */
   function verdictTag(r: EditResult): string {
     if (r.ok || !TAG[r.why]) return r.ok ? '' : 'no';
@@ -197,6 +224,8 @@ async function boot() {
 
   /** The sentence for a refused edit, naming the piece that would no longer fit. */
   function refusal(r: Exclude<EditResult, { ok: true }>, t: Tried): string {
+    if ((r.why as string) === 'coins') return 'Not enough coins for that.';
+    if ((r.why as string) === 'tree') return 'The tree is in the way.';
     if (r.at < t.i + t.add) return `That ${nameOf(r.id)} ${WOULD[r.why]} here.`;
     return `The ${nameOf(r.id)} after it ${WOULD[r.why]}.`;
   }
@@ -525,7 +554,7 @@ async function boot() {
   let paused = false;
   function setPaused(on: boolean) { paused = on; $('pause').setAttribute('aria-pressed', String(on)); $('pause').textContent = on ? 'Resume' : 'Pause'; }
   $('pause').addEventListener('click', () => setPaused(!paused));
-  function resetRace() { dropAllMarbles(); sim.home = 0; sim.finished = []; results.length = 0; showResults(); setPaused(false); }
+  function resetRace() { ch?.cancelRace(); dropAllMarbles(); sim.home = 0; sim.finished = []; results.length = 0; showResults(); setPaused(false); }
   $('reset').addEventListener('click', resetRace);
   // GO lines the racers up in the start's pen; the light counts them down and the gate lets them go together.
   $('go').addEventListener('click', () => {
@@ -535,6 +564,7 @@ async function boot() {
     const gate = sim.machines.find(m => m instanceof Gate) as Gate | undefined;
     if (!gate) return;
     if (!gate.ready(sim)) { say('Wait for this race to start.'); return; }
+    if (ch && !ch.go()) return;
     const n = Math.min(count, MAX_MARBLES - sim.marbles.length);
     if (n <= 0) { say('Wait for some marbles to finish.'); return; }
     if (!sim.marbles.length) {
@@ -739,11 +769,12 @@ async function boot() {
     // The finishing order, as the physics saw them get home.
     for (const m of sim.finished) if (m.racer >= 0 && !results.includes(m.racer)) {
       results.push(m.racer); showResults();
-      if (results.length === 1) { sound.fanfare(); say(`${RACERS[m.racer].name} wins!`, 3000); }
+      if (results.length === 1) { sound.fanfare(); say(`${RACERS[m.racer].name} wins!`, 3000); ch?.firstHome(sim.clock); }
     }
     // Sounds for what the mechanisms just did.
     if (tests.active) for (const e of sim.events) tests.notes.event(e.type);
     for (const e of sim.events) {
+      if (e.type === 'start') ch?.gateOpened(sim.clock);
       if (e.type === 'drum') sound.drum(e.which ?? 0, e.strength);
       else if (e.type === 'boing') sound.boing(e.which ?? 0, e.strength);
       else if (e.type === 'coin') sound.coin();
@@ -811,6 +842,9 @@ async function boot() {
       if (far > leadFar) { leadFar = far; lead = m; }
       if (!m.home && m.at < 0 && p.y > Math.max(floor, sim.water) + 0.6) inside ??= m;           // in a mechanism (or in the air), not on the track
     }
+    // In a challenge level, a race is over when every marble is home or out; then it is judged.
+    if (ch?.level && !sim.marbles.length && !queue.length) ch.raceOver(sim.home);
+    ch?.frameTick(dt);
     lead ??= inside;                                                // with nothing left on the track, watch the mechanisms finish
     if (follow && lead) { const p = lead.body.translation(); view.focus.set(p.x, p.y, p.z); }
     const watch = disaster?.focus;                                  // while a disaster is happening, watch it
@@ -889,6 +923,48 @@ async function boot() {
     }
     requestAnimationFrame(frame);
   }
+
+  /* Challenge mode: levels play on their own land and run; the player's own run is put aside and comes back after. */
+  let mine: { ids: string[]; colors: (number | null)[]; world: WorldName; count: number; terrain: Terrain; past: typeof past } | null = null;
+  ch = new Challenges({
+    enter(l, start) {
+      if (!mine) mine = { ids: run.ids.slice(), colors: run.colors.slice(), world, count, terrain, past: past.splice(0) };
+      past.length = 0;
+      resetRace(); hint.hidden = true;
+      menu.limit(ch!.allowed());
+      load(start?.ids ?? ['start'], world, 10, start?.colors ?? [], levelTerrain(l));
+      past.length = 0; showUndo();
+    },
+    leave() {
+      const b = mine; mine = null;
+      resetRace(); menu.limit(null); view.scenery.restore();
+      if (b) { load(b.ids, b.world, b.count, b.colors, b.terrain); past.length = 0; past.push(...b.past); showUndo(); }
+      say('Back to your own run.');
+    },
+    run: () => run, racing: () => sim.marbles.length > 0 || queue.length > 0, home: () => sim.home, resetRace,
+    tab: () => menu.tab, card: id => cards.get(id), tabEl: cat => document.querySelector<HTMLElement>(`#tabs .tab[data-cat="${cat}"]`),
+    toScreen(x, y, z) {
+      const p = new THREE.Vector3(x, y, z).project(view.camera);
+      if (p.z > 1 || Math.abs(p.x) > 0.95 || Math.abs(p.y) > 0.95) return null;
+      const r = canvas.getBoundingClientRect();
+      return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height };
+    },
+    frame(points) {
+      setFollow(false);
+      const all = [new THREE.Vector3(0, run.startHeight, 0), ...points];
+      const box = new THREE.Box3().setFromPoints(all), c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
+      // From the side, a little above: the start on the left, the run heading right.
+      view.focus.set(c.x, c.y * 0.8, c.z); view.target.copy(view.focus);
+      Object.assign(view.cam, { theta: 0.25, phi: 1.05, radius: Math.min(150, Math.max(30, Math.hypot(size.x, size.y, size.z) * 1.15 + 22)) });
+      view.goal = null; view.radiusGoal = null;
+    },
+    clearScenery(spots) {
+      view.scenery.restore();
+      for (const p of view.scenery.props()) if (spots.some(s => Math.hypot(p.x - s.x, p.z - s.z) < s.r + p.r)) view.scenery.hide(p.id);
+    },
+    say, scene: view.scene,
+  });
+  $('challenges-open').addEventListener('click', () => ch!.openMap());
 
   load(run.ids, world, count, run.colors);
   if (!touched) say('Press GO. Press Clear to build your own.', 0);
