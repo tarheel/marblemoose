@@ -675,7 +675,9 @@ export class View {
     }
     this.focus.set((x0 + x1) / 2, y1 * 0.4, (z0 + z1) / 2);
     this.target.copy(this.focus);
-    this.cam.radius = clamp(Math.hypot(x1 - x0, z1 - z0, y1) * 1.15 + 6, 16, 150);
+    // The camera starts nearly level (to show sky), so the top of the highest piece, 0.6 of its height above the focus, must
+    // stay inside the view's 42-degree height: far enough back that it sits within about 17 degrees of the view axis.
+    this.cam.radius = clamp(Math.max(Math.hypot(x1 - x0, z1 - z0, y1) * 1.15 + 6, y1 * 2.2), 16, 150);
   }
 
   /** Eases the camera to the chosen piece: centered on it and near enough that it fills a good part of the screen. */
