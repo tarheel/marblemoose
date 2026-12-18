@@ -142,7 +142,7 @@ export function buildWater(level: number, palette: Palette): THREE.Mesh {
 }
 
 /** Sizes of the realistic ground's photos on the ground (units across one picture), and the height above which the accent photo is snow rather than sand. */
-export const REAL_GROUND = { grass: 4.5, rock: 9, sand: 5, snow: 7, snowFrom: 4, grid: 0.05, grassGain: [1.45, 1.4, 1.0] };
+export const REAL_GROUND = { grass: 4.5, rock: 9, sand: 5, snow: 7, snowFrom: 4, grid: 0.05, grassGain: [2.05, 2.25, 2.5] };
 
 /** The textures the realistic ground blends, filled in when they arrive (meadow3d.ts). */
 export interface GroundMaps { grass: THREE.Texture | null; rock: THREE.Texture | null; sand: THREE.Texture | null; snow: THREE.Texture | null; grassN: THREE.Texture | null; rockN: THREE.Texture | null }

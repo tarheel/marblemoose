@@ -286,6 +286,9 @@ export class SkyView {
   private showPhoto() {
     const P = this.photo;
     this.dome.material = P ? this.photoMat : this.domeMat;
+    // The photo dome is drawn after the solid things and the foliage, behind them by depth, so its shader runs only where
+    // sky shows (most of the picture is ground). Today's dome is drawn first, as always.
+    this.dome.renderOrder = P ? 2 : -1000;
     this.clouds.visible = !P && this.cloudCount > 0;
     if (P) {
       // The photo's sun stands where the scene's light comes from (same compass direction), at the photo's own height.

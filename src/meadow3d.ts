@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { MEADOW_DIR, MEADOW_FILES, FETCH_AFTER_FRAMES, filesFor, wantsReal, type MeadowName } from './meadowAssets';
+import { MEADOW_DIR, MEADOW_FILES, FETCH_AFTER_FRAMES, filesFor, wantsReal, ALL_PARTS, type MeadowName, type MeadowParts } from './meadowAssets';
 import { realGround, type GroundMaps } from './terrain3d';
 import { photoSkyMaterial, SKY_LOOKS } from './sky3d';
-import { PLANTS, CUT_OUT } from './plants3d';
+import { PLANTS, CUT_OUT, SHADOW_STAND_INS, fullCardPlant } from './plants3d';
 import type { RealProps } from './scenery3d';
 import type { SkinId } from './core/scenery';
 import type { Quality } from './perf';
@@ -31,15 +31,37 @@ export class MeadowLook implements RealProps {
   /** The ground's photos, as shader uniforms shared by the ground materials (filled in as they arrive). */
   private maps: { [K in keyof GroundMaps]: { value: THREE.Texture | null } } = { grass: { value: null }, rock: { value: null }, sand: { value: null }, snow: { value: null }, grassN: { value: null }, rockN: { value: null } };
   private groundMats = { nice: realGround(this.maps, false, false), best: realGround(this.maps, false, true), niceFlat: realGround(this.maps, true, false), bestFlat: realGround(this.maps, true, true) };
-  private plants = new Map<string, { geo: THREE.BufferGeometry; mat: THREE.Material; tint?: (x: number, z: number) => number }>();
+  private plants = new Map<string, { geo: THREE.BufferGeometry; mat: THREE.Material; tint?: (x: number, z: number) => number; standIn?: THREE.BufferGeometry; full?: THREE.BufferGeometry }>();
   private envMat = photoSkyMaterial('env');
+  /** Which parts are on (all, but for the "Meadow parts" measurement in Test scenes; see MeadowParts). */
+  private partsOn: Readonly<MeadowParts> = ALL_PARTS;
+  get parts(): Readonly<MeadowParts> { return this.partsOn; }
+  /** Puts parts back to today's (for the "Meadow parts" measurement); `{}` turns everything on again. The view then swaps them. */
+  setParts(p: Partial<MeadowParts>) {
+    this.partsOn = { ...ALL_PARTS, ...p };
+    if (this.skin && this.quality) this.want(this.skin, this.quality);
+    this.changed();
+  }
+  private skin: SkinId | null = null;
+  private quality: Quality | null = null;
+  /** A small render target, set while shaders for the shadow map are prepared, so they are prepared as the shadow map draws them (see finish). */
+  private offscreen = new THREE.WebGLRenderTarget(1, 1);
+  /** The shadow-map warm-up meshes and their depth materials, kept so the shaders prepared for them are kept. */
+  shadowWarm: THREE.Group | null = null;
 
   constructor(private renderer: THREE.WebGLRenderer, private camera: THREE.Camera, private scene: THREE.Scene, private skyMat: THREE.ShaderMaterial, private changed: () => void) {}
 
   /** Says what is shown now; returns whether the realistic look is on (wanted, and everything for it in and prepared). */
   want(skin: SkinId, quality: Quality): boolean {
-    this.wanted = wantsReal(skin, quality) ? quality : null;
+    this.skin = skin; this.quality = quality;
+    this.wanted = wantsReal(skin, quality) && this.partsOn.real ? quality : null;
     return this.on;
+  }
+
+  /** What is shown, as a string the view compares to know when to swap: changes with the level reached and the parts. */
+  key(): string {
+    const P = this.partsOn;
+    return this.on ? `${this.best ? 'best' : 'nice'}:${P.sky}:${P.light}:${P.ground}:${P.props}:${P.shadows}:${P.cards}` : '';
   }
 
   /** Whether the realistic look shows now. At Best it shows at Nice's level until Best's extra files are in. */
@@ -110,20 +132,40 @@ export class MeadowLook implements RealProps {
       const o = new THREE.Mesh(tiny, m); o.receiveShadow = true; g.add(o);
     }
     g.add(new THREE.Mesh(tiny, this.skyMat));
+    // The shadow map draws cut-out foliage (leaf by leaf at Best, and props taken out by a disaster) with its own depth
+    // material, which compileAsync does not foresee: prepare that shader too, as the shadow map will ask for it (a depth
+    // material with the picture and the cut-out test, drawn into a render target, for instanced and single props).
+    const d = new THREE.Group();
     for (const p of this.plants.values()) {
       const im = new THREE.InstancedMesh(p.geo, p.mat, 1); im.castShadow = true;
       if (p.tint) im.setColorAt(0, new THREE.Color(1, 1, 1));
       const one = new THREE.Mesh(p.geo, p.mat); one.castShadow = true;
       g.add(im, one);
+      const m = p.mat as THREE.MeshStandardMaterial;
+      if (m.alphaTest > 0) {
+        const depth = new THREE.MeshDepthMaterial({ map: m.map, alphaTest: m.alphaTest, side: m.shadowSide ?? THREE.DoubleSide });
+        const di = new THREE.InstancedMesh(p.geo, depth, 1); if (p.tint) di.setColorAt(0, new THREE.Color(1, 1, 1));
+        d.add(di, new THREE.Mesh(p.geo, depth));
+      }
     }
-    try { await this.renderer.compileAsync(g, this.camera, this.scene); } catch { /* drawn anyway; at worst it compiles on first draw */ }
+    try {
+      // As the shadow map draws: into a render target, with the scene's lights but no fog (it draws with an empty scene).
+      const was = this.renderer.getRenderTarget(), fog = this.scene.fog;
+      this.renderer.setRenderTarget(this.offscreen); this.scene.fog = null;
+      const shadows = this.renderer.compileAsync(d, this.camera, this.scene);
+      this.renderer.setRenderTarget(was); this.scene.fog = fog;
+      await Promise.all([this.renderer.compileAsync(g, this.camera, this.scene), shadows]);
+    } catch { /* drawn anyway; at worst it compiles on first draw */ }
     tiny.dispose();
+    // The depth materials are kept (never disposed): disposing them would throw away the shaders just prepared.
+    this.shadowWarm = d;
     this.ready = q; this.busy = false;
     this.changed();
   }
 
-  /** The ground material for the shaped ground (`flat` false) or the flat plane. */
-  ground(flat: boolean): THREE.MeshStandardMaterial {
+  /** The ground material for the shaped ground (`flat` false) or the flat plane; null for today's ground. */
+  ground(flat: boolean): THREE.MeshStandardMaterial | null {
+    if (!this.partsOn.ground) return null;
     const best = this.best;
     return flat ? (best ? this.groundMats.bestFlat : this.groundMats.niceFlat) : (best ? this.groundMats.best : this.groundMats.nice);
   }
@@ -131,11 +173,28 @@ export class MeadowLook implements RealProps {
   /** The sky photo and the light made from it, for SkyView.setPhoto. */
   sky(): { map: THREE.Texture; env: THREE.Texture } | null {
     const map = this.decoded.get('sky');
-    return this.on && map && this.envTex ? { map, env: this.envTex } : null;
+    return this.on && this.partsOn.sky && map && this.envTex ? { map, env: this.envTex } : null;
   }
 
-  /** A realistic prop kind's shared geometry and material (SceneryView), or null for one it does not have. */
-  prop(kind: string) { return this.on ? this.plants.get(kind) ?? null : null; }
+  /** The light that surrounds the scene: the sky photo's, null for the built-in room, false for none. */
+  light(): THREE.Texture | null | false {
+    if (!this.on) return null;
+    return this.partsOn.light === 'none' ? false : this.partsOn.light === 'sky' ? this.envTex : null;
+  }
+
+  /**
+   * A realistic prop kind's shared geometry and material (SceneryView), or null for one it does not have, and how it
+   * casts its shadow: at Nice the trees cast through solid stand-ins (one opaque shape each, cheap in the shadow map);
+   * at Best leaf by leaf.
+   */
+  prop(kind: string) {
+    const p = this.on && this.partsOn.props === 'real' ? this.plants.get(kind) : undefined;
+    if (!p) return null;
+    const S = this.partsOn.shadows, solid = p.standIn ?? 'self';
+    const cast = S === 'none' ? 'none' as const : S === 'leafy' ? 'self' as const : S === 'solid' ? solid : this.best ? 'self' as const : solid;
+    if (this.partsOn.cards === 'full' && CUT_OUT.has(kind) && !p.full) { p.full = fullCardPlant(kind); p.full.userData.keep = true; }
+    return { geo: this.partsOn.cards === 'full' && p.full ? p.full : p.geo, mat: p.mat, tint: p.tint, cast };
+  }
 
   private buildPlants(atlas: THREE.Texture | null, rock: THREE.Texture | null) {
     for (const [kind, make] of Object.entries(PLANTS)) {
@@ -156,7 +215,9 @@ export class MeadowLook implements RealProps {
       }
       // Trees, bushes and flowers a little different each: lighter or darker, yellower or bluer, by where they stand.
       const tint = cut ? (x: number, z: number) => vary(x, z, kind === 'pine' ? 0.1 : 0.16) : undefined;
-      this.plants.set(kind, { geo, mat, tint });
+      const standIn = SHADOW_STAND_INS[kind]?.();
+      if (standIn) standIn.userData.keep = true;
+      this.plants.set(kind, { geo, mat, tint, standIn });
     }
   }
 }

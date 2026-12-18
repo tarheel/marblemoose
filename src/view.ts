@@ -14,7 +14,7 @@ import { Terrain, FLAT, REACH, surface } from './core/terrain';
 import { EYE_CLEAR, groundHit, zoomAbout } from './core/vantage';
 import { buildGround } from './terrain3d';
 import { skinOf, DEFAULT_SKIN, type SkinId } from './core/scenery';
-import { SceneryView } from './scenery3d';
+import { SceneryView, SHADOW_ONLY } from './scenery3d';
 import { SkyView } from './sky3d';
 import { LifeView } from './life3d';
 import type { Quality } from './perf';
@@ -145,6 +145,7 @@ export class View {
     const sc = this.sun.shadow.camera;
     sc.left = -55; sc.right = 55; sc.top = 55; sc.bottom = -55; sc.near = 1; sc.far = 200;
     this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.04;
+    this.sun.shadow.camera.layers.enable(SHADOW_ONLY);     // shapes drawn only into the shadow map (the realistic Meadow's trees' stand-ins)
     this.scene.add(this.sun, this.sun.target);
 
     // Ground with no edge: one huge plane with a repeating grid, fading into the sky.
@@ -275,17 +276,19 @@ export class View {
    * its light (setEnv), the ground's photos, and the realistic props. Its shaders are prepared before it says it is ready.
    */
   private applyReal() {
-    const on = this.real.want(this.skin, this.quality) && !this.noReal, best = this.real.best;
-    if (on === this.realOn && (!on || best === this.realBest)) return;
-    this.realOn = on; this.realBest = best; this.warmWanted = true;
+    const on = this.real.want(this.skin, this.quality) && !this.noReal, key = on ? this.real.key() : '';
+    if (on === this.realOn && key === this.realKey) return;
+    this.realOn = on; this.realKey = key; this.warmWanted = true;
     this.sky.setPhoto(on ? this.real.sky() : null);
     this.setWorld(this.world);
-    const env = this.sky.env();
-    this.setEnv(env ? env.texture : null);
+    const light = on ? this.real.light() : null;
+    this.setEnv(light || null);
+    if (light === false && this.quality !== 'simple') this.scene.environment = null;   // "Meadow parts": no surrounding light
     this.showGround(this.terrain, true);
-    this.scenery.setReal(on ? this.real : null);
+    this.scenery.setReal(on ? this.real : null, true);
+    this.scenery.group.visible = !(on && this.real.parts.props === 'none');
   }
-  private realBest = false;
+  private realKey = '';
   private noReal = false;
 
   /**
@@ -537,7 +540,7 @@ export class View {
       this.shaped = null;
     }
     this.plane.visible = !t.grid; this.life.ground = t;
-    this.plane.material = this.realOn ? this.real.ground(true) : this.groundMat;
+    this.plane.material = (this.realOn && this.real.ground(true)) || this.groundMat;
     if (t.grid) { this.shaped = buildGround(t, this.tile, skinOf(this.skin).palette, this.realOn ? this.real.ground(false) : null); this.scene.add(this.shaped); }
   }
 

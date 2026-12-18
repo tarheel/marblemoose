@@ -345,3 +345,81 @@ describe('the realistic Meadow', () => {
     t.geometry.dispose();
   });
 });
+
+describe('the realistic Meadow, cost (2026-12-18)', () => {
+  test('foliage cards are drawn as each picture\'s outline: convex, inside the square, at most 8 corners, under half its area', async () => {
+    const { OUTLINES, fullCardPlant, PLANTS } = await import('../src/plants3d');
+    expect(OUTLINES.size).toBe(10);
+    for (const [r, o] of OUTLINES) {
+      expect(o.length, String(r)).toBeGreaterThanOrEqual(3); expect(o.length).toBeLessThanOrEqual(8);
+      let area = 0, sign = 0;
+      for (let i = 0; i < o.length; i++) {
+        const [ax, ay] = o[i], [bx, by] = o[(i + 1) % o.length], [cx, cy] = o[(i + 2) % o.length];
+        for (const c of [ax, ay]) { expect(c).toBeGreaterThanOrEqual(0); expect(c).toBeLessThanOrEqual(1); }
+        area += ax * by - bx * ay;
+        const turn = Math.sign((bx - ax) * (cy - by) - (by - ay) * (cx - bx));
+        if (turn) { if (!sign) sign = turn; expect(turn, `convex ${r}`).toBe(sign); }
+      }
+      expect(Math.abs(area / 2), String(r)).toBeLessThan(r[2] === 128 ? 0.8 : 0.6);
+    }
+    // The same cards either way: an outline card is a fan over the same corners' picture, whole cards two triangles.
+    for (const kind of ['tree', 'pine', 'bush', 'flowers']) {
+      const a = PLANTS[kind](), b = fullCardPlant(kind);
+      expect(a.getAttribute('position').count, kind).toBeGreaterThan(b.getAttribute('position').count);
+      a.dispose(); b.dispose();
+    }
+  });
+
+  test('at Nice the trees cast through solid stand-ins drawn only into the shadow map; leaf by leaf when asked; cut-outs draw after solid things', async () => {
+    const THREE = await import('three');
+    const { SceneryView, SHADOW_ONLY } = await import('../src/scenery3d');
+    const { SHADOW_STAND_INS } = await import('../src/plants3d');
+    const run = new Run(DEMO_RUN, undefined, [], HILLS), v = new SceneryView();
+    let cast: 'self' | 'none' | 'standIn' = 'standIn';
+    const shared = new Map<string, { geo: THREE_T.BufferGeometry; mat: THREE_T.Material; standIn?: THREE_T.BufferGeometry }>();
+    for (const k of skinOf('meadow').kinds) {
+      const geo = new THREE.BoxGeometry(1, 1, 1), mat = new THREE.MeshStandardMaterial({ alphaTest: ['tree', 'pine', 'bush', 'flowers'].includes(k.id) ? 0.42 : 0 });
+      geo.userData.keep = true; mat.userData.keep = true;
+      const standIn = SHADOW_STAND_INS[k.id]?.();
+      if (standIn) standIn.userData.keep = true;
+      shared.set(k.id, { geo, mat, standIn });
+    }
+    const real = { prop: (kind: string) => { const s = shared.get(kind)!; return { ...s, cast: cast === 'standIn' ? s.standIn ?? 'self' as const : cast }; } };
+    v.update('meadow', run); v.setReal(real);
+    const meshes = v.group.children as THREE_T.InstancedMesh[];
+    const standIns = meshes.filter(m => m.layers.mask === 1 << SHADOW_ONLY), shown = meshes.filter(m => m.layers.mask === 1);
+    expect(Object.keys(SHADOW_STAND_INS).sort()).toEqual(['pine', 'tree']);
+    expect(standIns.length).toBe(2);
+    for (const kind of ['tree', 'pine']) {
+      const s = standIns.find(m => m.geometry === shared.get(kind)!.standIn)!, twin = shown.find(m => m.geometry === shared.get(kind)!.geo)!;
+      expect(s.castShadow, kind).toBe(true);
+      expect(s.count).toBe(twin.count); expect(s.count).toBeGreaterThan(0);
+      const a = new THREE.Matrix4(), b = new THREE.Matrix4();
+      for (let i = 0; i < s.count; i++) { s.getMatrixAt(i, a); twin.getMatrixAt(i, b); expect(a.equals(b)).toBe(true); }
+    }
+    for (const m of shown) expect(m.castShadow).toBe(false);
+    for (const m of shown) expect(m.renderOrder).toBe((m.material as THREE_T.MeshStandardMaterial).alphaTest > 0 ? 1 : 0);
+    // Hiding a tree hides its stand-in's shadow too.
+    const tree = v.props().find(p => p.kind === 'tree')!, treeStandIn = standIns.find(s => s.geometry === shared.get('tree')!.standIn)!, before = treeStandIn.count;
+    v.hide(tree.id);
+    expect(treeStandIn.count).toBe(before - 1);
+    // Leaf by leaf (Best): no stand-ins, the trees cast themselves. None: nothing casts.
+    cast = 'self'; v.setReal(real, true);
+    expect((v.group.children as THREE_T.InstancedMesh[]).filter(m => m.layers.mask !== 1)).toEqual([]);
+    expect((v.group.children as THREE_T.InstancedMesh[]).filter(m => m.castShadow).length).toBe(2);
+    cast = 'none'; v.setReal(real, true);
+    expect((v.group.children as THREE_T.InstancedMesh[]).filter(m => m.castShadow)).toEqual([]);
+    expect(v.props().map(p => p.id)).not.toContain(tree.id);
+  });
+
+  test('the Meadow parts measurement: All on first, Everything old last, one name each, only known parts', async () => {
+    const { PARTS_RUN, ALL_PARTS } = await import('../src/meadowAssets');
+    expect(PARTS_RUN[0]).toEqual({ name: 'All on', parts: {} });
+    expect(PARTS_RUN[PARTS_RUN.length - 1].parts).toEqual({ real: false });
+    expect(new Set(PARTS_RUN.map(p => p.name)).size).toBe(PARTS_RUN.length);
+    for (const p of PARTS_RUN) {
+      expect(p.name.length).toBeLessThanOrEqual(24);
+      for (const [k, val] of Object.entries(p.parts)) { expect(Object.keys(ALL_PARTS)).toContain(k); expect(val).not.toBe(ALL_PARTS[k as keyof typeof ALL_PARTS]); }
+    }
+  });
+});

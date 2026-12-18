@@ -251,8 +251,22 @@ const SHADOW_FROM = 1.2;
 /** Shinier materials for some skins. */
 const ROUGH: Partial<Record<SkinId, number>> = { candy: 0.45, snow: 0.6 };
 
-/** Where realistic models come from (the realistic Meadow, meadow3d.ts): a kind's shared geometry and material, or null to draw today's. */
-export interface RealProps { prop(kind: string): { geo: THREE.BufferGeometry; mat: THREE.Material; tint?: (x: number, z: number) => number } | null }
+/**
+ * Where realistic models come from (the realistic Meadow, meadow3d.ts): a kind's shared geometry and material, or null to
+ * draw today's. `cast` says how a kind tall enough to cast a shadow casts it: 'self' (the model itself, leaf by leaf),
+ * a simpler solid shape drawn only into the shadow map (SHADOW_ONLY), or 'none'.
+ */
+export interface RealProps { prop(kind: string): { geo: THREE.BufferGeometry; mat: THREE.Material; tint?: (x: number, z: number) => number; cast?: 'self' | 'none' | THREE.BufferGeometry } | null }
+
+/**
+ * The layer of shapes drawn only into the shadow map (view.ts turns it on for the sun's shadow camera; the main camera
+ * sees only layer 0): a cut-out tree's simple solid stand-in. It costs far less in the shadow map than the tree's leaf
+ * cards, each of which has to look up its picture to know where it is cut out.
+ */
+export const SHADOW_ONLY = 1;
+/** The stand-ins' material: never drawn in the picture (only the shadow map's own depth material is used for them). */
+const standInMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+standInMat.userData.keep = true;
 
 /** The props of one skin on one land, and which of them the current run hides. */
 export class SceneryView {
@@ -263,7 +277,7 @@ export class SceneryView {
   /** Which props the run hides (from hiddenBy), and which a disaster took or hid (by id). */
   private hidden: Uint8Array = new Uint8Array(0);
   private gone = new Set<number>();
-  private meshes: { mesh: THREE.InstancedMesh; list: number[]; tint?: (x: number, z: number) => number }[] = [];
+  private meshes: { mesh: THREE.InstancedMesh; list: number[]; tint?: (x: number, z: number) => number; standIn?: THREE.InstancedMesh }[] = [];
   /** Realistic models in place of the faceted ones, while the realistic Meadow is on (null: today's). */
   private real: RealProps | null = null;
   /** How many instances, draw calls (not counting shadows) and triangles are shown now. */
@@ -321,8 +335,8 @@ export class SceneryView {
   }
 
   /** Draws realistic models (`real`) or today's (null) from now on: the same props, places and what is hidden or taken. */
-  setReal(real: RealProps | null) {
-    if (real === this.real) return;
+  setReal(real: RealProps | null, again = false) {
+    if (real === this.real && !again) return;
     this.real = real;
     if (this.skin) { this.build(); this.draw(); }
   }
@@ -333,7 +347,7 @@ export class SceneryView {
   private draw() {
     const hidden = this.hidden, m = new THREE.Matrix4(), shear = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color();
     let shown = 0, tris = 0;
-    for (const { mesh, list, tint } of this.meshes) {
+    for (const { mesh, list, tint, standIn } of this.meshes) {
       let n = 0;
       for (const i of list) {
         if (hidden[i] || this.gone.has(i)) continue;
@@ -342,6 +356,7 @@ export class SceneryView {
         // A prop that lies along the ground is sheared onto its slope (uprights stay upright), then moved into place.
         shear.set(1, 0, 0, p.x, p.gx, 1, p.gz, p.y, 0, 0, 1, p.z, 0, 0, 0, 1);
         mesh.setMatrixAt(n, m.premultiply(shear));
+        standIn?.setMatrixAt(n, m);
         if (mesh.instanceColor) mesh.setColorAt(n, c.setHex(this.tint(i, tint)));
         n++;
       }
@@ -349,6 +364,7 @@ export class SceneryView {
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       mesh.computeBoundingSphere();
+      if (standIn) { standIn.count = n; standIn.visible = n > 0; standIn.instanceMatrix.needsUpdate = true; standIn.computeBoundingSphere(); }
       const g = mesh.geometry;
       shown += n; tris += n * ((g.index ? g.index.count : g.getAttribute('position').count) / 3);
     }
@@ -379,14 +395,25 @@ export class SceneryView {
       const mat = real ? real.mat : new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: ROUGH[skinId] ?? 0.85 });
       const mesh = new THREE.InstancedMesh(real ? real.geo : MODELS[k.id](), mat, list.length);
       if (TINTS[k.id] || real?.tint) mesh.setColorAt(0, new THREE.Color(0xffffff));
-      mesh.castShadow = k.h >= SHADOW_FROM;
+      const cast = k.h >= SHADOW_FROM ? real?.cast ?? 'self' : 'none';
+      mesh.castShadow = cast === 'self';
+      // Cut-out foliage draws after the solid things (ground, track, mechanisms), so the parts of it they hide are skipped
+      // before its material runs (a cut-out material cannot be skipped by what is drawn after it).
+      if (real && (real.mat as THREE.MeshStandardMaterial).alphaTest > 0) mesh.renderOrder = 1;
+      let standIn: THREE.InstancedMesh | undefined;
+      if (typeof cast === 'object') {
+        standIn = new THREE.InstancedMesh(cast, standInMat, list.length);
+        standIn.layers.set(SHADOW_ONLY); standIn.castShadow = true;
+        this.group.add(standIn);
+      }
       this.group.add(mesh);
-      this.meshes.push({ mesh, list, tint: real?.tint });
+      this.meshes.push({ mesh, list, tint: real?.tint, standIn });
     });
   }
 
   private dropMeshes() {
-    for (const { mesh } of this.meshes) {
+    for (const { mesh, standIn } of this.meshes) {
+      if (standIn) { this.group.remove(standIn); standIn.dispose(); }
       this.group.remove(mesh);
       if (!mesh.geometry.userData.keep) mesh.geometry.dispose();
       if (!(mesh.material as THREE.Material).userData.keep) (mesh.material as THREE.Material).dispose();

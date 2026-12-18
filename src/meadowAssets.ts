@@ -63,3 +63,30 @@ export const ATLAS = {
   bush: [256, 512, 256, 256], tuft: [512, 512, 256, 256], flowers: [[768, 512, 128, 256], [896, 512, 128, 256]],
   straw: [256, 768, 256, 256], baleEnd: [512, 768, 256, 256], wood: [768, 768, 256, 256],
 } as const;
+
+/**
+ * The parts of the realistic Meadow, each of which can be put back to today's for the "Meadow parts" measurement (Test
+ * scenes): `real` false is today's look altogether. `sky`: the photo as the backdrop (else today's gradient dome and
+ * clouds); `light`: what lights the scene (the sky photo, the built-in room as before the trial, or no surrounding light
+ * at all); `ground`: the photo ground; `props`: realistic, today's faceted, or none at all; `shadows`: how tall props
+ * cast ('level': solid stand-ins at Nice, leaf by leaf at Best); `cards`: foliage cards cut to each picture's outline,
+ * or whole squares as the trial first drew them.
+ */
+export interface MeadowParts {
+  real: boolean; sky: boolean; light: 'sky' | 'room' | 'none'; ground: boolean; props: 'real' | 'old' | 'none';
+  shadows: 'level' | 'leafy' | 'solid' | 'none'; cards: 'outline' | 'full';
+}
+export const ALL_PARTS: Readonly<MeadowParts> = { real: true, sky: true, light: 'sky', ground: true, props: 'real', shadows: 'level', cards: 'outline' };
+
+/** The "Meadow parts" measurement (testScenes.ts): the Small test scene at Nice with each of these changed, each between two plays of the first (all on). */
+export const PARTS_RUN: { name: string; parts: Partial<MeadowParts> }[] = [
+  { name: 'All on', parts: {} },
+  { name: 'Props cast no shadows', parts: { shadows: 'none' } },
+  { name: 'Leafy shadows (as Best)', parts: { shadows: 'leafy' } },
+  { name: 'Props as merged', parts: { shadows: 'leafy', cards: 'full' } },
+  { name: 'No props', parts: { props: 'none' } },
+  { name: 'Old ground', parts: { ground: false } },
+  { name: 'Old sky, new light', parts: { sky: false } },
+  { name: 'No environment light', parts: { light: 'none' } },
+  { name: 'Everything old', parts: { real: false } },
+];
