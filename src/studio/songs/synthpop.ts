@@ -3,10 +3,12 @@
  * 80s synth instrumentals were: short punchy hooks instead of a sung line. A drum machine with a gated
  * snare, a pulsing eighth-note synth bass, a sixteenth arpeggio through a ping-pong delay, a wide pad,
  * big brass-section chord stabs (the riff), a bright FM piano that calls and the brass that answers, and
- * in the chorus a staccato square lead doubled an octave up.
+ * in the chorus a staccato square lead doubled an octave up. After two verses and choruses: a half-time
+ * bridge with a long synth-strings line, a breakdown that builds back up, a third verse, two last choruses
+ * and the riff to close.
  */
-import type { StudioSong } from '../engine';
-import { arp, bass, comp, drums, mel, melLen, prog, progLen, seq, shift, voicing, vol, up, type Span } from '../compose';
+import type { Ev, StudioSong } from '../engine';
+import { arp, bass, comp, drums, form, mel, melLen, prog, progLen, shift, voicing, vol, up, type Span } from '../compose';
 
 const BAR = 16;
 const RIFF = prog('Am F C G');
@@ -40,29 +42,41 @@ const beat = (bars: number, fill = true) => {
 };
 const crash = (at: number) => [{ t: at, d: 1, m: 0, v: 0.8, dr: 'crash' as const }];
 
-const L = { riff: progLen(RIFF), verse: progLen(VERSE), chorus: progLen(CHORUS) };
-// Riff 4, verse 8, chorus 8, riff 4, verse 8, chorus 8, riff 4.
-const at = { v1: L.riff, c1: L.riff + L.verse, r2: L.riff + L.verse + L.chorus, v2: 2 * L.riff + L.verse + L.chorus, c2: 2 * L.riff + 2 * L.verse + L.chorus, r3: 2 * L.riff + 2 * L.verse + 2 * L.chorus };
-const total = at.r3 + L.riff;
-type F = (p: Span[]) => ReturnType<typeof pad>;
-const all = (fr: F, fv: F, fc: F) => seq([fr(RIFF), L.riff], [fv(VERSE), L.verse], [fc(CHORUS), L.chorus], [fr(RIFF), L.riff], [fv(VERSE), L.verse], [fc(CHORUS), L.chorus], [fr(RIFF), L.riff]);
-const none: F = () => [];
+// The bridge: slower-moving chords under a long synth-strings line, the drums at half time.
+const BRIDGE = prog('Dm9 Am7 Fmaj7 Cmaj7 Dm9 Am7 E7sus4 E7');
+const bridge = ['F5/8 E5/4 D5/4', 'E5/12 C5/4', 'A5/8 C6/4 A5/4', 'G5/12 E5/4', 'F5/8 A5/4 C6/4', 'E6/8 C6/8', 'B5/8 A5/8', 'G#5/16'].join(' ');
+if (melLen(bridge) !== 128) throw new Error('synthpop: bridge length');
+
+const { total, at, part } = form([
+  ['r1', RIFF], ['v1', VERSE], ['c1', CHORUS], ['r2', RIFF], ['v2', VERSE], ['c2', CHORUS],
+  ['bridge', BRIDGE], ['brk', VERSE], ['v3', VERSE], ['c3', CHORUS], ['c4', CHORUS], ['r3', RIFF],
+]);
+type F = (p: Span[]) => Ev[];
+const bars = (p: Span[]) => progLen(p) / BAR;
+const all = <T extends string>(f: F, ...keys: T[]) => Object.fromEntries(keys.map(k => [k, f])) as Record<T, F>;
+const full: F = p => beat(bars(p));
+const half: F = p => drums({ kick: 'x...............', snare: '........x.......', hat: 'x.x.x.x.x.x.x.x.' }, progLen(p));
+const build: F = p => [...drums({ kick: 'x...x...x...x...', hat: 'x3x3x3x3x3x3x3x3' }, 4 * BAR), ...shift(beat(4), 4 * BAR)].filter(e => e.t < progLen(p));
+const hookOn = (v: number, oct = false): F => () => oct ? up(mel(hook, 0, v), 12).filter(e => e.m <= 96) : mel(hook, 0, v);
 
 export const SYNTHPOP: StudioSong = {
   id: 'synthpop', name: 'Neon Run', style: '80s synth pop', bpm: 118, steps: total,
-  reverb: { secs: 2.4, bright: 0.6 }, delay: { steps: 3, fb: 0.35 }, level: 0.42,
+  reverb: { secs: 2.4, bright: 0.6 }, delay: { steps: 3, fb: 0.35 }, level: 0.459,
   tracks: [
-    { name: 'drums', inst: 'drums', kit: 'linn', vol: 0.6, rev: 0.15,
-      notes: [...all(() => beat(4), () => beat(8), () => beat(8)), ...[at.v1, at.c1, at.r2, at.v2, at.c2, at.r3].flatMap(crash)] },
-    { name: 'bass', inst: 'synbass', vol: 0.6, notes: all(pulse, pulse, pulse) },
-    { name: 'arp', inst: 'arp', vol: 0.25, pan: 0.35, dly: 0.35, rev: 0.2, notes: all(arps, p => vol(arps(p), 0.8), arps) },
-    { name: 'pad', inst: 'pad', vol: 0.15, pan: -0.1, rev: 0.45, notes: all(pad, pad, pad) },
-    { name: 'brass', inst: 'rec:brass', vol: 0.45, pan: -0.15, rev: 0.3, notes: all(riff, answer, none) },
-    { name: 'fm piano', inst: 'dxpiano', vol: 0.55, pan: 0.3, rev: 0.25, dly: 0.2,
-      notes: [...shift(mel(call, 0, 0.8), at.v1), ...shift(mel(call, 0, 0.85), at.v2), ...shift(vol(comp(CHORUS, '..x...x...x...x.', n => voicing(n, 71, 3)), 0.45), at.c2)] },
-    { name: 'hook', inst: 'square', vol: 0.16, pan: 0.1, rev: 0.25, dly: 0.25,
-      notes: [...shift(mel(hook, 0, 0.9), at.c1), ...shift(mel(hook, 0, 0.9), at.c2)] },
-    { name: 'hook octave', inst: 'saw', vol: 0.07, pan: -0.25, rev: 0.3, bright: 0.35,
-      notes: [...shift(up(mel(hook, 0, 0.8), 12).filter(e => e.m <= 96), at.c1), ...shift(up(mel(hook, 0, 0.8), 12).filter(e => e.m <= 96), at.c2)] },
+    { name: 'drums', inst: 'drums', kit: 'linn', vol: 0.5, rev: 0.15, notes: [
+      ...part({ ...all(p => beat(bars(p)), 'r1', 'r2', 'r3'), ...all(full, 'v1', 'c1', 'v2', 'c2', 'v3', 'c3', 'c4'), bridge: half, brk: build }),
+      ...(['v1', 'c1', 'r2', 'v2', 'c2', 'bridge', 'brk', 'v3', 'c3', 'c4', 'r3'] as const).flatMap(k => crash(at[k]))] },
+    { name: 'bass', inst: 'synbass', vol: 0.6, notes: part({ ...all(pulse, 'r1', 'v1', 'c1', 'r2', 'v2', 'c2', 'brk', 'v3', 'c3', 'c4', 'r3'), bridge: p => bass(p, '1/8 5/8', 33, 0.8) }) },
+    { name: 'arp', inst: 'arp', vol: 0.25, pan: 0.35, dly: 0.35, rev: 0.2, notes: part({
+      ...all(arps, 'r1', 'c1', 'r2', 'c2', 'brk', 'c3', 'c4', 'r3'), ...all(p => vol(arps(p), 0.8), 'v1', 'v2', 'v3'), bridge: p => vol(arps(p), 0.6) }) },
+    { name: 'pad', inst: 'pad', vol: 0.15, pan: -0.1, rev: 0.45, notes: part(all(pad, 'r1', 'v1', 'c1', 'r2', 'v2', 'c2', 'bridge', 'v3', 'c3', 'c4', 'r3')) },
+    { name: 'brass', inst: 'rec:brass', vol: 0.45, pan: -0.15, rev: 0.3, notes: part({
+      ...all(riff, 'r1', 'r2', 'r3'), ...all(answer, 'v1', 'v2', 'v3'), brk: p => riff(p).filter(e => e.t >= 4 * BAR) }) },
+    { name: 'synth strings', inst: 'rec:synthstrings', vol: 0.35, pan: 0.15, rev: 0.45, notes: part({ bridge: () => mel(bridge, 0, 0.7) }) },
+    { name: 'fm piano', inst: 'dxpiano', vol: 0.55, pan: 0.3, rev: 0.25, dly: 0.2, notes: part({
+      v1: () => mel(call, 0, 0.8), v2: () => mel(call, 0, 0.85), v3: () => mel(call, 0, 0.8),
+      c2: p => vol(comp(p, '..x...x...x...x.', n => voicing(n, 71, 3)), 0.45), c4: p => vol(comp(p, '..x...x...x...x.', n => voicing(n, 71, 3)), 0.45) }) },
+    { name: 'hook', inst: 'square', vol: 0.16, pan: 0.1, rev: 0.25, dly: 0.25, notes: part({ c1: hookOn(0.9), c2: hookOn(0.9), c3: hookOn(0.85), c4: hookOn(0.9) }) },
+    { name: 'hook octave', inst: 'saw', vol: 0.07, pan: -0.25, rev: 0.3, bright: 0.35, notes: part({ c1: hookOn(0.8, true), c2: hookOn(0.8, true), c4: hookOn(0.8, true) }) },
   ],
 };
