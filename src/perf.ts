@@ -347,6 +347,12 @@ export class Sharpness {
   static readonly HIGH = 0.93;
   /** Under this share of the screen's rate for two seconds running is a slow spell: the device has slowed its own chip. */
   static readonly SPELL = 0.7;
+  /** What a spell is broken with: this pixel ratio for this many seconds. A base iPad's chip came back to full speed
+   *  within a second of the load dropping (the steady test's rests), and not at all while the load stayed. */
+  static readonly DIP = 0.5;
+  static readonly DIP_SECS = 1;
+  /** The least time between two dips (seconds); it doubles each time, so a device that keeps falling back is not kept flickering. */
+  static readonly DIP_GAP = 30;
   static readonly FIRST_WAIT = 16;
   static readonly MAX_WAIT = 512;
   static readonly SOON = 4;
@@ -360,6 +366,9 @@ export class Sharpness {
   private slow = 0;
   /** The frame rate smoothed over the last few seconds; one second alone wobbles by more than the gap between the bars. */
   private avg = 0;
+  private dip = 0;                 // seconds left of a dip
+  private sinceDip = 1e9;
+  private dipGap = 0;
   private wait = Sharpness.FIRST_WAIT;
   private sinceRaise = 1e9;
   /** The screen's rate: the highest seen so far. */
@@ -369,7 +378,7 @@ export class Sharpness {
   constructor(public cap: number, start = cap) { this.ratio = Math.min(cap, start); }
 
   /** A new level or screen: start again from the level's own sharpness. */
-  reset(cap: number, start = cap) { this.cap = cap; this.ratio = Math.min(cap, start); this.void(); this.low = this.good = this.slow = 0; this.avg = 0; this.wait = Sharpness.FIRST_WAIT; this.sinceRaise = 1e9; }
+  reset(cap: number, start = cap) { this.cap = cap; this.ratio = Math.min(cap, start); this.void(); this.low = this.good = this.slow = 0; this.avg = 0; this.wait = Sharpness.FIRST_WAIT; this.sinceRaise = 1e9; this.dip = 0; this.sinceDip = 1e9; this.dipGap = 0; }
   /** Leaves the next `secs` seconds out: a scene just built is slow for a moment whatever the sharpness. */
   hold(secs: number) { this.held = secs; this.void(); this.low = this.good = this.slow = 0; this.avg = 0; }
   private held = 0;
@@ -378,6 +387,11 @@ export class Sharpness {
   /** One drawn frame and how long it took (seconds). Returns the new pixel ratio on the frame it changes, else null. */
   feed(dt: number): number | null {
     if (!(dt > 0) || dt > 0.5) { this.void(); return null; }
+    if (this.dip > 0) {                              // a dip ends: back to the sharpness chosen, and a moment to settle
+      if ((this.dip -= dt) > 0) return null;
+      this.dip = 0; this.held = Math.max(this.held, 1); this.void();
+      return this.ratio;
+    }
     if (this.held > 0) { this.held -= dt; return null; }
     this.t += dt; this.n++; this.at[dt < 0.0125 ? 0 : dt < 0.025 ? 1 : 2]++;
     if (this.t < 1) return null;
@@ -387,7 +401,7 @@ export class Sharpness {
     const fifth = this.n / 5, seen = this.at[0] >= fifth ? 120 : this.at[0] + this.at[1] >= fifth ? 60 : 30, fps = this.n / this.t;
     if (seen > this.hz) this.hz = seen;
     const hz = this.hz;
-    this.void(); this.sinceRaise++;
+    this.void(); this.sinceRaise++; this.sinceDip++;
     const avg = this.avg = this.avg ? this.avg * 0.75 + fps * 0.25 : fps;
     // A slow spell. Measured on a base iPad with a still picture: after some seconds a little short of the screen's
     // rate the device halves its chip's speed and stays there until the load drops. So drop two steps at once, and
@@ -396,10 +410,12 @@ export class Sharpness {
       if (++this.slow >= 2) {
         this.slow = this.low = this.good = 0; this.avg = 0;
         this.cap = Math.max(Sharpness.FLOOR, Math.min(this.cap, this.ratio - Sharpness.STEP));
-        if (this.ratio <= Sharpness.FLOOR) return null;
+        const dip = this.sinceDip >= this.dipGap;
+        if (dip) { this.dip = Sharpness.DIP_SECS; this.sinceDip = 0; this.dipGap = this.dipGap ? this.dipGap * 2 : Sharpness.DIP_GAP; }
         // Straight after a step up, the step below is known to be good: go back to it, not past it.
-        this.ratio = Math.max(Sharpness.FLOOR, this.ratio - (this.sinceRaise <= Sharpness.SOON ? 1 : 2) * Sharpness.STEP);
-        return this.ratio;
+        if (this.ratio > Sharpness.FLOOR) this.ratio = Math.max(Sharpness.FLOOR, this.ratio - (this.sinceRaise <= Sharpness.SOON ? 1 : 2) * Sharpness.STEP);
+        else if (!dip) return null;
+        return dip ? Sharpness.DIP : this.ratio;
       }
     } else this.slow = 0;
     if (avg < Sharpness.LOW * hz) {

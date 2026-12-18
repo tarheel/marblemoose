@@ -313,7 +313,7 @@ describe('self-adjusting sharpness', () => {
   });
   test('a device over the limit at full sharpness steps down until it is smooth, and settles', () => {
     const s = new Sharpness(1.5), fpsAt = (r: number) => (r > 1.3 ? 36 : 60);
-    play(s, 20, fpsAt);
+    play(s, 12, fpsAt);
     expect(s.ratio).toBe(1.25);
     const seen = new Set<number>(); let low = 0;
     for (let k = 0; k < 600; k++) { play(s, 1, fpsAt); seen.add(s.ratio); if (s.ratio > 1.3) low++; }
@@ -365,6 +365,18 @@ describe('self-adjusting sharpness', () => {
     const seen: number[] = []; for (let k = 0; k < 8; k++) { play(s, 1, fpsAt); seen.push(s.ratio); }
     expect(Math.max(...seen)).toBeLessThanOrEqual(1.5);
     expect(s.ratio).toBe(1.25);
+  });
+  test('a spell is broken with one second at a very soft picture, then the lowered sharpness; not again for a while', () => {
+    const s = new Sharpness(2, 1.25); const out: number[] = [];
+    const run = (secs: number, fps: number) => { for (let t = 0; t < secs; t += 1 / fps) { const r = s.feed(1 / fps); if (r !== null) out.push(r); } };
+    run(5, 57); run(2.1, 35);
+    expect(out).toEqual([Sharpness.DIP]); expect(s.ratio).toBe(1);
+    run(1.1, 60);
+    expect(out).toEqual([Sharpness.DIP, 1]);
+    run(10, 35);                                   // slow again at the floor, too soon for another dip: nothing changes
+    expect(out).toEqual([Sharpness.DIP, 1]);
+    run(25, 35);                                   // half a minute on, it tries once more
+    expect(out.slice(0, 3)).toEqual([Sharpness.DIP, 1, Sharpness.DIP]);
   });
   test('a hidden page moves nothing', () => {
     const s = new Sharpness(1.5);
