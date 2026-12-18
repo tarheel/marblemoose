@@ -1,10 +1,9 @@
 <!doctype html><html><body style="margin:0;background:#000"><canvas id="c"></canvas>
 <script type="module">
 import * as THREE from 'three';
-import { MOON_PROPS, craterMaterial, propMaterial } from '../../../src/moonProps3d.ts';
+import { MOON_PROPS, propMaterial } from '../../../src/moonProps3d.ts';
 import { MOON_GROUND } from '../../../src/moonAssets.ts';
 import { MoonSky } from '../../../src/moonSky3d.ts';
-import { MOON_RIGS, moonLifeMaterial } from '../../../src/moonLife3d.ts';
 const P = new URLSearchParams(location.search);
 const W = +(P.get('w') || 1200), H = +(P.get('h') || 600);
 const r = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, preserveDrawingBuffer: true });
@@ -24,28 +23,12 @@ scene.add(new THREE.HemisphereLight(0x8890a0, 0x605c58, +(P.get('hemi') || 0.25)
 const kinds = ['crater', 'boulder', 'pebbles', 'lander', 'antenna'], x0 = [-9, -3, 1, 5, 9];
 kinds.forEach((k, i) => {
   const g = MOON_PROPS[k]();
-  const mat = k === 'crater' ? craterMaterial({ value: reg }) : propMaterial(k, k === 'lander' || k === 'antenna' ? kit : rock);
+  const mat = k === 'crater' ? gmat : propMaterial(k, k === 'lander' || k === 'antenna' ? kit : rock);
   const s = k === 'crater' ? 0.8 : 1.4;
   const m = new THREE.InstancedMesh(g, mat, 1); m.setMatrixAt(0, new THREE.Matrix4().compose(new THREE.Vector3(x0[i], 0, 0), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, +(P.get('rot') || 0.5), 0)), new THREE.Vector3(s, s, s)));
   m.castShadow = m.receiveShadow = true; scene.add(m);
   console.log(k, g.index.count / 3, 'tris');
 });
-if (P.get('life')) {
-  const lm = moonLifeMaterial(kit);
-  const figs = [['astronaut', -2, 0.45], ['astronaut', -0.8, 0.2], ['alien', 0.6, 0.45], ['buggy', 3, 0.3]];
-  for (const [id, x, walked] of figs) {
-    const rig = MOON_RIGS[id === 'buggy' ? 'rover' : id];
-    const pose = { x, y: 0, z: 0, heading: 0.5, size: 1, moving: true, walked, age: 0, pause: null, sliding: false, member: 0, seed: 0 };
-    const B = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, sx: 1, s: 1 }; rig.body?.(pose, B);
-    const base = new THREE.Matrix4().compose(new THREE.Vector3(x, B.y, 3), new THREE.Quaternion().setFromEuler(new THREE.Euler(B.rx, pose.heading, B.rz, 'YXZ')), new THREE.Vector3(1, 1, 1));
-    for (const pt of rig.parts) {
-      const g = pt.geo(); const im = new THREE.InstancedMesh(g, lm, pt.n); im.castShadow = true;
-      for (let k = 0; k < pt.n; k++) { const M = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, sx: 1, s: 1 }; pt.move?.(k, pose, M); const a = pt.at[k];
-        im.setMatrixAt(k, new THREE.Matrix4().compose(new THREE.Vector3(a[0] + M.x, a[1] + M.y, a[2] + M.z), new THREE.Quaternion().setFromEuler(new THREE.Euler(M.rx, M.ry, M.rz)), new THREE.Vector3(M.s * M.sx, M.s, M.s)).premultiply(base)); }
-      scene.add(im);
-    }
-  }
-}
 const cam = new THREE.PerspectiveCamera(+(P.get('fov') || 40), W / H, 0.1, 5000);
 const cp = (P.get('cam') || '0,7,16').split(',').map(Number); cam.position.set(...cp); cam.lookAt(...(P.get('at') || '0,0.8,0').split(',').map(Number));
 const sky = new MoonSky(); scene.add(sky.group); sky.group.visible = true;

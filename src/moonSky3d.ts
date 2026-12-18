@@ -123,7 +123,22 @@ export class MoonSky {
     this.group.add(this.stars);
   }
 
-  /** Each frame: carried with the camera; the sun's direction (toward the light) for the Earth's phase; the drawing's pixel ratio. */
+  /**
+   * The stars and the Earth as objects for the sky group (which is carried with the camera). `sunDir`: toward the
+   * skin's light, for the Earth's phase. The stars read the renderer's pixel ratio as they are drawn.
+   */
+  objects(sunDir: THREE.Vector3): THREE.Object3D[] {
+    (this.earthMat.uniforms.sunDir.value as THREE.Vector3).copy(sunDir).normalize();
+    const out: THREE.Object3D[] = [this.earth];
+    if (this.stars) {
+      this.stars.onBeforeRender = (r) => { this.starMat.uniforms.pixelRatio.value = r.getPixelRatio(); };
+      out.push(this.stars);
+    }
+    for (const o of out) this.group.remove(o);
+    return out;
+  }
+
+  /** Each frame (the test page only): carried with the camera; the sun's direction (toward the light) for the Earth's phase; the drawing's pixel ratio. */
   update(camera: THREE.Camera, sunDir: THREE.Vector3, pixelRatio: number) {
     this.group.position.copy(camera.position);
     (this.earthMat.uniforms.sunDir.value as THREE.Vector3).copy(sunDir);

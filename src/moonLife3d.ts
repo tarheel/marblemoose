@@ -1,24 +1,16 @@
 import * as THREE from 'three';
 import { Mesher, kitUv } from './moonProps3d';
 import { KIT } from './moonAssets';
-import type { Pose } from './core/wander';
+import type { RealRigPart } from './real/types';
 
 /**
- * The realistic Moon's passers-by (Nice and Best): a four-wheeled moon buggy with wire-mesh wheels, and astronauts in
- * white suits with gold visors who bound along in slow low-gravity hops. Same rig shape as src/life3d.ts (parts posed
- * every frame, each part one InstancedMesh for every figure of its kind), but each part wears the Moon's kit picture.
- * Models face +z, stand on y = 0, at the species' size (src/core/wander.ts: the buggy stands in for the rover, the
- * astronauts for the aliens, at their sizes). Generic: no flags, names or markings.
+ * The realistic Moon's passers-by (Nice and Best), as replacement parts for today's rigs (src/life3d.ts RIGS: same
+ * parts, pivots, copies and motion; src/real/types.ts RealRigPart): realistic grey-green aliens in the aliens' places
+ * and a six-wheeled moon buggy with wire-mesh wheels in the rover's. Astronauts in white suits with gold visors are
+ * built too, part for part like the aliens, for a Moon astronaut species. Every part wears the Moon's kit picture.
+ * Models face +z, stand on y = 0, at the species' size. Generic: no flags, names or markings.
  */
 
-export interface MoonMove { x: number; y: number; z: number; rx: number; ry: number; rz: number; sx: number; s: number }
-export interface MoonRigPart {
-  geo: () => THREE.BufferGeometry;
-  n: number; at: [number, number, number][];
-  move?: (k: number, p: Pose, o: MoonMove) => void;
-  shadow?: boolean;
-}
-export interface MoonRig { parts: MoonRigPart[]; body?: (p: Pose, o: MoonMove) => void }
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
@@ -55,33 +47,79 @@ function box(m: Mesher, mat: THREE.Matrix4, sx: number, sy: number, sz: number, 
   xform(m, i0, mat);
 }
 
-/** A white suit's limb hanging from its pivot: upper and lower part with a fold at the joint, a boot or glove at the end. */
-function limb(len: number, r: number, end: 'boot' | 'glove'): THREE.BufferGeometry {
+/** A tapering limb from `a` to `b` with a joint ball halfway, into `m`. */
+function limbInto(m: Mesher, a: THREE.Vector3, b: THREE.Vector3, r0: number, r1: number, rect: readonly [number, number, number, number], shade: number) {
+  const mid = a.clone().lerp(b, 0.5), rm = (r0 + r1) / 2;
+  m.tube(a, mid, r0, rm, 8, rect, shade);
+  ball(m, M4([mid.x, mid.y, mid.z], [0, 0, 0], [rm * 1.08, rm * 1.08, rm * 1.08]), rect, shade * 0.93, 8, 4);
+  m.tube(mid, b, rm, r1, 8, rect, shade);
+}
+
+/**
+ * A realistic alien's figure but its eyes and feet, about 1.2 tall: a slight grey-green body on thin legs (down to the
+ * ankles, just above the feet's pivots), long arms hanging with three long fingers, a long neck and a big smooth head.
+ */
+function alienFigure(): THREE.BufferGeometry {
   const m = new Mesher(), K = KIT;
-  m.tube(V(0, 0, 0), V(0, -len * 0.5, 0.0), r, r * 0.92, 8, K.white, 0.95);
-  ball(m, M4([0, -len * 0.5, 0], [0, 0, 0], [r * 1.05, r * 0.7, r * 1.05]), K.white, 0.88, 8, 4);
-  m.tube(V(0, -len * 0.5, 0), V(0, -len, 0.0), r * 0.92, r * 0.85, 8, K.white, 0.92);
-  if (end === 'boot') box(m, M4([0, -len - r * 0.35, r * 0.4]), r * 2.1, r * 0.8, r * 3.2, K.panel, 0.7);
-  else ball(m, M4([0, -len - r * 0.4, 0], [0, 0, 0], [r * 0.95, r * 1.1, r * 0.8]), K.panel, 0.75, 8, 5);
+  ball(m, M4([0, 0.68, 0], [0, 0, 0], [0.14, 0.2, 0.1]), K.skin, 1, 12, 8);                    // chest
+  ball(m, M4([0, 0.47, 0], [0, 0, 0], [0.12, 0.08, 0.09]), K.skin, 0.9, 10, 5);                 // hips
+  m.tube(V(0, 0.84, 0), V(0, 0.96, 0.01), 0.035, 0.03, 7, K.skin, 0.9);                         // neck
+  ball(m, M4([0, 1.08, 0.02], [0.15, 0, 0], [0.2, 0.17, 0.19]), K.skin, 1, 16, 10);            // cranium
+  ball(m, M4([0, 0.99, 0.08], [0.2, 0, 0], [0.09, 0.08, 0.1]), K.skin, 0.95, 12, 7);            // jaw, narrowing to the chin
+  for (const s of [-1, 1]) {
+    limbInto(m, V(s * 0.13, 0.82, 0), V(s * 0.19, 0.42, 0.04), 0.032, 0.022, K.skin, 0.95);    // arm
+    for (const a of [-0.35, 0, 0.35]) m.tube(V(s * 0.19, 0.42, 0.04), V(s * (0.19 + Math.sin(a) * 0.05), 0.33, 0.06 + Math.cos(a) * 0.02), 0.012, 0.007, 4, K.skin, 0.9);
+    limbInto(m, V(s * 0.07, 0.46, 0), V(s * 0.16, 0.16, 0), 0.042, 0.028, K.skin, 0.95);       // leg, to just above the foot's pivot
+  }
+  return m.build();
+}
+/** The alien's eyes: big, slanted, dark and glossy (their own material). */
+function alienEyes(): THREE.BufferGeometry {
+  const m = new Mesher();
+  for (const sx of [-1, 1]) ball(m, M4([sx * 0.08, 1.05, 0.17], [0, sx * 0.35, sx * -0.45], [0.07, 0.035, 0.035]), KIT.dark, 0.3, 10, 6);
+  return m.build();
+}
+/** An alien's foot, under its pivot (0.13 up): long and narrow. */
+function alienFoot(): THREE.BufferGeometry {
+  const m = new Mesher();
+  ball(m, M4([0, -0.1, 0.06], [0, 0, 0], [0.045, 0.03, 0.1]), KIT.skin, 0.88, 8, 5);
+  m.tube(V(0, 0.03, 0), V(0, -0.09, 0.02), 0.028, 0.03, 6, KIT.skin, 0.9);
   return m.build();
 }
 
-/** The astronaut's body: suit torso, life-support pack on the back, helmet with a gold visor; about 1.2 tall standing. */
-function astronautBody(): THREE.BufferGeometry {
+/** An astronaut's suit: torso, back pack, chest box, arms hanging a little out, legs down to the boots' pivots. */
+function astronautSuit(): THREE.BufferGeometry {
   const m = new Mesher(), K = KIT;
-  ball(m, M4([0, 0.74, 0], [0, 0, 0], [0.22, 0.26, 0.17]), K.white, 1, 12, 8);               // torso
-  box(m, M4([0, 0.6, 0.12]), 0.2, 0.1, 0.06, K.panel, 0.85);                                  // chest control box
-  box(m, M4([0, 0.78, -0.2]), 0.34, 0.42, 0.18, K.white, 0.9);                                // back pack
+  ball(m, M4([0, 0.74, 0], [0, 0, 0], [0.22, 0.26, 0.17]), K.white, 1, 12, 8);
+  box(m, M4([0, 0.62, 0.15]), 0.2, 0.1, 0.06, K.panel, 0.85);
+  box(m, M4([0, 0.78, -0.2]), 0.34, 0.42, 0.18, K.white, 0.9);
   box(m, M4([0, 1.02, -0.2]), 0.3, 0.06, 0.16, K.panel, 0.8);
-  ball(m, M4([0, 1.07, 0.01], [0, 0, 0], [0.16, 0.17, 0.16]), K.white, 1, 14, 10);           // helmet
-  ball(m, M4([0, 1.07, 0.055], [-0.1, 0, 0], [0.13, 0.115, 0.125]), K.gold, 1.2, 14, 8);       // visor, bulging out the front
-  ball(m, M4([0, 0.5, 0], [0, 0, 0], [0.17, 0.08, 0.13]), K.white, 0.85, 10, 5);             // hips
+  ball(m, M4([0, 0.5, 0], [0, 0, 0], [0.18, 0.09, 0.14]), K.white, 0.85, 10, 5);
+  for (const s of [-1, 1]) {
+    limbInto(m, V(s * 0.22, 0.9, 0), V(s * 0.27, 0.56, 0.08), 0.068, 0.058, K.white, 0.95);
+    ball(m, M4([s * 0.27, 0.52, 0.09], [0, 0, 0], [0.055, 0.065, 0.05]), K.panel, 0.75, 8, 5);   // glove
+    limbInto(m, V(s * 0.1, 0.48, 0), V(s * 0.16, 0.18, 0), 0.085, 0.07, K.white, 0.95);
+  }
+  return m.build();
+}
+/** The astronaut's helmet: a white shell with a gold visor bulging out the front. */
+function astronautHelmet(): THREE.BufferGeometry {
+  const m = new Mesher();
+  ball(m, M4([0, 1.07, 0.01], [0, 0, 0], [0.16, 0.17, 0.16]), KIT.white, 1, 14, 10);
+  ball(m, M4([0, 1.07, 0.055], [-0.1, 0, 0], [0.13, 0.115, 0.125]), KIT.gold, 1.2, 14, 8);
+  return m.build();
+}
+/** A moon boot under its pivot (0.13 up): grey, chunky. */
+function astronautBoot(): THREE.BufferGeometry {
+  const m = new Mesher();
+  m.tube(V(0, 0.06, 0), V(0, -0.06, 0), 0.075, 0.08, 8, KIT.panel, 0.8);
+  box(m, M4([0, -0.1, 0.04]), 0.15, 0.06, 0.26, KIT.panel, 0.7);
   return m.build();
 }
 
 /** A wire-mesh wheel of the buggy: dark open mesh round a hub, with chevron treads; turns about its x axis. */
 function wheel(): THREE.BufferGeometry {
-  const m = new Mesher(), K = KIT, R = 0.27, W = 0.2, seg = 18;
+  const m = new Mesher(), K = KIT, R = 0.28, W = 0.2, seg = 18;
   const i0 = m.count;
   m.lathe([[R, -W / 2], [R * 1.02, -W / 4], [R * 1.02, W / 4], [R, W / 2]], seg, K.mesh, 1, 1);
   // Outward-facing tread: the lathe's axis is y; turn it so the wheel's axis is x.
@@ -104,8 +142,8 @@ function wheel(): THREE.BufferGeometry {
 function buggy(): THREE.BufferGeometry {
   const m = new Mesher(), K = KIT, y = 0.42;
   // Chassis rails and cross members.
-  for (const x of [-0.42, 0.42]) m.tube(V(x, y, -0.95), V(x, y, 0.95), 0.03, 0.03, 6, K.panel, 0.9);
-  for (const z of [-0.95, -0.3, 0.3, 0.95]) m.tube(V(-0.42, y, z), V(0.42, y, z), 0.025, 0.025, 6, K.panel, 0.9);
+  for (const x of [-0.52, 0.52]) m.tube(V(x, y, -1.0), V(x, y, 1.0), 0.03, 0.03, 6, K.panel, 0.9);
+  for (const z of [-1.0, -0.72, 0, 0.72, 1.0]) m.tube(V(-0.62, y, z), V(0.62, y, z), 0.025, 0.025, 6, K.panel, 0.9);
   // Floor pan and foil-wrapped equipment boxes front and back.
   box(m, M4([0, y + 0.02, 0]), 0.82, 0.03, 1.1, K.panel, 0.75);
   box(m, M4([0, y + 0.12, 0.78]), 0.7, 0.2, 0.3, K.gold, 1.05);
@@ -115,12 +153,12 @@ function buggy(): THREE.BufferGeometry {
     box(m, M4([x, y + 0.12, 0.0]), 0.28, 0.04, 0.3, K.dark, 0.8);
     box(m, M4([x, y + 0.3, -0.16], [-0.25, 0, 0]), 0.28, 0.34, 0.04, K.dark, 0.8);
   }
-  // Fenders over the four wheels: half shells over the tops, grey.
-  for (const [x, z] of [[0.62, 0.7], [-0.62, 0.7], [0.62, -0.7], [-0.62, -0.7]] as const) {
-    const R = 0.35, seg = 8, i0 = m.count;
+  // Fenders over the six wheels (today's rover's wheel places): half shells over the tops, grey.
+  for (const [x, z] of [[0.72, 0.72], [-0.72, 0.72], [0.72, 0], [-0.72, 0], [0.72, -0.72], [-0.72, -0.72]] as const) {
+    const R = 0.36, seg = 8, i0 = m.count;
     for (let k = 0; k <= seg; k++) {
       const a = k / seg * Math.PI, n = V(0, Math.sin(a), Math.cos(a));
-      for (const dx of [-0.13, 0.13]) m.vert(V(x + dx, 0.27 + Math.sin(a) * R, z + Math.cos(a) * R), n, kitUv(K.panel, dx > 0 ? 0.4 : 0, k / seg * 0.5), 0.95);
+      for (const dx of [-0.13, 0.13]) m.vert(V(x + dx, 0.28 + Math.sin(a) * R, z + Math.cos(a) * R), n, kitUv(K.panel, dx > 0 ? 0.4 : 0, k / seg * 0.5), 0.95);
     }
     for (let k = 0; k < seg; k++) { const i = i0 + 2 * k; m.tri(i, i + 1, i + 2); m.tri(i + 1, i + 3, i + 2); }
   }
@@ -136,79 +174,32 @@ function buggy(): THREE.BufferGeometry {
   return m.build();
 }
 
-/** The buggy's wheels' places (x, axle height, z), as the rig's pivots. */
-const WHEELS: [number, number, number][] = [[0.62, 0.27, 0.7], [-0.62, 0.27, 0.7], [0.62, 0.27, -0.7], [-0.62, 0.27, -0.7]];
+/**
+ * The realistic Moon's replacement rigs, by species id: one { geo, mat } per part of today's rig in src/life3d.ts
+ * (alien: body, face, two feet; rover: body, six wheels; astronaut: suit, helmet, two boots). `kit` is the kit picture.
+ */
+export function moonRigs(kit: THREE.Texture | null): Record<string, RealRigPart[]> {
+  const mat = moonLifeMaterial(kit);
+  const eyes = new THREE.MeshStandardMaterial({ map: kit, vertexColors: true, roughness: 0.12, metalness: 0.1 });
+  eyes.userData.keep = true;
+  const visor = new THREE.MeshStandardMaterial({ map: kit, vertexColors: true, roughness: 0.18, metalness: 0.6 });
+  visor.userData.keep = true;
+  return {
+    alien: [{ geo: alienFigure(), mat }, { geo: alienEyes(), mat: eyes }, { geo: alienFoot(), mat }],
+    rover: [{ geo: buggy(), mat }, { geo: wheel(), mat }],
+    astronaut: [{ geo: astronautSuit(), mat }, { geo: astronautHelmet(), mat: visor }, { geo: astronautBoot(), mat }],
+  };
+}
 
 /**
- * The hop: on the Moon walkers bound, both feet pushing together, and float up slowly (a sixth of Earth's pull). A
- * hop every 0.9 units walked, up to 0.22 high, a long flat arc; legs bend as they land and push off.
+ * The material the Moon's passers-by wear: the kit picture times the parts' own shades. Today's rigs tint each figure
+ * (the aliens green, purple or teal); here only a third of that tint shows, so the aliens differ a little but keep
+ * their skin's grey-green.
  */
-const hop = (p: Pose) => (p.moving ? Math.abs(Math.sin(p.walked * Math.PI / 0.9)) : 0);
-
-/** An alien's limb: thin and long, skin all the way, three long fingers or a narrow foot at the end. */
-function alienLimb(len: number, r: number, end: 'hand' | 'foot'): THREE.BufferGeometry {
-  const m = new Mesher(), K = KIT;
-  m.tube(V(0, 0, 0), V(0, -len * 0.5, 0), r, r * 0.8, 7, K.skin, 0.95);
-  ball(m, M4([0, -len * 0.5, 0], [0, 0, 0], [r * 0.95, r * 0.95, r * 0.95]), K.skin, 0.9, 7, 4);
-  m.tube(V(0, -len * 0.5, 0), V(0, -len, 0), r * 0.8, r * 0.6, 7, K.skin, 0.92);
-  if (end === 'foot') ball(m, M4([0, -len - r * 0.3, r * 0.8], [0, 0, 0], [r * 1.2, r * 0.5, r * 2.4]), K.skin, 0.85, 8, 5);
-  else for (const a of [-0.35, 0, 0.35]) m.tube(V(0, -len, 0), V(Math.sin(a) * r * 3, -len - r * 3.2, r * 0.6), r * 0.35, r * 0.2, 4, K.skin, 0.9);
-  return m.build();
-}
-
-/** A realistic alien's body, about 1.2 tall: a slight grey-green body, a long neck, a big smooth head with large dark eyes. */
-function alienBody(): THREE.BufferGeometry {
-  const m = new Mesher(), K = KIT;
-  ball(m, M4([0, 0.66, 0], [0, 0, 0], [0.13, 0.2, 0.09]), K.skin, 1, 12, 8);                  // chest
-  ball(m, M4([0, 0.46, 0], [0, 0, 0], [0.1, 0.08, 0.08]), K.skin, 0.9, 10, 5);                 // hips
-  m.tube(V(0, 0.82, 0), V(0, 0.95, 0.01), 0.035, 0.03, 7, K.skin, 0.9);                       // neck
-  ball(m, M4([0, 1.08, 0.02], [0.15, 0, 0], [0.2, 0.17, 0.19]), K.skin, 1, 16, 10);          // cranium
-  ball(m, M4([0, 0.98, 0.08], [0.2, 0, 0], [0.09, 0.08, 0.1]), K.skin, 0.95, 12, 7);          // jaw, narrowing to the chin
-  for (const sx of [-1, 1])                                                                     // the eyes: big, slanted, dark and glossy
-    ball(m, M4([sx * 0.08, 1.05, 0.17], [0, sx * 0.35, sx * -0.45], [0.07, 0.035, 0.035]), K.dark, 0.25, 10, 6);
-  return m.build();
-}
-
-export const MOON_RIGS: Record<string, MoonRig> = {
-  /** Realistic aliens, in the aliens' places in wander.ts: slow, lanky strides; they stop and stare at the run. */
-  alien: {
-    parts: [
-      { geo: alienBody, n: 1, at: [[0, 0, 0]], shadow: true },
-      { geo: () => alienLimb(0.36, 0.03, 'hand'), n: 2, at: [[0.15, 0.8, 0], [-0.15, 0.8, 0]],
-        move: (k, p, o) => { o.rx = p.moving ? Math.sin(p.walked * 3.2 + (k ? 0 : Math.PI)) * 0.4 : 0; o.rz = (k ? -1 : 1) * 0.12; } },
-      { geo: () => alienLimb(0.42, 0.04, 'foot'), n: 2, at: [[0.06, 0.44, 0], [-0.06, 0.44, 0]],
-        move: (k, p, o) => { o.rx = p.moving ? Math.sin(p.walked * 3.2 + (k ? Math.PI : 0)) * 0.45 : 0; } },
-    ],
-    body: (p, o) => { o.y = p.moving ? Math.abs(Math.cos(p.walked * 3.2)) * 0.03 : 0; o.rx = p.pause === 'look' ? -0.1 : 0.04; },
-  },
-  /** Astronauts (a Moon-only species): bounding hops. */
-  astronaut: {
-    parts: [
-      { geo: astronautBody, n: 1, at: [[0, 0, 0]], shadow: true },
-      { geo: () => limb(0.3, 0.068, 'glove'), n: 2, at: [[0.23, 0.9, 0], [-0.23, 0.9, 0]],
-        move: (k, p, o) => { const h = hop(p); o.rx = -0.2 - h * 0.3; o.rz = (k ? -1 : 1) * (0.1 + h * 0.12); } },
-      { geo: () => limb(0.4, 0.085, 'boot'), n: 2, at: [[0.1, 0.48, 0], [-0.1, 0.48, 0]],
-        move: (k, p, o) => { const h = hop(p); o.rx = p.moving ? 0.15 - h * 0.45 : 0; o.rz = (k ? -1 : 1) * 0.06; } },
-    ],
-    body: (p, o) => {
-      const h = hop(p);
-      o.y = h * 0.22;
-      o.rx = p.moving ? 0.18 : (p.pause === 'look' ? -0.12 : 0);     // leaning into the hop; looking up when stopped
-    },
-  },
-  /** The rover's places in wander.ts, as a four-wheeled buggy. */
-  rover: {
-    parts: [
-      { geo: buggy, n: 1, at: [[0, 0, 0]], shadow: true },
-      { geo: wheel, n: 4, at: WHEELS, move: (_k, p, o) => { o.rx = p.walked / 0.27; } },
-    ],
-    body: (p, o) => { o.y = p.moving ? Math.abs(Math.sin(p.walked * 2.3)) * 0.03 : 0; },
-  },
-};
-
-/** The material every Moon passer-by part wears: the kit picture times the parts' own shades. */
 export function moonLifeMaterial(kit: THREE.Texture | null): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ map: kit, vertexColors: true, roughness: 0.7, metalness: 0.05 });
+  m.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', THREE.ShaderChunk.color_vertex.replace('vColor.rgb *= instanceColor.rgb;', 'vColor.rgb *= mix(vec3(1.0), instanceColor.rgb, 0.33);')); };
+  m.customProgramCacheKey = () => 'moonLife';
   m.userData.keep = true;
   return m;
 }

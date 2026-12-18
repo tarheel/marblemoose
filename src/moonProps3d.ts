@@ -1,14 +1,14 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { KIT, MOON_GROUND } from './moonAssets';
+import { KIT } from './moonAssets';
 
 /**
  * The realistic Moon's props (Nice and Best): craters, boulders, small rocks, landers and antennas, built in code. Each
  * kind is one geometry and one material, drawn instanced like the faceted props they replace, at the same kinds' sizes
  * (src/core/scenery.ts and the models in src/scenery3d.ts), so placing, hiding and the disasters' take(id) work as before.
  *
- * - Craters wear the ground's own regolith photo, laid on by where each point is in the world exactly as the ground lays
- *   it, so a crater's outer slope melts into the ground round it with no seam.
+ * - Craters wear the ground's own material (RealFiles.groundMaterial: the regolith photo laid on by where each point is
+ *   in the world, exactly as the ground lays it), so a crater's outer slope melts into the ground with no seam.
  * - Boulders and small rocks are lumpy shapes cut by a few flat planes (lunar boulders are broken, angular rock), with
  *   the rock photo.
  * - The lander and the antenna wear the kit (crumpled gold and dark foil, grey panels, white paint). Generic shapes, no
@@ -107,7 +107,7 @@ export class Mesher {
  * on by world position.
  */
 function crater(seed = 5): THREE.BufferGeometry {
-  const rnd = random(seed), m = new Mesher(), seg = 40;
+  const rnd = random(seed), m = new Mesher(), seg = 28;
   // Profile: [radius, height, shade]
   const prof: [number, number, number][] = [
     [3.1, -0.1, 1.0], [2.75, 0.0, 1.03], [2.45, 0.1, 1.06], [2.22, 0.23, 1.1], [2.05, 0.36, 1.12], [1.92, 0.4, 1.06],
@@ -206,7 +206,7 @@ function boulder(seed = 21): THREE.BufferGeometry {
 function pebbles(seed = 31): THREE.BufferGeometry {
   const rnd = random(seed), m = new Mesher();
   for (const [x, z, r] of [[0, 0, 0.3], [0.5, 0.2, 0.2], [-0.4, 0.35, 0.22], [0.15, -0.5, 0.18], [-0.35, -0.3, 0.12], [0.62, -0.28, 0.1]] as const)
-    brokenRock(m, rnd, r * 1.15, 0.65, V(x, r * 0.3, z), r > 0.15 ? 1 : 0, 3);
+    brokenRock(m, rnd, r * 1.15, 0.65, V(x, r * 0.3, z), r > 0.25 ? 1 : 0, 3);
   return m.build();
 }
 
@@ -310,28 +310,6 @@ export const MOON_PROPS: Record<string, () => THREE.BufferGeometry> = { crater, 
 
 /** Which photo each kind wears: the ground's regolith (laid on by world position), the rock photo, or the kit. */
 export const MOON_PROP_MAP: Record<string, 'ground' | 'rock' | 'kit'> = { crater: 'ground', boulder: 'rock', pebbles: 'rock', lander: 'kit', antenna: 'kit' };
-
-/**
- * The craters' material: the regolith photo laid on from above by world position, at the ground's own size
- * (MOON_GROUND.regolith), so it matches the ground under and round it; the crater's own shape and colors do the rest.
- */
-export function craterMaterial(regolith: { value: THREE.Texture | null }): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97, metalness: 0 });
-  m.userData.keep = true;
-  m.onBeforeCompile = shader => {
-    shader.uniforms.moonRegolith = regolith;
-    shader.vertexShader = 'varying vec3 vMoonW;\n' + shader.vertexShader.replace('#include <fog_vertex>', `#include <fog_vertex>
-      #ifdef USE_INSTANCING
-      vMoonW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
-      #else
-      vMoonW = (modelMatrix * vec4(transformed, 1.0)).xyz;
-      #endif`);
-    shader.fragmentShader = `uniform sampler2D moonRegolith; varying vec3 vMoonW;\n#define MOON_REG ${(1 / MOON_GROUND.regolith).toFixed(5)}\n` +
-      shader.fragmentShader.replace('#include <map_fragment>', `diffuseColor.rgb *= texture2D(moonRegolith, vMoonW.xz * MOON_REG).rgb * ${MOON_GROUND.gain.regolith.toFixed(3)};`);
-  };
-  m.customProgramCacheKey = () => 'moonCrater';
-  return m;
-}
 
 /** The materials of the other kinds: the rock photo (boulders, small rocks) or the kit (lander, antenna). */
 export function propMaterial(kind: string, map: THREE.Texture | null): THREE.MeshStandardMaterial {

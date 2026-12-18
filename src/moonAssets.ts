@@ -1,36 +1,14 @@
 /**
- * The realistic Moon (Moon at the Nice and Best graphics levels): its files and the numbers that go with them. No three.js
- * here, so tests can check it in Node. The files are made by tools/moon/build.py (sources and licences in
- * docs/handoffs/MOON.md) and served from public/moon/.
+ * The realistic Moon's numbers that its builders share (its spec, files and all, is src/real/moon.ts). No three.js here,
+ * so tests can check it in Node. The files are made by tools/moon/build.py (sources and licences in docs/handoffs/MOON.md).
  */
-
-/** Under public/: where the files are. */
-export const MOON_DIR = 'moon/';
-
-export interface MoonFile { file: string; w: number; h: number; bytes: number; from: 'nice' | 'best'; srgb: boolean }
-
-/** Every file, its size in pixels and bytes (checked by test/moon.test.ts against public/moon/), and the lowest level that uses it. */
-export const MOON_FILES = {
-  regolith: { file: 'regolith.webp', w: 1024, h: 1024, bytes: 184376, from: 'nice', srgb: true },
-  rock: { file: 'rock.webp', w: 1024, h: 1024, bytes: 149164, from: 'nice', srgb: true },
-  rubble: { file: 'rubble.webp', w: 512, h: 512, bytes: 78784, from: 'nice', srgb: true },
-  kit: { file: 'kit.webp', w: 768, h: 512, bytes: 14566, from: 'nice', srgb: true },
-  earth: { file: 'earth.webp', w: 512, h: 512, bytes: 74534, from: 'nice', srgb: true },
-  stars: { file: 'stars.bin', w: 0, h: 0, bytes: 50424, from: 'nice', srgb: false },
-  regolithN: { file: 'regolith_n.webp', w: 512, h: 512, bytes: 109192, from: 'best', srgb: false },
-  rockN: { file: 'rock_n.webp', w: 512, h: 512, bytes: 53888, from: 'best', srgb: false },
-} satisfies Record<string, MoonFile>;
-export type MoonName = keyof typeof MOON_FILES;
-
-/** The most the realistic Moon may download, compressed (about 1 MB a skin is the aim; 3 MB the most). */
-export const MOON_BUDGET = 1024 * 1024;
 
 /**
  * The ground's photos on the ground: units across one picture. The regolith is the main ground (its small craters are
  * baked in, lit from the Moon's sun; see tools/moon/build.py), rock on slopes, rubble low down, and the regolith again,
  * lighter, on high ground (the Moon's highlands are brighter than its dark plains). `gain`: each photo's brightness.
  */
-export const MOON_GROUND = { regolith: 9, rock: 9, rubble: 4, high: 11, gain: { regolith: 1.0, rock: 1.0, rubble: 0.95, high: 1.25 } };
+export const MOON_GROUND = { regolith: 9, rock: 9, rubble: 4, high: 11, gain: { regolith: 1.18, rock: 1.1, rubble: 1.1, high: 1.4 } };
 
 /** The kit (kit.webp, 768 by 512): where each surface is, in pixels from its top left. */
 export const KIT = { w: 768, h: 512, gold: [0, 0, 256, 256], dark: [256, 0, 256, 256], skin: [512, 0, 256, 256], panel: [0, 256, 256, 256], white: [256, 256, 256, 256], mesh: [512, 256, 256, 256] } as const;
