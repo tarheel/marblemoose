@@ -30,6 +30,7 @@ import { REAL_SKINS } from './real/index';
 import { FrameMeter, FrameCost, FpsReadout, AutoGraphics, Sharpness, type Quality, type ReportInfo } from './perf';
 import { TestScenes } from './testScenes';
 import { RaceBoard } from './raceBoard';
+import { inTheWay } from './sightline';
 import { ask } from './ask';
 import { wheelZoomFactor } from './wheelZoom';
 import { GAME_VERSION } from './cloud/config';
@@ -59,7 +60,8 @@ function icon(id: string): string {
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (const [x, y] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
   if (tub) { x1 = Math.max(x1, tub.x + tub.r); y0 = Math.min(y0, -tub.r); y1 = Math.max(y1, tub.r); }
-  const k = 42 / Math.max(x1 - x0, y1 - y0, 0.001), ox = 28 - ((x0 + x1) / 2) * k, oy = 28 - ((y0 + y1) / 2) * k;
+  // Seen from above, pieces share one scale (as long as a Long), so a Straight looks half as long as a Long.
+  const k = 42 / Math.max(x1 - x0, y1 - y0, top ? 10 : 0.001), ox = 28 - ((x0 + x1) / 2) * k, oy = 28 - ((y0 + y1) / 2) * k;
   const d = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${(x * k + ox).toFixed(1)} ${(y * k + oy).toFixed(1)}`).join('');
   const dot = `<circle class="dot" cx="${(pts[0][0] * k + ox).toFixed(1)}" cy="${(pts[0][1] * k + oy).toFixed(1)}" r="5"/>`;
   const bowl = tub ? `<circle class="tub" cx="${(tub.x * k + ox).toFixed(1)}" cy="${(tub.y * k + oy).toFixed(1)}" r="${(tub.r * k).toFixed(1)}"/>` : '';
@@ -901,6 +903,7 @@ async function boot() {
   const ears = new CoasterSounds();
   let acc = 0, last = 0, hidden = 0, sinceLook = 0, handsOff = 10;
   const shown = { home: -1, total: -1 };
+  let wasGoing = false, sinceVeil = 0;
   const cost = new FrameCost();
   function tick(now: number) {
     const tStart = performance.now();
@@ -910,6 +913,9 @@ async function boot() {
     $('pause').hidden = $('reset').hidden = !going && !paused;
     // While a race runs, almost every control steps aside so the race can be watched; Pause and Stop take GO's place.
     document.body.classList.toggle('racing', (going || paused) && sel < 0 && !testing);
+    // A race that ends with nobody home: say why, if it is the missing finish.
+    if (wasGoing && !going && !paused && !testing && !ch?.level && sim.home === 0 && !run.ids.includes('finish')) say('No one got home. Add a Finish at the end so the marbles can get home!', 4500);
+    wasGoing = going;
     board.draw(real);
     if (!paused) { clock += dt; acc += dt; }
     while (queue.length && queue[0] <= clock) {
@@ -1056,6 +1062,13 @@ async function boot() {
         if (better) { view.goal = better; hidden = 0; }
       }
     } else if (!follow || !lead) hidden = 0;
+    // Trees and rocks between the camera and what it follows are left out for now, so they never hide the marble.
+    sinceVeil += dt;
+    if (sinceVeil > 0.15) {
+      sinceVeil = 0;
+      const at = watch ?? (follow && lead ? lead.body.translation() : null);
+      view.scenery.veil(at ? inTheWay(view.scenery.props(), view.camera.position, at) : []);
+    }
 
     if (shown.home !== sim.home || shown.total !== total) {
       shown.home = sim.home; shown.total = total;

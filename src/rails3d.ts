@@ -214,9 +214,14 @@ function wagon(tint: number): THREE.Group {
   const ey = H.floor + H.end / 2;
   part(0.03, H.end / 2, H.halfWide + 0.05, H.halfLen + 0.03, ey, 0, wood);
   part(0.03, H.end / 2, H.halfWide + 0.05, -H.halfLen - 0.03, ey, 0, wood);
-  part(H.halfLen + 0.05, H.wall / 2, 0.03, 0, wy, H.halfWide + 0.03, wood);
-  part(H.halfLen + 0.05, H.wall / 2, 0.03, 0, wy, -H.halfWide - 0.03, wood);
-  for (const k of [1, 2]) for (const z of [1, -1]) part(H.halfLen + 0.06, 0.008, 0.005, 0, H.floor + (k * H.wall) / 3, z * (H.halfWide + 0.065), plank);   // plank lines
+  // The long sides are a low plank and a top rail with a gap between, so the marbles riding inside show from the side
+  // (the physics' wall is still whole: nothing falls out through the gap).
+  const low = 0.15, rail = 0.1;
+  for (const z of [1, -1]) {
+    part(H.halfLen + 0.05, low / 2, 0.03, 0, H.floor + low / 2, z * (H.halfWide + 0.03), wood);
+    part(H.halfLen + 0.05, rail / 2, 0.03, 0, H.floor + H.wall - rail / 2, z * (H.halfWide + 0.03), wood);
+    part(H.halfLen + 0.06, 0.008, 0.005, 0, H.floor + low * 0.5, z * (H.halfWide + 0.065), plank);   // plank line
+  }
   for (const x of [H.halfLen, 0, -H.halfLen]) for (const z of [1, -1]) part(0.025, H.wall / 2 + 0.01, 0.01, x * 0.97, wy, z * (H.halfWide + 0.07), black);   // iron straps
   part(H.halfLen + 0.1, 0.05, 0.3, 0, H.floor - 0.11, 0, black);
   for (const x of [H.halfLen - 0.2, -H.halfLen + 0.2]) for (const z of [0.31, -0.31]) {
