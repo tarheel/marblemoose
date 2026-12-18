@@ -3,7 +3,7 @@
 body.challenge #saves-open,body.challenge #disasters,body.challenge .stepper,body.challenge #challenges-open,
 body.challenge .set[data-section="land"]{display:none}
 
-.challenge-bar{position:fixed;left:max(90px,calc(env(safe-area-inset-left) + 76px));top:calc(max(14px,env(safe-area-inset-top)) + 72px);z-index:5;
+.challenge-bar{position:fixed;left:calc(max(14px,env(safe-area-inset-left)) + 128px);top:calc(max(14px,env(safe-area-inset-top)) + 72px);z-index:5;
   display:flex;flex-wrap:wrap;gap:6px;align-items:center;max-width:max(300px,calc(100% - 520px));pointer-events:none}
 .challenge-bar>*{pointer-events:auto}
 .challenge-bar[hidden]{display:none}
@@ -59,6 +59,7 @@ body.challenge .hint{top:160px}
 .guide-bubble .face{width:64px;height:64px;flex:none}
 .guide-bubble .words{flex:1}
 .guide-bubble p{margin:0 0 6px;font-size:19px;line-height:1.3}
+.guide-bubble p.miss{color:#c0392b;font-weight:700}
 .guide-bubble p.done{font-family:var(--display);font-size:24px;color:#1f8f3a}
 .guide-bubble .btns{display:flex;gap:8px;justify-content:flex-end}
 .guide-bubble .btns .toy{padding:4px 14px;font-size:16px}

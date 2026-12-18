@@ -346,7 +346,8 @@ async function boot() {
         view.mark('sel', all);
       }));
       // The start moves up or down; everything after it moves with it.
-      if (sel === 0) items.push(button('ed-higher', '▲ Higher', () => moveStart(START_STEP)), button('ed-lower', '▼ Lower', () => moveStart(-START_STEP)));
+      // In a challenge the start stays put: the rings and the circle are placed from it.
+      if (sel === 0 && !inLevel) items.push(button('ed-higher', '▲ Higher', () => moveStart(START_STEP)), button('ed-lower', '▼ Lower', () => moveStart(-START_STEP)));
       if (run.swapChoices(sel).length) items.push(button('ed-swap', 'Swap', () => setMode('swap')));
       if (run.insertChoices(sel).length) items.push(button('ed-add', 'Add after', () => setMode('insert')));
       const pb = button('ed-paint', 'Paint', () => paintPiece(sel, paint)), sw = document.createElement('i');
