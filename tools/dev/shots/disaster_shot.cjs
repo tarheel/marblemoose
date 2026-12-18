@@ -1,0 +1,75 @@
+// Needs the dev server (npx vite --port 5199) and Playwright. Pictures of a disaster part way through, for the realistic
+// disasters work (docs/handoffs/DISASTERS.md). Builds the run, waits for the realistic scenery at the chosen graphics
+// level, starts the disaster with a fixed seed and steps physics, disaster and drawing by hand (as main.ts's frame loop
+// does), taking a picture at each of `times` seconds.
+// Usage: node disaster_shot.cjs '<json jobs>' [scale]
+// job: {tag, ids, map:{id,seed}, skin, quality, disaster, seed, times:[s...], theta, phi, radius, focus:[x,y,z]|'start'|'end'|'mid'|'disaster', w, h, outDir}
+const { chromium } = require('playwright');
+const fs = require('fs');
+const jobs = JSON.parse(process.argv[2]), scale = +(process.argv[3] || 1);
+(async () => {
+  const b = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] });
+  for (const j of jobs) {
+    if (typeof j.ids === 'string') j.ids = j.ids.split(' ');
+    const pg = await b.newPage({ viewport: { width: j.w || 1024, height: j.h || 768 }, deviceScaleFactor: scale }); const errs = [];
+    pg.on('console', m => { if (m.type() === 'error' || m.text().startsWith('[shot]')) errs.push(m.text()); }); pg.on('pageerror', e => errs.push(String(e)));
+    const cur = { ids: j.ids || ['start'], colors: (j.ids || ['start']).map(() => null), world: 'earth', count: 10 };
+    if (j.map) cur.map = j.map;
+    const store = { v: 2, next: 1, current: cur, slots: [] };
+    const q = j.quality || 'nice';
+    const sett = { v: 1, sound: false, music: 'off', musicVol: 0.5, sfxVol: 1, skin: j.skin || 'meadow', graphics: q, showFps: false };
+    await pg.addInitScript(([s, t]) => {
+      const real = requestAnimationFrame.bind(window); window.__cb = null; window.__man = false;
+      window.requestAnimationFrame = f => { if (window.__man) { window.__cb = f; return 0; } return real(f); };
+      localStorage.setItem('marblemoose.v2', s); localStorage.setItem('marblemoose.settings', t);
+    }, [JSON.stringify(store), JSON.stringify(sett)]);
+    await pg.goto(`http://localhost:${j.port || 5199}/marblemoose/`, { waitUntil: 'load' }); await pg.waitForFunction('window.marblemoose && window.marblemoose.view');
+    await pg.waitForTimeout(1000); await pg.waitForFunction('window.marblemoose && window.marblemoose.view');   // a fresh dev server may reload the page once
+    await pg.addStyleTag({ content: 'body > *:not(canvas){visibility:hidden !important} canvas{visibility:visible !important}' });
+    for (let k = 0; k < 240; k++) { const r = await pg.evaluate('window.marblemoose.view.real ? window.marblemoose.view.real.settled() : true'); if (r) break; await pg.waitForTimeout(250); }
+    await pg.evaluate('window.__man=true'); await pg.waitForTimeout(300);
+    const times = j.times || [1];
+    const t0 = Date.now();
+    const info = await pg.evaluate(async (j) => {
+      const M = window.marblemoose, v = M.view, sim = M.sim, run = M.run, fx = M.fx, sw = run.swept;
+      const D = await import('/marblemoose/src/core/disasters.ts'), S = await import('/marblemoose/src/core/sim.ts');
+      const STEP = S.STEP;
+      await v.warm();
+      const d = D.startDisaster(j.disaster, run, j.seed ?? 7, sim.broken);
+      const P = i => [sw.P[3 * i], sw.P[3 * i + 1], sw.P[3 * i + 2]];
+      v.goal = null; v.radiusGoal = null; v.cam.theta = j.theta ?? 0.65; v.cam.phi = j.phi ?? 1.05; v.cam.radius = j.radius ?? 34;
+      const shots = []; let t = 0;
+      for (const T of j.times) {
+        while (t < T) {
+          sim.step(); if (!d.done) d.step(sim, STEP);
+          let broke = false;
+          for (const e of d.events) { fx.handle(e, run, d); if (e.type === 'break') broke = true; }
+          d.events.length = 0;
+          if (broke) { v.setBroken(sim.broken); v.setMachines(sim.machines, run); }
+          fx.update(STEP, d);
+          if (v.advance) v.advance(STEP);
+          t += STEP;
+        }
+        let f = j.focus || 'disaster';
+        if (f === 'beaver') { const bv = d.beavers.find(b => b.state === 'chew') || d.beavers.find(b => b.state !== 'gone' && b.state !== 'wait'); f = bv ? [bv.x, bv.y + 0.4, bv.z] : 'disaster'; }
+        if (f === 'disaster') { const w = d.focus; f = w ? [w.x, w.y, w.z] : P(Math.floor(sw.n / 2)); }
+        else if (f === 'start') f = P(0); else if (f === 'end') f = P(sw.n - 1); else if (f === 'mid') f = P(Math.floor(sw.n / 2));
+        v.focus.set(f[0], f[1], f[2]); v.target.copy(v.focus);
+        v.render(0.001, 0); v.render(0.001, 0);
+        const ri = v.renderer.info.render;
+        shots.push({ t: T, url: document.querySelector('canvas').toDataURL('image/jpeg', 0.9), calls: ri.calls, tris: ri.triangles });
+      }
+      return shots;
+    }, { ...j, times });
+    const dir = j.outDir || '/tmp/shots';
+    fs.mkdirSync(dir, { recursive: true });
+    for (const s of info) {
+      const out = `${dir}/${j.tag}-${String(s.t).replace('.', '_')}.jpg`;
+      fs.writeFileSync(out, Buffer.from(s.url.split(',')[1], 'base64'));
+      console.log(out, s.calls, s.tris);
+    }
+    console.log(j.tag, `${((Date.now() - t0) / 1000).toFixed(1)}s`, errs.join(' | '));
+    await pg.close();
+  }
+  await b.close();
+})();
