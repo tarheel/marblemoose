@@ -343,8 +343,10 @@ export class AutoGraphics {
 export class Sharpness {
   static readonly FLOOR = 1;
   static readonly STEP = 0.125;
-  static readonly LOW = 0.87;
-  static readonly HIGH = 0.915;
+  static readonly LOW = 0.9;
+  static readonly HIGH = 0.93;
+  /** Under this share of the screen's rate for two seconds running is a slow spell: the device has slowed its own chip. */
+  static readonly SPELL = 0.7;
   static readonly FIRST_WAIT = 8;
   static readonly MAX_WAIT = 512;
   static readonly SOON = 4;
@@ -355,6 +357,9 @@ export class Sharpness {
   private at = [0, 0, 0];          // frames near 120, 60 and 30 a second in this window
   private low = 0;
   private good = 0;
+  private slow = 0;
+  /** The frame rate smoothed over the last few seconds; one second alone wobbles by more than the gap between the bars. */
+  private avg = 0;
   private wait = Sharpness.FIRST_WAIT;
   private sinceRaise = 1e9;
   /** The screen's rate: the highest seen so far. */
@@ -364,9 +369,9 @@ export class Sharpness {
   constructor(public cap: number, start = cap) { this.ratio = Math.min(cap, start); }
 
   /** A new level or screen: start again from the level's own sharpness. */
-  reset(cap: number, start = cap) { this.cap = cap; this.ratio = Math.min(cap, start); this.void(); this.low = this.good = 0; this.wait = Sharpness.FIRST_WAIT; this.sinceRaise = 1e9; }
+  reset(cap: number, start = cap) { this.cap = cap; this.ratio = Math.min(cap, start); this.void(); this.low = this.good = this.slow = 0; this.avg = 0; this.wait = Sharpness.FIRST_WAIT; this.sinceRaise = 1e9; }
   /** Leaves the next `secs` seconds out: a scene just built is slow for a moment whatever the sharpness. */
-  hold(secs: number) { this.held = secs; this.void(); this.low = this.good = 0; }
+  hold(secs: number) { this.held = secs; this.void(); this.low = this.good = this.slow = 0; this.avg = 0; }
   private held = 0;
   private void() { this.t = 0; this.n = 0; this.at[0] = this.at[1] = this.at[2] = 0; }
 
@@ -383,19 +388,32 @@ export class Sharpness {
     if (seen > this.hz) this.hz = seen;
     const hz = this.hz;
     this.void(); this.sinceRaise++;
-    if (fps < Sharpness.LOW * hz) {
+    const avg = this.avg = this.avg ? this.avg * 0.75 + fps * 0.25 : fps;
+    // A slow spell. Measured on a base iPad with a still picture: after some seconds a little short of the screen's
+    // rate the device halves its chip's speed and stays there until the load drops. So drop two steps at once, and
+    // never climb back to the sharpness it began at.
+    if (fps < Sharpness.SPELL * hz) {
+      if (++this.slow >= 2) {
+        this.slow = this.low = this.good = 0; this.avg = 0;
+        this.cap = Math.max(Sharpness.FLOOR, Math.min(this.cap, this.ratio - Sharpness.STEP));
+        if (this.ratio <= Sharpness.FLOOR) return null;
+        this.ratio = Math.max(Sharpness.FLOOR, this.ratio - 2 * Sharpness.STEP);
+        return this.ratio;
+      }
+    } else this.slow = 0;
+    if (avg < Sharpness.LOW * hz) {
       this.good = 0;
       if (++this.low < 2) return null;
-      this.low = 0;
+      this.low = 0; this.avg = 0;
       if (this.sinceRaise <= Sharpness.SOON) this.wait = Math.min(Sharpness.MAX_WAIT, this.wait * 2);
       if (this.ratio <= Sharpness.FLOOR) return null;
       this.ratio = Math.max(Sharpness.FLOOR, this.ratio - Sharpness.STEP);
       return this.ratio;
     }
     this.low = 0;
-    if (fps < Sharpness.HIGH * hz) { this.good = 0; return null; }
+    if (avg < Sharpness.HIGH * hz) { this.good = 0; return null; }
     if (++this.good < this.wait || this.ratio >= this.cap) return null;
-    this.good = 0; this.sinceRaise = 0;
+    this.good = 0; this.sinceRaise = 0; this.avg = 0;
     this.ratio = Math.min(this.cap, this.ratio + Sharpness.STEP);
     return this.ratio;
   }
