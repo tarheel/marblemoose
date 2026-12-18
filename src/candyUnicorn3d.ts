@@ -107,14 +107,17 @@ export function unicornLeg(): THREE.BufferGeometry {
   return mergeGeometries([paint(thigh, WHITE), paint(shin, WHITE), paint(hoof, HOOF)])!;
 }
 
-/** A feathered wing from its shoulder, spreading along +x: three rows of long rounded feathers, white with pastel tips. */
-export function unicornWing(): THREE.BufferGeometry {
+/**
+ * A feathered wing from its shoulder, spreading along +x: three rows of long rounded feathers, white with pastel tips.
+ * `w`, `h`: each feather's segments (the walker's wings, which fold against its body, use fewer).
+ */
+export function unicornWing(w = 10, h = 6): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   for (let row = 0; row < 3; row++) {
     const n = 7 - row, len = 0.55 - row * 0.12;
     for (let k = 0; k < n; k++) {
       const x = 0.12 + k * (0.15 - row * 0.02), drop = row * 0.06;
-      const f = put(ball(1, 10, 6), [x, -drop, -0.1 - len * 0.5 + row * 0.08], [0, -0.15 * k / n, 0], [0.06, 0.02, len * 0.5]);
+      const f = put(ball(1, w, h), [x, -drop, -0.1 - len * 0.5 + row * 0.08], [0, -0.15 * k / n, 0], [0.06, 0.02, len * 0.5]);
       parts.push(paint(f, (p) => (p.z < -0.1 - len * 0.75 + row * 0.08 && row === 0 ? MANE[k % MANE.length] : 0xffffff)));
     }
   }

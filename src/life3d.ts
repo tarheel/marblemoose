@@ -4,7 +4,8 @@ import { placeProps, type Built, type SkinId } from './core/scenery';
 import { Wander, MAX, passersOf, newPose, ease, type Pose } from './core/wander';
 import { FLAT, type Terrain } from './core/terrain';
 import type { RealRigPart } from './real/types';
-import { unicornBody, unicornHead, unicornLeg, UNICORN } from './candyUnicorn3d';
+import { unicornBody, unicornHead, unicornLeg, unicornWing, UNICORN } from './candyUnicorn3d';
+import { AIR, FLIGHT } from './candyFlight';
 
 /**
  * Drawing the passers-by (src/core/wander.ts decides where they go). Each kind is a small rig of rigid low-poly parts
@@ -169,6 +170,42 @@ function quadBody(G: Gait, len: number, p: Pose, o: Move) {
 const penguinRoll = (p: Pose) => -0.13 * Math.min(1.3, p.gait) * (1 - p.slide) * Math.sin(2 * Math.PI * (p.pace / stride(PENGUIN) - PENGUIN.beta / 2 + 0.25)) - bank(p);
 /** The unicorn's body tips forward a little as it grazes. */
 const uniGraze = (p: Pose) => 0.08 * holding(p, 'graze');
+/**
+ * The unicorn taking off or landing (2026-12-18, src/candyFlight.ts `airAt`): the flight's pose takes over the body
+ * (pitched about the hind hips, so planted hind hooves stay put; crouched; banked; heaving with the beat) as much as
+ * `fly` says.
+ */
+function uniAir(p: Pose, o: Move) {
+  const a = p.air, f = a.fly, c = Math.cos(a.pitch), sn = Math.sin(a.pitch), hy = AIR.hipY, hz = AIR.hipZ;
+  o.rx = mix(o.rx, 0, f) + a.pitch; o.rz = mix(o.rz, 0, f) + a.roll;
+  o.y = mix(o.y, 0, f) - AIR.depth * a.crouch + a.heave + hy - (hy * c - hz * sn); o.z += hz - (hy * sn + hz * c);
+}
+/** A unicorn's leg in a take-off or landing: the flight's angle (front or hind) as much as `fly` says, shortened in a crouch. */
+function uniAirLeg(k: number, p: Pose, o: Move) {
+  const a = p.air, f = a.fly, front = UNICORN.legs[k][2] > 0;
+  o.rx = mix(o.rx, (front ? a.legFront : a.legBack) + (k % 2 ? 1 : -1) * a.legStagger, f); o.y *= 1 - f;
+  o.sy = 1 - (AIR.depth * a.crouch) / UNI.hip;
+}
+/** The folded wing (against the flank, swept back along the body, a little down; shorter, narrower) as against open. */
+const WING_FOLD = { ry: 1.38, rz: -0.55, sx: 0.8, sz: 0.6, out: 0.1, low: 0.08 };
+/**
+ * A unicorn's wing: folded while it walks; opened, beating, folding on the upstroke as in flight (the flyer's numbers,
+ * src/candySky3d.ts). The right wing is the left turned over (not mirrored, so its faces keep their winding).
+ */
+function uniWing(k: number, p: Pose, o: Move) {
+  const a = p.air, on = p.airOn, sp = on ? a.spread : 0, fold = on ? a.fold : 0;
+  // Unfolding, it first raises them (still swept back), then opens them out to the side; folding, the other way round.
+  const up = ease(sp * 1.8), out = ease((sp - 0.3) / 0.7);
+  const ry = mix(WING_FOLD.ry, FLIGHT.sweep * fold + (on ? a.sweep : 0), out), rz = mix(WING_FOLD.rz, on ? a.wing : 0, up);
+  const sx = mix(WING_FOLD.sx, 1.7 * (1 - FLIGHT.fold * fold), out), sz = mix(WING_FOLD.sz, 1.4 * (1 - 0.15 * fold), out);
+  // Carried with the body's graze tilt (as the head is); folded, it lies on the flank, out a little and lower.
+  const g = uniGraze(p), [, y0, z] = UNICORN.wings[k], y = y0 - WING_FOLD.low * (1 - up), c = Math.cos(g), sn = Math.sin(g);
+  o.x = (k ? -1 : 1) * WING_FOLD.out * (1 - up);
+  o.y = y * c - z * sn - y0; o.z = y * sn + z * c - z;
+  o.rx = g + (on ? a.twist : 0) * sp;
+  if (k === 0) { o.ry = ry; o.rz = rz; } else { o.ry = -ry; o.rz = Math.PI - rz; }
+  o.s = sz; o.sx = sx / sz; o.sy = 1 / sz;
+}
 /** Into a pause's pose of this kind: 0 to 1, eased (wander.ts). */
 const holding = (p: Pose, kind: Pose['pause']) => (p.pause === kind ? p.hold : 0);
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -506,12 +543,14 @@ const RIGS: Record<string, Rig> = {
           const a = uniGraze(p), y = UNICORN.head[1], z = UNICORN.head[2], c = Math.cos(a), sn = Math.sin(a);
           o.y = y * c - z * sn - y; o.z = y * sn + z * c - z;
           const nod = 0.06 * Math.min(1.3, p.gait) * Math.sin(4 * Math.PI * p.pace / stride(UNI) + 0.4), g = holding(p, 'graze');
-          o.rx = a + mix(nod, 1.1 + Math.sin(p.age * 3) * 0.07 * ease(g * 2 - 1), g);
+          o.rx = a + mix(nod, 1.1 + Math.sin(p.age * 3) * 0.07 * ease(g * 2 - 1), g) + (p.airOn ? p.air.head : 0);
         } },
       { geo: unicornLeg, n: 4, at: UNICORN.legs, shadow: true,
-        move: (k, p, o) => quadLeg(UNI, k, p, o), foot: { at: [0, -0.94, 0], fit: 'stretch' } },
+        move: (k, p, o) => { quadLeg(UNI, k, p, o); if (p.airOn) uniAirLeg(k, p, o); }, foot: { at: [0, -0.94, 0], fit: 'stretch' } },
+      // Wings (2026-12-18): folded against the body while it walks, open to take off and land.
+      { geo: () => unicornWing(6, 4), n: 2, at: UNICORN.wings, shadow: true, move: uniWing },
     ],
-    body: (p, o) => quadBody(UNI, 0.9, p, o),
+    body: (p, o) => { quadBody(UNI, 0.9, p, o); if (p.airOn) uniAir(p, o); },
     tilt: [0.85, 0.85],
   },
   shark: {
@@ -655,7 +694,7 @@ export class LifeView {
     const want = Math.max(0, T.a.set(f[0], f[1], f[2]).applyMatrix4(T.w.multiplyMatrices(T.flat, T.local)).y - P.y);
     const sole = T.b.set(f[0], f[1], f[2]).applyMatrix4(T.w.multiplyMatrices(T.base, T.local));
     // (Not while a penguin slides on its belly: its feet are tucked up.)
-    const dy = (this.ground.height(sole.x, sole.z) + want - sole.y) * (1 - P.slide);
+    const dy = (this.ground.height(sole.x, sole.z) + want - sole.y) * (1 - P.slide) * (P.airOn ? P.air.ground : 1);
     if (foot.fit === 'shift') { T.local.elements[13] += Math.max(-0.3, Math.min(0.3, dy / size)); return; }
     // How far the sole hangs below the leg's top, in the world: the leg stretches along itself by dy over that.
     const drop = T.w.elements[13] - sole.y;
@@ -663,8 +702,9 @@ export class LifeView {
   }
 
   /** Moves everyone on by `dt` seconds of the view's time and poses them. `look` is where the camera looks: new paths mostly pass near it. */
-  tick(dt: number, look?: THREE.Vector3) {
+  tick(dt: number, look?: THREE.Vector3, eye?: THREE.Vector3) {
     if (look) { const f = this.wander.focus; f.x = look.x; f.y = look.y; f.z = look.z; f.on = true; }
+    if (eye) { const e = this.wander.eye; e.x = eye.x; e.y = eye.y; e.z = eye.z; e.on = true; }
     const W = this.wander, T = this.tmp, P = this.pose, B = this.body, M = this.mv;
     W.step(dt);
     for (const k of this.kinds) for (let i = 0; i < k.used.length; i++) k.used[i] = 0;
@@ -677,7 +717,9 @@ export class LifeView {
       const pIndex = W.parties.indexOf(party), land = S.medium === 'land', tilt = rig.tilt ?? ONE;
       for (let m = 0; m < party.members; m++) {
         W.pose(party, m, P);
-        if (S.medium !== 'water') P.y = this.ground.height(P.x, P.z);
+        // (In the air, a flight says how high: src/candyFlight.ts.)
+        const aloft = P.airOn && P.air.aloft, fly = P.airOn ? P.air.fly : 0;
+        if (S.medium !== 'water' && !aloft) P.y = this.ground.height(P.x, P.z);
         figures++;
         B.x = B.y = B.z = B.rx = B.ry = B.rz = 0; B.sx = 1; B.s = 1;
         rig.body?.(P, B);
@@ -691,7 +733,8 @@ export class LifeView {
           const g = this.ground, a = Math.max(0.3, S.r * 0.8) * size, i = (pIndex * 4 + m) * 3, L = this.lean;
           const along = (g.height(P.x + sh * a, P.z + ch * a) - g.height(P.x - sh * a, P.z - ch * a)) / (2 * a);
           const across = (g.height(P.x + ch * a, P.z - sh * a) - g.height(P.x - ch * a, P.z + sh * a)) / (2 * a);
-          const tp = -Math.atan(along) * tilt[0], tr = Math.atan(across) * tilt[1];
+          // (Not when a flight holds the body: it eases upright as it takes off, and back into the slope after landing.)
+          const tp = -Math.atan(along) * tilt[0] * (1 - fly), tr = Math.atan(across) * tilt[1] * (1 - fly);
           if (!(L[i + 2] > 0) || party.age < L[i + 2]) { L[i] = tp; L[i + 1] = tr; }
           else {
             // Eased, and never faster than LEAN_RATE (turning on the spot on a steep slope swaps pitch and roll quickly).
@@ -702,7 +745,7 @@ export class LifeView {
           lp = L[i]; lr = L[i + 1];
         }
         T.p.set(P.x + sh * B.z * size, P.y + B.y * size - sink, P.z + ch * B.z * size);
-        const fit = land && this.ground.grid !== null;
+        const fit = land && this.ground.grid !== null && !(aloft && P.air.ground <= 0);
         if (fit) T.flat.compose(T.p, T.q.setFromEuler(T.e.set(B.rx, P.heading + B.ry, B.rz, 'YXZ')), T.s.setScalar(size));
         T.q.setFromEuler(T.e.set(B.rx + lp, P.heading + B.ry, B.rz + lr, 'YXZ'));
         T.base.compose(T.p, T.q, T.s.setScalar(size));

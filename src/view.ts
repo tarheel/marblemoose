@@ -815,7 +815,7 @@ export class View {
     this.stars.position.copy(this.camera.position);
     this.sky.update(dt, this.camera.position, this.camera.getWorldDirection(this.skyLook));
     this.real.tick();
-    this.life.tick(dt, this.target);
+    this.life.tick(dt, this.target, this.camera.position);
     if (this.marker.visible) this.marker.scale.setScalar(1 + 0.15 * Math.sin(this.time * 5));
     // The chosen piece pulses, fading right out at the bottom of each beat so its own paint shows; just after it is
     // painted the glow stays off for a moment (quietSel). A warning blinks, then goes.

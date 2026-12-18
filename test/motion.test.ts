@@ -44,7 +44,10 @@ async function film(skin: SkinId, land: Terrain, seed: number, secs: number) {
     if (prev && prev.key === key && !key.includes('new')) {
       // Which species each mesh draws, and which part.
       let mi = 0;
+      // (A unicorn taking off or landing moves at flying speed, wings beating: test/unicornFlight.test.ts checks it, by its own limits.)
+      const flying = W.parties.some(p => p.active && (p.state === 'up' && p.airGo || p.state === 'down'));
       for (const kind of kinds()) {
+        if (flying && kind.id === 'unicorn') { mi += kind.meshes.length; continue; }
         const w = (worst[kind.id] ??= { pos: 0, rot: 0, scale: 0, stretch: 0, lean: 0, slip: [], float: 0, sink: 0, ground: 0, part: '' });
         const rig = rigOf(kind.id)!;
         kind.meshes.forEach((_mesh, pi) => {
