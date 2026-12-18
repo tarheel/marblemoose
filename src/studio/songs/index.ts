@@ -42,9 +42,7 @@ export const PLAYLISTS: Record<string, string[]> = {
 /** What the Island terrain adds, to every scenery. */
 export const ISLAND_SONGS = ['bossa', 'yacht', 'reggae', 'surf'];
 /** The race theme in each scenery's style; the Island terrain gets the island version. */
-export const RACE_THEMES: Record<string, string> = {
-  meadow: 'race-island', desert: 'race-island', snow: 'race-island', moon: 'race-moon', candy: 'race-island', island: 'race-island',
-};
+export const RACE_THEMES: Record<string, string> = { meadow: 'race-meadow', desert: 'race-desert', snow: 'race-snow', moon: 'race-moon', candy: 'race-candy', island: 'race-island' };
 
 /** The building playlist for a scenery skin on a terrain (map id). */
 export function landPlaylist(skin: string, map: string): string[] {
