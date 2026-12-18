@@ -147,4 +147,41 @@ export const RACE_CANDY: StudioSong = {
   ],
 };
 
-export const RACE_SONGS: StudioSong[] = [RACE_MOON, RACE_ISLAND, RACE_MEADOW, RACE_DESERT, RACE_SNOW, RACE_CANDY];
+/** Meadow, take two: a West Coast hip hop version. Half-time boom-bap drums, a gliding synth bass, a piano riff on the chords, the tune on a soft whistle. */
+export const RACE_MEADOW_HIPHOP: StudioSong = {
+  id: 'race-meadow-hiphop', name: 'Marble Run Theme (Meadow, hip hop)', style: 'Race: hip hop', bpm: 140, steps: THEME_LEN, swing: 0.08, swingUnit: 2,
+  reverb: { secs: 1.4, bright: 0.45 }, delay: { steps: 3, fb: 0.3 }, level: 0.753,
+  tracks: [
+    { name: 'drums', inst: 'drums', kit: 'boom', vol: 1.1, rev: 0.06,
+      notes: phrased({ kick: 'x.....x...x..... ......x.x.......', snare: '........x....... ........x.......', clap: '........x....... ........x.......', hat: '7.4.7.4.7.4.7.47' },
+        { kick: 'x.....x...x.....', snare: '........x...x.xx', hat: '7.4.7.4.7.4.7.4.' }) },
+    { name: 'bass', inst: 'moog', vol: 0.8, glide: 0.04, lp: 900, notes: THEME_CHORDS.flatMap(s => [
+      { t: s.t, d: Math.min(6, s.d), m: bassNote(s.name, 28), v: 0.9 }, ...(s.d >= 16 ? [{ t: s.t + 10, d: 2, m: bassNote(s.name, 28) + 12, v: 0.6 }, { t: s.t + 12, d: 4, m: bassNote(s.name, 28, 5), v: 0.7 }] : [])]) },
+    { name: 'piano', inst: 'rec:piano', vol: 0.35, pan: 0.15, rev: 0.15, notes: comp(THEME_CHORDS, 'x.....x...x.....', n => voicing(n, 64, 3), 0.6).map(e => ({ ...e, d: 1 })) },
+    { name: 'strings', inst: 'rec:strings', vol: 0.3, pan: -0.25, rev: 0.35, notes: [...counter(0.6), ...inB(comp(THEME_CHORDS, 'x---------------', n => voicing(n, 57, 3), 0.45))] },
+    { name: 'whistle', inst: 'whistle', vol: 0.045, pan: 0.1, rev: 0.35, dly: 0.25, glide: 0.04, vib: 14, notes: tune(0.8) },
+  ],
+};
+
+/** Island, take two: reggae. Steppers drums in half time, the guitar skank on the off-beats, organ bubble, the tune on a melodica (accordion). */
+const strum = (ev: Ev[]): Ev[] => {
+  const by = new Map<number, Ev[]>();
+  for (const e of ev) by.set(e.t, [...(by.get(e.t) ?? []), e]);
+  return [...by].flatMap(([t, hit], j) => hit.sort((x, y) => y.m - x.m).map((e, k) => ({ ...e, t: t + ((j * 37) % 7 - 3) * 0.01 + k * 0.035, d: 0.45, v: e.v * (1 - k * 0.08) })));
+};
+export const RACE_ISLAND_REGGAE: StudioSong = {
+  id: 'race-island-reggae', name: 'Marble Run Theme (Island, reggae)', style: 'Race: reggae', bpm: 140, steps: THEME_LEN, swing: 0.1, swingUnit: 2,
+  reverb: { secs: 1.6, bright: 0.4 }, delay: { steps: 6, fb: 0.4 }, level: 0.638,
+  tracks: [
+    { name: 'drums', inst: 'drums', kit: 'acoustic', vol: 2.0, rev: 0.12,
+      notes: phrased({ kick: 'x.......x.......', rim: '........x.......', hat: 'x.x.x.x.x.x.x.x.', hatOpen: '..............3.' }, { kick: 'x.......x.......', rim: '........x...', tomHi: '........x.x.....', tomLo: '............x.x.' }) },
+    { name: 'bass', inst: 'rec:ebass', vol: 0.45, lp: 600, notes: bass(THEME_CHORDS, '1/3 r/1 1/2 5/2', 31, 0.9) },
+    { name: 'skank', inst: 'rec:cleangtr', vol: 0.75, pan: 0.3, rev: 0.3, notes: strum(comp(THEME_CHORDS, '....x.......x...', n => voicing(n, 69, 3, true), 0.75)) },
+    { name: 'skank choke', inst: 'rec:mutegtr', vol: 0.7, pan: 0.25, rev: 0.15, notes: strum(comp(THEME_CHORDS, '....x.......x...', n => voicing(n, 69, 3, true), 0.75)) },
+    { name: 'organ', inst: 'rec:organ', vol: 0.5, pan: -0.35, rev: 0.2, notes: comp(THEME_CHORDS, '..o.x.o...o.x.o.', n => voicing(n, 55, 3), 0.5) },
+    { name: 'melodica', inst: 'rec:accordion', vol: 0.2, pan: 0.1, rev: 0.35, dly: 0.25, notes: tune(0.75, -12) },
+    { name: 'horns', inst: 'rec:trombone', vol: 0.2, pan: -0.15, rev: 0.3, notes: counter(0.65, -12) },
+  ],
+};
+
+export const RACE_SONGS: StudioSong[] = [RACE_MOON, RACE_ISLAND, RACE_MEADOW, RACE_DESERT, RACE_SNOW, RACE_CANDY, RACE_MEADOW_HIPHOP, RACE_ISLAND_REGGAE];
