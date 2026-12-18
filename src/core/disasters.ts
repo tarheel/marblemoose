@@ -679,7 +679,14 @@ export class Beavers extends Disaster {
     }
     if (!n) this.done = true;
   }
-  get focus(): P3 | null { return this.done ? null : { x: this.middle.x, y: groundAt(this.run, this.middle.x, this.middle.z), z: this.middle.z }; }
+  /** Halfway between where they are heading and where they are, so the beavers walking in are in the picture too. */
+  get focus(): P3 | null {
+    if (this.done) return null;
+    const n = this.beavers.length, m = this.middle;
+    const bx = n ? this.beavers.reduce((a, b) => a + b.x, 0) / n : m.x, bz = n ? this.beavers.reduce((a, b) => a + b.z, 0) / n : m.z;
+    const x = (m.x + bx) / 2, z = (m.z + bz) / 2;
+    return { x, y: groundAt(this.run, x, z), z };
+  }
   /** From high up: they come out of the woods, and a low camera ends up behind the trees. */
   get shot() { return { radius: 38, phi: 0.72 }; }
   /** Sends a beaver on to the next piece still standing, or away when enough is eaten. */
