@@ -165,9 +165,11 @@ export function realGround(maps: { [K in keyof GroundMaps]: { value: THREE.Textu
   m.userData.keep = true;
   const vec = (c: readonly number[]) => `vec3(${c.map(x => x.toFixed(3)).join(', ')})`;
   const gain = (name: string, g?: readonly number[]) => (g && g.some(x => x !== 1) ? `#define RG_${name}_GAIN ${vec(g)}\n` : '');
+  // No patchiness (null, or both ends the same) and no grid (0) are compiled out, not multiplied by one: the noise is eight sin-hashes a pixel.
+  const patchy = !!G.patch && G.patch[0].some((x, i) => x !== G.patch![1][i]);
   m.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, { grassMap: maps.grass, rockMap: maps.rock, sandMap: maps.sand, snowMap: maps.snow, grassNMap: maps.grassN, rockNMap: maps.rockN });
-    const defs = `#define RG_GRASS ${(1 / G.grass.size).toFixed(5)}\n#define RG_ROCK ${(1 / G.rock.size).toFixed(5)}\n#define RG_SAND ${(1 / G.sand.size).toFixed(5)}\n#define RG_SNOW ${(1 / G.snow.size).toFixed(5)}\n#define RG_GRID ${(bare ? 0 : G.grid).toFixed(3)}\n${gain('GRASS', G.grass.gain)}${gain('ROCK', G.rock.gain)}${gain('SAND', G.sand.gain)}${gain('SNOW', G.snow.gain)}#define RG_PATCH_LO ${vec(G.patch[0])}\n#define RG_PATCH_HI ${vec(G.patch[1])}\n${flat ? '#define RG_FLAT\n' : ''}${best ? '#define RG_BEST\n' : ''}${bare ? '#define RG_BARE\n' : ''}`;
+    const defs = `#define RG_GRASS ${(1 / G.grass.size).toFixed(5)}\n#define RG_ROCK ${(1 / G.rock.size).toFixed(5)}\n#define RG_SAND ${(1 / G.sand.size).toFixed(5)}\n#define RG_SNOW ${(1 / G.snow.size).toFixed(5)}\n#define RG_GRID ${(bare ? 0 : G.grid).toFixed(3)}\n${gain('GRASS', G.grass.gain)}${gain('ROCK', G.rock.gain)}${gain('SAND', G.sand.gain)}${gain('SNOW', G.snow.gain)}${patchy ? `#define RG_PATCH_LO ${vec(G.patch![0])}\n#define RG_PATCH_HI ${vec(G.patch![1])}\n` : ''}${!bare && G.grid > 0 ? '#define RG_GRID_ON\n' : ''}${flat ? '#define RG_FLAT\n' : ''}${best ? '#define RG_BEST\n' : ''}${bare ? '#define RG_BARE\n' : ''}`;
     shader.vertexShader = defs + `
       varying vec3 vRgPos; varying vec3 vRgNorm; varying vec4 vRgSplat; varying vec3 vRgTint;
       #ifndef RG_FLAT
@@ -193,9 +195,11 @@ export function realGround(maps: { [K in keyof GroundMaps]: { value: THREE.Textu
       uniform sampler2D grassNMap; uniform sampler2D rockNMap;
       #endif
       varying vec3 vRgPos; varying vec3 vRgNorm; varying vec4 vRgSplat; varying vec3 vRgTint;
+      #ifdef RG_PATCH_LO
       float rgHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float rgNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(rgHash(i), rgHash(i + vec2(1.0, 0.0)), f.x), mix(rgHash(i + vec2(0.0, 1.0)), rgHash(i + vec2(1.0, 1.0)), f.x), f.y); }
+      #endif
     ` + shader.fragmentShader.replace('#include <map_fragment>', `
       vec3 rgP = vRgPos, rgDx = dFdx(rgP), rgDy = dFdy(rgP);
       vec3 rgN = normalize(vRgNorm);
@@ -205,8 +209,10 @@ export function realGround(maps: { [K in keyof GroundMaps]: { value: THREE.Textu
       rgCol *= RG_GRASS_GAIN;
       #endif
       // Patchiness over tens of units: some ground drier and lighter, some lusher and darker.
+      #ifdef RG_PATCH_LO
       float rgM = rgNoise(rgP.xz * 0.045) * 0.65 + rgNoise(rgP.xz * 0.19 + 17.0) * 0.35;
       rgCol *= mix(RG_PATCH_LO, RG_PATCH_HI, rgM);
+      #endif
       if (vRgSplat.x > 0.003) {
         vec3 r = rgW.x * textureGrad(rockMap, rgP.zy * RG_ROCK, rgDx.zy * RG_ROCK, rgDy.zy * RG_ROCK).rgb
                + rgW.y * textureGrad(rockMap, rgP.xy * RG_ROCK, rgDx.xy * RG_ROCK, rgDy.xy * RG_ROCK).rgb;
@@ -227,10 +233,12 @@ export function realGround(maps: { [K in keyof GroundMaps]: { value: THREE.Textu
         rgCol = mix(rgCol, a, vRgSplat.y);
       }
       rgCol *= vRgTint;
+      #ifdef RG_GRID_ON
       // The faint building grid, 5 a square, fading out with distance.
       vec2 rgG = abs(fract(rgP.xz / 5.0 + 0.5) - 0.5) * 5.0, rgF = max(fwidth(rgP.xz), vec2(1e-4));
       float rgLine = 1.0 - clamp(min(rgG.x / (rgF.x * 1.2 + 0.035), rgG.y / (rgF.y * 1.2 + 0.035)), 0.0, 1.0);
       rgCol *= 1.0 - RG_GRID * rgLine * (1.0 - smoothstep(40.0, 110.0, length(rgP - cameraPosition)));
+      #endif
       diffuseColor.rgb *= rgCol;
     `).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       #ifdef RG_BEST

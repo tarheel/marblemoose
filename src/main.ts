@@ -97,6 +97,8 @@ async function boot() {
   const sharpCap = () => Math.min(window.devicePixelRatio || 1, 2);
   const sharp = new Sharpness(sharpCap(), view.sharpest);
   let sharpNext: number | null = null;
+  /** For timing the graphics chip: reading one pixel back makes the page wait until the chip has finished the picture. */
+  const onePixel = new Uint8Array(4);
   const quality = (): Quality => (settings.graphics === 'auto' ? auto.level : settings.graphics);
   view.setQuality(quality());
   sound.muted = !settings.sound; sound.setVolumes(settings.musicVol, settings.sfxVol); sound.setSong(settings.music);
@@ -574,10 +576,13 @@ async function boot() {
   /** Draws at the level now wanted, and redraws the mechanisms so their toy looks (looks.ts) match it. */
   function applyQuality() {
     const q = quality();
-    if (q === view.graphics) return;
-    view.setQuality(q); view.setMachines(sim.machines, run);
-    sharp.reset(sharpCap(), view.sharpest);
+    if (q !== view.graphics) { view.setQuality(q); view.setMachines(sim.machines, run); }
+    // Auto running Nice and the fixed Nice are the same level, so the sharpness is put right whether or not the level
+    // changed: Auto begins again from the level's own, and a fixed level always draws at its own.
+    sharp.reset(sharpCap(), view.sharpest); ownSharpness();
   }
+  /** The sharpness the setting calls for now: Auto's adjusted one, or a fixed level's own (never one Auto left behind). */
+  function ownSharpness() { sharpNext = null; view.setSharpness(settings.graphics === 'auto' ? sharp.ratio : view.sharpest); }
   // Camera: what one finger does (the owner wants to try both ways, 2026-12-18).
   const camSet = panel.section('camera', 'Camera');
   panel.choices(camSet, 'One finger', [{ id: 'turn', label: 'One finger turns' }, { id: 'move', label: 'One finger moves' }], settings.oneFinger, id => { settings.oneFinger = id as 'turn' | 'move'; keep(); });
@@ -602,10 +607,12 @@ async function boot() {
   // The Small scene at Nice with one part of the skin's realistic look changed each time (testScenes.ts, startParts).
   const partsButton = document.createElement('button'); partsButton.type = 'button'; partsButton.className = 'toy'; partsButton.id = 'scenery-parts'; partsButton.textContent = 'Scenery parts';
   gfxRow.appendChild(partsButton);
+  const steadyButton = document.createElement('button'); steadyButton.type = 'button'; steadyButton.className = 'toy'; steadyButton.id = 'test-steady'; steadyButton.textContent = 'Steady test';
+  gfxRow.appendChild(steadyButton);
   const testNote = document.createElement('p'); testNote.className = 'set-note';
   // The frame rate readout and the test scenes are for finding out how well a device draws: shown only with ?debug in the address.
   if (!new URLSearchParams(location.search).has('debug')) { gfxRow.hidden = true; testNote.hidden = true; }
-  testNote.textContent = 'Test scenes plays three races for 20 seconds each and shows how smoothly they ran, ready to copy or screenshot. What costs what plays one short race fifteen times, two minutes in all, leaving one thing out of the picture every other time, to show what slows this device down. Scenery parts does the same with the first race at Nice, changing one part of the realistic scenery every other time, about three minutes (on the scenery shown, or Meadow if it has no realistic look). Every test plays on the scenery shown. Your own run comes back afterward.';
+  testNote.textContent = 'Test scenes plays three races for 20 seconds each and shows how smoothly they ran, ready to copy or screenshot. What costs what plays one short race fifteen times, two minutes in all, leaving one thing out of the picture every other time, to show what slows this device down. Scenery parts does the same with the first race at Nice, changing one part of the realistic scenery every other time, about three minutes (on the scenery shown, or Meadow if it has no realistic look). Steady test holds one still picture for 45 seconds at each of three sharpness levels, to show whether this device slows down by itself. Every test plays on the scenery shown. Your own run comes back afterward.';
   gfx.appendChild(testNote);
   /** What was showing before the test scenes, to put back afterward. */
   let before: { ids: string[]; colors: (number | null)[]; terrain: Terrain; cam: typeof view.cam; focus: THREE.Vector3; target: THREE.Vector3; follow: boolean } | null = null;
@@ -645,7 +652,7 @@ async function boot() {
       view.setSkin(settings.skin); applyGravity(settings.skin);
       Object.assign(view.cam, b.cam); view.focus.copy(b.focus); view.target.copy(b.target); view.goal = null; view.radiusGoal = null;
       setFollow(b.follow);
-      before = null; testing = false;
+      before = null; testing = false; ownSharpness();
     },
     info(): ReportInfo {
       const gl = view.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
@@ -658,7 +665,7 @@ async function boot() {
       };
     },
   });
-  const startTests = (costs: boolean, parts = false) => {
+  const startTests = (costs: boolean, parts = false, steady = false) => {
     before = { ids: run.ids.slice(), colors: run.colors.slice(), terrain, cam: { ...view.cam }, focus: view.focus.clone(), target: view.target.clone(), follow };
     // Every test plays on the scenery shown (Louis, 2026-12-18: each skin's frame rate is measured on that skin). Scenery parts needs a
     // realistic look, so it falls back to Meadow on a skin without one.
@@ -666,11 +673,16 @@ async function boot() {
     testSkin = skin;
     testing = true; setPaused(false); setFollow(false); view.setSkin(skin); applyGravity(skin);
     panel.close(); hint.hidden = true;
-    if (parts) tests.startParts(skin); else tests.start(costs);
+    // A measurement at a fixed level, and the two that leave things out, draw at the level's own sharpness, not at one
+    // Auto has lowered (only Test scenes on Auto shows Auto's sharpness at work).
+    if (settings.graphics !== 'auto' || costs || parts || steady) { sharpNext = null; view.setSharpness(view.sharpest); }
+    if (steady) tests.startSteady(); else if (parts) tests.startParts(skin); else tests.start(costs);
+    if (parts) view.setSharpness(view.sharpest);          // Scenery parts plays at Nice whatever the setting
   };
   testButton.addEventListener('click', () => startTests(false));
   costButton.addEventListener('click', () => startTests(true));
   partsButton.addEventListener('click', () => startTests(false, true));
+  steadyButton.addEventListener('click', () => startTests(false, false, true));
   // Pause stops time: the physics, the marbles waiting to drop, and the sounds of rolling. Reset takes every marble off, ready for GO.
   let paused = false;
   function setPaused(on: boolean) { paused = on; $('pause').setAttribute('aria-pressed', String(on)); $('pause').textContent = on ? 'Resume' : 'Pause'; }
@@ -1057,6 +1069,8 @@ async function boot() {
     bot.update(paused ? 0 : dt, view.camera.position);
     view.render(dt, sim.clock);
     const tEnd = performance.now(), drawMs = tEnd - tDraw;
+    // Once a second while a test plays: how long the graphics chip takes over this picture (see TestScenes.gpu).
+    if (tests.active && tests.gpuDue) { const gl = view.renderer.getContext(), t = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, onePixel); tests.gpu(performance.now() - t); }
     if (tests.active) { const n = tests.notes; n.programs += Math.max(0, (ri.programs?.length ?? 0) - progs); n.textures += Math.max(0, ri.memory.textures - texs); n.geometries += Math.max(0, ri.memory.geometries - geos); }
     if (!loadMs) loadMs = tEnd;
     const drawn = view.renderer.info.render;

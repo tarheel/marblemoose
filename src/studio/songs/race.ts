@@ -147,4 +147,30 @@ export const RACE_MEADOW: StudioSong = {
   ],
 };
 
-export const RACE_SONGS: StudioSong[] = [RACE_MOON, RACE_ISLAND, RACE_MEADOW, RACE_DESERT, RACE_SNOW, RACE_CANDY];
+
+/** Thunder on the downbeat of every fourth bar, and a rolling swell into each section. */
+const storm = (): Ev[] => Array.from({ length: THEME_LEN / (4 * BAR) }, (_, k): Ev[] => [
+  { t: k * 4 * BAR, d: 8, m: 40, v: 0.9 }, { t: k * 4 * BAR, d: 8, m: 36, v: 0.7 },
+  ...Array.from({ length: 12 }, (_, j) => ({ t: (k + 1) * 4 * BAR - 6 + j * 0.5, d: 0.5, m: 40, v: 0.15 + 0.05 * j })),
+]).flat();
+/** Racing strings: eighth notes rocking between the chord's root and fifth, low. */
+const ostinato = (lo: number, v = 0.6): F => p => p.flatMap(s => Array.from({ length: s.d / 2 }, (_, i) => ({ t: s.t + 2 * i, d: 2, m: bassNote(s.name, lo) + [0, 7, 12, 7][i % 4], v: v * (i % 2 ? 0.7 : 1) })));
+/** Jupiter: a stormy space-movie orchestra. Horns carry the tune over racing strings, timpani thunder and big toms. */
+export const RACE_JUPITER: StudioSong = {
+  id: 'race-jupiter', name: 'Marble Run Theme (Jupiter)', style: 'Race: storm orchestra', bpm: 156, steps: THEME_LEN,
+  reverb: { secs: 3.2, bright: 0.45 }, level: 0.534,
+  tracks: [
+    { name: 'drums', inst: 'drums', kit: 'acoustic', vol: 0.6, rev: 0.4,
+      notes: phrased({ kick: 'x.......x.x.....', snare: '....x.......x...', tomLo: 'x.....x.........', crash: 'x...............' }, { kick: 'x.......', snare: '....x...', tomHi: '........x.x.....', tomMid: '..........x.x...', tomLo: '............x.xx' }) },
+    { name: 'low strings', inst: 'rec:cello', vol: 0.8, pan: -0.25, rev: 0.3, notes: ostinato(36)(THEME_CHORDS) },
+    { name: 'basses', inst: 'rec:contrabass', vol: 0.6, rev: 0.3, notes: drive(28)(THEME_CHORDS) },
+    { name: 'thunder', inst: 'rec:timpani', vol: 1.6, rev: 0.6, notes: storm() },
+    { name: 'strings', inst: 'rec:strings', vol: 0.35, pan: 0.25, rev: 0.45, notes: comp(THEME_CHORDS, 'x-------x-------', n => voicing(n, 60, 3), 0.5) },
+    { name: 'horns', inst: 'rec:horn', vol: 0.28, pan: 0.05, rev: 0.4, notes: tune(0.8, -12) },
+    { name: 'violins', inst: 'rec:violin', vol: 0.4, pan: -0.1, rev: 0.45, notes: inB(tune(0.6)) },
+    { name: 'brass swell', inst: 'rec:brass', vol: 0.75, pan: 0.3, rev: 0.5, notes: counter(0.5, -12) },
+    { name: 'glock', inst: 'rec:glock', vol: 2.5, pan: 0.5, rev: 0.6, notes: stars().map(e => ({ t: e.t, d: 2, m: e.m - 2, v: 0.4 })) },
+  ],
+};
+
+export const RACE_SONGS: StudioSong[] = [RACE_MOON, RACE_JUPITER, RACE_ISLAND, RACE_MEADOW, RACE_DESERT, RACE_SNOW, RACE_CANDY];

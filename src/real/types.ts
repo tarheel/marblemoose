@@ -78,11 +78,11 @@ export interface RealGround {
   snow: RealGroundSlot;
   /** Best only: keys of normal maps ('tile', srgb false) for the grass and rock slots, drawn with the same sizes. Omit for none. */
   grassN?: string; rockN?: string;
-  /** The gentle large-scale patchiness that hides repeats: the ground's color is multiplied by a mix of these two (RGB multipliers). */
-  patch: readonly [readonly [number, number, number], readonly [number, number, number]];
+  /** The gentle large-scale patchiness that hides repeats: the ground's color is multiplied by a mix of these two (RGB multipliers). `null`, or both the same, for even ground: the noise is then left out of the shader, which is cheaper on every pixel of ground. */
+  patch: readonly [readonly [number, number, number], readonly [number, number, number]] | null;
   /** The ground material's roughness (Meadow 0.97; icing about 0.6). */
   roughness: number;
-  /** How dark the faint building grid is near the camera (Meadow 0.05; 0 for none). */
+  /** How dark the faint building grid is near the camera (Meadow 0.05; 0 for none, which leaves the grid out of the shader). */
   grid: number;
 }
 

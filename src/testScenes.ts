@@ -45,7 +45,19 @@ export const COSTS: { name: string; probe: Probe }[] = [
 ];
 /** The name of the cost test's plain plays (everything on), one before and one after every play with a thing left out. */
 export const COST_BASE = 'Everything on';
-interface Step { scene: TestScene; name: string; about: string; secs: number; probe: Probe; parts?: Partial<RealParts> }
+interface Step {
+  scene: TestScene; name: string; about: string; secs: number; probe: Probe; parts?: Partial<RealParts>;
+  /** The steady test: no race and a camera that does not move; the pixel ratio to draw at; the scene kept as it is, not built again. */
+  still?: boolean; ratio?: number; keep?: boolean;
+}
+/**
+ * The steady test: the ten-machine scene with no race and a still camera, so every picture is the same work, held for
+ * `STEADY_SECS` at each of these pixel ratios with a rest between. If the frame rate of an unchanging picture drops
+ * part-way and the graphics chip's time for it rises, the device slowed itself down; nothing in the game changed.
+ */
+export const STEADY_SECS = 45;
+export const STEADY_REST = 8;
+export const STEADY_RATIOS = [1.5, 1.25, 1];
 
 /**
  * The cost test's result. A device's speed drifts by itself (an iPad that has warmed up slows its chip), by more than
@@ -207,18 +219,20 @@ export class TestScenes {
   }
 
   /** Frames drawn in each second since the test began, with the scene playing and the sound work started in it. */
-  private secs: { fps: number; step: number; sound: number; ratio: number }[] = [];
+  private secs: { fps: number; step: number; sound: number; ratio: number; gpu: number }[] = [];
   private secAt = 0;
   private secFrames = 0;
   private secSound = 0;
   private timeline(): string[] {
-    let fps = '', sound = '', sharp = '', any = false, moved = false;
+    let fps = '', sound = '', sharp = '', gpu = '', any = false, moved = false;
     this.secs.forEach((x, i) => {
       const bar = i && x.step !== this.secs[i - 1].step ? '| ' : '';
       fps += bar + x.fps + ' '; sound += bar + x.sound + ' '; if (x.sound) any = true;
+      gpu += bar + (x.gpu < 0 ? '-' : Math.round(x.gpu)) + ' ';
       sharp += bar + +x.ratio.toFixed(2) + ' '; if (!this.costs && x.ratio !== this.secs[0].ratio) moved = true;
     });
     return ['', ...wrap(`Second by second (frames drawn in each second of the whole test, a bar where the next scene begins): ${fps.trim()}`, 66),
+      ...wrap(`Graphics chip's time for one picture in each of those seconds (ms, measured once a second; 16.7 is the most a 60-a-second screen allows): ${gpu.trim()}`, 66),
       ...(moved ? wrap(`Sharpness in each of those seconds (pixel ratio drawn at; Auto adjusts it): ${sharp.trim()}`, 66) : []),
       ...(any ? wrap(`Sound work started in each of those seconds (buffers made, recordings decoded, reverbs set up): ${sound.trim()}`, 66) : [])];
   }
@@ -227,11 +241,58 @@ export class TestScenes {
   private steps: Step[] = [];
   private costs = false;
   /** True while the cost test plays: it sets the picture's sharpness itself, so nothing else may. */
-  get costing(): boolean { return this.active && (this.costs || this.parts); }
+  get costing(): boolean { return this.active && (this.costs || this.parts || this.steady); }
+  private steady = false;
+
+  /** The steady test (see STEADY_RATIOS). */
+  startSteady() {
+    if (this.active) return;
+    this.costs = false; this.parts = false; this.steady = true;
+    const M = TEST_SCENES[1];
+    this.steps = STEADY_RATIOS.flatMap((r, i): Step[] => [
+      ...(i ? [{ scene: M, name: 'Rest', about: 'a rest', secs: STEADY_REST, probe: 'none' as Probe, still: true, ratio: 0.5, keep: true }] : []),
+      { scene: M, name: `Sharpness ${r}`, about: `a still picture at sharpness ${r}`, secs: STEADY_SECS, probe: 'none' as Probe, still: true, ratio: r, keep: i > 0 },
+    ]);
+    this.begin0();
+    this.next();
+  }
+
+  /**
+   * The graphics chip's time for one picture, sampled once a second by the frame loop: after drawing it asks the chip
+   * for one pixel of the picture back (which waits until the chip has finished it) and times the wait. `gpuDue` says a sample is wanted this frame.
+   */
+  gpuDue = false;
+  private gpuMs = -1;
+  gpu(ms: number) { this.gpuMs = ms; this.gpuDue = false; }
+
+  private formatSteady(info: ReportInfo, cancelled: boolean): string {
+    const pad = (x: string, n: number) => (x.length >= n ? x : x + ' '.repeat(n - x.length));
+    const avg = (a: number[]) => (a.length ? a.reduce((t, x) => t + x, 0) / a.length : NaN), f = (x: number, d = 0) => (isNaN(x) ? '-' : x.toFixed(d));
+    const lines = [
+      `marblemoose steady test${cancelled ? ' (stopped early)' : ''}`,
+      `${pad('Step', 16)}${pad('fps first 10 s', 16)}${pad('last 10 s', 11)}${pad('lowest', 8)}${pad('chip ms first', 15)}${pad('last', 6)}highest`,
+    ];
+    this.steps.forEach((st, k) => {
+      if (st.name === 'Rest') return;
+      const rows = this.secs.filter(x => x.step === k).slice(1), fps = rows.map(x => x.fps), gpu = rows.map(x => x.gpu).filter(x => x >= 0);
+      if (!rows.length) return;
+      lines.push(`${pad(st.name, 16)}${pad(f(avg(fps.slice(0, 10))), 16)}${pad(f(avg(fps.slice(-10))), 11)}${pad(String(Math.min(...fps)), 8)}${pad(f(avg(gpu.slice(0, 10)), 1), 15)}${pad(f(avg(gpu.slice(-10)), 1), 6)}${gpu.length ? Math.max(...gpu).toFixed(1) : '-'}`);
+    });
+    lines.push(
+      ...wrap('How to read it: one scene with no race and a camera that does not move, so every picture is the same work, held for 45 seconds at each sharpness with a rest between. Chip ms is how long the graphics chip took over one picture, measured once a second (a 60-a-second screen allows 16.7). If the frame rate falls and the chip ms rises part-way through a step, the device slowed its own chip down: nothing in the picture changed.', 66),
+      '',
+      ...(info.sound ? [`Sound ${info.sound}`] : []),
+      `Graphics: ${info.graphics}`,
+      `Device: ${info.device}`,
+      `Graphics chip: ${info.gpu}`,
+      `Version: ${info.version}, ${info.date}`,
+    );
+    return lines.join('\n');
+  }
 
   start(costs = false) {
     if (this.active) return;
-    this.costs = costs; this.parts = false;
+    this.costs = costs; this.parts = false; this.steady = false;
     const M = TEST_SCENES[1], plain: Step = { scene: M, name: COST_BASE, about: 'everything on', secs: COST_SECS, probe: 'none' };
     this.steps = costs
       ? [plain, ...COSTS.flatMap(c => [{ scene: M, name: c.name, about: c.name.toLowerCase(), secs: COST_SECS, probe: c.probe }, plain])]
@@ -257,7 +318,7 @@ export class TestScenes {
   startParts(skin: SkinId = 'meadow') {
     if (this.active) return;
     const v = this.host.view, S = TEST_SCENES[0];
-    this.costs = false; this.parts = true; this.levelBefore = v.graphics; this.partsSkin = skinOf(skin).name;
+    this.costs = false; this.parts = true; this.steady = false; this.levelBefore = v.graphics; this.partsSkin = skinOf(skin).name;
     v.setQuality('nice');
     const step = (run: RealSkin['parts'], i: number): Step => ({ scene: S, name: run[i].name, about: run[i].name.toLowerCase(), secs: PARTS_SECS, probe: 'none', parts: run[i].parts });
     this.begin0();
@@ -294,21 +355,30 @@ export class TestScenes {
     this.k++;
     if (this.k >= this.steps.length) { this.finish(false); return; }
     const step = this.steps[this.k], sc = step.scene, v = this.host.view, k = this.k, t0 = performance.now();
+    if (step.keep) {
+      // The steady test's later steps: the same scene, untouched; only the sharpness changes.
+      this.t = 0; this.log = new FrameLog(); this.stalls = new StallLog(); this.hadPrev = false; this.compiled = 0;
+      this.label.textContent = `Steady test ${this.k + 1} of ${this.steps.length}: ${step.about}`;
+      if (step.ratio) v.setSharpness(step.ratio);
+      this.readyMs = 0; this.ready = true; this.shownAt = -1;
+      return;
+    }
     v.probe('none');
     if (this.parts) v.real.setParts(step.parts ?? {});
     const run = this.host.show(sc.ids, makeTerrain(sc.map));
     v.probe(step.probe);
     v.frame(run);
+    if (step.ratio) v.setSharpness(step.ratio);
     this.radius = v.cam.radius;
     this.t = 0; this.log = new FrameLog(); this.stalls = new StallLog(); this.hadPrev = false; this.compiled = 0;
-    this.label.textContent = `${this.costs ? 'Cost test' : this.parts ? `${this.partsSkin} parts` : 'Test scene'} ${this.k + 1} of ${this.steps.length}: ${step.about}`;
+    this.label.textContent = `${this.costs ? 'Cost test' : this.steady ? 'Steady test' : this.parts ? `${this.partsSkin} parts` : 'Test scene'} ${this.k + 1} of ${this.steps.length}: ${step.about}`;
     // The scene is measured once it is ready: built, and its shaders prepared (see View.warm). That time is reported on
     // its own; before, a long first frame could run past the settling second and count as a stall in the scene.
     this.ready = false; this.shownAt = -1;
     const go = () => {
       if (!this.active || this.k !== k || this.ready) return;
       this.readyMs = performance.now() - t0; this.ready = true;
-      this.host.race(sc.marbles);
+      if (!step.still) this.host.race(sc.marbles);
     };
     v.warm().then(go, go);
     setTimeout(go, 5000);           // never wait longer than this
@@ -334,7 +404,8 @@ export class TestScenes {
     const now = performance.now(), sound = audioCount.buffers + audioCount.decodes + audioCount.reverbs;
     this.secFrames++;
     while (now - this.secAt >= 1000) {
-      this.secs.push({ fps: this.secFrames, step: this.k, sound: sound - this.secSound, ratio: this.host.view.renderer.getPixelRatio() });
+      this.secs.push({ fps: this.secFrames, step: this.k, sound: sound - this.secSound, ratio: this.host.view.renderer.getPixelRatio(), gpu: this.gpuMs });
+      this.gpuMs = -1; this.gpuDue = true;
       this.secFrames = 0; this.secAt += 1000; this.secSound = sound;
     }
     this.gap = this.maxGap; this.maxGap = 0;
@@ -346,7 +417,7 @@ export class TestScenes {
   /** Before a frame is drawn: places the camera on its path. */
   before() {
     if (!this.active) return;
-    const v = this.host.view, secs = this.steps[this.k]?.secs ?? SCENE_SECS, c = cameraAt(Math.max(0, this.t - SETTLE_SECS) * SCENE_SECS / secs, this.radius);
+    const v = this.host.view, step = this.steps[this.k], secs = step?.secs ?? SCENE_SECS, c = cameraAt(step?.still ? 0 : Math.max(0, this.t - SETTLE_SECS) * SCENE_SECS / secs, this.radius);
     v.goal = null; v.radiusGoal = null; v.ride = null;
     v.cam.theta = c.theta; v.cam.phi = c.phi; v.cam.radius = c.radius;
     v.target.copy(v.focus);
@@ -381,7 +452,7 @@ export class TestScenes {
     const info = this.host.info();
     if (this.parts) { this.host.view.real.setParts({}); this.host.view.setQuality(this.levelBefore); }
     this.host.restore();
-    this.text.textContent = (this.costs ? formatCosts(this.results, info, cancelled) : this.parts ? formatParts(this.results, info, cancelled, this.partsLoaded, this.compiles, this.partsSkin) : formatReport(this.results, info, cancelled)) + '\n' + this.timeline().join('\n');
+    this.text.textContent = (this.steady ? this.formatSteady(info, cancelled) : this.costs ? formatCosts(this.results, info, cancelled) : this.parts ? formatParts(this.results, info, cancelled, this.partsLoaded, this.compiles, this.partsSkin) : formatReport(this.results, info, cancelled)) + '\n' + this.timeline().join('\n');
     this.sheet.hidden = false;
   }
 

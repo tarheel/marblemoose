@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { Wander, MAX, PASSERS, SWIMMERS, passersOf, type Pose } from '../src/core/wander';
+import { Wander, MAX, PASSERS, SWIMMERS, passersOf, newPose, type Pose } from '../src/core/wander';
 import { placeProps, builtPoints, SKINS, type SkinId } from '../src/core/scenery';
 import { FLAT, makeTerrain, type Terrain } from '../src/core/terrain';
 import { Run, DEMO_RUN } from '../src/core/run';
 
-const pose = (): Pose => ({ x: 0, y: 0, z: 0, heading: 0, size: 0, moving: false, walked: 0, age: 0, pause: null, sliding: false, member: 0, seed: 0 });
+const pose = (): Pose => newPose();
 
 /** Runs a wanderer for `secs`, checking every figure every step with `check`. */
 function watch(w: Wander, secs: number, check: (p: Pose, id: string) => void, dt = 0.1) {

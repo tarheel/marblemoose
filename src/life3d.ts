@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { part, merge, type Part } from './scenery3d';
 import { placeProps, type Built, type SkinId } from './core/scenery';
-import { Wander, MAX, passersOf, type Pose } from './core/wander';
+import { Wander, MAX, passersOf, newPose, ease, type Pose } from './core/wander';
 import { FLAT, type Terrain } from './core/terrain';
 import type { RealRigPart } from './real/types';
 import { unicornBody, unicornLeg, UNICORN } from './candyUnicorn3d';
@@ -47,7 +47,99 @@ const eyes = (x: number, y: number, z: number, r = 0.03, white = false): Part[] 
   ...(white ? [part(ball(r * 1.8, 8, 6), 0xffffff, [s * x, y, z])] : []),
   part(ball(r, 6, 4), 0x1d2028, [s * x, y, z + (white ? r * 1.2 : 0)]),
 ]);
-const swing = (p: Pose, rate: number, amp: number, phase: number) => (p.moving ? Math.sin(p.walked * rate + phase) * amp : 0);
+/**
+ * A simple swing by distance walked, settling as the figure slows (kept for rigs that do not need planted feet; the
+ * walkers use `step` below).
+ */
+export const swing = (p: Pose, rate: number, amp: number, phase: number) => Math.sin(p.walked * rate + phase) * amp * Math.min(1, p.gait);
+
+/*
+ * Gaits (2026-12-18). Everything is driven by `p.pace` (steps taken, src/core/wander.ts: distance over a stride scale)
+ * and scaled by `p.gait` (0 standing, 1 its usual walk), so feet keep still on the ground while planted and the figure
+ * settles to a neutral stance as it stops. A leg is a straight limb from its hip pivot to the ground, `hip` long; a foot
+ * is planted for `beta` of each stride and moves from `reach` ahead of the hip to `reach` behind it, so a stride is
+ * 2 * reach / beta long; through the air it comes forward on a smooth curve (no jolt at lift-off or touch-down: it
+ * leaves and lands at the ground's speed) and lifts a little.
+ */
+interface Gait { hip: number; reach: number; beta: number; lift: number }
+const stride = (G: Gait) => (2 * G.reach) / G.beta;
+const STEP = { x: 0, lift: 0, down: true };
+/** Where a foot is in its stride (offset `off`, 0 to 1): `x` from +1 ahead to -1 behind the hip, `lift` 0 to 1. */
+function step(p: Pose, G: Gait, off: number, beta = G.beta, len = stride(G)) {
+  let u = p.pace / len + off; u -= Math.floor(u);
+  if (u < beta) { STEP.x = 1 - (2 * u) / beta; STEP.lift = 0; STEP.down = true; }
+  else {
+    // Cubic from -1 to +1 whose ends move at the planted foot's speed.
+    const w = (u - beta) / (1 - beta), d = (-2 * (1 - beta)) / beta;
+    STEP.x = -1 + 2 * w * w * (3 - 2 * w) + d * w * (1 - w) * (1 - 2 * w); STEP.lift = Math.sin(Math.PI * w); STEP.down = false;
+  }
+  return STEP;
+}
+/** A straight leg's swing (o.rx) for a foot `x` (step's) ahead of the hip, and how high the hip stands over it. */
+const legAngle = (G: Gait, x: number, p: Pose) => Math.asin(Math.max(-0.95, Math.min(0.95, (x * G.reach * p.gait) / G.hip)));
+/** Moves a leg part: swing from the hip, lifted a little through the air (the top slides up into the body). */
+function leg(G: Gait, p: Pose, o: Move, off: number, beta = G.beta) {
+  const f = step(p, G, off, beta);
+  o.rx = -legAngle(G, f.x, p); o.y = f.lift * G.lift * Math.min(1, p.gait);
+}
+/** How far the body drops below standing, over the most upright planted leg (straight legs: two dips a stride). */
+function legBob(G: Gait, p: Pose, offs: readonly number[], from = 0, to = offs.length, beta = G.beta) {
+  let best = -Infinity;
+  for (let k = from; k < to; k++) { const f = step(p, G, offs[k], beta); if (f.down) best = Math.max(best, Math.cos(legAngle(G, f.x, p))); }
+  return best === -Infinity ? 0 : G.hip * (best - 1);
+}
+/** An arm swinging against the leg on its side (that leg's offset `off`): back while that foot is forward. */
+const armSwing = (G: Gait, p: Pose, off: number, amp: number) => amp * Math.min(1.3, p.gait) * Math.cos(2 * Math.PI * (p.pace / stride(G) + off - 0.05));
+/** A biped's body: two dips a stride, a sway over the planted foot, a lean forward, banking into turns. */
+function walker(G: Gait, p: Pose, o: Move, sway: number, lean: number) {
+  const g = Math.min(1.3, p.gait), u = p.pace / stride(G);
+  o.y = legBob(G, p, BIPED);
+  o.rz = -sway * g * Math.sin(2 * Math.PI * (u - G.beta / 2 + 0.25)) - bank(p);
+  o.rx = lean * g; o.ry = 0.04 * g * Math.sin(2 * Math.PI * u);
+}
+/** Leaning into a turn: by turn rate and speed, a little. */
+const bank = (p: Pose) => Math.max(-0.12, Math.min(0.12, p.turn * p.speed * 0.08));
+/** Biped feet: opposite. Quadruped walk (left hind, left fore, right hind, right fore a quarter apart) and trot (diagonal pairs). */
+const BIPED = [0, 0.5] as const;
+const WALK4 = [0.25, 0.75, 0, 0.5] as const, TROT4 = [0.375, 0.875, -0.125, 0.375] as const;   // (each foot an eighth from its walk)
+/** The gaits: hip height is the leg pivot's (the sole is at the ground). */
+const YETI: Gait = { hip: 0.62, reach: 0.25, beta: 0.6, lift: 0.1 };
+const GINGER: Gait = { hip: 0.42, reach: 0.18, beta: 0.6, lift: 0.05 };
+const ALIEN: Gait = { hip: 0.33, reach: 0.13, beta: 0.58, lift: 0.04 };
+const PENGUIN: Gait = { hip: 0.5, reach: 0.1, beta: 0.55, lift: 0.025 };
+const DEER: Gait = { hip: 0.95, reach: 0.33, beta: 0.65, lift: 0.08 };
+const TORTOISE: Gait = { hip: 0.18, reach: 0.09, beta: 0.75, lift: 0.03 };
+/** Hops: one stride a hop, on the ground for `beta` of it, `high` at the top. */
+interface Hop { len: number; beta: number; high: number; dip: number; pitch: number }
+const RABBIT: Hop = { len: 0.85, beta: 0.35, high: 0.17, dip: 0.03, pitch: 0.22 };
+const ASTRO: Hop = { len: 1.0, beta: 0.3, high: 0.26, dip: 0.05, pitch: 0.08 };
+/** A hop's body: still on the ground (forward offset holds it in place while the path goes on), then a curve through the air. */
+function hop(H: Hop, p: Pose, o: Move) {
+  const g = Math.min(1.3, p.gait); let u = p.pace / H.len; u -= Math.floor(u);
+  if (u < H.beta) {
+    const c = u / H.beta;
+    o.y = -H.dip * Math.sin(Math.PI * c) * g; o.rx = H.pitch * Math.cos(Math.PI * c) * g; o.z = -H.len * g * u;
+  } else {
+    const w = (u - H.beta) / (1 - H.beta);
+    o.y = H.high * 4 * w * (1 - w) * g; o.rx = -H.pitch * Math.cos(Math.PI * w) * g; o.z = H.len * g * (w - u);
+  }
+}
+/** How far a hop's body is crouched now (feet that stay planted rise by this). */
+function hopDip(H: Hop, p: Pose) {
+  let u = p.pace / H.len; u -= Math.floor(u);
+  return u < H.beta ? H.dip * Math.sin((Math.PI * u) / H.beta) * Math.min(1.3, p.gait) : 0;
+}
+/** A deer between walk (0) and trot (1), by gait. */
+const trot = (p: Pose) => ease((p.gait - 1.1) / 0.3);
+const deerOff = (k: number, p: Pose) => { const t = trot(p); return WALK4[k] + (TROT4[k] - WALK4[k]) * t; };
+// (Never under a half: one foot of each pair is always down, so the body never drops at once.)
+const deerBeta = (p: Pose) => 0.65 - 0.15 * trot(p);
+/** The penguin's waddle: rocked over its planted foot (foot 0, on its left, planted mid-way at a quarter stride). */
+const penguinRoll = (p: Pose) => -0.13 * Math.min(1.3, p.gait) * (1 - p.slide) * Math.sin(2 * Math.PI * (p.pace / stride(PENGUIN) - PENGUIN.beta / 2 + 0.25)) - bank(p);
+/** Into a pause's pose of this kind: 0 to 1, eased (wander.ts). */
+const holding = (p: Pose, kind: Pose['pause']) => (p.pause === kind ? p.hold : 0);
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+const DEER_OFFS = [0, 0, 0, 0], DEER_NOW: Gait = { ...DEER };
 
 const GUMMY = [0xff4f6d, 0xffa23f, 0xffe14f, 0x6fdc6a, 0x4fb3ff, 0xb57cff];
 const WINGS = [0xffa63f, 0xffe14f, 0x8fd0ff, 0xff9ad0], ALIENS = [0x7fe07a, 0xb88cff, 0x5fd6d0], FLOATERS = [0xffffff, 0xffd8e8, 0xd8ecff];
@@ -67,10 +159,26 @@ const RIGS: Record<string, Rig> = {
         part(cone(0.07, 0.22, 5), 0x8f5630, [0.11, 0.72, 0.12], [0, 0, -0.5]), part(cone(0.07, 0.22, 5), 0x8f5630, [-0.11, 0.72, 0.12], [0, 0, 0.5]),
         ...eyes(0.1, 0.6, 0.3, 0.028),
       ]), n: 1, at: [[0, 1.12, 0.48]],
-        move: (_k, p, o) => { o.rx = p.pause === 'graze' ? 1.5 + Math.sin(p.age * 3) * 0.08 : p.pause === 'look' ? -0.2 : Math.sin(p.walked * 4) * 0.05; } },
+        move: (_k, p, o) => {
+          // A nod with each front step; down to graze (chewing), or up to look.
+          const nod = 0.05 * Math.min(1.3, p.gait) * Math.sin(4 * Math.PI * p.pace / stride(DEER));
+          o.rx = mix(mix(nod, 1.5 + Math.sin(p.age * 3) * 0.08 * ease(holding(p, 'graze') * 2 - 1), holding(p, 'graze')), -0.2, holding(p, 'look'));
+        } },
       { geo: () => merge(limb(0.055, 0.04, 0.9, 0xa8693a, 0x3a2a20)), n: 4, at: [[0.16, 0.95, 0.42], [-0.16, 0.95, 0.42], [0.16, 0.95, -0.4], [-0.16, 0.95, -0.4]],
-        move: (k, p, o) => { o.rx = swing(p, 3.6, 0.5, k === 0 || k === 3 ? 0 : Math.PI); } },
+        move: (k, p, o) => {
+          // Reach grows into the trot so the stride's length stays the same (the phase never jumps).
+          const b = deerBeta(p), G = DEER, f = step(p, G, deerOff(k, p), b);
+          o.rx = -legAngle(G, (f.x * b) / G.beta, p); o.y = f.lift * G.lift * Math.min(1, p.gait);
+        } },
     ],
+    body: (p, o) => {
+      // Front and back each ride on their most upright planted leg: the body bobs and rocks a little.
+      const b = deerBeta(p);
+      for (let k = 0; k < 4; k++) DEER_OFFS[k] = deerOff(k, p);
+      const R = DEER_NOW; R.reach = (DEER.reach * b) / DEER.beta; R.beta = b;
+      const front = legBob(R, p, DEER_OFFS, 0, 2, b), back = legBob(R, p, DEER_OFFS, 2, 4, b);
+      o.y = (front + back) / 2; o.rx = -(front - back) / 0.82; o.rz = -bank(p);
+    },
   },
   rabbit: {
     parts: [{ geo: () => merge([
@@ -82,7 +190,8 @@ const RIGS: Record<string, Rig> = {
       part(ball(0.025, 5, 3), 0xff9aa8, [0, 0.4, 0.34]),
       ...eyes(0.08, 0.45, 0.29, 0.022),
     ]), n: 1, at: [[0, 0, 0]], shadow: true }],
-    body: (p, o) => { if (p.moving) { const h = Math.abs(Math.sin(p.walked * Math.PI / 0.9)); o.y = h * 0.3; o.rx = -Math.cos(p.walked * Math.PI / 0.9) * 0.2; } },
+    // Hops: crouched on the ground a moment, nose up off it, nose down into the landing; still while on the ground.
+    body: (p, o) => { hop(RABBIT, p, o); o.rz = -bank(p); },
   },
   butterfly: {
     parts: [
@@ -142,7 +251,8 @@ const RIGS: Record<string, Rig> = {
       ...[[1, 1], [-1, 1], [1, -1], [-1, -1]].map(([sx, sz]) => part(cyl(0.025, 0.02, 0.2, 4), 0x5aae5f, [sx * 0.15, 0.05, sz * 0.12], [0, sz * 0.6, sx * 1.2])),
       ...eyes(0.06, 0.14, 0.36, 0.02),
     ]), n: 1, at: [[0, 0, 0]] }],
-    body: (p, o) => { o.ry = p.moving ? Math.sin(p.walked * 9) * 0.25 : 0; },
+    // A sprawling scurry: the body bends side to side, one wave a stride (its legs are part of the body).
+    body: (p, o) => { o.ry = Math.sin(2 * Math.PI * p.pace / 0.7) * 0.25 * Math.min(1.2, p.gait); },
   },
   tortoise: {
     parts: [
@@ -151,10 +261,11 @@ const RIGS: Record<string, Rig> = {
         part(cyl(0.52, 0.52, 0.08, 10), 0x7a5a36, [0, 0.12, 0], [0, 0, 0], [1, 1, 1.18]),
       ]), n: 1, at: [[0, 0, 0]], shadow: true },
       { geo: () => merge([part(ball(1, 8, 6), 0xa3b47c, [0, 0, 0.12], [0, 0, 0], [0.12, 0.11, 0.16]), ...eyes(0.07, 0.04, 0.22, 0.02)]), n: 1, at: [[0, 0.2, 0.55]],
-        move: (_k, p, o) => { o.z = p.pause ? 0.06 : 0.02 * Math.sin(p.age); } },
+        move: (_k, p, o) => { o.z = mix(0.02 * Math.sin(p.age), 0.06, p.pause ? p.hold : 0); } },
       { geo: () => merge(limb(0.09, 0.08, 0.18, 0xa3b47c)), n: 4, at: [[0.3, 0.18, 0.32], [-0.3, 0.18, 0.32], [0.3, 0.18, -0.32], [-0.3, 0.18, -0.32]],
-        move: (k, p, o) => { o.rx = swing(p, 9, 0.35, k === 0 || k === 3 ? 0 : Math.PI); } },
+        move: (k, p, o) => leg(TORTOISE, p, o, WALK4[k]) },
     ],
+    body: (p, o) => { o.y = legBob(TORTOISE, p, WALK4) * 0.5; o.rz = 0.03 * Math.min(1, p.gait) * Math.sin(2 * Math.PI * p.pace / stride(TORTOISE)); },
   },
   yeti: {
     parts: [
@@ -168,14 +279,16 @@ const RIGS: Record<string, Rig> = {
       ]), n: 1, at: [[0, 0, 0]], shadow: true },
       { geo: () => merge([...limb(0.22, 0.2, 1.0, 0xf4f6fa), part(ball(0.2, 7, 5), 0xc9d6e4, [0, -1.02, 0.02])]), n: 2, at: [[0.8, 2.0, 0], [-0.8, 2.0, 0]],
         move: (k, p, o) => {
-          // When it stops to look at the run, it waves.
-          if (p.pause === 'look' && k === 0) { o.rz = 2.5 + Math.sin(p.age * 6) * 0.35; return; }
-          o.rx = swing(p, 2.6, 0.45, k ? 0 : Math.PI); o.rz = (k ? -1 : 1) * 0.12;
+          // Arms swing against the legs. When it stops to look at the run, it raises one arm (once it has turned) and waves.
+          o.rx = armSwing(YETI, p, BIPED[k], 0.35); o.rz = (k ? -1 : 1) * 0.12;
+          const h = k === 0 ? holding(p, 'look') : 0;
+          if (h > 0) { o.rx *= 1 - h; o.rz = mix(o.rz, 2.5 + Math.sin(p.age * 6) * 0.35 * ease(2 * h - 1), h); }
         } },
       { geo: () => merge(limb(0.28, 0.26, 0.6, 0xf4f6fa, 0xc9d6e4)), n: 2, at: [[0.38, 0.62, 0], [-0.38, 0.62, 0]],
-        move: (k, p, o) => { o.rx = swing(p, 2.6, 0.4, k ? Math.PI : 0); } },
+        move: (k, p, o) => leg(YETI, p, o, BIPED[k]) },
     ],
-    body: (p, o) => { o.rz = p.moving ? Math.sin(p.walked * 1.3) * 0.06 : 0; },
+    // A heavy trudge: two dips a stride, a sway over the planted foot, leaning a little into the walk.
+    body: (p, o) => walker(YETI, p, o, 0.07, 0.05),
   },
   penguin: {
     parts: [
@@ -183,13 +296,29 @@ const RIGS: Record<string, Rig> = {
         part(ball(1, 12, 8), (c) => (c.z > 0.35 && c.y < 0.75 ? 0xffffff : 0x232c3c), [0, 0.45, 0], [0, 0, 0], [0.28, 0.42, 0.26]),
         part(ball(0.19, 10, 7), 0x232c3c, [0, 0.88, 0.02]),
         part(cone(0.05, 0.14, 6), 0xffa13f, [0, 0.86, 0.22], [Math.PI / 2, 0, 0]),
-        part(box(0.1, 0.03, 0.16), 0xffa13f, [0.09, 0.015, 0.06]), part(box(0.1, 0.03, 0.16), 0xffa13f, [-0.09, 0.015, 0.06]),
         ...eyes(0.08, 0.93, 0.15, 0.025, true),
       ]), n: 1, at: [[0, 0, 0]], shadow: true },
       { geo: () => merge([part(box(0.05, 0.36, 0.13), 0x232c3c, [0, -0.17, 0])]), n: 2, at: [[0.27, 0.65, 0], [-0.27, 0.65, 0]],
-        move: (k, p, o) => { o.rz = (k ? -1 : 1) * (p.sliding ? 1.2 : 0.25 + Math.abs(Math.sin(p.walked * 7)) * 0.3); } },
+        move: (k, p, o) => {
+          const sl = p.slide, g = Math.min(1.3, p.gait) * (1 - sl);
+          o.rz = (k ? -1 : 1) * mix(0.25 + 0.15 * g * (0.5 - 0.5 * Math.cos(4 * Math.PI * p.pace / stride(PENGUIN))), 1.2, sl);
+        } },
+      // Feet (2026-12-18, were part of the body): short shuffling steps, the planted one flat on the ground.
+      { geo: () => merge([part(box(0.1, 0.03, 0.16), 0xffa13f, [0, 0.015, 0.06])]), n: 2, at: [[0.09, 0, 0], [-0.09, 0, 0]],
+        move: (k, p, o) => {
+          const sl = p.slide, f = step(p, PENGUIN, BIPED[k]), g = p.gait * (1 - sl);
+          o.z = f.x * PENGUIN.reach * g; o.y = f.lift * PENGUIN.lift * Math.min(1, g);
+          // The waddle tips the body over the planted foot: that foot stays flat; tucked back in a slide.
+          if (f.down) o.rz = -penguinRoll(p);
+          o.rx = 0.5 * sl;
+        } },
     ],
-    body: (p, o) => { if (p.sliding) { o.rx = 1.4; o.y = 0.27; } else o.rz = p.moving ? Math.sin(p.walked * 7) * 0.16 : 0; },
+    // The waddle: the body rocks onto the planted foot (lifting the other) and swivels a little; or a belly slide.
+    body: (p, o) => {
+      const sl = p.slide, r = penguinRoll(p);
+      o.rz = r; o.y = 0.09 * Math.abs(Math.sin(r)) + 0.27 * sl; o.rx = 1.4 * sl;
+      o.ry = 0.1 * Math.min(1.3, p.gait) * (1 - sl) * Math.sin(2 * Math.PI * p.pace / stride(PENGUIN));
+    },
   },
   alien: {
     parts: [
@@ -201,10 +330,18 @@ const RIGS: Record<string, Rig> = {
         part(ball(0.06, 6, 4), 0xffe14f, [0.2, 1.26, 0]), part(ball(0.06, 6, 4), 0xffe14f, [-0.2, 1.26, 0]),
         part(new THREE.TorusGeometry(0.07, 0.015, 4, 8, Math.PI), 0x2a3a2a, [0, 0.55, 0.39], [0, 0, Math.PI]),
       ]), n: 1, at: [[0, 0, 0]] },
-      { geo: () => merge([part(ball(1, 8, 5), 0x4a4f63, [0, 0.07, 0.05], [0, 0, 0], [0.11, 0.08, 0.16])]), n: 2, at: [[0.17, 0.13, 0], [-0.17, 0.13, 0]],
-        move: (k, p, o) => { o.z = swing(p, 6, 0.12, k ? Math.PI : 0); o.y = Math.max(0, swing(p, 6, 0.08, k ? Math.PI : 0)); } },
+      { geo: () => merge([part(ball(1, 8, 5), 0x4a4f63, [0, 0.07, 0.05], [0, 0, 0], [0.11, 0.08, 0.16])]), n: 2, at: [[0.15, 0.13, 0], [-0.15, 0.13, 0]],
+        // Each foot at the end of its leg (below): it swings round the hip, planted flat while down.
+        move: (k, p, o) => {
+          const f = step(p, ALIEN, BIPED[k]), x = f.x * ALIEN.reach * p.gait, H = ALIEN.hip;
+          o.z = x; o.y = H - Math.sqrt(Math.max(0, H * H - x * x)) + f.lift * ALIEN.lift * Math.min(1, p.gait);
+        } },
+      // Legs (2026-12-18): thin, straight down from the hips (inside the body) to the feet.
+      { geo: () => merge([part(cyl(0.035, 0.03, 0.33, 5), 0x4a4f63, [0, -0.165, 0])]), n: 2, at: [[0.15, 0.46, 0], [-0.15, 0.46, 0]],
+        move: (k, p, o) => leg(ALIEN, p, o, BIPED[k]) },
     ],
-    body: (p, o) => { o.y = p.moving ? Math.abs(Math.sin(p.walked * 6)) * 0.1 : Math.abs(Math.sin(p.age * 3)) * 0.04; },
+    // A bouncy little walk: two dips a stride, a sway, a lean.
+    body: (p, o) => walker(ALIEN, p, o, 0.08, 0.05),
   },
   astronaut: {
     // A toy astronaut in a white suit and gold visor, bounding along in low gravity (both feet together, high hops).
@@ -222,10 +359,12 @@ const RIGS: Record<string, Rig> = {
         part(ball(1, 12, 6), 0xe0b040, [0, 1.07, 0.055], [-0.1, 0, 0], [0.13, 0.115, 0.125]),
       ]), n: 1, at: [[0, 0, 0]] },
       { geo: () => merge([part(cyl(0.08, 0.075, 0.12, 6), 0x8a8f99, [0, 0, 0]), part(box(0.15, 0.06, 0.26), 0x6f747e, [0, -0.1, 0.04])]), n: 2,
-        at: [[0.16, 0.13, 0], [-0.16, 0.13, 0]] },
+        at: [[0.16, 0.13, 0], [-0.16, 0.13, 0]],
+        // The boots stay on the ground while the body crouches into a landing.
+        move: (_k, p, o) => { o.y = hopDip(ASTRO, p); } },
     ],
-    // Moon gravity: slow, high, two-footed hops; a slight lean forward while moving.
-    body: (p, o) => { o.y = p.moving ? Math.abs(Math.sin(p.walked * 2.2)) * 0.32 : 0; o.rx = p.moving ? 0.12 : 0; },
+    // Moon gravity: slow, high, two-footed hops (still on the ground, then a long float), leaning forward a little.
+    body: (p, o) => { hop(ASTRO, p, o); o.rx += 0.1 * Math.min(1, p.gait); o.rz = -bank(p); },
   },
   rover: {
     parts: [
@@ -267,11 +406,11 @@ const RIGS: Record<string, Rig> = {
         ...[-1, 1].map(s => part(ball(0.04, 6, 4), 0xff8fb0, [s * 0.18, 1.02, 0.065])),
       ]), n: 1, at: [[0, 0, 0]], shadow: true },
       { geo: () => merge([part(cyl(0.09, 0.08, 0.36, 8), 0xc27a3e, [0, -0.18, 0], [0, 0, 0], [1, 1, 0.7]), part(box(0.16, 0.03, 0.08), 0xffffff, [0, -0.3, 0.05])]),
-        n: 2, at: [[0.34, 0.85, 0], [-0.34, 0.85, 0]], move: (k, p, o) => { o.rz = (k ? -1 : 1) * (0.9 + Math.sin(p.walked * 5) * 0.15); } },
+        n: 2, at: [[0.34, 0.85, 0], [-0.34, 0.85, 0]], move: (k, p, o) => { o.rz = (k ? -1 : 1) * 0.9; o.rx = armSwing(GINGER, p, BIPED[k], 0.4); } },
       { geo: () => merge([part(cyl(0.1, 0.1, 0.42, 8), 0xc27a3e, [0, -0.21, 0], [0, 0, 0], [1, 1, 0.7])]), n: 2, at: [[0.14, 0.42, 0], [-0.14, 0.42, 0]],
-        move: (k, p, o) => { o.rx = swing(p, 5, 0.45, k ? Math.PI : 0); } },
+        move: (k, p, o) => leg(GINGER, p, o, BIPED[k]) },
     ],
-    body: (p, o) => { o.y = p.moving ? Math.abs(Math.sin(p.walked * 5)) * 0.06 : 0; },
+    body: (p, o) => walker(GINGER, p, o, 0.06, 0.04),
   },
   unicorn: {
     // Candy's unicorn (src/candyUnicorn3d.ts): a body with neck, head, horn, mane and tail, and four legs that trot.
@@ -336,7 +475,7 @@ export class LifeView {
   private terrain: Terrain | null = null;
   private kinds: Built3d[] = [];
   private byId: Record<string, Built3d | undefined> = {};
-  private pose: Pose = { x: 0, y: 0, z: 0, heading: 0, size: 0, moving: false, walked: 0, age: 0, pause: null, sliding: false, member: 0, seed: 0 };
+  private pose: Pose = newPose();
   private body: Move = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, sx: 1, s: 1 };
   private mv: Move = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, sx: 1, s: 1 };
   private tmp = { base: new THREE.Matrix4(), local: new THREE.Matrix4(), q: new THREE.Quaternion(), e: new THREE.Euler(0, 0, 0, 'YXZ'), p: new THREE.Vector3(), s: new THREE.Vector3(), c: new THREE.Color() };
