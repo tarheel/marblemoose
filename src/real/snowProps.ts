@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Mesher, crown, cardAlong, random, onSphere, solid, type Rect } from './plants3d';
+import { Mesher, crown, cardAlong, random, onSphere, solid, type Rect } from '../plants3d';
 
 /**
  * The realistic Snow's props (Nice and Best): snow-laden firs, bare winter trees, a snowman, snow-capped rocks and

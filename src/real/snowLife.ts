@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { Mesher, random, type Rect } from './plants3d';
-import { SNOW_ATLAS, SNOW_OUTLINES } from './snowPlants3d';
+import { Mesher, random, type Rect } from '../plants3d';
+import { SNOW_ATLAS, SNOW_OUTLINES } from './snowProps';
 
 /**
  * The realistic Snow's passers-by (Nice and Best): a shaggy yeti and emperor-like penguins, in place of the faceted
