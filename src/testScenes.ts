@@ -226,7 +226,7 @@ export class TestScenes {
   private steps: Step[] = [];
   private costs = false;
   /** True while the cost test plays: it sets the picture's sharpness itself, so nothing else may. */
-  get costing(): boolean { return this.active && this.costs; }
+  get costing(): boolean { return this.active && (this.costs || this.parts); }
 
   start(costs = false) {
     if (this.active) return;
