@@ -34,3 +34,20 @@ Checked in headless Chromium (software rendering): the five maps from the usual 
 Not checked: an iPad; Best by eye; passers-by close up in game; disasters on the new props; the ride view.
 
 Known: the gradient dome's soft sun glow stays (shared sky code; an airless sun would be a crisp disc). The baked small craters repeat every 9 units, visible from high up.
+
+## Moon gravity (2026-12-18)
+
+The owner (beta-test review, package G, and in the thread): each scenery plays at its own world's gravity, keeping the
+true ratios, but every world sped up by the same factor so the Earth scenes are not slow. The factor is Jupiter's real
+gravity over Earth's (about 2.53), so the Earth scenes keep the pace every piece has always been tested at (24.79), the
+Moon plays at 4.09 (races about 2.5 times as long as today) and a Jupiter scene would play at 62.7.
+`applyGravity(skin)` in main.ts (`SKIN_WORLD`, `FASTER`) sets it on load, on a scenery change (mid-race too: machines
+read `sim.g` every step), and around Test scenes. Challenge levels always play at 24.79, as their race-time goals expect.
+
+Wide check (throwaway, 45 random 6-piece runs from every piece but trains, 8 racers, start 20, at 24.79 and at 1.62):
+every marble home at both, none fell off. 1.62 is below the Moon's 4.09, so the Moon is covered.
+
+Jupiter's sped-up gravity (62.7) checked ahead of the Jupiter scenery: 60 random runs, 46 clean; all 14 failures had an
+air lift, whose fixed air speed could not lift heavy marbles. Fix in sim.ts: above `FAN_G` (24.79) the fan's speed and
+grip grow with the square root of gravity (nothing changes at or below it). The 14 runs again: 13 clean, one (duck,
+helix, drums, hamster, two lifts) 7 of 8 home with one marble off the track.

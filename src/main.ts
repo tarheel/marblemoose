@@ -24,7 +24,7 @@ import { startCloud, Cloud } from './cloud';
 import { Terrain, terrainOf, mapOf, MAPS } from './core/terrain';
 import { landSection } from './landPanel';
 import { scenerySection } from './sceneryPanel';
-import { DEFAULT_SKIN } from './core/scenery';
+import { DEFAULT_SKIN, type SkinId } from './core/scenery';
 import { REAL_SKINS } from './real/index';
 import { FrameMeter, FrameCost, FpsReadout, AutoGraphics, Sharpness, type Quality, type ReportInfo } from './perf';
 import { TestScenes } from './testScenes';
@@ -340,12 +340,21 @@ async function boot() {
   /**
    * The world choice is set aside for now: everything plays on Earth's look with Jupiter's gravity,
    * so marbles go briskly (every piece is tested at that strength). Saves still record a world.
+   * The scenery picks the gravity instead (owner, 2026-12-18): each scene plays at its own world's gravity, all sped up by
+   * the same factor so the planets keep their true ratios and the Earth scenes keep the brisk pace every piece is tested
+   * at (Jupiter's real gravity, about 2.5 times Earth's). So the Moon is slow and a Jupiter scene would be faster still.
    */
   const PLAY = { look: 'earth' as WorldName, g: WORLDS.jupiter.g };
+  const FASTER = WORLDS.jupiter.g / WORLDS.earth.g;
+  const SKIN_WORLD: Partial<Record<SkinId, WorldName>> = { moon: 'moon' };
+  const gravityOf = (skin: SkinId) => WORLDS[SKIN_WORLD[skin] ?? 'earth'].g * FASTER;
+  let inLevel = false;                                              // challenge levels always play at the usual pace: their race times are set for it
+  /** Sets the gravity the scenery `skin` plays at. Mid-race too: the machines read it every step. */
+  function applyGravity(skin: SkinId) { sim.setGravity(inLevel ? PLAY.g : gravityOf(skin)); }
   function setWorld(name: WorldName) {
     world = name;
     document.body.dataset.world = PLAY.look;
-    sim.setGravity(PLAY.g); view.setWorld(PLAY.look);
+    applyGravity(settings.skin); view.setWorld(PLAY.look);
     document.querySelectorAll<HTMLElement>('.world').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.world === name)));
   }
   function setCount(n: number) { count = Math.min(10, Math.max(1, Math.round(n) || 1)); $('count').textContent = String(count); }
@@ -463,7 +472,10 @@ async function boot() {
   });
   // Scenery: a look for the world (sky, ground colors, props), kept on the device. It never touches the run.
   view.setSkin(settings.skin);
-  scenerySection(panel, settings.skin, id => { settings.skin = id; view.setSkin(id); keep(); });
+  scenerySection(panel, settings.skin, id => {
+    settings.skin = id; view.setSkin(id); applyGravity(id); keep();
+    if (SKIN_WORLD[id] === 'moon') say('Moon gravity: everything moves slowly.');
+  });
   // Graphics: for a grown-up. The level, a frame rate readout, and test scenes that measure how well this device draws.
   /** Draws at the level now wanted, and redraws the mechanisms so their toy looks (looks.ts) match it. */
   function applyQuality() {
@@ -526,7 +538,7 @@ async function boot() {
       if (b.terrain !== terrain) { terrain = b.terrain; sim.setTerrain(terrain); }
       run = new Run(b.ids, undefined, b.colors, terrain);
       rebuilt(false, true); select(-1); refreshLand();
-      view.setSkin(settings.skin);
+      view.setSkin(settings.skin); applyGravity(settings.skin);
       Object.assign(view.cam, b.cam); view.focus.copy(b.focus); view.target.copy(b.target); view.goal = null; view.radiusGoal = null;
       setFollow(b.follow);
       before = null; testing = false;
@@ -546,7 +558,7 @@ async function boot() {
     before = { ids: run.ids.slice(), colors: run.colors.slice(), terrain, cam: { ...view.cam }, focus: view.focus.clone(), target: view.target.clone(), follow };
     // Scenery parts measures the skin shown if it has a realistic look; the other tests always play on Meadow.
     const skin = parts && REAL_SKINS[settings.skin] ? settings.skin : DEFAULT_SKIN;
-    testing = true; setPaused(false); setFollow(false); view.setSkin(skin);
+    testing = true; setPaused(false); setFollow(false); view.setSkin(skin); applyGravity(skin);
     panel.close(); hint.hidden = true;
     if (parts) tests.startParts(skin); else tests.start(costs);
   };
@@ -931,6 +943,7 @@ async function boot() {
   let mine: { ids: string[]; colors: (number | null)[]; world: WorldName; count: number; terrain: Terrain; past: typeof past } | null = null;
   ch = new Challenges({
     enter(l, start) {
+      inLevel = true;
       if (!mine) mine = { ids: run.ids.slice(), colors: run.colors.slice(), world, count, terrain, past: past.splice(0) };
       past.length = 0;
       resetRace(); hint.hidden = true;
@@ -939,7 +952,7 @@ async function boot() {
       past.length = 0; showUndo();
     },
     leave() {
-      const b = mine; mine = null;
+      const b = mine; mine = null; inLevel = false;
       resetRace(); menu.limit(null); view.scenery.restore();
       if (b) { load(b.ids, b.world, b.count, b.colors, b.terrain); past.length = 0; past.push(...b.past); showUndo(); }
       say('Back to your own run.');
