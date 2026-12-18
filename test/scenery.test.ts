@@ -283,11 +283,12 @@ describe('the realistic Meadow', () => {
   });
 
   test('only Meadow at Nice and Best wants it; Simple fetches nothing; Best adds only its normal maps', async () => {
-    const { wantsReal, filesFor, REAL_SKINS } = await import('../src/real/index');
+    const { wantsReal, filesFor } = await import('../src/real/index');
     const { MEADOW } = await import('../src/real/meadow');
-    // Every skin with a realistic look registered (Meadow, and others as they are added), and only at Nice and Best.
-    expect(REAL_SKINS.meadow).toBeTruthy();
+    // Meadow at Nice and Best; the other skins as they add their own looks (src/real/index.ts), never at Simple.
+    const { REAL_SKINS } = await import('../src/real/index');
     for (const s of SKINS) for (const q of ['simple', 'nice', 'best'] as const) expect(wantsReal(s.id, q), `${s.id} ${q}`).toBe(!!REAL_SKINS[s.id] && q !== 'simple');
+    expect(wantsReal('meadow', 'nice')).toBe(true);
     expect(filesFor(MEADOW, 'simple')).toEqual([]);
     const nice = filesFor(MEADOW, 'nice'), best = filesFor(MEADOW, 'best');
     // The order they were always fetched in: the sky and ground first.
