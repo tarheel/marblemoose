@@ -1,0 +1,44 @@
+# Marblebot's voice
+
+Owner's ask (2026-12-18): the robot guide speaks, so younger players who cannot read yet can play. It says the names of
+buttons and pieces as they are tapped, the game's messages and refusals, and the guide's lines in the tutorial and
+challenge mode.
+
+## What is in
+
+- `src/voice.ts`: `Voice.speak(text, 'guide' | 'ui')`, `speakAll(texts)`, `stop()`. Lines are recorded clips in
+  `public/voice/<hash>.mp3` (hash of the line's words, `src/voiceKey.ts`), fetched the first time a line is said and kept.
+  A new line cuts off the old one; the music dips while Marblebot talks (`Sound.duck`); the same line within 1.5 s is not
+  repeated. It plays through Sound's output (`Sound.voiceOut`), so Sound off silences it, and nothing plays before the first touch.
+- Settings, Sound: "Marblebot talks": Everything (default: also the name of each control tapped), Guide only (its own lines
+  and messages), Off. Saved as `settings.talk`.
+- Hooks: every `say()` message in main.ts; every guide line (`voice` in src/guide.ts, used by challenge mode); the
+  challenge card's "Read it to me" (now Marblebot's voice, line by line); a capture click listener in main.ts names each
+  button, tab or piece card (`controlNames`: `data-say`, `aria-label`, first span, then text). A message from the same tap
+  (a refusal) cuts the name off.
+- A guide line with no recording is read by the device's own voice (British, pitched up) and kept in `Voice.missing`;
+  a control with no recording stays quiet.
+
+## The voice
+
+Kokoro v1.0 (Apache 2.0), British voice "bf_alice" at 1.05 speed, then "little robot": 3 semitones up (librosa) and two
+short metal combs (3.1 and 4.7 ms) mixed in at 35%. The owner chose it from a listening page of 17 effects
+(https://claude.ai/artifact/PwCW3Fn869vbMucGNgr1Rr). Every clip is trimmed and set to the same loudness, mono MP3 32 kbps.
+
+## Adding lines (any stream that adds text the player sees)
+
+1. `npx vitest run --config tools/voice/vitest.config.ts` writes `tools/voice/lines.json`: quoted sentences and labels
+   from src/ and index.html, plus lines built the way the game builds them (piece refusals, "Red wins!", challenge goals
+   and guide lines), plus `tools/voice/extra.txt`. A new template string in the game needs a matching line in
+   `tools/voice/lines.test.ts`.
+2. `pip install kokoro-onnx soundfile scipy librosa` (and ffmpeg), then `python3 tools/voice/build.py`. It records only
+   new lines (about 1 s each on 4 cores), removes clips no longer used, and rewrites `public/voice/manifest.json`. The
+   model (350 MB) downloads from GitHub to ~/.cache/kokoro once.
+3. Commit `public/voice` and `tools/voice/lines.json`.
+
+Not recorded on purpose: refusals about railway and coaster lines for every piece ("would be inside a railway"), test
+and report pages, music data.
+
+## Ideas not done
+
+- Marblebot's face (splash, guide bubble) could move its mouth or glow while it talks (`Voice` knows when a clip plays).

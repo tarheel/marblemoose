@@ -1,0 +1,69 @@
+/**
+ * Collects every line Marblebot may say and writes them to tools/voice/lines.json for build.py to record.
+ * Run: npx vitest run --config tools/voice/vitest.config.ts
+ *
+ * Three sources: (1) quoted sentences and labels in src/ and index.html (buttons, messages, guide lines); (2) lines
+ * built from pieces, racers, disasters and challenge levels the way the game builds them (refusals, "Red wins!", goals);
+ * (3) tools/voice/extra.txt, one line per row, for anything else. A line with no clip is still spoken in game by the
+ * device's own voice (guide lines and messages only), and Settings' test page lists them.
+ */
+import { test } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { PIECES, CATEGORIES } from '../../src/core/pieces';
+import { WHY, WOULD, WHY_COASTER_SLOW } from '../../src/core/run';
+import { RACERS } from '../../src/core/constants';
+import { DISASTERS } from '../../src/core/disasters';
+import { LEVELS, CHAPTERS, goalText } from '../../src/core/challenge';
+import { voiceKey } from '../../src/voiceKey';
+
+const RARE = new Set(['rails', 'coaster', 'short', 'unknown']);
+const root = path.resolve(__dirname, '../..');
+/** Files whose words are never shown to players (test pages, reports, music data). */
+const SKIP = /(testScenes|perf|studio|songs|music|loudness|sfx|audio)\b/;
+/** A quoted string looks like words for people: starts with a capital or digit, has a lower-case word, no code characters. */
+const wordy = (s: string) => !s.includes('&') && /^[A-Z0-9"“].*[a-z]{2}/.test(s) && !/[<>{}=_\\$|]|\.(ts|css|json|mp3|png|jpg|webp)\b|^[A-Z][a-z]+[A-Z]|^[A-G][#b]?\d|\/\d/.test(s) && s.length < 240;
+
+function quoted(src: string): string[] {
+  const out: string[] = [];
+  const re = /(['"`])((?:\\.|(?!\1)[^\\\n])*)\1/g;
+  for (let m; (m = re.exec(src)); ) if (!(m[1] === '`' && m[2].includes('${'))) out.push(m[2].replace(/\\(['"`])/g, '$1').replace(/\\n/g, ' '));
+  return out;
+}
+
+test('collect lines', () => {
+  const lines = new Set<string>();
+  const add = (s: string | undefined) => { if (s && voiceKey(s) && !/&|[a-z]\.[a-z]/i.test(s)) lines.add(s.trim()); };
+  const files = ['src', 'src/core'].flatMap(d => fs.readdirSync(path.join(root, d)).filter(f => f.endsWith('.ts')).map(f => path.join(d, f)));
+  for (const f of files) if (!SKIP.test(f)) for (const s of quoted(fs.readFileSync(path.join(root, f), 'utf8'))) if (wordy(s)) add(s);
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  for (const m of html.matchAll(/(?:aria-label|title)="([^"]+)"/g)) add(m[1]);
+  for (const m of html.matchAll(/<button[^>]*>([^<]{2,60})<\/button>/g)) add(m[1]);
+
+  const name = (id: string) => (PIECES.find(p => p.id === id)?.name ?? id).toLowerCase();
+  for (const p of PIECES) {
+    add(p.name);
+    // Refusals that can happen to any piece (rails, coaster, short and unknown are about lines and stations: rare, and left to the device's voice).
+    for (const [why, w] of Object.entries(WOULD)) if (!RARE.has(why)) { add(`That ${name(p.id)} ${w} here.`); add(`The ${name(p.id)} after it ${w}.`); }
+    add(`The ${name(p.id)} would be too high.`); add(`The ${name(p.id)} would be too low.`);
+  }
+  for (const c of CATEGORIES) add(c.name);
+  for (const w of Object.values(WHY)) add(w);
+  add(WHY_COASTER_SLOW);
+  for (const r of RACERS) { add(`${r.name} wins!`); add(r.name); }
+  for (const d of DISASTERS) { add(d.name); add(`Tap a piece for the ${d.name.toLowerCase()} to hit`); }
+  for (const c of CHAPTERS) { add(c.name); add(c.blurb); }
+  for (const l of LEVELS) {
+    add(l.name); add(l.blurb); add(l.hint); add(`Level ${l.id}`); add(`Level ${l.id} passed.`); add(`You have ${l.coins} coins.`);
+    for (const g of [...l.goals, ...l.bonus]) add(goalText(l, g));
+    for (const s of l.guide ?? []) { add(s.say); add(s.cheer); if (s.until && 'next' in s.until) add(s.until.next); }
+  }
+  const extra = path.join(root, 'tools/voice/extra.txt');
+  if (fs.existsSync(extra)) for (const s of fs.readFileSync(extra, 'utf8').split('\n')) if (!s.startsWith('#')) add(s);
+
+  // One line per key; keep the first spelling.
+  const byKey = new Map<string, string>();
+  for (const s of lines) { const k = voiceKey(s); if (!byKey.has(k)) byKey.set(k, s); }
+  const out = [...byKey.values()].sort();
+  fs.writeFileSync(path.join(root, 'tools/voice/lines.json'), JSON.stringify(out, null, 0).replace(/","/g, '",\n"') + '\n');
+});
