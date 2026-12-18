@@ -17,3 +17,12 @@ until the game is ready. Logo, three lines (pieces at the bottom build, GO drops
 Marblebot. An earlier stand-alone tutorial (`src/tutorial.ts`, commit 13b0ac3, never merged) was handed to that stream.
 
 Shared-file changes: main.ts (the splash at the top of boot, two lines at the end), index.html (the ? button).
+
+## Marblebot in the world (`src/bot3d.ts`)
+A 3D toy Marblebot 3000 stands on the ground beside the start (owner asked for "a more realistic-looking version"
+after the splash). Its head is a glass marble with the Earth inside: NASA's Blue Marble (public domain, from Wikimedia
+Commons "Whole world - land and oceans 12000.jpg", 1280 px thumbnail, oceans brightened) at `public/bot/earth.jpg`
+(85 KB), turning slowly behind a face on the glass. It picks the side of the start with the most room from low track,
+hides the scenery props where it stands, turns to face the camera, sways, waves now and then, and cheers (arms up, hops)
+when a race is won. Drawing only. Hooks in main.ts: create and add to the scene, `standBot()` in `rebuilt`,
+`bot.update` before `view.render`, `bot.cheer()` with the winner's fanfare; `bot` in the dev-only `window.marblemoose`.
