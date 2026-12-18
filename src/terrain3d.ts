@@ -123,7 +123,7 @@ export function buildGround(terrain: Terrain, tile: THREE.Texture, palette: Pale
     fg.setAttribute('tint', new THREE.Float32BufferAttribute(new Float32Array(16 * 3).fill(1), 3));
     fg.setAttribute('splat', new THREE.Float32BufferAttribute(new Float32Array(16 * 4), 4));
   }
-  if (terrain.water > -Infinity) group.add(buildWater(terrain.water, palette));
+  if (terrain.water > -Infinity) group.add(buildWater(terrain.water, palette, !!real));
   return group;
 }
 
@@ -132,10 +132,14 @@ export function buildGround(terrain: Terrain, tile: THREE.Texture, palette: Pale
  * higher it is simply hidden under it, so ponds, rivers, lakes and the sea are all the same sheet. It is drawn after the
  * ground and writes no depth, so marbles floating in it show through, tinted, below the line.
  */
-export function buildWater(level: number, palette: Palette): THREE.Mesh {
+const WATER_ROUGH_REAL = 0.8;
+
+export function buildWater(level: number, palette: Palette, real = false): THREE.Mesh {
   const geo = new THREE.PlaneGeometry(6000, 6000);
   geo.rotateX(-Math.PI / 2);
-  const mat = new THREE.MeshStandardMaterial({ color: palette.water, transparent: true, opacity: 0.78, roughness: 0.2, metalness: 0.05, depthWrite: false });
+  // Under the photographed sky a glossy flat sheet mirrors one spot of sky, so a pond flashed bright as the camera turned
+  // past the sun's reflection. There the sheet is rougher: the sun's glare is spread into a soft sheen.
+  const mat = new THREE.MeshStandardMaterial({ color: palette.water, transparent: true, opacity: 0.78, roughness: real ? WATER_ROUGH_REAL : 0.2, metalness: 0.05, depthWrite: false });
   const water = new THREE.Mesh(geo, mat);
   water.position.y = level; water.receiveShadow = true; water.renderOrder = 1;
   return water;
