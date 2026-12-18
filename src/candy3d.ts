@@ -101,9 +101,9 @@ function stick(r: number, h: number): THREE.BufferGeometry {
  */
 function pop(R: number, cy: number, seg: number): THREE.BufferGeometry {
   const T = R * 0.16, rings: number[][] = [];
-  for (let k = 0; k <= 2; k++) { const t = k / 2; rings.push([t * (R - T), T * 0.95 + R * 0.05 * (1 - t * t)]); }
-  for (let k = 1; k < 6; k++) { const a = Math.PI / 2 - (k / 6) * Math.PI; rings.push([R - T + Math.cos(a) * T, Math.sin(a) * T]); }
-  for (let k = 2; k >= 0; k--) { const t = k / 2; rings.push([t * (R - T), -(T * 0.95 + R * 0.05 * (1 - t * t))]); }
+  for (let k = 0; k <= 1; k++) rings.push([k * (R - T), T * 0.95 + R * 0.05 * (1 - k)]);
+  for (let k = 1; k < 4; k++) { const a = Math.PI / 2 - (k / 4) * Math.PI; rings.push([R - T + Math.cos(a) * T, Math.sin(a) * T]); }
+  for (let k = 1; k >= 0; k--) rings.push([k * (R - T), -(T * 0.95 + R * 0.05 * (1 - k))]);
   const disc = lathe(rings, seg); disc.rotateX(Math.PI / 2);
   const d = into(disc, CANDY_ATLAS.swirl, 1, p => [0.5 + (p.x / R) * 0.49, 0.5 + (p.y / R) * 0.49]);
   d.translate(0, cy, 0);
@@ -112,7 +112,7 @@ function pop(R: number, cy: number, seg: number): THREE.BufferGeometry {
 
 /** A lollipop (3.2 high): one big swirl, and a small one leaning beside it. */
 function lollipop(): THREE.BufferGeometry {
-  return merged([pop(0.92, 2.36, 18), place(pop(0.42, 1.2, 12), [0.55, 0, 0.25], [0.2, 0.6, -0.25])]);
+  return merged([pop(0.92, 2.36, 14), place(pop(0.42, 1.2, 9), [0.55, 0, 0.25], [0.2, 0.6, -0.25])]);
 }
 
 /** A gumdrop of height 0.8 (scaled by `s`): a soft dome on a slightly flared foot, sugared all over. */
@@ -123,10 +123,10 @@ function drop(s: number, seg: number): THREE.BufferGeometry {
 }
 /** Gumdrops (0.8 high): a heap of five in different colors, one big in the middle. */
 function gumdrop(): THREE.BufferGeometry {
-  const r = seeded(3), parts = [hue(drop(1, 12), 0xffffff)];
+  const r = seeded(3), parts = [hue(drop(1, 10), 0xffffff)];
   for (let k = 0; k < 4; k++) {
     const a = k * 1.7 + r(), d = 0.5 + r() * 0.12, s = 0.5 + r() * 0.2;
-    parts.push(hue(place(drop(s, 10), [Math.cos(a) * d, 0, Math.sin(a) * d], [0, 0, (r() - 0.5) * 0.3]), BRIGHT[(k * 3 + 1) % BRIGHT.length]));
+    parts.push(hue(place(drop(s, 7), [Math.cos(a) * d, 0, Math.sin(a) * d], [0, 0, (r() - 0.5) * 0.3]), BRIGHT[(k * 3 + 1) % BRIGHT.length]));
   }
   return merged(parts);
 }
@@ -144,7 +144,7 @@ function caneOne(H: number, tubeSeg: number, radSeg: number): THREE.BufferGeomet
 }
 /** Candy canes (2.6 high): a tall one and a shorter one crossed in front of it. */
 function cane(): THREE.BufferGeometry {
-  return merged([caneOne(2.0, 22, 7), place(caneOne(1.3, 16, 6), [0.3, 0, 0.25], [0, 2.2, 0.12])]);
+  return merged([caneOne(2.0, 16, 6), place(caneOne(1.3, 12, 5), [0.3, 0, 0.25], [0, 2.2, 0.12])]);
 }
 
 /**
@@ -152,10 +152,10 @@ function cane(): THREE.BufferGeometry {
  * of different sizes and colors fanned out from one spot, the biggest in the middle.
  */
 function cotton(): THREE.BufferGeometry {
-  const parts = [hue(pop(1.0, 2.5, 14), 0xff4fb0)];
+  const parts = [hue(pop(1.0, 2.5, 12), 0xff4fb0)];
   const side = [[0.75, 1.75, 0.6, 0.35], [0.55, 1.45, -0.9, 0.4], [0.6, 2.0, 2.4, 0.3], [0.45, 1.1, 3.6, 0.45]];
   side.forEach(([R, cy, a, tilt], k) => {
-    const g = pop(R, cy, 10);
+    const g = pop(R, cy, 8);
     g.rotateZ(-tilt); g.rotateY(a);
     parts.push(hue(g, [0x2f9dff, 0xffd92e, 0x9a55ff, 0x3fcf5a][k]));
   });
@@ -172,7 +172,7 @@ function sweets(): THREE.BufferGeometry {
   const r = seeded(9), parts: THREE.BufferGeometry[] = [];
   const spots = [[0, 0.07, 0, 0], [0.5, 0.07, 0.15, 0], [-0.35, 0.07, 0.4, 0], [0.1, 0.07, -0.5, 0], [-0.45, 0.07, -0.25, 0], [0.15, 0.2, 0.1, 0.5], [0.3, 0.26, 0.5, 1.3]];
   spots.forEach(([x, y, z, tilt], k) => {
-    parts.push(hue(place(mint(0.24 + r() * 0.06, 0.13, 10), [x, y, z], [tilt + (r() - 0.5) * 0.15, r() * 3, 0]), [0xffffff, 0x30c060, 0xffffff, 0x2f9dff][k % 4]));
+    parts.push(hue(place(mint(0.24 + r() * 0.06, 0.13, 8), [x, y, z], [tilt + (r() - 0.5) * 0.15, r() * 3, 0]), [0xffffff, 0x30c060, 0xffffff, 0x2f9dff][k % 4]));
   });
   return merged(parts);
 }
