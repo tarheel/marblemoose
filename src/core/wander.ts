@@ -57,6 +57,12 @@ export const PASSERS: Record<SkinId, Species[]> = {
   moon: [
     sp('alien', 'land', 0.5, 1.2, 0.8, [2, 3], { spacing: 1.6, weight: 3, pause: { every: [6, 12], secs: [2, 4], kind: 'look' }, secs: 80 }),
     sp('rover', 'land', 1.2, 1.3, 0.7, [1, 1], { weight: 2, slope: 0.25, pause: { every: [10, 16], secs: [3, 5], kind: 'look' }, secs: 110 }),
+    sp('astronaut', 'land', 0.5, 1.2, 0.9, [1, 2], { spacing: 1.8, weight: 2, pause: { every: [8, 14], secs: [2, 4], kind: 'look' }, secs: 90 }),
+  ],
+  jupiter: [
+    // Made-up drifting gas creatures (the old idea of balloon-like life in Jupiter's clouds), and a probe on its parachute.
+    sp('floater', 'air', 0.9, 3.2, 0.6, [1, 3], { spacing: 3, weight: 3, slope: 9, wind: true, secs: 120 }),
+    sp('probe', 'air', 0.8, 4.5, 0.9, [1, 1], { weight: 1, slope: 9, wind: true, secs: 90 }),
   ],
   candy: [
     sp('gummysnake', 'land', 0.5, 0.4, 0.5, [1, 1], { weight: 3, slope: 0.35, secs: 110 }),
@@ -69,7 +75,7 @@ export const SWIMMERS: Species[] = [
   sp('fish', 'water', 0.4, 0.4, 0, [1, 1], { weight: 2, max: 1, jump: true, secs: 1.3 }),
 ];
 /** Who may pass by on a skin. */
-export const passersOf = (skin: SkinId): Species[] => [...(PASSERS[skin] ?? PASSERS.meadow), ...(skin === 'moon' ? [] : SWIMMERS)];
+export const passersOf = (skin: SkinId): Species[] => [...(PASSERS[skin] ?? PASSERS.meadow), ...(skin === 'moon' || skin === 'jupiter' ? [] : SWIMMERS)];
 
 /** Limits and sizes. */
 export const MAX = {

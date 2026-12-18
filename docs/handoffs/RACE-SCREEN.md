@@ -17,4 +17,6 @@ Done on `claude/project-thread-1sjqty`:
 - Camera group (owner): Whole run (the camera's reset: `View.frame(run, true)`, now framing the run's full height, so a high start shows), Follow and Ride in one labeled box.
 - Confirmations use the dialog in src/ask.ts (owner disliked tap-again "Sure?"): New run (only when something is built), deleting a saved run (local or online), and the cloud's `sureButton` (Delete player, Remove device, Sign out, Delete my account). Rebuild no longer asks: nothing the player made is lost.
 
+- Panning (owner, 2026-12-18: "try both"): `View.panScreen` slides the view in the screen's plane (sideways, and up or down the screen). Two fingers pan; pinch and twist join only once the fingers have spread (12%) or turned (0.3 rad). Desktop: right-drag or Shift-drag pans. Move in the Camera group shows four held arrows. Settings > Camera: "One finger turns" (default) or "One finger moves" (then two fingers turn). Panning turns Follow off.
+
 Not done: everything else in the plan doc (camera, building help, paint on rail and coaster pieces, pick your marble).

@@ -201,7 +201,8 @@ const KIT: ({ kind: 'drum'; shell: number; wrap: 'wood' | 'chrome' | 'paint' | '
 /**
  * A gumball machine, drawn as a polished toy (looks.ts): a glass globe under a domed lid with a chrome finial, a chrome
  * collar, a rounded body in glossy paint on a plinth with rubber feet, and on its front a chrome plate held by four
- * screws, with the coin slot and a chrome dial. A hand brings a quarter, puts it in, and turns the dial a full turn.
+ * screws, with the coin slot and a chrome dial. A hand on a sleeve comes out of a hatch in the front holding a quarter,
+ * puts it in, turns the dial a full turn, and goes back in.
  * The body keeps the old box's size exactly: it hides the feeder and the top of the chute. Built in the feeder's
  * frame: +X along the track, +Z the front, Y=0 at the feeder's floor.
  */
@@ -239,11 +240,19 @@ function gumballView(g: Gumball, color: number): MachineView {
   const disc = part(lathe([[0, -0.04], [0.26, -0.04], [0.26, 0.02], [0.23, 0.04], [0, 0.04]], 32), shine); disc.rotation.x = Math.PI / 2; dial.add(disc);
   const handle = part(roundedBox(0.46, 0.1, 0.1, 0.045), shine, 0, 0, 0.08); dial.add(handle);
   const boss = part(dome(0.07, 16), shine, 0, 0, 0.13); boss.rotation.x = Math.PI / 2; dial.add(boss);
-  // The hand, holding a quarter.
+  // The hand lives in the machine, holding a quarter. It comes out of a round hatch in the front, beside the plate, on a
+  // sleeve in the paint, and goes back in when it has turned the dial.
+  const hatchAt = new THREE.Vector3(0.36, my - 0.05, z1);
+  const hatch = new THREE.Mesh(new THREE.CircleGeometry(0.29, 24), mat(INK)); hatch.position.copy(hatchAt).z += 0.012; group.add(hatch);
+  const hatchRim = part(new THREE.TorusGeometry(0.3, 0.03, 8, 36), shine); hatchRim.position.copy(hatchAt).z += 0.012; group.add(hatchRim);
+  const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 1, 14), body); sleeve.castShadow = true; sleeve.visible = false; group.add(sleeve);
   const hand = glove(); hand.group.scale.setScalar(1.1); hand.group.visible = false; group.add(hand.group);
   const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.02, 20), mat(0xc9ccd2, { metalness: 0.6, roughness: 0.3 })); coin.rotation.z = Math.PI / 2; group.add(coin);
   const ease = (u: number) => { const k = Math.min(1, Math.max(0, u)); return k * k * (3 - 2 * k); };
-  const slotAt = new THREE.Vector3(-0.3, (top + bottom) / 2 + 0.4, z1 + 0.05), away = new THREE.Vector3(0.6, (top + bottom) / 2 + 1.4, z1 + 2.2);
+  const slotAt = new THREE.Vector3(-0.3, (top + bottom) / 2 + 0.4, z1 + 0.05);
+  // Inside, the wrist waits behind the hatch with the fingers pointing out of it; just outside, it has come clear of it.
+  const inside = hatchAt.clone().setZ(z1 - 0.7), outside = hatchAt.clone().add(new THREE.Vector3(0, 0.15, 0.6)), from = hatchAt.clone().setZ(z1 - 0.05);
+  const OUT = 0.12, BACK = 0.4;   // how much of the visit the hand takes to come out of the hatch, and (of the going) to get back in
   // Where the wrist is to hold the end of the dial's handle at angle a, fingers pointing in along the handle.
   const grip = (a: number) => dialAt.clone().add(new THREE.Vector3(Math.cos(a) * 0.62, Math.sin(a) * 0.62, 0.16));
   const wrist = new THREE.Vector3();
@@ -252,11 +261,12 @@ function gumballView(g: Gumball, color: number): MachineView {
     update() {
       const u = g.reach, [t0, t1] = Gumball.TURN;
       dial.rotation.z = -g.dial * Math.PI * 2;
-      hand.group.visible = u > 0; coin.visible = u > 0 && u < Gumball.COIN;
+      hand.group.visible = sleeve.visible = u > 0; coin.visible = u > 0 && u < Gumball.COIN;
       if (u <= 0) return;
       if (u < Gumball.COIN) {
-        // Coming in with the coin pinched in its fingers, then pushing it into the slot.
-        wrist.lerpVectors(away, slotAt.clone().add(new THREE.Vector3(0, 0.42, 0.35)), ease(u / 0.22)).lerp(slotAt.clone().add(new THREE.Vector3(0, 0.42, 0.05)), ease((u - 0.22) / 0.1));
+        // Out of the hatch with the coin pinched in its fingers, over to the slot, and pushing it in.
+        wrist.lerpVectors(inside, outside, ease(u / OUT)).lerp(slotAt.clone().add(new THREE.Vector3(0, 0.42, 0.35)), ease((u - OUT) / (0.24 - OUT)));
+        wrist.lerp(slotAt.clone().add(new THREE.Vector3(0, 0.42, 0.05)), ease((u - 0.24) / 0.08));
         hand.curl(0.35);
       } else if (u < t0) {
         const k = ease((u - Gumball.COIN) / (t0 - Gumball.COIN));
@@ -270,14 +280,20 @@ function gumballView(g: Gumball, color: number): MachineView {
         hand.curl(0.8);
         hand.group.rotation.set(0, 0, a - Math.PI / 2);
       } else {
-        const k = ease((u - t1) / (1 - t1));
-        wrist.copy(grip(0)).lerp(away, k);
+        // Letting go, back in front of the hatch, and in through it, the fingers turning to point out of it again.
+        const go = (u - t1) / (1 - t1), k = ease(go / (1 - BACK)), into = ease((go - (1 - BACK)) / BACK);
+        wrist.copy(grip(0)).lerp(outside, k).lerp(inside, into);
         hand.curl(0.8 * (1 - ease((u - t1) / 0.1)));
-        hand.group.rotation.set(-0.5 * k, 0, -(1 - k) * Math.PI / 2);
+        hand.group.rotation.set(-0.5 * k - (Math.PI / 2 - 0.5) * into, 0, -(1 - k) * Math.PI / 2);
       }
       hand.group.position.copy(wrist);
-      if (u < Gumball.COIN) hand.group.rotation.set(-0.5, 0, 0);
-      coin.position.copy(wrist).add(new THREE.Vector3(0, -0.5, 0.05));
+      if (u < Gumball.COIN) hand.group.rotation.set(-Math.PI / 2 + (Math.PI / 2 - 0.5) * ease(u / (OUT + 0.04)), 0, 0);
+      coin.position.copy(wrist).add(new THREE.Vector3(0, -0.5, 0.05).applyAxisAngle(X, hand.group.rotation.x + 0.5));     // pinched in the fingers as they turn
+      // The sleeve, from just inside the hatch to the wrist.
+      const len = from.distanceTo(wrist);
+      sleeve.position.copy(from).add(wrist).multiplyScalar(0.5);
+      sleeve.scale.set(1, Math.max(0.05, len), 1);
+      sleeve.quaternion.setFromUnitVectors(UP, wrist.clone().sub(from).normalize());
     },
   };
 }
@@ -1468,7 +1484,7 @@ function clawView(cl: Claw, color: number, ground: Ground): MachineView {
   const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.22, 8), dark); stick.position.y = 0.11; joystick.add(stick);
   const knob = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 10), mat(0xe63946)); knob.position.y = 0.23; joystick.add(knob);
   const button = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.05, 16), mat(0xe63946, { emissive: 0xff0000, emissiveIntensity: 0.3 })); button.position.set(x1 + 0.2, -0.14, H.half - 0.3); cab.add(button);
-  // The prizes: a jumbled pile of big stuffed toys, plastic eggs and little toys, round the walls of the pit. Drawing
+  // The prizes: a full jumble of stuffed toys, small enough to pile under the claw, with plastic eggs and little toys, round the walls of the pit. Drawing
   // only. They leave clear the bowl round the hole and the lane from the feeder, where marbles roll, and stay under the
   // claw's shut fingers wherever it can go (it keeps to within 0.35 of the middle rail, and opens them only over the bowl).
   const floorAt = (x: number, z: number) => Math.max(0, Math.hypot(x, z) - C.pit.hole) * C.pit.slope;
@@ -1488,9 +1504,9 @@ function clawView(cl: Claw, color: number, ground: Ground): MachineView {
     }
     return false;
   };
-  for (let k = 0; k < 16; k++) {
-    // A stuffed toy, sitting, slumped back, or lying on its back, side or front.
-    const size = 1.0 + rnd() * 0.5, kind = (k * 5 + Math.floor(rnd() * 3)) % 8, fur = PLUSH_FUR[Math.floor(rnd() * PLUSH_FUR.length)];
+  for (let k = 0; k < 40; k++) {
+    // A stuffed toy, as many as find room (about two dozen), sitting, slumped back, or lying on its back, side or front.
+    const size = 0.75 + rnd() * 0.45, kind = (k * 5 + Math.floor(rnd() * 3)) % 8, fur = PLUSH_FUR[Math.floor(rnd() * PLUSH_FUR.length)];
     const toy = plush(kind, kind === 6 ? 0x2b2f3a : kind === 5 ? 0x7ccf5a : kind === 2 ? 0xffd23f : fur, size), pose = rnd();
     const holder = new THREE.Group(), tilt = new THREE.Group(); holder.add(tilt); tilt.add(toy);
     let high = 0.75 * size;
@@ -1498,7 +1514,7 @@ function clawView(cl: Claw, color: number, ground: Ground): MachineView {
     else if (pose >= 0.65 && pose < 0.8) { tilt.rotation.z = 1.35; tilt.position.y = 0.17 * size; high = 0.45 * size; }
     else if (pose >= 0.8) { tilt.rotation.x = (rnd() < 0.5 ? -1 : 1) * 1.4; tilt.position.y = 0.2 * size; high = 0.48 * size; }
     holder.rotation.y = rnd() * Math.PI * 2;
-    put(holder, 0.27 * size, high);
+    put(holder, 0.27 * size, high, 200);
   }
   for (let k = 0; k < 14; k++) {
     const egg = new THREE.Group(), e = prizeEgg(EGG[k % EGG.length], EGG[(k * 2 + 3) % EGG.length]);

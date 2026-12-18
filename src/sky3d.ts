@@ -40,6 +40,9 @@ export const SKY_LOOKS: Record<SkinId, SkyLook> = {
     clouds: 22, cloudColors: [0xf2f5f9, 0xe6ebf1], flat: 0.45, snow: true },
   moon: { top: 0x020308, curve: 0.3, sunAt: MEADOW_SUN, sunUp: 0.2, sun: 0xffffff, sunR: 0.03, sunShow: 1, glow: 0.15, glowSpread: 40,
     clouds: 0, cloudColors: [], flat: 0.5, planet: true, meteors: true, ufo: true },
+  // Seen from Jupiter's cloud tops: a dark blue high sky over a hazy tan horizon, a small far sun, thin banded haze.
+  jupiter: { top: 0x1c2240, curve: 0.45, sunAt: [36, 52, 30], sunUp: 0.2, sun: 0xfff6e6, sunR: 0.014, sunShow: 1, glow: 0.35, glowSpread: 14,
+    clouds: 18, cloudColors: [0xe9d2ae, 0xd6a77c, 0xf2e6d2], flat: 0.12 },
   candy: { top: 0xb9c6ff, curve: 0.7, sunAt: MEADOW_SUN, sunUp: 0.16, sun: 0xfff6d8, sunR: 0.05, sunShow: 1, glow: 0.5, glowSpread: 8,
     clouds: 22, cloudColors: [0xffc4e4, 0xc7e3ff, 0xe8d0ff, 0xfff1f8], flat: 0.75, rainbow: true },
 };
