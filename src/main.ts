@@ -453,7 +453,7 @@ async function boot() {
   const costButton = document.createElement('button'); costButton.type = 'button'; costButton.className = 'toy'; costButton.id = 'test-costs'; costButton.textContent = 'What costs what';
   gfxRow.appendChild(costButton);
   const testNote = document.createElement('p'); testNote.className = 'set-note';
-  testNote.textContent = 'Test scenes plays three races for 20 seconds each and shows how smoothly they ran, ready to copy or screenshot. What costs what plays one race eight times, a minute and a half in all, leaving one thing out of the picture each time, to show what slows this device down. Your own run comes back afterward.';
+  testNote.textContent = 'Test scenes plays three races for 20 seconds each and shows how smoothly they ran, ready to copy or screenshot. What costs what plays one short race fifteen times, two minutes in all, leaving one thing out of the picture every other time, to show what slows this device down. Your own run comes back afterward.';
   gfx.appendChild(testNote);
   /** What was showing before the test scenes, to put back afterward. */
   let before: { ids: string[]; colors: (number | null)[]; terrain: Terrain; cam: typeof view.cam; focus: THREE.Vector3; target: THREE.Vector3; follow: boolean } | null = null;

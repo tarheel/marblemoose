@@ -27,13 +27,12 @@ export const SCENE_SECS = 20;
 export const SETTLE_SECS = 1;
 
 /**
- * "What costs what": the Medium scene played several times, ten seconds each, with one thing left out of the picture
+ * "What costs what": the Medium scene played fifteen times, six seconds each, every other time with one thing left out of the picture
  * each time (View.probe). The first is the picture as it is; the frame rate gained by leaving a thing out is what that
  * thing costs on this device.
  */
-export const COST_SECS = 10;
+export const COST_SECS = 6;
 export const COSTS: { name: string; probe: Probe }[] = [
-  { name: 'Everything on', probe: 'none' },
   { name: 'No shadows at all', probe: 'no-shadows' },
   { name: 'No scenery shadows', probe: 'no-scenery-shadows' },
   { name: 'No scenery', probe: 'no-scenery' },
@@ -42,21 +41,34 @@ export const COSTS: { name: string; probe: Probe }[] = [
   { name: 'No machines', probe: 'no-pieces' },
   { name: 'Softer picture (1x)', probe: 'soft-pixels' },
 ];
+/** The name of the cost test's plain plays (everything on), one before and one after every play with a thing left out. */
+export const COST_BASE = 'Everything on';
 interface Step { scene: TestScene; name: string; about: string; secs: number; probe: Probe }
 
+/**
+ * The cost test's result. A device's speed drifts by itself (an iPad that has warmed up slows its chip), by more than
+ * the things measured, so the scene is played plain between every two plays with a thing left out and each of those is
+ * compared only with the plain plays just before and after it. `rows` are in the order played: plain, thing, plain, ...
+ */
 export function formatCosts(rows: SceneResult[], info: ReportInfo, cancelled = false): string {
   const pad = (s: string, n: number) => (s.length >= n ? s : s + ' '.repeat(n - s.length));
-  const base = rows[0]?.fps ?? 0;
   const lines = [
     `marblemoose what costs what${cancelled ? ' (stopped early)' : ''}`,
-    `${pad('Left out', 22)}${pad('fps', 5)}${pad('gain', 6)}${pad('slowest', 9)}${pad('idle', 6)}${pad('draws', 7)}triangles`,
+    `${pad('Left out', 22)}${pad('fps', 5)}${pad('plain', 9)}${pad('gain', 6)}${pad('idle', 6)}${pad('draws', 7)}triangles`,
   ];
+  const plain = rows.filter(r => r.name === COST_BASE).map(r => Math.round(r.fps));
   rows.forEach((s, i) => {
-    const gain = Math.round(s.fps) - Math.round(base);
-    lines.push(`${pad(s.name, 22)}${pad(String(Math.round(s.fps)), 5)}${pad(i ? (gain > 0 ? '+' : '') + gain : '', 6)}${pad(Math.round(s.worstMs) + ' ms', 9)}${pad(s.idleMs.toFixed(1), 6)}${pad(String(Math.round(s.calls)), 7)}${thousands(s.tris)}`);
+    if (s.name === COST_BASE) return;
+    const a = rows[i - 1], b = rows[i + 1], near = [a, b].filter(r => r && r.name === COST_BASE) as SceneResult[];
+    const base = near.length ? near.reduce((t, r) => t + r.fps, 0) / near.length : NaN, gain = Math.round(s.fps - base);
+    const span = near.map(r => Math.round(r.fps)).join('-');
+    lines.push(`${pad(s.name, 22)}${pad(String(Math.round(s.fps)), 5)}${pad(span, 9)}${pad(isNaN(base) ? '' : (gain > 0 ? '+' : '') + gain, 6)}${pad(s.idleMs.toFixed(1), 6)}${pad(String(Math.round(s.calls)), 7)}${thousands(s.tris)}`);
   });
+  const first = rows.find(r => r.name === COST_BASE);
+  if (first) lines.push(`${pad(COST_BASE, 22)}${pad(String(Math.round(first.fps)), 5)}${pad('', 15)}${pad(first.idleMs.toFixed(1), 6)}${pad(String(Math.round(first.calls)), 7)}${thousands(first.tris)}`);
+  if (plain.length) lines.push(`Everything on, each time it was played: ${plain.join(' ')}`);
   lines.push(
-    ...wrap('How to read it: the ten-machine scene is played once as it is and then with one thing left out each time; gain is the frame rate won by leaving it out, so the biggest gain is the most expensive thing on this device. A screen that tops out at 60 hides gains above it.', 66),
+    ...wrap('How to read it: the ten-machine scene is played with one thing left out, and with everything on just before and just after (plain: those two frame rates). Gain is the frame rate won by leaving the thing out, against the middle of its two plain plays, so the biggest gain is the most expensive thing on this device. If the plain numbers differ a lot from each other, the device itself was speeding up and slowing down (heat, other apps) and gains smaller than that difference mean nothing. A screen that tops out at 60 hides gains above it.', 66),
     '',
     `Graphics: ${info.graphics}`,
     `Pixels: ${info.canvas.w} x ${info.canvas.h}, screen pixel ratio ${+info.pixelRatio.toFixed(2)}, drawn at ${+info.drawRatio.toFixed(2)}`,
@@ -150,8 +162,9 @@ export class TestScenes {
   start(costs = false) {
     if (this.active) return;
     this.costs = costs;
+    const M = TEST_SCENES[1], plain: Step = { scene: M, name: COST_BASE, about: 'everything on', secs: COST_SECS, probe: 'none' };
     this.steps = costs
-      ? COSTS.map(c => ({ scene: TEST_SCENES[1], name: c.name, about: c.name.toLowerCase(), secs: COST_SECS, probe: c.probe }))
+      ? [plain, ...COSTS.flatMap(c => [{ scene: M, name: c.name, about: c.name.toLowerCase(), secs: COST_SECS, probe: c.probe }, plain])]
       : TEST_SCENES.map(sc => ({ scene: sc, name: sc.name, about: sc.about, secs: SCENE_SECS, probe: 'none' as Probe }));
     this.active = true; this.results = []; this.k = -1;
     this.bar.hidden = false; this.sheet.hidden = true;
@@ -239,8 +252,8 @@ export class TestScenes {
     this.active = false; this.bar.hidden = true;
     clearInterval(this.beatTimer);
     if (cancelled && this.log.frames > 0) this.results.push(this.result());
-    const info = this.host.info();        // before the picture is put back: the cost test's last step changes its sharpness
     this.host.view.probe('none');
+    const info = this.host.info();
     this.host.restore();
     this.text.textContent = this.costs ? formatCosts(this.results, info, cancelled) : formatReport(this.results, info, cancelled);
     this.sheet.hidden = false;
