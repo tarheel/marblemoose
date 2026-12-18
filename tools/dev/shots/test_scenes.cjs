@@ -13,7 +13,7 @@ const level = process.argv[2] || 'simple', scale = +(process.argv[3] || 1), shot
   const pg = await b.newPage({ viewport: { width: 1024, height: 768 }, deviceScaleFactor: scale });
   const errs = []; pg.on('pageerror', e => errs.push(String(e))); pg.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
   const store = { v: 2, next: 1, current: { ids: ['start', 'curve-l', 'chute', 'uturn-r', 'finish'], colors: [null, 0xff0000, null, null, null], world: 'earth', count: 7 }, slots: [] };
-  const sett = { v: 1, sound: !!process.env.SOUND, music: process.env.MUSIC || 'off', musicVol: 0.5, sfxVol: 1, skin: 'snow', graphics: level, showFps: true };
+  const sett = { v: 1, sound: !!process.env.SOUND, music: process.env.MUSIC || 'off', musicVol: 0.5, sfxVol: 1, skin: process.env.SKIN || 'snow', graphics: level, showFps: true };
   await pg.addInitScript(([s, t]) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('marblemoose.v2', s); localStorage.setItem('marblemoose.settings', t); sessionStorage.setItem('seeded', '1'); } }, [JSON.stringify(store), JSON.stringify(sett)]);
   await pg.goto('http://localhost:5199/marblemoose/?debug', { waitUntil: 'load' }); await pg.waitForFunction('window.marblemoose');
   await pg.waitForTimeout(1500);
@@ -27,7 +27,7 @@ const level = process.argv[2] || 'simple', scale = +(process.argv[3] || 1), shot
     const f = t => { if (last) window.__fr.push([t, t - last, lab()]); last = t; requestAnimationFrame(f); }; requestAnimationFrame(f);
   });
   const tTest = await pg.evaluate(() => performance.now());
-  await pg.click('#settings-open'); await pg.click(process.env.COSTS ? '#test-costs' : '#test-scenes');
+  await pg.evaluate(id => document.getElementById(id).click(), process.env.COSTS ? 'test-costs' : 'test-scenes');
   const t0 = Date.now();
   if (process.env.MIDSHOT) { await pg.waitForTimeout(+process.env.MIDWAIT || 30000); await pg.screenshot({ path: process.env.MIDSHOT }); }
   await pg.waitForSelector('.panel.results', { state: 'visible', timeout: 600000 });

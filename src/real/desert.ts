@@ -7,7 +7,7 @@
  */
 import * as THREE from 'three';
 import type { RealSkin, RealProp, RealRigPart } from './types';
-import { readDesertMeshes, desertPlants, DESERT_CUT_OUT, DESERT_COLOR } from './desertProps';
+import { readDesertMeshes, desertPlants, desertShadows, DESERT_CUT_OUT, DESERT_COLOR } from './desertProps';
 import { DESERT_LIFE, DESERT_VULTURE } from './desertLife';
 
 /** Roughness per kind: waxy cactus skin catches a soft sheen; stone, wood and dry leaves are matte. */
@@ -48,7 +48,7 @@ export const DESERT: RealSkin = {
   props: files => {
     const atlas = files.tex('props'), bin = files.bin('meshes'), out = new Map<string, RealProp>();
     if (!bin) return out;
-    const plants = desertPlants(readDesertMeshes(bin));
+    const mesh = readDesertMeshes(bin), plants = desertPlants(mesh), shadows = desertShadows(mesh);
     for (const [kind, make] of Object.entries(plants)) {
       const cut = DESERT_CUT_OUT.has(kind);
       const mat = new THREE.MeshStandardMaterial({ map: atlas, vertexColors: true, roughness: ROUGH[kind] ?? 0.9, alphaTest: cut ? 0.42 : 0, side: cut ? THREE.DoubleSide : THREE.FrontSide });
@@ -59,7 +59,7 @@ export const DESERT: RealSkin = {
         mat.onBeforeCompile = shader => { shader.fragmentShader = shader.fragmentShader.replace('normal *= faceDirection;', ''); };
         mat.customProgramCacheKey = () => 'foliage';
       }
-      out.set(kind, { geo: make(), mat, tint: (x: number, z: number) => vary(x, z, kind === 'mesa' || kind === 'redrock' ? 0.12 : 0.18) });
+      out.set(kind, { geo: make(), mat, standIn: shadows[kind]?.(), tint: (x: number, z: number) => vary(x, z, kind === 'mesa' || kind === 'redrock' ? 0.12 : 0.18) });
     }
     return out;
   },
