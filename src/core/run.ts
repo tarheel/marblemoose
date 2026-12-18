@@ -126,8 +126,11 @@ export class Run {
     // come down low.
     // Lifts stand on the ground, so they may come right down to it: the lowest a run can end is a trough just clearing
     // the ground, and an air lift (or Twister) must still fit there, or the run is stuck too low for anything.
-    const floor = this.groundUnder(geom, at), clear = def.cat === 'lifts' ? 0 : GROUND_CLEAR;
+    // Lifts on shaped ground are measured point by point (liftGround): they rise over ground that is higher ahead.
+    const lift = def.cat === 'lifts' && !!this.terrain.grid;
+    const floor = lift ? this.liftGround(geom, at) : this.groundUnder(geom, at), clear = def.cat === 'lifts' ? 0 : GROUND_CLEAR;
     if (at.y + geom.lowest < clear + floor) return { ok: false, why: floor > surface(this.terrain, at.x, at.z) + HILL_RISE ? 'hill' : 'low' };
+    if (lift && this.buried(geom, at)) return { ok: false, why: 'hill' };
     // Everything may stand over water on legs, except the finish: its tub needs dry land under it.
     if (geom.finish) { const f = place(geom.finish, at); if (!dry(this.terrain, f.x, f.z, geom.finish.r)) return { ok: false, why: 'wet' }; }
     let top = -Infinity;
@@ -159,6 +162,24 @@ export class Run {
   }
 
   /** The highest ground (or water) under a piece placed at `at`: under its track, rails and the room it takes up. 0 on Flat. */
+  /**
+   * The ground a lift's lowest part must clear: the ground where it starts (with the water), as on flat ground. A lift
+   * stands on the ground and climbs, so ground further along does not count here; buried() checks that every point of
+   * it clears the ground under that point. Measuring its lowest point against the highest ground anywhere under it
+   * refused every lift near a gentle rise, which left runs on hilly ground with nothing that fitted (tools/chaos, 2026-12-18).
+   */
+  liftGround(_geom: PieceGeom, at: Pose): number {
+    const t = this.terrain;
+    return Math.max(t.water, t.highest(at.x, at.z, R + WALL));
+  }
+  /** Does any of the lift's track, or the middle of anything it builds, go into the ground (or water) under it? */
+  buried(geom: PieceGeom, at: Pose): boolean {
+    const t = this.terrain;
+    for (const s of geom.samples) { const w = place(s, at); if (w.y < Math.max(t.water, t.highest(w.x, w.z, R + WALL))) return true; }
+    for (const b of geom.blobs) { const w = place(b, at); if (w.y < Math.max(t.water, t.highest(w.x, w.z, 0))) return true; }
+    return false;
+  }
+
   groundUnder(geom: PieceGeom, at: Pose): number {
     const t = this.terrain;
     if (!t.grid) return surface(t, at.x, at.z);

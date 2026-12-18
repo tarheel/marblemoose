@@ -87,6 +87,16 @@ async function boot(fresh) {
     document.querySelectorAll('#palette button.piece').forEach((b, i) => { b.dataset.id = ids[i]; });
   });
   await advance(10);
+  // The welcome splash (splash.ts) shows on every open: Play, or now and then the tutorial ("Show me how").
+  await dismissSplash();
+}
+async function dismissSplash() {
+  for (let k = 0; k < 20; k++) {
+    const sp = await page.$('.splash-play');
+    if (!sp || !(await sp.isVisible())) return;
+    if (await sp.isEnabled()) { await sp.click(); await advance(5); return; }
+    await page.waitForTimeout(250); await advance(2);
+  }
 }
 async function advance(n, ms = 50) {
   try { return await page.evaluate(([n, ms]) => window.__advance(n, ms), [n, ms]); }

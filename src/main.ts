@@ -5,7 +5,7 @@ import './challenge.css';
 import { Run, DEMO_RUN, WHY, WHY_COASTER_SLOW, WOULD, EditResult } from './core/run';
 import { Sim, Marble, STEP, along } from './core/sim';
 import { Wheel, Trains, Gumball, Tornado, Gate, Volcano, Coaster, Trebuchet } from './core/machines';
-import { pieceGeom, pieceDef } from './core/pieces';
+import { pieceGeom, pieceDef, PIECES } from './core/pieces';
 import { PieceMenu } from './pieceMenu';
 import { Rocket } from './core/machines';
 import { WORLDS, WorldName, G0, PAINTS, RACERS, START_HEIGHT, NEW_START_HEIGHT, START_MIN, START_MAX, START_STEP } from './core/constants';
@@ -124,6 +124,9 @@ async function boot() {
   const looks = new Map<Marble, { mesh: THREE.Mesh; shrink: number; vx: number; vy: number; vz: number; wet?: number }>();
   const hint = $('hint');
   let hintTimer = 0;
+  /** Whether the run is at a dead end (see refreshPalette). */
+  let stuck = false;
+  const NOTHING_FITS = 'Nothing fits here. Tap Delete to remove the last piece and try something new.';
 
   function say(text: string, hold = 2400) {
     hint.textContent = text; hint.hidden = false;
@@ -150,6 +153,7 @@ async function boot() {
     if (mode !== 'add' && sel >= 0) { tryEdit(id, b); return; }
     const ids = run.ids.slice(), colors = run.colors.slice();
     const v = run.append(id, paint);
+    if (!v.ok && stuck) { say(NOTHING_FITS, 0); shake(b); select(run.ids.length - 1); return; }
     if (!v.ok) {
       // "Too slow, add a chute" is no help when a chute would be too low itself: then the cure is a lift.
       const why = v.why === 'slow' && run.onLine !== 'coaster' && !fits('chute') ? 'low' : v.why;
@@ -200,6 +204,13 @@ async function boot() {
       tag(b, v.ok ? '' : early(id, v.why!) ? 'station first' : TAG[v.why!]);
       b.setAttribute('aria-disabled', String(!v.ok));
     }
+    // A dead end: no finish yet, and no piece in any tab fits. Say what to do, and keep saying it until something fits.
+    const was = stuck;
+    stuck = !run.ended && run.ids.length > 1 && !PIECES.some(p => run.check(p.id).ok);
+    if (stuck) say(NOTHING_FITS, 0);
+    else if (was && hint.textContent === NOTHING_FITS) hint.hidden = true;
+    // Choose the last piece, so the Delete the hint names is right there in its bar (after the change that led here settles).
+    if (stuck && !was) setTimeout(() => { if (stuck && sel < 0) select(run.ids.length - 1); }, 0);
   }
 
   /*
