@@ -80,6 +80,8 @@ export class View {
   private warnUntil = 0;
   /** A big arrow bobbing over the chosen piece, and the box round the chosen piece (for moving the camera to it). */
   private selArrow: THREE.Group;
+  /** Until when the chosen piece's glow stays off (just after it was painted, so the new color shows). */
+  private selQuietUntil = 0;
   private selBox: THREE.Box3 | null = null;
   private machineGroup = new THREE.Group();
   /** Disasters: how hard the camera shakes now (set every frame by the disasters' drawing), and what setBroken hides. */
@@ -607,6 +609,8 @@ export class View {
    * Glows over a piece: 'sel' for the chosen piece (until changed), 'warn' (red, for a moment) for a piece that would no
    * longer fit. `lines` are its middle from Run.centerOf; empty clears it.
    */
+  /** The chosen piece's glow goes quiet for a couple of seconds: it has just been painted. */
+  quietSel(secs = 2.5) { this.selQuietUntil = this.time + secs; }
   mark(kind: 'sel' | 'warn', lines: number[][]) {
     const g = this.marks[kind];
     for (const o of [...g.children]) { const m = o as THREE.Mesh; m.geometry.dispose(); (m.material as THREE.Material).dispose(); g.remove(m); }
@@ -666,16 +670,21 @@ export class View {
   }
 
   /** Pulls back far enough to see the whole run. */
-  frame(run: Run) {
+  frame(run: Run, smooth = false) {
     const P = run.swept.P;
-    let x0 = Infinity, x1 = -Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (let i = 0; i < P.length; i += 3) {
-      x0 = Math.min(x0, P[i]); x1 = Math.max(x1, P[i]); y1 = Math.max(y1, P[i + 1]);
+      x0 = Math.min(x0, P[i]); x1 = Math.max(x1, P[i]); y0 = Math.min(y0, P[i + 1]); y1 = Math.max(y1, P[i + 1]);
       z0 = Math.min(z0, P[i + 2]); z1 = Math.max(z1, P[i + 2]);
     }
-    this.focus.set((x0 + x1) / 2, y1 * 0.4, (z0 + z1) / 2);
-    this.target.copy(this.focus);
-    this.cam.radius = clamp(Math.hypot(x1 - x0, z1 - z0, y1) * 1.15 + 6, 16, 150);
+    // The whole run in view, its top included (a start high up was off the top of the screen): aim at the middle of
+    // its height (and a little of the ground under it), far enough back for the larger of its width and its height.
+    const ground = Math.min(y0, run.terrain.height((x0 + x1) / 2, (z0 + z1) / 2));
+    const cy = (Math.max(ground, y0 - 4) + y1) / 2, wide = Math.hypot(x1 - x0, z1 - z0), tall = y1 - Math.max(ground, y0 - 4);
+    const radius = clamp(Math.max(wide, tall * 1.5) * 1.25 + 8, 16, 150);
+    this.focus.set((x0 + x1) / 2, cy, (z0 + z1) / 2);
+    if (smooth) { this.zoomTo(radius); this.goal = { theta: this.cam.theta, phi: 1.2 }; }
+    else { this.target.copy(this.focus); this.cam.radius = radius; }
   }
 
   /** Eases the camera to the chosen piece: centered on it and near enough that it fills a good part of the screen. */
@@ -791,9 +800,10 @@ export class View {
     this.real.tick();
     this.life.tick(dt, this.target);
     if (this.marker.visible) this.marker.scale.setScalar(1 + 0.15 * Math.sin(this.time * 5));
-    // The chosen piece pulses gently; a warning blinks, then goes.
-    const beat = Math.sin(this.time * 4);
-    for (const o of this.marks.sel.children) ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = o.userData.halo ? 0.18 + 0.1 * beat : 0.62 + 0.2 * beat;
+    // The chosen piece pulses, fading right out at the bottom of each beat so its own paint shows; just after it is
+    // painted the glow stays off for a moment (quietSel). A warning blinks, then goes.
+    const beat = 0.5 + 0.5 * Math.sin(this.time * 3.2), quiet = this.time < this.selQuietUntil ? 0 : 1;
+    for (const o of this.marks.sel.children) ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = quiet * (o.userData.halo ? 0.2 * beat : 0.5 * beat);
     if (this.selArrow.visible) {
       // Bigger when the camera is further off, so it reads at any zoom; bobs up and down.
       const k = clamp(this.camera.position.distanceTo(this.selArrow.position) / 22, 0.8, 5);

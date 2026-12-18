@@ -4,7 +4,7 @@ import { Run } from '../src/core/run';
 import { Sim, STEP } from '../src/core/sim';
 import { Gate } from '../src/core/machines';
 import { WORLDS } from '../src/core/constants';
-import { DisasterKind, Flood, breakable, startDisaster, withLines, pointsOf, standing, fallsAfter, Earthquake, FAULT, cracksIn, rng } from '../src/core/disasters';
+import { DISASTERS, DisasterKind, Flood, breakable, startDisaster, withLines, pointsOf, standing, fallsAfter, Earthquake, FAULT, cracksIn, rng } from '../src/core/disasters';
 
 const G = WORLDS.jupiter.g;
 // Runs with a bit of everything: plain track, loops and lifts, mechanisms, a railway and a coaster. After Rebuild a race
@@ -47,7 +47,8 @@ function play(sim: Sim, kind: DisasterKind, run: Run, seed: number) {
   return d;
 }
 
-const KINDS: DisasterKind[] = ['meteor', 'lightning', 'earthquake', 'tornado', 'flood', 'beavers', 'wildfire', 'tsunami'];
+// Flood is no longer offered in the game (owner, 2026-12-18); it keeps its own test below.
+const KINDS: DisasterKind[] = ['meteor', 'lightning', 'earthquake', 'tornado', 'eruption', 'beavers', 'wildfire', 'tsunami'];
 
 describe('disasters', () => {
   it('a hit on one piece of a line breaks the whole line, and never the start or finish', () => {
@@ -121,6 +122,16 @@ describe('disasters', () => {
       if (!ids.includes('station')) expect(raceOn(sim), `race after rebuild on ${ids.join(' ')}`).toBe(10);
     }
   }, 600000);
+
+  it('an aimed disaster hits the piece the player tapped', async () => {
+    const ids = ['start', 'straight', 'curve-l', 'chute', 'uturn-r', 'lift', 'spiral-l', 'straight', 'frog', 'straight', 'finish'];
+    for (const d of DISASTERS.filter(d => d.aims)) for (const aim of [2, 8]) {
+      const { run, sim } = await laid(ids);
+      const dis = startDisaster(d.id, run, 3, sim.broken, aim);
+      for (let t = 0; !dis.done && t < 40; t += STEP) { sim.step(); dis.step(sim, STEP); sim.events.length = 0; }
+      expect(dis.hit, `${d.id} aimed at ${aim} (${ids[aim]})`).toContain(aim);
+    }
+  }, 300000);
 
   it('one disaster after another always hits a piece still standing', async () => {
     const { run, sim } = await laid(RUNS[1]);

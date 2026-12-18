@@ -39,7 +39,7 @@ export const COSTS: { name: string; probe: Probe }[] = [
   { name: 'No scenery shadows', probe: 'no-scenery-shadows' },
   { name: 'No scenery', probe: 'no-scenery' },
   { name: 'No sky', probe: 'no-sky' },
-  { name: 'Old Meadow look', probe: 'old-meadow' },
+  { name: 'Old look of the scenery', probe: 'old-meadow' },
   { name: 'No machines', probe: 'no-pieces' },
   { name: 'Softer picture (1x)', probe: 'soft-pixels' },
 ];
