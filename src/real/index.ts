@@ -17,6 +17,7 @@ export const REAL_SKINS: Partial<Record<SkinId, () => Promise<RealSkin>>> = {
   desert: () => import('./desert').then(m => m.DESERT),
   snow: () => import('./snow').then(m => m.SNOW),
   moon: () => import('./moon').then(m => m.MOON),
+  jupiter: () => import('./jupiter').then(m => m.JUPITER),
   candy: () => import('./candy').then(m => m.CANDY),
 };
 

@@ -41,7 +41,7 @@ const surfPick = (ev: Ev[]): Ev[] => ev.flatMap((e, i): Ev[] => {
  */
 const stars = (): Ev[] => Array.from({ length: THEME_LEN / (4 * BAR) }, (_, k) => ({ t: k * 4 * BAR, d: 6, m: 86 - (k % 3) * 5, v: 0.5, bend: 14, bt: 6 }));
 export const RACE_MOON: StudioSong = {
-  id: 'race-moon', name: 'Marble Run Theme (Moon)', style: 'Race: space synths', bpm: 140, steps: THEME_LEN,
+  id: 'race-moon', name: 'Marble Run Theme (Moon)', style: 'Race: space synths', bpm: 156, steps: THEME_LEN,
   reverb: { secs: 3.4, bright: 0.5 }, delay: { steps: 3, fb: 0.45 }, level: 0.546,
   tracks: [
     { name: 'drums', inst: 'drums', kit: 'linn', vol: 0.45, rev: 0.4,
@@ -58,7 +58,7 @@ export const RACE_MOON: StudioSong = {
 
 /** Island: surf rock, the tune on a reverb-soaked surf guitar. */
 export const RACE_ISLAND: StudioSong = {
-  id: 'race-island', name: 'Marble Run Theme (Island)', style: 'Race: surf', bpm: 140, steps: THEME_LEN,
+  id: 'race-island', name: 'Marble Run Theme (Island)', style: 'Race: surf', bpm: 156, steps: THEME_LEN,
   reverb: { secs: 2.2, bright: 0.55 }, level: 0.576,
   tracks: [
     { name: 'drums', inst: 'drums', kit: 'acoustic', vol: 0.85, rev: 0.18,
@@ -82,7 +82,7 @@ const third = (ev: Ev[]): Ev[] => ev.map(e => {
 
 /** Desert: a spaghetti-western gallop. Two mariachi trumpets on the tune, a twangy baritone guitar under them, nylon strums. */
 export const RACE_DESERT: StudioSong = {
-  id: 'race-desert', name: 'Marble Run Theme (Desert)', style: 'Race: western', bpm: 140, steps: THEME_LEN,
+  id: 'race-desert', name: 'Marble Run Theme (Desert)', style: 'Race: western', bpm: 156, steps: THEME_LEN,
   reverb: { secs: 2.4, bright: 0.45 }, level: 0.616,
   tracks: [
     { name: 'drums', inst: 'drums', kit: 'acoustic', vol: 0.65, rev: 0.25,
@@ -99,7 +99,7 @@ export const RACE_DESERT: StudioSong = {
 
 /** Snow: a sleigh ride for orchestra. Sleigh bells, glockenspiel and celesta on the tune, plucked strings, horns. */
 export const RACE_SNOW: StudioSong = {
-  id: 'race-snow', name: 'Marble Run Theme (Snow)', style: 'Race: sleigh ride', bpm: 140, steps: THEME_LEN,
+  id: 'race-snow', name: 'Marble Run Theme (Snow)', style: 'Race: sleigh ride', bpm: 156, steps: THEME_LEN,
   reverb: { secs: 2.4, bright: 0.55 }, level: 0.572,
   tracks: [
     { name: 'sleigh bells', inst: 'drums', kit: 'acoustic', vol: 1.2, pan: 0.2, rev: 0.3,
@@ -116,7 +116,7 @@ export const RACE_SNOW: StudioSong = {
 
 /** Candy: bouncy ska-pop. Upstroke guitar and organ on the off-beats, a horn section on the tune, sparkly plucks. */
 export const RACE_CANDY: StudioSong = {
-  id: 'race-candy', name: 'Marble Run Theme (Candy)', style: 'Race: ska-pop', bpm: 140, steps: THEME_LEN,
+  id: 'race-candy', name: 'Marble Run Theme (Candy)', style: 'Race: ska-pop', bpm: 156, steps: THEME_LEN,
   reverb: { secs: 1.6, bright: 0.6 }, delay: { steps: 3, fb: 0.3 }, level: 0.511,
   tracks: [
     { name: 'drums', inst: 'drums', kit: 'rock', vol: 0.56, rev: 0.12,
@@ -133,7 +133,7 @@ export const RACE_CANDY: StudioSong = {
 
 /** Meadow: a West Coast hip hop version. Half-time boom-bap drums, a gliding synth bass, a piano riff on the chords, the tune on a soft whistle. */
 export const RACE_MEADOW: StudioSong = {
-  id: 'race-meadow', name: 'Marble Run Theme (Meadow)', style: 'Race: hip hop', bpm: 140, steps: THEME_LEN, swing: 0.08, swingUnit: 2,
+  id: 'race-meadow', name: 'Marble Run Theme (Meadow)', style: 'Race: hip hop', bpm: 156, steps: THEME_LEN, swing: 0.08, swingUnit: 2,
   reverb: { secs: 1.4, bright: 0.45 }, delay: { steps: 3, fb: 0.3 }, level: 0.753,
   tracks: [
     { name: 'drums', inst: 'drums', kit: 'boom', vol: 1.1, rev: 0.06,
