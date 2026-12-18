@@ -450,7 +450,7 @@ async function boot() {
   const pickButtons = DISASTERS.map(d => {
     const b = document.createElement('button');
     b.className = 'toy'; b.type = 'button';
-    b.innerHTML = `<span class="big" aria-hidden="true">${{ meteor: '☄️', lightning: '⚡', earthquake: '🫨', tornado: '🌪️', flood: '🌊', hail: '🧊', beavers: '🦫', wildfire: '🔥', tsunami: '🏄', eruption: '🌋' }[d.id]}</span>${d.name}`;
+    b.innerHTML = `<span class="big" aria-hidden="true">${{ meteor: '☄️', lightning: '⚡', earthquake: '🫨', tornado: '🌪️', flood: '🌊', hail: '🧊', beavers: '🦫', wildfire: '🔥', tsunami: '🏄', eruption: '🌋', candy: '🍭' }[d.id]}</span>${d.name}`;
     b.addEventListener('click', () => {
       if (b.getAttribute('aria-disabled') === 'true') { say(breakable(run).length ? 'Nothing left standing. Press Rebuild.' : 'Build some track first.'); return; }
       pick.hidden = true;

@@ -14,8 +14,9 @@ import type { Sim } from './sim';
 import type { Blob } from './pieces';
 import { G0, MR, R, WALL } from './constants';
 import { cutTrench, type MapId, type Terrain } from './terrain';
+import { candyStorm } from './candyStorm';
 
-export type DisasterKind = 'meteor' | 'lightning' | 'earthquake' | 'tornado' | 'flood' | 'hail' | 'beavers' | 'wildfire' | 'tsunami' | 'eruption';
+export type DisasterKind = 'meteor' | 'lightning' | 'earthquake' | 'tornado' | 'flood' | 'hail' | 'beavers' | 'wildfire' | 'tsunami' | 'eruption' | 'candy';
 
 /**
  * The picker's list, in the order shown. `breaks`: it needs something to hit; `aims`: the player may tap the piece it
@@ -31,11 +32,13 @@ export const DISASTERS: { id: DisasterKind; name: string; breaks: boolean; aims:
   { id: 'wildfire', name: 'Wildfire', breaks: true, aims: true },
   { id: 'tsunami', name: 'Tsunami', breaks: true, aims: true },
   { id: 'eruption', name: 'Eruption', breaks: true, aims: true },
+  { id: 'candy', name: 'Candy storm', breaks: true, aims: true },
 ];
 
 /** Where a disaster can happen at all: fire needs something to burn, a tsunami a sea, an eruption a mountain or an island. */
 export function offered(id: DisasterKind, terrain: MapId, skin: string): boolean {
   if (id === 'flood') return false;
+  if (id === 'candy') return skin === 'candy';
   if (id === 'wildfire') return skin === 'meadow' || skin === 'desert';
   if (id === 'tsunami') return terrain === 'island';
   if (id === 'eruption') return terrain === 'island' || terrain === 'summit' || terrain === 'mountain';
@@ -960,6 +963,7 @@ export function startDisaster(kind: DisasterKind, run: Run, seed = (Math.random(
     case 'wildfire': return new Wildfire(run, random, broken, aim);
     case 'tsunami': return new Tsunami(run, random, broken, aim);
     case 'eruption': return new Eruption(run, random, broken, aim);
+    case 'candy': return candyStorm(run, random, broken, aim);
     default: throw new Error(`Not built yet: ${kind}`);
   }
 }

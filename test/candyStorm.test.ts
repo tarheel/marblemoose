@@ -4,10 +4,16 @@ import { Run } from '../src/core/run';
 import { Sim, STEP } from '../src/core/sim';
 import { Gate } from '../src/core/machines';
 import { WORLDS } from '../src/core/constants';
-import { rng } from '../src/core/disasters';
+import { offered, rng, startDisaster } from '../src/core/disasters';
 import { candyStorm, CANDY_STORM } from '../src/core/candyStorm';
 
 describe('candy storm', () => {
+  it('is offered in the Candy scene only, and starts from the picker', () => {
+    expect(offered('candy', 'hills', 'candy')).toBe(true);
+    expect(offered('candy', 'hills', 'meadow')).toBe(false);
+    expect(startDisaster('candy', new Run(['start', 'chute', 'chute', 'finish'], 16), 3, undefined, 1).kind).toBe('candy');
+  });
+
   it('rains sweets, the giant jawbreaker breaks the aimed piece, and nothing is left behind', async () => {
     const R = await rapier(), run = new Run(['start', 'chute', 'drums', 'lift', 'spiral-l', 'finish'], 16), sim = new Sim(R);
     sim.setGravity(WORLDS.jupiter.g); sim.setTrack(run.swept, run.extras, run.finish, run.machines);

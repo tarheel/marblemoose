@@ -9,6 +9,7 @@ import { BEAVERS, Beavers, ERUPTION, Eruption, TSUNAMI, Tsunami, Wildfire, Disas
 import type { View } from './view';
 import type { Terrain } from './core/terrain';
 import { plastic } from './looks';
+import { CandyStormView } from './candyStorm3d';
 import { Particles, Puff, funnelGeometry, funnelMaterial, furTexture, lumpy, rippleNormals, scaleTexture, softDisc, volcanoMesh } from './fx3d';
 
 /** Rubble stays until Rebuild; past this many chunks the oldest go. */
@@ -104,6 +105,7 @@ export class DisasterView {
 
   constructor(private view: View) {
     view.scene.add(this.group);
+    this.group.add(this.candy.group);
     this.chunkMesh = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ roughness: 0.6, flatShading: true }), MAX_CHUNKS);
     this.chunkMesh.count = 0; this.chunkMesh.castShadow = true; this.chunkMesh.frustumCulled = false;
     this.group.add(this.chunkMesh);
@@ -184,6 +186,7 @@ export class DisasterView {
 
   /** Reacts to what the disaster just did. */
   private run: Run | null = null;
+  private candy = new CandyStormView();
   /** The ground an earthquake has cut (null: the run's own), and the fault lines drawn racing across it. */
   private cut: Terrain | null = null;
   private faults: { mesh: THREE.Mesh; t: number; n: number }[] = [];
@@ -265,7 +268,7 @@ export class DisasterView {
       near.slice(0, 5).forEach((o, i) => { const a = Math.random() * 2 * Math.PI; this.knock(o.pr.id, new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), 1 + i * 1.5, 0.3); });
     }
     else if (e.type === 'hail') { this.iceMelt = -1; for (const p of this.streakAt) p.set(NaN, 0, 0); }
-    else if (e.type === 'hailstone') {
+    else if (e.type === 'hailstone' && d?.kind !== 'candy') {
       // A stone that lands near the ground leaves ice there, with a few drawn ones bouncing round it, and a puff of ice dust.
       const g = groundAt(run, e.x, e.z);
       if (Math.random() < 0.5) this.dust(e.x, e.y, e.z, 0xeef5fa, 0.3, 1.2, new THREE.Vector3(0, 0.6, 0), 0.6, 0.5);
@@ -275,8 +278,8 @@ export class DisasterView {
       const y = groundAt(run, e.x, e.z);
       this.flash.position.set(e.x, e.y + 2, e.z); this.flash.intensity = 400;
       this.shake = 1.2;
-      this.blast(e.x, Math.max(y, e.y - 0.5), e.z, e.r);
-      this.crater(run, e.x, e.z, e.r + 0.8);
+      if (d?.kind === 'candy') this.candy.burst(e.x, e.y, e.z, y, e.r);   // a jawbreaker shatters: no crater
+      else { this.blast(e.x, Math.max(y, e.y - 0.5), e.z, e.r); this.crater(run, e.x, e.z, e.r + 0.8); }
       // Trees in the blast are knocked flat, away from the crater; anything small in it is gone.
       for (const pr of this.view.scenery.props()) {
         const dx = pr.x - e.x, dz = pr.z - e.z, dist = Math.hypot(dx, dz);
@@ -914,6 +917,7 @@ export class DisasterView {
 
   /** Moves everything on by `dt` seconds of screen time. */
   update(dt: number, d: Disaster | null) {
+    this.candy.update(dt, d);
     // The meteor, while it is falling.
     const falling = d instanceof Meteor && d.t < METEOR.fall;
     this.rock.visible = this.trail.visible = falling;
@@ -1072,6 +1076,7 @@ export class DisasterView {
 
   /** Takes everything away (Rebuild, or the run changed). */
   clear() {
+    this.candy.clear();
     this.chunks = []; this.chunkMesh.count = 0;
     for (const f of this.fallers) { this.group.remove(f.group); for (const m of f.mats) m.dispose(); for (const g of f.geos ?? []) g.dispose(); }
     this.fallers = [];

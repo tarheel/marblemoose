@@ -9,7 +9,7 @@ import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import type { Run } from './run';
 import type { Sim } from './sim';
 import { G0 } from './constants';
-import { Disaster, breakable, pointsOf, middleOf, type DisasterKind } from './disasters';
+import { Disaster, breakable, choose, pointsOf, middleOf } from './disasters';
 // disasters.ts starts this one (startDisaster), so the class is made on first use: by then disasters.ts has finished
 // loading whichever file was imported first (a class extending a not-yet-loaded import would throw).
 
@@ -32,7 +32,7 @@ export interface Sweet { body: RAPIER_NS.RigidBody; kind: CandyKind; color: numb
 
 /** What the drawing reads off a candy storm in progress. */
 export interface CandyStorm extends Disaster {
-  readonly kind: DisasterKind;
+  readonly kind: 'candy';
   sweets: Sweet[];
   readonly target: number;
   readonly at: { x: number; y: number; z: number };
@@ -50,8 +50,7 @@ export function candyStorm(run: Run, random: () => number, broken?: ReadonlySet<
 }
 
 function make() { return class extends Disaster implements CandyStorm {
-  // 'candy' (DisasterKind gains it with the hook in disasters.ts).
-  readonly kind = 'candy' as DisasterKind;
+  readonly kind = 'candy' as const;
   sweets: Sweet[] = [];
   /** The piece the giant jawbreaker is aimed at (-1: none to hit), where it lands, where it starts. */
   readonly target: number;
@@ -63,10 +62,10 @@ function make() { return class extends Disaster implements CandyStorm {
   private top: number;
   private due = 0;
   private colors = 0;
-  constructor(run: Run, random: () => number, broken?: ReadonlySet<number>, aim?: number) {
+  constructor(run: Run, random: () => number, broken?: ReadonlySet<number>, aim = -1) {
     super(run, random);
     const pool = breakable(run, broken);
-    this.target = aim !== undefined && pool.includes(aim) ? aim : pool.length ? pool[Math.floor(random() * pool.length)] : -1;
+    this.target = choose(pool, random, aim);
     this.spots = pool.flatMap(i => pointsOf(run, i));
     if (!this.spots.length) this.spots = pointsOf(run, 0);
     this.top = Math.max(...this.spots.map(q => q.y)) + CANDY_STORM.above;
