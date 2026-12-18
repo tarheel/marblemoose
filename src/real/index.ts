@@ -14,8 +14,10 @@ export type { RealSkin, RealParts } from './types';
 /** Each skin with a realistic look, and how to load its spec (a dynamic import, so its code is fetched only when used). */
 export const REAL_SKINS: Partial<Record<SkinId, () => Promise<RealSkin>>> = {
   meadow: () => import('./meadow').then(m => m.MEADOW),
+  desert: () => import('./desert').then(m => m.DESERT),
   snow: () => import('./snow').then(m => m.SNOW),
   moon: () => import('./moon').then(m => m.MOON),
+  candy: () => import('./candy').then(m => m.CANDY),
 };
 
 /** Whether this skin at this level shows a realistic look (once its files are in). */
