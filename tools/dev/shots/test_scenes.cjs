@@ -4,7 +4,7 @@
 // about an iPad. MIDSHOT=file.png (and MIDWAIT=ms) saves a picture while a scene plays. SOUND=1 turns sound on and
 // MUSIC=<id> chooses the music (default off; 'land' is the game's default, Matches the land). LONGTASKS=1 also prints
 // the page's long tasks (over 50 ms, Chrome only) with their time since the test began.
-// COSTS=1 plays the "What costs what" test instead, STEADY=1 the steady test.
+// COSTS=1 plays the "What costs what" test instead, STEADY=1 the steady test, CHIP=1 the chip timing test.
 // Usage: node test_scenes.cjs <simple|nice|best|auto> [deviceScaleFactor] [out.png]
 const { chromium } = require('playwright');
 const level = process.argv[2] || 'simple', scale = +(process.argv[3] || 1), shot = process.argv[4];
@@ -27,7 +27,7 @@ const level = process.argv[2] || 'simple', scale = +(process.argv[3] || 1), shot
     const f = t => { if (last) window.__fr.push([t, t - last, lab()]); last = t; requestAnimationFrame(f); }; requestAnimationFrame(f);
   });
   const tTest = await pg.evaluate(() => performance.now());
-  await pg.evaluate(id => document.getElementById(id).click(), process.env.STEADY ? 'test-steady' : process.env.COSTS ? 'test-costs' : 'test-scenes');
+  await pg.evaluate(id => document.getElementById(id).click(), process.env.CHIP ? 'test-chip' : process.env.STEADY ? 'test-steady' : process.env.COSTS ? 'test-costs' : 'test-scenes');
   const t0 = Date.now();
   if (process.env.MIDSHOT) { await pg.waitForTimeout(+process.env.MIDWAIT || 30000); await pg.screenshot({ path: process.env.MIDSHOT }); }
   await pg.waitForSelector('.panel.results', { state: 'visible', timeout: 600000 });

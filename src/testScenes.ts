@@ -45,10 +45,53 @@ export const COSTS: { name: string; probe: Probe }[] = [
 ];
 /** The name of the cost test's plain plays (everything on), one before and one after every play with a thing left out. */
 export const COST_BASE = 'Everything on';
+/**
+ * The chip timing test: a still picture of the Medium and of the Large scene, each drawn in short bursts with one thing
+ * left out at a time, the chip made to finish every picture (one pixel read back) before the next is sent. The time
+ * per picture is then the chip's own, not rounded to the screen's 60 a second as a frame rate is. Each thing is timed
+ * `CHIP_ROUNDS` times, in turn with everything on, and a burst is short enough that a device does not slow itself down in it.
+ */
+export const CHIP: { name: string; probe: Probe }[] = [
+  ...COSTS,
+  { name: 'Small shadow map (1024)', probe: 'small-shadow-map' },
+  { name: 'No light from the sky', probe: 'no-env' },
+  { name: 'No tone mapping', probe: 'no-tone' },
+];
+export const CHIP_ROUNDS = 3;
+export const CHIP_BURST = 6;
+export interface ChipRow { scene: string; name: string; ms: number[] }
+const median = (a: number[]) => { const b = a.slice().sort((x, y) => x - y); return b.length ? (b[(b.length - 1) >> 1] + b[b.length >> 1]) / 2 : NaN; };
+export function formatChip(rows: ChipRow[], info: ReportInfo, cancelled = false): string {
+  const pad = (s: string, n: number) => (s.length >= n ? s : s + ' '.repeat(n - s.length));
+  const lines = [`marblemoose chip timing${cancelled ? ' (stopped early)' : ''}`];
+  for (const scene of [...new Set(rows.map(r => r.scene))]) {
+    const mine = rows.filter(r => r.scene === scene), base = mine.find(r => r.name === COST_BASE), b = base ? median(base.ms) : NaN;
+    lines.push(`${scene} scene`, `${pad('Left out', 26)}${pad('ms', 7)}${pad('saves', 8)}share`);
+    if (base) lines.push(`${pad(COST_BASE, 26)}${pad(b.toFixed(1), 7)}${pad('', 8)}(each round: ${base.ms.map(x => x.toFixed(1)).join(' ')})`);
+    for (const r of mine) {
+      if (r === base || !r.ms.length) continue;
+      const m = median(r.ms), d = b - m;
+      lines.push(`${pad(r.name, 26)}${pad(m.toFixed(1), 7)}${pad(d.toFixed(1), 8)}${isNaN(d) ? '' : Math.round(100 * d / b) + '%'}`);
+    }
+    lines.push('');
+  }
+  lines.push(
+    ...wrap('How to read it: ms is how long the graphics chip took over one still picture (the middle of several bursts), saves is how much of that goes away with the thing left out, and share is that as a part of the whole picture. A 60-a-second screen allows 16.7 ms. If the rounds of "Everything on" differ a lot from each other, the device was changing speed and small savings mean nothing.', 66),
+    '',
+    `Graphics: ${info.graphics}`,
+    `Pixels: ${info.canvas.w} x ${info.canvas.h}, screen pixel ratio ${+info.pixelRatio.toFixed(2)}, drawn at ${+info.drawRatio.toFixed(2)}`,
+    `Device: ${info.device}`,
+    `Graphics chip: ${info.gpu}`,
+    `Version: ${info.version}, ${info.date}`,
+  );
+  return lines.join('\n');
+}
 interface Step {
   scene: TestScene; name: string; about: string; secs: number; probe: Probe; parts?: Partial<RealParts>;
   /** The steady test: no race and a camera that does not move; the pixel ratio to draw at; the scene kept as it is, not built again. */
   still?: boolean; ratio?: number; keep?: boolean;
+  /** The chip timing test: bursts are timed on this scene instead of frames counted. */
+  chip?: boolean;
 }
 /**
  * The steady test: the ten-machine scene with no race and a still camera, so every picture is the same work, held for
@@ -241,13 +284,51 @@ export class TestScenes {
   private steps: Step[] = [];
   private costs = false;
   /** True while the cost test plays: it sets the picture's sharpness itself, so nothing else may. */
-  get costing(): boolean { return this.active && (this.costs || this.parts || this.steady); }
+  get costing(): boolean { return this.active && (this.costs || this.parts || this.steady || this.chip); }
   private steady = false;
 
   /** The steady test (see STEADY_RATIOS). */
+  /* ---------- Chip timing ---------- */
+  private chip = false;
+  private chipRows: ChipRow[] = [];
+  private chipAt = -1;               // which burst of the scene is next; -1 before the first
+  private chipPixel = new Uint8Array(4);
+  startChip() {
+    if (this.active) return;
+    this.costs = false; this.parts = false; this.steady = false; this.chip = true; this.chipRows = [];
+    this.steps = [TEST_SCENES[1], TEST_SCENES[2]].map(sc => ({ scene: sc, name: sc.name, about: `timing the ${sc.name.toLowerCase()} scene`, secs: 1e9, probe: 'none' as Probe, still: true, chip: true }));
+    this.begin0();
+    this.next();
+  }
+  /**
+   * One burst per frame callback. The frame just drawn showed the thing left out for the first time (so its shaders
+   * and shadow map exist); now the same picture is drawn `CHIP_BURST` times, waiting for the chip after each.
+   * Returns whether the scene is done.
+   */
+  private chipStep(): boolean {
+    const v = this.host.view, list = [{ name: COST_BASE, probe: 'none' as Probe }, ...CHIP], n = list.length, scene = this.steps[this.k].name;
+    const gl = v.renderer.getContext();
+    if (this.chipAt >= 0) {
+      const what = list[this.chipAt % n], times: number[] = [];
+      for (let i = 0; i < CHIP_BURST; i++) {
+        const t = performance.now();
+        v.render(0); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.chipPixel);
+        times.push(performance.now() - t);
+      }
+      let row = this.chipRows.find(r => r.scene === scene && r.name === what.name);
+      if (!row) this.chipRows.push(row = { scene, name: what.name, ms: [] });
+      row.ms.push(median(times));
+    }
+    this.chipAt++;
+    if (this.chipAt >= n * CHIP_ROUNDS) { v.probe('none'); this.chipAt = -1; return true; }
+    v.probe(list[this.chipAt % n].probe);
+    this.label.dataset.left = `${Math.round(100 * this.chipAt / (n * CHIP_ROUNDS))}%`;
+    return false;
+  }
+
   startSteady() {
     if (this.active) return;
-    this.costs = false; this.parts = false; this.steady = true;
+    this.costs = false; this.parts = false; this.steady = true; this.chip = false;
     const M = TEST_SCENES[1];
     this.steps = STEADY_RATIOS.flatMap((r, i): Step[] => [
       ...(i ? [{ scene: M, name: 'Rest', about: 'a rest', secs: STEADY_REST, probe: 'none' as Probe, still: true, ratio: 0.5, keep: true }] : []),
@@ -292,7 +373,7 @@ export class TestScenes {
 
   start(costs = false) {
     if (this.active) return;
-    this.costs = costs; this.parts = false; this.steady = false;
+    this.costs = costs; this.parts = false; this.steady = false; this.chip = false;
     const M = TEST_SCENES[1], plain: Step = { scene: M, name: COST_BASE, about: 'everything on', secs: COST_SECS, probe: 'none' };
     this.steps = costs
       ? [plain, ...COSTS.flatMap(c => [{ scene: M, name: c.name, about: c.name.toLowerCase(), secs: COST_SECS, probe: c.probe }, plain])]
@@ -318,7 +399,7 @@ export class TestScenes {
   startParts(skin: SkinId = 'meadow') {
     if (this.active) return;
     const v = this.host.view, S = TEST_SCENES[0];
-    this.costs = false; this.parts = true; this.steady = false; this.levelBefore = v.graphics; this.partsSkin = skinOf(skin).name;
+    this.costs = false; this.parts = true; this.steady = false; this.chip = false; this.levelBefore = v.graphics; this.partsSkin = skinOf(skin).name;
     v.setQuality('nice');
     const step = (run: RealSkin['parts'], i: number): Step => ({ scene: S, name: run[i].name, about: run[i].name.toLowerCase(), secs: PARTS_SECS, probe: 'none', parts: run[i].parts });
     this.begin0();
@@ -371,7 +452,7 @@ export class TestScenes {
     if (step.ratio) v.setSharpness(step.ratio);
     this.radius = v.cam.radius;
     this.t = 0; this.log = new FrameLog(); this.stalls = new StallLog(); this.hadPrev = false; this.compiled = 0;
-    this.label.textContent = `${this.costs ? 'Cost test' : this.steady ? 'Steady test' : this.parts ? `${this.partsSkin} parts` : 'Test scene'} ${this.k + 1} of ${this.steps.length}: ${step.about}`;
+    this.label.textContent = `${this.chip ? 'Chip timing' : this.costs ? 'Cost test' : this.steady ? 'Steady test' : this.parts ? `${this.partsSkin} parts` : 'Test scene'} ${this.k + 1} of ${this.steps.length}: ${step.about}`;
     // The scene is measured once it is ready: built, and its shaders prepared (see View.warm). That time is reported on
     // its own; before, a long first frame could run past the settling second and count as a stall in the scene.
     this.ready = false; this.shownAt = -1;
@@ -429,6 +510,11 @@ export class TestScenes {
     if (!this.ready) { this.notes.clear(); return; }
     if (this.shownAt < 0) { this.shownAt = 0; this.notes.clear(); return; }       // the frame the race started in is not one of its frames
     this.t += dt;
+    if (this.steps[this.k].chip) {
+      this.notes.clear();
+      if (this.t >= SETTLE_SECS && this.chipStep()) this.next();
+      return;
+    }
     if (this.t - dt >= SETTLE_SECS) {      // frames that began once the scene had settled
       const info = this.host.view.renderer.info.render;
       this.log.add(dt * 1000, info.calls, info.triangles, cost);
@@ -447,12 +533,13 @@ export class TestScenes {
     if (!this.active) return;
     this.active = false; this.bar.hidden = true;
     clearInterval(this.beatTimer);
-    if (cancelled && this.log.frames > 0) this.results.push(this.result());
+    if (cancelled && this.log.frames > 0 && !this.chip) this.results.push(this.result());
+    this.chipAt = -1;
     this.host.view.probe('none');
     const info = this.host.info();
     if (this.parts) { this.host.view.real.setParts({}); this.host.view.setQuality(this.levelBefore); }
     this.host.restore();
-    this.text.textContent = (this.steady ? this.formatSteady(info, cancelled) : this.costs ? formatCosts(this.results, info, cancelled) : this.parts ? formatParts(this.results, info, cancelled, this.partsLoaded, this.compiles, this.partsSkin) : formatReport(this.results, info, cancelled)) + '\n' + this.timeline().join('\n');
+    this.text.textContent = this.chip ? formatChip(this.chipRows, info, cancelled) : (this.steady ? this.formatSteady(info, cancelled) : this.costs ? formatCosts(this.results, info, cancelled) : this.parts ? formatParts(this.results, info, cancelled, this.partsLoaded, this.compiles, this.partsSkin) : formatReport(this.results, info, cancelled)) + '\n' + this.timeline().join('\n');
     this.sheet.hidden = false;
   }
 

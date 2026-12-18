@@ -48,3 +48,11 @@ and report pages, music data.
 ## Ideas not done
 
 - Marblebot's face (splash, guide bubble) could move its mouth or glow while it talks (`Voice` knows when a clip plays).
+
+Round 3 (owner, 2026-12-18 afternoon): the calmer, slower takes were dropped; back to the quick 1.05 speed. Every
+sentence, and each half of a sentence split at a comma when both halves have three or more words, is recorded on its
+own, with a pause after it (0.3 s after ., 0.32 after !, 0.35 after ?, 0.25 after : and ;, 0.12 after a comma).
+Recording "Too slow." on its own was the only way that sounded right: splicing a pause into one take cut words
+("Too", "Hi"), because Kokoro leaves almost no gap between sentences and a fricative is quieter than the gap. A phrase
+said on its own that starts with a vowel or "h" ("Hi!", "I'm", "Hill", "Open") begins with a stray burst ("T-hi"):
+`deblip` cuts it (10 of 270 phrase-starting words in the game have it).
