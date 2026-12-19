@@ -136,24 +136,27 @@ describe('the fitting rule', () => {
     // Every piece checked at the end of a run that has gone into a mountainside (as refreshPalette does after a change).
     const t = makeTerrain('summit', 3);
     function lcg(seed: number) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
-    const times: number[] = [];
+    // Timed against the same menu check at states above ground on the same machine (CI machines are several times slower).
+    const times: number[] = [], above: number[] = [];
     for (let k = 0; k < 30 && times.length < 15; k++) {
       const rnd = lcg(k * 7919 + 3), run = new Run(['start'], 10 + 2 * Math.floor(rnd() * 7), [], t);
       for (let g = 0; g < 24 && times.length < 15; g++) {
         const ok = [...TUNNEL_PIECES].filter(id => run.check(id).ok);
         if (!ok.length) break;
         run.append(ok[Math.floor(rnd() * ok.length)]);
-        if (!tunnelsOf(run) || tunnelsOf(run)!.kind[run.swept.n - 1] === OPEN) continue;
+        const inGround = !!tunnelsOf(run) && tunnelsOf(run)!.kind[run.swept.n - 1] !== OPEN;
         const fresh = new Run(run.ids, run.startHeight, [], t), t0 = performance.now();
         for (const p of PIECES) fresh.check(p.id);
-        times.push(performance.now() - t0);
+        (inGround ? times : above).push(performance.now() - t0);
       }
     }
     expect(times.length).toBeGreaterThan(5);
-    const mean = times.reduce((a, b) => a + b, 0) / times.length;
-    // Measured about 16 ms on average, 22 at worst, in the ground on the Mountain (machine that wrote this); generous for slower ones.
-    expect(mean).toBeLessThan(60);
-    expect(Math.max(...times)).toBeLessThan(250);
+    expect(above.length).toBeGreaterThan(5);
+    const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+    // Measured, on the machine that wrote this: about 16 ms on average in the ground, 22 at worst; about 4 above it.
+    expect(mean(times)).toBeLessThan(12 * mean(above) + 10);
+    expect(mean(times)).toBeLessThan(400);
+    expect(Math.max(...times)).toBeLessThan(1500);
   });
 
   test('a run gone too low on level ground is still too low', () => {
