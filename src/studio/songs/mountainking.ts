@@ -10,7 +10,7 @@
  *      the bass drum, and the final crashing chords.
  * The accelerando is written into the note times (see `warp`).
  */
-import type { Ev, StudioSong } from '../engine';
+import type { Ev, StudioSong, Track } from '../engine';
 import { drums, mel, melLen, seq, up, vol } from '../compose';
 
 const BAR = 16;
@@ -53,15 +53,14 @@ function warp(ev: Ev[], top = 1.9): Ev[] {
 const playedLength = Math.ceil((endAt / 0.9) * Math.log(1.9) + (total - endAt) / 1.9);
 
 /** A part over the four rounds (`per(k)` for round k, or nothing), then its ending. */
-const rounds = (per: (k: number) => Ev[] | null, ending: Ev[] = []) =>
+const fullRounds = (per: (k: number) => Ev[] | null, ending: Ev[] = []) =>
   warp([...seq(...ROLE.map((k, i) => [vol(per(k) ?? [], GROW[i]), T] as [Ev[], number]), [[], 4 * BAR]), ...ending.map(e => ({ ...e, t: e.t + endAt }))]);
 const L = [0.4, 0.55, 0.75, 1];                     // louder each round
 const only = (ks: number[], f: (k: number) => Ev[]) => (k: number) => (ks.includes(k) ? vol(f(k), L[k]) : null);
 
-export const MOUNTAIN_KING: StudioSong = {
-  id: 'mountainking', name: 'In the Hall of the Mountain King', style: 'Mountain King', bpm: 104, steps: playedLength,
-  reverb: { secs: 2.8, bright: 0.45 }, level: 0.448,
-  tracks: [
+type Rounds = (per: (k: number) => Ev[] | null, ending?: Ev[]) => Ev[];
+/** The orchestra's parts, over whichever rounds `rounds` lays out. */
+const parts = (rounds: Rounds): Track[] => [
     // Woodwinds
     { name: 'bassoons', inst: 'rec:bassoon', vol: 0.9, pan: 0.2, rev: 0.3, notes: rounds(only([0, 1], () => up(tune(), -12))) },
     { name: 'oboe', inst: 'rec:oboe', vol: 0.45, pan: 0.15, rev: 0.3, notes: rounds(only([1, 3], () => tune(0.8))) },
@@ -90,5 +89,19 @@ export const MOUNTAIN_KING: StudioSong = {
     { name: 'cymbals and bass drum', inst: 'drums', kit: 'rock', vol: 0.9, rev: 0.4,
       notes: rounds(k => (k === 3 ? drums({ kick: 'x...x...x...x...', crash: 'x' + '.'.repeat(63) }, T) : null),
         drums({ crash: 'x.......x.......x...............', kick: 'x.......x.......x...............' }, 32)) },
-  ],
+];
+
+export const MOUNTAIN_KING: StudioSong = {
+  id: 'mountainking', name: 'In the Hall of the Mountain King', style: 'Mountain King', bpm: 104, steps: playedLength,
+  reverb: { secs: 2.8, bright: 0.45 }, level: 0.448,
+  tracks: parts(fullRounds),
+};
+
+/** Race version: only the two loud rounds (whole string section, then everyone), at one steady race tempo,
+ *  with no slow start and no ending, so it loops straight back to the strings. */
+const raceRounds: Rounds = per => seq(...[2, 3].map(k => [per(k) ?? [], T] as [Ev[], number]));
+export const RACE_MOUNTAIN_KING: StudioSong = {
+  id: 'race-mountainking', name: 'In the Hall of the Mountain King (race)', style: 'Race: symphony orchestra', bpm: 168, steps: 2 * T,
+  reverb: { secs: 2.4, bright: 0.45 }, level: 0.302,
+  tracks: parts(raceRounds),
 };

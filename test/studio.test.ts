@@ -111,7 +111,7 @@ describe('land playlists', () => {
     for (const skin of ['meadow', 'desert', 'snow', 'moon', 'candy']) {
       expect(landPlaylist(skin, 'flat').length).toBeGreaterThan(1);
       expect(landPlaylist(skin, 'island').slice(0, ISLAND_SONGS.length)).toEqual(ISLAND_SONGS);
-      expect(raceThemes(skin, 'hills')).toHaveLength(3);
+      expect(raceThemes(skin, 'hills')).toHaveLength(4);
       for (const id of raceThemes(skin, 'hills')) expect(all.some(s => s.id === id), id).toBe(true);
     }
     // A new player starts on Meadow: the first song anyone hears.

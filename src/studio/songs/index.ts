@@ -8,7 +8,7 @@ import { FUNK } from './funk';
 import { YACHT } from './yacht';
 import { PSYCH } from './psych';
 import { GRUNGE } from './grunge';
-import { MOUNTAIN_KING } from './mountainking';
+import { MOUNTAIN_KING, RACE_MOUNTAIN_KING } from './mountainking';
 import { DESERT } from './desert';
 import { SOUTHERN } from './southern';
 import { REGGAE } from './reggae';
@@ -48,7 +48,7 @@ export const FX_SONGS: StudioSong[] = [jackSong()];
 
 export const STUDIO_SONGS: StudioSong[] = [
   PSYCH, STARFIELD, DESERT, SOUTHERN, REGGAE, SURF, YACHT, BOSSA, SKA, DANCE, SYNTHPOP, SNOW, SNOWDAY,
-  LOFI, FUNK, GFUNK, GRUNGE, MOUNTAIN_KING, ...RACE_SONGS, CAROUSEL, JUPITER, DRIFT, GYMNOPEDIE, WINTER, CLAIR, SNOWFALL, LUNAR, MIRAGE, ENTERTAINER, REDSPOT, IO, LAGOON, FIREFLIES, CAMPFIRE, GUMDROPS, SLACKKEY, RACE_TURCA, RACE_CHASE, RACE_LIQUID, SLIPSTREAM, ...RACE_IDEAS,
+  LOFI, FUNK, GFUNK, GRUNGE, MOUNTAIN_KING, RACE_MOUNTAIN_KING, ...RACE_SONGS, CAROUSEL, JUPITER, DRIFT, GYMNOPEDIE, WINTER, CLAIR, SNOWFALL, LUNAR, MIRAGE, ENTERTAINER, REDSPOT, IO, LAGOON, FIREFLIES, CAMPFIRE, GUMDROPS, SLACKKEY, RACE_TURCA, RACE_CHASE, RACE_LIQUID, SLIPSTREAM, ...RACE_IDEAS,
 ];
 
 /** The music choice that plays the land's playlist. */
@@ -59,7 +59,7 @@ export const LAND_SONG = 'land';
  * own songs, and on the Island terrain the island songs first, whatever the scenery.
  */
 export const PLAYLISTS: Record<string, string[]> = {
-  meadow: ['lofi', 'gymnopedie', 'grunge', 'fireflies', 'gfunk', 'funk', 'mountainking'],
+  meadow: ['lofi', 'gymnopedie', 'grunge', 'fireflies', 'gfunk', 'funk'],
   desert: ['desert', 'mirage', 'southern', 'campfire'],
   snow: ['snow', 'winter', 'snowday', 'snowfall'],
   moon: ['psych', 'clair', 'starfield', 'lunar'],
@@ -68,9 +68,10 @@ export const PLAYLISTS: Record<string, string[]> = {
 };
 export const ISLAND_SONGS = ['bossa', 'lagoon', 'yacht', 'reggae', 'slackkey', 'surf'];
 /** The race themes in each scenery's style; the Island terrain gets the island versions. Races take them in turn:
- *  the original Marble Run theme, Mozart's Rondo alla Turca, then Comet Chase. */
+ *  the original Marble Run theme, Mozart's Rondo alla Turca, Comet Chase, then Grieg's Mountain King (one
+ *  orchestral version for every scenery). */
 const RACE_STYLES = ['meadow', 'desert', 'snow', 'moon', 'jupiter', 'candy', 'island'];
-export const RACE_THEMES: Record<string, string[]> = Object.fromEntries(RACE_STYLES.map(k => [k, [`race-${k}`, `turca-${k}`, `chase-${k}`]]));
+export const RACE_THEMES: Record<string, string[]> = Object.fromEntries(RACE_STYLES.map(k => [k, [`race-${k}`, `turca-${k}`, `chase-${k}`, 'race-mountainking']]));
 
 /** The building playlist for a scenery skin on a terrain (map id). */
 export function landPlaylist(skin: string, map: string): string[] {
