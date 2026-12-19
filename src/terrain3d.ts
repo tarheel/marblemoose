@@ -43,7 +43,7 @@ const speckle = (i: number, j: number) => { let h = Math.imul(i * 374761393 + j 
  * instead of the palette's colors and grid: the same mesh, with the photo textures blended by the same weights; and
  * the water takes the look's settings (`water`).
  */
-export function buildGround(terrain: Terrain, tile: THREE.Texture, palette: Palette, real: THREE.Material | null = null, water: RealWater | null = null, skip: Uint8Array | null = null): THREE.Group {
+export function buildGround(terrain: Terrain, tile: THREE.Texture, palette: Palette, real: THREE.Material | null = null, water: RealWater | null = null, skip: Uint8Array | null = null, dug: Float32Array | null = null): THREE.Group {
   const GRASS = new THREE.Color(palette.grass), GRASS_LOW = new THREE.Color(palette.grassLow), GRASS_HIGH = new THREE.Color(palette.grassHigh);
   const ROCK = new THREE.Color(palette.rock), SAND = new THREE.Color(palette.sand), SNOW = new THREE.Color(palette.snow);
   const BED = new THREE.Color(palette.water).lerp(new THREE.Color(palette.grassLow), 0.35).multiplyScalar(0.55);
@@ -61,12 +61,15 @@ export function buildGround(terrain: Terrain, tile: THREE.Texture, palette: Pale
     const hx = (h[j * n + Math.min(n - 1, i + 1)] - h[j * n + Math.max(0, i - 1)]) / (2 * g.cell);
     const hz = (h[Math.min(n - 1, j + 1) * n + i] - h[Math.max(0, j - 1) * n + i]) / (2 * g.cell);
     const slope = Math.hypot(hx, hz);
+    // Ground a tunnel's cutting dug out (`dug`, how far the drawn ground is from the map's own here): bare, rock on its
+    // sides and gravel (the sand photo, laid from above, so it does not smear) on its floor.
+    const bare = dug ? smooth(0.15, 0.6, Math.abs(dug[k])) : 0, side = smooth(0.7, 1.1, slope);
     // Tops lighter, hollows deeper: measured against the ground's average round about, so it works on every map.
     const rel = y - near[k], up = smooth(0, RELIEF, rel), down = smooth(0, RELIEF, -rel);
     c.copy(GRASS);
     if (up > 0) c.lerp(GRASS_HIGH, up);
     if (down > 0) c.lerp(GRASS_LOW, down);
-    c.lerp(ROCK, smooth(ROCK_FROM, ROCK_FULL, slope));
+    c.lerp(ROCK, Math.max(smooth(ROCK_FROM, ROCK_FULL, slope), bare));
     if (y < terrain.water + SAND_UP) c.lerp(SAND, 1 - smooth(terrain.water + SAND_UP * 0.15, terrain.water + SAND_UP, y));
     // Under the water the bed darkens with depth, so the water looks deeper in the middle.
     if (y < terrain.water) c.lerp(BED, 0.75 * smooth(0, 1.6, terrain.water - y));
@@ -74,8 +77,8 @@ export function buildGround(terrain: Terrain, tile: THREE.Texture, palette: Pale
     c.multiplyScalar(1 + speckle(i, j) * 0.08);
     col[3 * k] = c.r; col[3 * k + 1] = c.g; col[3 * k + 2] = c.b;
     if (tint && splat) {
-      const rock = smooth(ROCK_FROM, ROCK_FULL, slope);
-      const sand = y < terrain.water + SAND_UP ? 1 - smooth(terrain.water + SAND_UP * 0.15, terrain.water + SAND_UP, y) : 0;
+      const rock = Math.max(smooth(ROCK_FROM, ROCK_FULL, slope), bare * side);
+      const sand = Math.max(y < terrain.water + SAND_UP ? 1 - smooth(terrain.water + SAND_UP * 0.15, terrain.water + SAND_UP, y) : 0, bare * (1 - side));
       const snow = y > snowAt ? smooth(snowAt, snowAt + 3, y) * (1 - smooth(ROCK_FULL, ROCK_FULL + 0.4, slope)) : 0;
       // Tops a little lighter and drier, hollows a little darker and lusher; darker with depth under water.
       const bed = y < terrain.water ? 1 - 0.6 * smooth(0, 1.6, terrain.water - y) : 1, s0 = (1 + 0.1 * up - 0.16 * down) * bed;

@@ -22,7 +22,7 @@ import { setLooksLevel, setLooksEnv, relook, plastic, lathe, ball, merged, kept,
 import { RealLook } from './real3d';
 import { TOWER, planSupports, towerBeams, type Plan, type Support, type V3 } from './towers';
 import { tunnelsOf, type Tunnels } from './core/tunnels';
-import { tunnelMeshes, portalPatches, keepOut, MarbleGhosts, GROUND_ORDER } from './tunnels3d';
+import { tunnelMeshes, portalPatches, keepOut, MarbleGhosts, GROUND_ORDER, TUNNEL3D } from './tunnels3d';
 
 const LOOK: Record<WorldName, { sky: number; ground: number; hemi: number; bounce: number }> = {
   earth: { sky: 0x8fd0ff, ground: 0x58b973, hemi: 0xffffff, bounce: 0x9fd8ae },
@@ -123,6 +123,8 @@ export class View {
   private land: Terrain = FLAT;
   readonly ghosts = new MarbleGhosts();
   private tunnelGhost: THREE.Object3D | null = null;
+  /** The tunnel lining's and daylight's materials, brightened in the ride view as the eye gets used to the dark. */
+  private tunnelLit: { lining: THREE.MeshBasicMaterial | null; day: THREE.MeshBasicMaterial | null } = { lining: null, day: null };
   /** Angles the camera is easing toward, when it is moving itself to a clearer view. */
   goal: Angles | null = null;
   /** A distance the camera is easing to, or null. */
@@ -131,7 +133,7 @@ export class View {
    * The ride view (riding along on a coaster), or null for the usual camera. Set every frame it is wanted; the camera
    * glides into it and back out. Its look and up are damped, so the view rolls and turns smoothly.
    */
-  ride: { eye: THREE.Vector3; look: THREE.Vector3; up: THREE.Vector3 } | null = null;
+  ride: { eye: THREE.Vector3; look: THREE.Vector3; up: THREE.Vector3; deep?: number } | null = null;
   private rideBlend = 0;
   private rideEye = new THREE.Vector3();
   private rideDir = new THREE.Vector3(1, 0, 0);
@@ -397,7 +399,7 @@ export class View {
     const sw = run.swept;
     this.sw = sw; this.run = run; this.props = []; this.lineGroups = [];
     const tn = tunnelsOf(run), bored = (tn?.key ?? '') !== (this.tunnels?.key ?? '');
-    this.tunnels = tn; this.tunnelGhost = null;
+    this.tunnels = tn; this.tunnelGhost = null; this.tunnelLit.lining = this.tunnelLit.day = null;
     if (run.terrain !== this.runGround) { this.runGround = run.terrain; this.showGround(run.terrain); }
     else if (bored) this.showGround(this.terrain, true);
     const room = tn ? keepOut(run, tn) : run, land = tn ? tn.drawn(run.terrain) : run.terrain;     // supports stand on a cutting's floor
@@ -431,7 +433,7 @@ export class View {
     });
 
     // Tunnels: portals, lining and lights, the ghost of their track and the dotted line over them (tunnels3d.ts).
-    if (tn) for (const o of tunnelMeshes(tn, sw, ix => run.colorOf(ix), land, whole, t.segStart, t.indices)) { this.track.add(o); if (o.userData.tunnel === 'ghost') this.tunnelGhost = o; }
+    if (tn) for (const o of tunnelMeshes(tn, sw, ix => run.colorOf(ix), land)) { this.track.add(o); if (o.userData.tunnel === 'ghost') this.tunnelGhost = o; if (o.userData.tunnel === 'lining') this.tunnelLit.lining = (o as THREE.Mesh).material as THREE.MeshBasicMaterial; if (o.userData.tunnel === 'day') this.tunnelLit.day = (o as THREE.Mesh).material as THREE.MeshBasicMaterial; }
 
     const cv = coverMesh(sw);
     if (cv.indices.length) {
@@ -630,7 +632,9 @@ export class View {
     this.land = land;
     this.plane.visible = !t.grid; this.life.ground = land;
     this.plane.material = (this.realOn && this.real.ground(true)) || this.groundMat;
-    if (t.grid) { this.shaped = buildGround(land, this.tile, skinOf(this.skin).palette, this.realOn ? this.real.ground(false) : null, this.realOn ? this.real.water() : null, patch?.skip ?? null); this.scene.add(this.shaped); }
+    // Where a cutting changed the ground, it is drawn as bare rock (how far it moved, per grid point).
+    const dug = tn && t.grid && land.grid ? t.grid.h.map((h, k) => h - land.grid!.h[k]) : null;
+    if (t.grid) { this.shaped = buildGround(land, this.tile, skinOf(this.skin).palette, this.realOn ? this.real.ground(false) : null, this.realOn ? this.real.water() : null, patch?.skip ?? null, dug); this.scene.add(this.shaped); }
     if (patch && this.shaped) {
       const base = this.shaped.children[0] as THREE.Mesh, mesh = patch.build(base.geometry, base.material as THREE.Material, new THREE.Color(skinOf(this.skin).palette.rock));
       if (mesh) this.shaped.add(mesh);
@@ -919,6 +923,12 @@ export class View {
     const inside = !!this.ride || this.rideBlend > 0;
     this.ghosts.update(this.marbleMeshes, this.tunnels && !inside ? this.land : null);
     if (this.tunnelGhost) this.tunnelGhost.visible = !inside;
+    if (this.tunnelLit.lining) {
+      // Deep in a tunnel the eye gets used to the dark: the lining looks lighter and the daylight ahead brighter.
+      const deep = (this.ride?.deep ?? 0) * this.rideBlend;
+      this.tunnelLit.lining.color.setScalar(1 + TUNNEL3D.seeDark * deep);
+      if (this.tunnelLit.day) this.tunnelLit.day.opacity = 0.75 + 0.25 * deep;
+    }
     if (this.warmWanted) void this.warm();
     // Props: only the patches the camera sees, or whose shadows reach what it sees (scenery3d.ts `cull`).
     this.camera.updateMatrixWorld();

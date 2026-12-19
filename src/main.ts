@@ -514,7 +514,7 @@ async function boot() {
   // Ride: while marbles ride a coaster and the camera follows them, it rides along behind the front car. Off at first.
   let ride = false;
   $('ride').addEventListener('click', () => { ride = !ride; $('ride').setAttribute('aria-pressed', String(ride)); if (ride) setFollow(true); });
-  const eye = rideEyeBuf(), rideAt = { eye: new THREE.Vector3(), look: new THREE.Vector3(), up: new THREE.Vector3() };
+  const eye = rideEyeBuf(), rideAt = { eye: new THREE.Vector3(), look: new THREE.Vector3(), up: new THREE.Vector3(), deep: 0 };
   /** The coaster the followed marble is riding, if the ride view can be used now. */
   function riddenCoaster(lead: Marble | null): Coaster | null {
     if (!ride || !follow || !lead || !lead.riding) return null;
@@ -1091,7 +1091,7 @@ async function boot() {
     // The ride view, if it is on and the followed marble is riding a coaster; otherwise (or if anything is odd) the usual camera.
     const riding = riddenCoaster(lead);
     const bores = tunnelsOf(run);
-    if (riding && rideEye(riding, eye)) { rideAt.eye.fromArray(eye.eye); rideAt.look.fromArray(eye.look); rideAt.up.fromArray(eye.up); view.ride = rideAt; }
+    if (riding && rideEye(riding, eye)) { rideAt.eye.fromArray(eye.eye); rideAt.look.fromArray(eye.look); rideAt.up.fromArray(eye.up); rideAt.deep = 0; view.ride = rideAt; }
     else if (ride && follow && lead && bores && tunnelEye(bores, run.swept, lead.at, lead.body.translation(), rideAt)) view.ride = rideAt;   // through a tunnel
     else view.ride = null;
 

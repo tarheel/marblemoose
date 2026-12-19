@@ -18,85 +18,125 @@ import { plastic, kept } from './looks';
 export const TUNNEL3D = {
   /** The lining: its radius and how far its middle is above the track's middle. */
   lining: 0.95, lift: 0.1,
-  /** The portal: the arch's half-width, how far its top's middle is above the lining's middle, its foot below it, its thickness; the painted ring. */
-  arch: 1.55, archUp: 0.35, foot: 1.45, thick: 0.5, ring: 1.02, ringTube: 0.17,
+  /**
+   * The portal: the arch's half-width, how far its top's middle is above the lining's middle, its foot below it, how
+   * far its front stands out of the cut face and how far it is set into it, its rounded edge; the painted ring round
+   * the mouth (on the arch's front), and its tube. The cut face is a block of ground (`block` deep into the hill,
+   * `blockW` to each side) the arch is set into.
+   */
+  arch: 1.45, archUp: 0.25, foot: 1.25, front: 0.3, inset: 0.25, round: 0.1, ring: 1.07, ringTube: 0.12, block: 1.4, blockW: 2.0,
   /** The finer ground at a portal: how far it reaches behind (cutting side), ahead (into the hill) and to each side; its cells per grid cell. */
   back: 5, ahead: 5, across: 9.5, fine: 8,
-  /** Lights in the lining, this far apart. Dots on the ground over a tunnel, this far apart. */
-  lightEvery: 1.6, dotEvery: 1.1,
+  /** Ribs in the lining, this far apart, and how wide (they stand in 0.8 of that). */
+  ribEvery: 1.5, rib: 0.045,
+  /** In the ride view, the eye gets used to the dark over this far into a tunnel: the lining brightens by `seeDark`,
+   * and the daylight at its far end shines brighter. */
+  adapt: 6, seeDark: 0.9,
+  /** Lights in the lining, this far apart. Dots on the ground over a tunnel, this far apart, their radius and how see-through. */
+  lightEvery: 1.6, dotEvery: 0.8, dotR: 0.11, dotOpacity: 0.6,
+  /** The ghost tube's radius, how far above the track's middle, how opaque flat-on and how much more at its outline; the marbles' ghosts' size (times a marble's radius). */
+  ghost: 0.42, ghostUp: -0.12, ghostFlat: 0.2, ghostRim: 0.38, dot: 1.45,
 };
 
 const T3 = TUNNEL3D;
 /** The lining's dark inside, and the daylight it turns to at a portal. */
-const DARK = new THREE.Color(0x2a2520), DAY = new THREE.Color(0x8c8478);
+const DARK = new THREE.Color(0x3a3129), DAY = new THREE.Color(0x9a9184), WHITE = new THREE.Color(0xffffff), RIB = new THREE.Color(0x6b5d4f), LAMP = new THREE.Color(0xffe9a8);
 
 /** The portal's arch with its round hole, extruded along +Z (front face at z = 0), the hole's middle at the origin. */
 function archGeometry(): THREE.BufferGeometry {
-  return kept('tunnel-arch', () => {
-    const a = T3.arch, s = new THREE.Shape();
-    s.moveTo(-a, -T3.foot); s.lineTo(a, -T3.foot); s.lineTo(a, T3.archUp);
-    s.absarc(0, T3.archUp, a, 0, Math.PI, false); s.lineTo(-a, -T3.foot);
-    const hole = new THREE.Path(); hole.absarc(0, 0, T3.lining, 0, Math.PI * 2, true); s.holes.push(hole);
-    const g = new THREE.ExtrudeGeometry(s, { depth: T3.thick, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.06, bevelSegments: 2, curveSegments: 24 });
-    g.translate(0, 0, 0.06);
+  return kept('tunnel-arch2', () => {
+    // The outline and hole are drawn `round` inside the finished size: the rounded edge grows the outline and shrinks the hole by that much.
+    const r = T3.round, a = T3.arch - r, foot = T3.foot - r, s = new THREE.Shape();
+    s.moveTo(-a, -foot); s.lineTo(a, -foot); s.lineTo(a, T3.archUp);
+    s.absarc(0, T3.archUp, a, 0, Math.PI, false); s.lineTo(-a, -foot);
+    const hole = new THREE.Path(); hole.absarc(0, 0, T3.lining + r, 0, Math.PI * 2, true); s.holes.push(hole);
+    const g = new THREE.ExtrudeGeometry(s, { depth: T3.front + T3.inset - 2 * r, bevelEnabled: true, bevelThickness: r, bevelSize: r, bevelSegments: 4, curveSegments: 32 });
+    g.translate(0, 0, r - T3.front);           // from its front (z = -front, out of the face) to its back (z = inset, in the hill)
     return g;
   });
 }
-const ringGeometry = () => kept('tunnel-ring', () => new THREE.TorusGeometry(T3.ring, T3.ringTube, 10, 32));
+const ringGeometry = () => kept('tunnel-ring2', () => new THREE.TorusGeometry(T3.ring, T3.ringTube, 12, 40));
 
 /** A frame at a portal: `dir` into the tunnel (level), `side` to its right, up. */
 const frame = (p: Portal) => ({ ux: p.dx, uz: p.dz, vx: -p.dz, vz: p.dx });
 
 /**
  * The tunnels' meshes that go with the track (in View.track, so a new run disposes them and the kit's materials follow
- * the graphics level): portals, lining, lights, the ghost of the tunnel's track and the dotted line. `trough` is the
- * drawn track's whole geometry (its positions and colors are shared, not copied); `segStart` its triangles per sample.
+ * the graphics level): portals, lining, lights, the ghost of the tunnel's track and the dotted line.
  */
-export function tunnelMeshes(tn: Tunnels, sw: Swept, colorOf: (piece: number) => number, land: Terrain, trough: THREE.BufferGeometry, segStart: Uint32Array, indices: Uint32Array): THREE.Object3D[] {
+export function tunnelMeshes(tn: Tunnels, sw: Swept, colorOf: (piece: number) => number, land: Terrain): THREE.Object3D[] {
   const out: THREE.Object3D[] = [], m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color(), zAxis = new THREE.Vector3(0, 0, 1), v = new THREE.Vector3();
   // Portals: the arch (cream) and the ring (the piece's paint), facing out of the tunnel.
   if (tn.portals.length) {
     const arches = new THREE.InstancedMesh(archGeometry(), plastic(0xf4f1e8), tn.portals.length);
     const rings = new THREE.InstancedMesh(ringGeometry(), plastic(0xffffff), tn.portals.length);
     tn.portals.forEach((p, i) => {
-      // The arch's front (z = 0) faces out of the hill: its +Z points into the tunnel.
+      // The arch's +Z points into the tunnel: its front stands T3.front out of the cut face (the portal's plane), the ring on it.
       q.setFromUnitVectors(zAxis, v.set(p.dx, 0, p.dz));
       m.compose(new THREE.Vector3(p.x, p.y + T3.lift, p.z), q, new THREE.Vector3(1, 1, 1));
       arches.setMatrixAt(i, m);
-      m.compose(new THREE.Vector3(p.x - p.dx * 0.02, p.y + T3.lift, p.z - p.dz * 0.02), q, new THREE.Vector3(1, 1, 1));
+      m.compose(new THREE.Vector3(p.x - p.dx * T3.front, p.y + T3.lift, p.z - p.dz * T3.front), q, new THREE.Vector3(1, 1, 1));
       rings.setMatrixAt(i, m); rings.setColorAt(i, col.setHex(colorOf(p.piece)));
     });
     arches.castShadow = rings.castShadow = true; arches.receiveShadow = true; arches.userData.tunnel = rings.userData.tunnel = 'portals';
     out.push(arches, rings);
   }
-  // The lining: a tube round each tunnel, dark inside, lighter toward its portals (unlit: the hill keeps the sun out).
-  const lp: number[] = [], lc: number[] = [], li: number[] = [], K = 14, lights: THREE.Matrix4[] = [];
-  const dotPts: THREE.Matrix4[] = [], up = new THREE.Vector3(), nrm = new THREE.Vector3();
+  // The lining: a stone tube round each tunnel, dark inside and lighter toward its portals (unlit: the hill keeps the
+  // sun out), from the front of one arch to the front of the other (cut square there), with a rib every T3.ribEvery
+  // and a strip of light along its crown; small lamps on the strip. One mesh (vertex colors), one for the lamps.
+  const lp: number[] = [], lc: number[] = [], li: number[] = [], K = 16, lights: THREE.Matrix4[] = [];
+  const dotPts: THREE.Matrix4[] = [], dotCols: number[] = [], up = new THREE.Vector3(), nrm = new THREE.Vector3();
+  const ring = (cx: number, cy: number, cz: number, sx: number, sz: number, r: number, clamp: (o: number[]) => void, color: THREE.Color, from = 0, to = Math.PI * 2, steps = K) => {
+    const o = [0, 0, 0];
+    for (let k = 0; k <= steps; k++) {
+      const ang = from + ((to - from) * k) / steps, cs = Math.cos(ang) * r, sn = Math.sin(ang) * r;
+      o[0] = cx + sx * cs + up.x * sn; o[1] = cy + up.y * sn; o[2] = cz + sz * cs + up.z * sn;
+      clamp(o); lp.push(o[0], o[1], o[2]); lc.push(color.r, color.g, color.b);
+    }
+  };
+  const strip = (r0: number, r1: number, steps: number) => { for (let k = 0; k < steps; k++) li.push(r0 + k, r0 + k + 1, r1 + k, r0 + k + 1, r1 + k + 1, r1 + k); };
   for (const s of tn.stretches) {
     for (let a = s.from; a <= s.to; a++) {
       if (tn.kind[a] !== BORE) continue;
       let b = a;
       while (b + 1 <= s.to && tn.kind[b + 1] === BORE) b++;
-      // From one portal to the other (the arch's thickness covers the joint).
-      const from = a, to = b, base = lp.length / 3;
-      let dist = 0, sinceLight = T3.lightEvery / 2, sinceDot = 0;
-      const total = (() => { let d = 0; for (let i = from; i < to; i++) d += Math.hypot(sw.P[3 * i + 3] - sw.P[3 * i], sw.P[3 * i + 4] - sw.P[3 * i + 1], sw.P[3 * i + 5] - sw.P[3 * i + 2]); return d; })();
+      // A little past each portal, then cut at the arch's front (square to the portal, along the track).
+      const from = Math.max(0, a - 3), to = Math.min(sw.n - 1, b + 3);
+      const ends = tn.portals.filter(p => p.at === a || p.at === b);
+      let near: typeof ends = [];
+      const clampTo = (o: number[], tx: number, ty: number, tz: number) => {
+        for (const p of near) {
+          const u = (o[0] - p.x) * p.dx + (o[2] - p.z) * p.dz, along = tx * p.dx + tz * p.dz;
+          if (u < -T3.front + 0.01 && Math.abs(along) > 0.05) { const k = (-T3.front + 0.01 - u) / along; o[0] += tx * k; o[1] += ty * k; o[2] += tz * k; }
+        }
+      };
+      let dist = 0, sinceLight = T3.lightEvery / 2, sinceDot = 0, sinceRib = T3.ribEvery / 2;
+      const len = (i: number) => Math.hypot(sw.P[3 * i + 3] - sw.P[3 * i], sw.P[3 * i + 4] - sw.P[3 * i + 1], sw.P[3 * i + 5] - sw.P[3 * i + 2]);
+      let total = 0; for (let i = a; i < b; i++) total += len(i);
+      let at0 = 0; for (let i = from; i < a; i++) at0 -= len(i);
+      dist = at0;
+      const wall: number[] = [], crown: number[] = [];
       for (let i = from; i <= to; i++) {
         const c = 3 * i, px = sw.P[c], py = sw.P[c + 1] + T3.lift, pz = sw.P[c + 2];
-        if (i > from) { const st = Math.hypot(px - sw.P[c - 3], sw.P[c + 1] - sw.P[c - 2], pz - sw.P[c - 1]); dist += st; sinceLight += st; sinceDot += st; }
+        if (i > from) { const st = len(i - 1); dist += st; if (dist > 0 && dist < total) { sinceLight += st; sinceDot += st; sinceRib += st; } }
         // A level side, and up square to the track.
-        const tx = sw.T[c], ty = sw.T[c + 1], tz = sw.T[c + 2], sl = Math.hypot(tx, tz) || 1, sx = -tz / sl, sz = tx / sl;
+        const tx = sw.T[c], ty = sw.T[c + 1], tz = sw.T[c + 2], sl = Math.hypot(tx, tz) || 1, sx = -tz / sl, sz = tx / sl, tl = Math.hypot(tx, ty, tz) || 1;
         up.set(-sz * ty, sz * tx - sx * tz, sx * ty); if (up.y < 0) up.negate(); up.normalize();
-        const day = Math.max(0, 1 - Math.min(dist, total - dist) / 4);
+        // Cut square at a portal only near it (a bending tunnel can pass behind the other portal's plane).
+        near = ends.filter(p => Math.abs(p.at - i) <= 8);
+        const clamp = (o: number[]) => clampTo(o, tx / tl, ty / tl, tz / tl);
+        const day = Math.max(0, 1 - Math.max(0, Math.min(dist, total - dist)) / 4);
         col.copy(DARK).lerp(DAY, day * day);
-        for (let k = 0; k <= K; k++) {
-          const ang = (k / K) * Math.PI * 2, cs = Math.cos(ang) * T3.lining, sn = Math.sin(ang) * T3.lining;
-          lp.push(px + sx * cs + up.x * sn, py + up.y * sn, pz + sz * cs + up.z * sn);
-          lc.push(col.r, col.g, col.b);
-        }
-        if (i > from) {
-          const r0 = base + (i - from - 1) * (K + 1), r1 = r0 + K + 1;
-          for (let k = 0; k < K; k++) li.push(r0 + k, r0 + k + 1, r1 + k, r0 + k + 1, r1 + k + 1, r1 + k);
+        wall.push(lp.length / 3); ring(px, py, pz, sx, sz, T3.lining, clamp, col);
+        // The strip of light along the crown (a narrow band just inside the wall).
+        crown.push(lp.length / 3); ring(px, py, pz, sx, sz, T3.lining - 0.012, clamp, col.copy(LAMP).lerp(DAY, day * day * 0.5), Math.PI / 2 - 0.045, Math.PI / 2 + 0.045, 1);
+        // A rib: a round band standing in from the wall, lighter stone.
+        if (sinceRib >= T3.ribEvery && dist > 0.6 && total - dist > 0.6) {
+          sinceRib = 0;
+          const rc = col.copy(RIB).lerp(DAY, day * day), r0 = lp.length / 3, w = T3.rib;
+          // Over the track only (it would show through the track's see-through trough).
+          for (const [du, dr] of [[-w, 0], [-w / 2, -w * 0.8], [w / 2, -w * 0.8], [w, 0]]) ring(px + (tx / tl) * du, py + (ty / tl) * du, pz + (tz / tl) * du, sx, sz, T3.lining + dr, clamp, rc, -0.3, Math.PI + 0.3, 24);
+          for (let r = 0; r < 3; r++) strip(r0 + r * 25, r0 + (r + 1) * 25, 24);
         }
         if (sinceLight >= T3.lightEvery && dist > 0.8 && total - dist > 0.8) {
           sinceLight = 0;
@@ -109,8 +149,10 @@ export function tunnelMeshes(tn: Tunnels, sw: Swept, colorOf: (piece: number) =>
           nrm.set(h(px - 0.3, pz) - h(px + 0.3, pz), 0.6, h(px, pz - 0.3) - h(px, pz + 0.3)).normalize();
           q.setFromUnitVectors(new THREE.Vector3(0, 1, 0), nrm);
           dotPts.push(new THREE.Matrix4().compose(new THREE.Vector3(px, gy + 0.05, pz), q, new THREE.Vector3(1, 1, 1)));
+          dotCols.push(colorOf(sw.piece[i]));
         }
       }
+      for (let k = 1; k < wall.length; k++) { strip(wall[k - 1], wall[k], K); strip(crown[k - 1], crown[k], 1); }
       a = b;
     }
   }
@@ -121,58 +163,151 @@ export function tunnelMeshes(tn: Tunnels, sw: Swept, colorOf: (piece: number) =>
     lining.userData.tunnel = 'lining';
     out.push(lining);
   }
+  // Daylight at each portal, seen from inside: a bright disc just outside the arch, facing in (front faces only, so
+  // from outside it is not drawn), in the sky's light. It grows as the eye comes nearer, as a real tunnel's mouth does.
+  for (const p of tn.portals) {
+    const disc = new THREE.Mesh(kept('tunnel-day', () => new THREE.CircleGeometry(T3.lining * 0.98, 24)), dayMaterial());
+    disc.position.set(p.x - p.dx * (T3.front + 0.05), p.y + T3.lift, p.z - p.dz * (T3.front + 0.05));
+    // The circle faces +z; turn it to face into the tunnel (along the portal's direction, pointing in).
+    disc.lookAt(disc.position.x + p.dx, disc.position.y, disc.position.z + p.dz);
+    disc.userData.tunnel = 'day';
+    out.push(disc);
+  }
   if (lights.length) {
     const im = new THREE.InstancedMesh(kept('tunnel-light', () => new THREE.SphereGeometry(0.06, 8, 6)), new THREE.MeshBasicMaterial({ color: 0xfff0b8 }), lights.length);
     lights.forEach((mm, i) => im.setMatrixAt(i, mm)); im.userData.tunnel = 'lights';
     out.push(im);
   }
   if (dotPts.length) {
-    const dot = kept('tunnel-dot', () => new THREE.CircleGeometry(0.16, 12).rotateX(-Math.PI / 2));
-    const im = new THREE.InstancedMesh(dot, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), dotPts.length);
-    dotPts.forEach((mm, i) => im.setMatrixAt(i, mm)); im.renderOrder = 1; im.userData.tunnel = 'dots';
+    // Small, see-through and pale, in the piece's paint: the route reads, quietly.
+    const dot = kept('tunnel-dot', () => new THREE.CircleGeometry(T3.dotR, 10).rotateX(-Math.PI / 2));
+    const im = new THREE.InstancedMesh(dot, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: T3.dotOpacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), dotPts.length);
+    dotPts.forEach((mm, i) => { im.setMatrixAt(i, mm); im.setColorAt(i, col.setHex(dotCols[i]).lerp(WHITE, 0.55)); }); im.renderOrder = 1; im.userData.tunnel = 'dots';
     out.push(im);
   }
-  // The ghost: the tunnel's stretch of the drawn track again (its shape and paint), faint, only where something hides it.
-  const ghostIdx: number[] = [];
-  for (let i = 0; i < sw.n - 1; i++) if (tn.kind[i] === BORE || tn.kind[i + 1] === BORE) for (let k = segStart[i]; k < segStart[i + 1]; k++) ghostIdx.push(indices[k]);
-  if (ghostIdx.length) {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', trough.getAttribute('position')); g.setAttribute('color', trough.getAttribute('color'));
-    g.setIndex(ghostIdx);
-    const ghost = new THREE.Mesh(g, ghostMaterial(0.3, true));
-    ghost.renderOrder = GHOST_ORDER; ghost.userData.tunnel = 'ghost';
-    out.push(ghost);
-  }
+  // The ghost: a plain tube along the tunnel in the piece's paint, faint, only where the hill hides it (see ghostTube).
+  const ghost = ghostTube(tn, sw, colorOf);
+  if (ghost) out.push(ghost);
   return out;
 }
 
+const dayMats = new Map<string, THREE.MeshBasicMaterial>();
+/** The daylight seen through a portal from inside: plain bright white, drawn behind everything nearer, no fog. */
+function dayMaterial(): THREE.MeshBasicMaterial {
+  let m = dayMats.get('day');
+  if (!m) { m = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false, side: THREE.FrontSide, transparent: true, opacity: 0.9, depthWrite: false }); m.userData.keep = true; dayMats.set('day', m); }
+  return m;
+}
+
 /**
- * Faint, unlit, drawn only where something nearer hides it (depth test reversed), writing no depth. It is drawn with
- * the opaque things (blended all the same), in order right after the ground (GHOST_ORDER; the ground of a run with
- * tunnels is drawn first, GROUND_ORDER), so only the ground hides it: a support, an arch or a tree in front of it is
- * drawn over it afterward, as usual.
+ * The ghost of a tunnel's track: one plain tube (front faces only, so a single layer) along every tunnel, a little
+ * past each portal, in the paint of each piece. Drawn as a flat faint tint, brighter toward its outline (see
+ * GHOST_SHADER), only where something nearer hides it.
  */
-export function ghostMaterial(opacity: number, vertexColors: boolean, color = 0xffffff): THREE.MeshBasicMaterial {
-  return new THREE.MeshBasicMaterial({
-    color, vertexColors, opacity, transparent: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+function ghostTube(tn: Tunnels, sw: Swept, colorOf: (piece: number) => number): THREE.Mesh | null {
+  const pos: number[] = [], nrm: number[] = [], col: number[] = [], idx: number[] = [], K = 10, r = T3.ghost, c = new THREE.Color();
+  for (let a = 0; a < sw.n; a++) {
+    if (tn.kind[a] !== BORE) continue;
+    let b = a;
+    while (b + 1 < sw.n && tn.kind[b + 1] === BORE) b++;
+    const from = Math.max(0, a - 2), to = Math.min(sw.n - 1, b + 2), base = pos.length / 3;
+    for (let i = from; i <= to; i++) {
+      const q = 3 * i, tx = sw.T[q], ty = sw.T[q + 1], tz = sw.T[q + 2], sl = Math.hypot(tx, tz) || 1, sx = -tz / sl, sz = tx / sl;
+      // Up square to the track and to the level side.
+      let ux = -sz * ty, uy = sz * tx - sx * tz, uz = sx * ty;
+      const ul = Math.hypot(ux, uy, uz) || 1; ux /= ul; uy /= ul; uz /= ul; if (uy < 0) { ux = -ux; uy = -uy; uz = -uz; }
+      c.setHex(colorOf(sw.piece[i]));
+      for (let k = 0; k <= K; k++) {
+        const ang = (k / K) * Math.PI * 2, cs = Math.cos(ang), sn = Math.sin(ang);
+        const nx = sx * cs + ux * sn, ny = uy * sn, nz = sz * cs + uz * sn;
+        pos.push(sw.P[q] + nx * r, sw.P[q + 1] + T3.ghostUp + ny * r, sw.P[q + 2] + nz * r); nrm.push(nx, ny, nz); col.push(c.r, c.g, c.b);
+      }
+      if (i > from) {
+        const r0 = base + (i - from - 1) * (K + 1), r1 = r0 + K + 1;
+        for (let k = 0; k < K; k++) idx.push(r0 + k, r1 + k, r0 + k + 1, r0 + k + 1, r1 + k, r1 + k + 1);
+      }
+    }
+    a = b;
+  }
+  if (!idx.length) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx);
+  const mesh = new THREE.Mesh(g, ghostMaterial(T3.ghostFlat, T3.ghostRim, false));
+  mesh.renderOrder = GHOST_ORDER; mesh.userData.tunnel = 'ghost';
+  return mesh;
+}
+
+/**
+ * The ghosts' material: unlit, drawn only where something nearer hides it (depth test reversed), writing no depth.
+ * A flat tint (`flat` opaque) that turns brighter and whiter toward the outline (`rim` more), so a ghost reads as a
+ * shape inside the hill rather than a thing on it. `dot`: for the marbles, solid and bright with a white rim. Drawn
+ * with the opaque things (blended all the same), in order right after the ground (GHOST_ORDER; the ground of a run
+ * with tunnels is drawn first, GROUND_ORDER), so only the ground hides it: a support, an arch or a tree in front of it
+ * is drawn over it afterward, as usual. Fogged as everything else.
+ */
+const ghostMats = new Map<string, THREE.ShaderMaterial>();
+export function ghostMaterial(flat: number, rim: number, dot: boolean): THREE.ShaderMaterial {
+  const key = `${flat}:${rim}:${dot}`;
+  let m = ghostMats.get(key);
+  if (m) return m;
+  m = new THREE.ShaderMaterial({
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { gFlat: { value: flat }, gRim: { value: rim } }]),
+    vertexColors: !dot, fog: true,
+    vertexShader: `
+      varying vec3 vN; varying vec3 vV; varying vec3 vC;
+      #include <fog_pars_vertex>
+      void main() {
+        vec4 p = vec4(position, 1.0);
+        vec3 n = normal;
+        #ifdef USE_INSTANCING
+        p = instanceMatrix * p; n = mat3(instanceMatrix) * n;
+        #endif
+        vec4 mvPosition = modelViewMatrix * p;
+        vN = normalize(normalMatrix * n); vV = -mvPosition.xyz;
+        #if defined(USE_INSTANCING_COLOR)
+        vC = instanceColor;
+        #elif defined(USE_COLOR)
+        vC = color;
+        #else
+        vC = vec3(1.0);
+        #endif
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: `
+      uniform float gFlat; uniform float gRim;
+      varying vec3 vN; varying vec3 vV; varying vec3 vC;
+      #include <fog_pars_fragment>
+      void main() {
+        float e = 1.0 - abs(dot(normalize(vN), normalize(vV)));
+        float o = e * e;
+        ${dot ? 'gl_FragColor = vec4(mix(min(vC * 1.25 + 0.08, 1.0), vec3(1.0), smoothstep(0.45, 0.8, e)), 1.0);'
+              : 'gl_FragColor = vec4(mix(vC, vec3(1.0), 0.35 * o), gFlat + gRim * o);'}
+        #include <fog_fragment>
+      }`,
+    transparent: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,   // as three blends see-through things: the picture stays opaque
-    depthWrite: false, depthFunc: THREE.GreaterDepth, side: THREE.DoubleSide,
+    depthWrite: false, depthFunc: THREE.GreaterDepth, side: THREE.FrontSide,
   });
+  m.userData.keep = true;          // made once, shared, never disposed with a run's meshes
+  ghostMats.set(key, m);
+  return m;
 }
 /** Draw order among the opaque things: the ground of a run with tunnels, then the ghosts, then everything else (0). */
 export const GROUND_ORDER = -2, GHOST_ORDER = -1;
 
 /**
  * The marbles' ghosts: one instanced mesh, kept by the view for good, showing every marble that is under the drawn
- * ground (in a tunnel) faintly through the hill. No allocations per frame.
+ * ground (in a tunnel) through the hill as a clear bright dot in its own color, rimmed white. No allocations per frame.
  */
 export class MarbleGhosts {
   readonly mesh: THREE.InstancedMesh;
   private m = new THREE.Matrix4();
   constructor(max = 64) {
-    const mat = ghostMaterial(0.85, false, 0xffffff);
-    this.mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(MR * 1.15, 12, 8), mat, max);
+    this.mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(MR * T3.dot, 14, 10), ghostMaterial(1, 0, true), max);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3).fill(1), 3);   // made now, so the shader never changes
     this.mesh.userData.tunnel = 'marbles'; this.mesh.count = 0; this.mesh.renderOrder = GHOST_ORDER; this.mesh.frustumCulled = false; this.mesh.visible = false;
   }
   /** Shows a ghost for each of `marbles` below the ground `land` (null: none), in its own color. */
@@ -225,55 +360,107 @@ export function portalPatches(tn: Tunnels, orig: Terrain, land: Terrain): { skip
         out.push(u + w <= 1 ? a + (b - a) * u + (c - a) * w : d + (c - d) * (1 - u) + (b - d) * (1 - w));
       }
     };
-    // One finer grid over every portal's cells, its points shared between neighboring cells (and portals).
-    const at = new Map<number, number>(), FN = (n - 1) * F + 1, frames = tn.portals.map(frame);
-    const vert = (fi: number, fj: number) => {
-      const key = fj * FN + fi;
-      let k = at.get(key);
-      if (k !== undefined) return k;
-      k = pos.length / 3; at.set(key, k);
-      const x = g.x0 + fi * step, z = g.z0 + fj * step;
-      // The surface the grid draws here, and the finer one (the ground with the cuttings' trench, worked out at this point
-      // rather than at grid points, so a cutting ends in a cut face square to the track); blended to the grid's toward the patch's edge.
+    // The drawn surface at (x, z), finer than the grid: the ground with the cuttings' trench, worked out at this point
+    // rather than at grid points (so a cutting ends in a cut face square to the track), blended to the grid's own
+    // surface toward the patch's edge; and in front of each portal an apron the arch stands on, never above its foot
+    // (so the ring is whole), rising 1 in 1 beyond its sides and further out (so a slope the track leaves at a slant
+    // never buries half the arch).
+    const frames = tn.portals.map(frame);
+    const height = (x: number, z: number) => {
       const coarse = gridHeight(g, land.outer, x, z);
-      let fine = Math.min(orig.height(x, z), tn.drawnAt(orig, x, z, reach));
-      let wgt = 0, fine2 = fine;
+      let fine = Math.min(orig.height(x, z), tn.drawnAt(orig, x, z, reach)), wgt = 0;
       tn.portals.forEach((p, pi) => {
         const f = frames[pi], dx = x - p.x, dz = z - p.z, u = dx * f.ux + dz * f.uz, v = dx * f.vx + dz * f.vz;
         const edge = Math.min(u + T3.back, T3.ahead - u, T3.across - Math.abs(v));
         wgt = Math.max(wgt, Math.min(1, Math.max(0, (edge - 1.6) / 1.4)));
-        // In front of the portal, an apron the arch stands on: never above its foot, rising 1 in 1 beyond its sides and
-        // further out, so a slope the track leaves at a slant never buries half the arch.
-        if (u < 0.1) fine2 = Math.min(fine2, p.y + T3.lift - T3.foot - 0.05 + Math.max(0, Math.abs(v) - T3.arch - 0.25) + Math.max(0, -u - 2.5));
+        if (u < -0.02) fine = Math.min(fine, p.y + T3.lift - T3.foot - 0.05 + Math.max(0, Math.abs(v) - T3.arch - 0.25) + Math.max(0, -u - 2.5));
       });
-      fine = fine2;
-      pos.push(x, coarse + (fine - coarse) * wgt * wgt * (3 - 2 * wgt), z); uv.push(x / 5, z / 5);
+      return coarse + (fine - coarse) * wgt * wgt * (3 - 2 * wgt);
+    };
+    /** Adds a point at (x, y, z) with the ground's attributes there (as the ground mesh has them), its uv given. */
+    const point = (x: number, y: number, z: number, u0: number, v0: number) => {
+      pos.push(x, y, z); uv.push(u0, v0);
       if (gc) lerpAttr(gc, 3, x, z, color);
       if (gt) lerpAttr(gt, 3, x, z, tint);
       if (gs) lerpAttr(gs, 4, x, z, splat);
+      return pos.length / 3 - 1;
+    };
+    // One finer grid over every portal's cells, its points shared between neighboring cells (and portals).
+    const at = new Map<number, number>(), FN = (n - 1) * F + 1;
+    const vert = (fi: number, fj: number) => {
+      const key = fj * FN + fi;
+      let k = at.get(key);
+      if (k !== undefined) return k;
+      const x = g.x0 + fi * step, z = g.z0 + fj * step;
+      k = point(x, height(x, z), z, x / 5, z / 5); at.set(key, k);
       return k;
     };
-    // The mouth: no triangle inside a lining's circle, from just in front of its portal to a little way in.
-    const mouth = (mx: number, my: number, mz: number) => tn.portals.some((p, pi) => {
-      const f = frames[pi], du = (mx - p.x) * f.ux + (mz - p.z) * f.uz, dv = (mx - p.x) * f.vx + (mz - p.z) * f.vz, dy = my - p.y - T3.lift;
-      return du > -0.35 && du < 1.2 && dv * dv + dy * dy < (T3.lining + 0.04) ** 2;   // the face only: a tunnel that turns soon must not hole the hill beside it
+    // Each portal's block: where the finer ground is left out for it (from just in front of the cut face to T3.block
+    // into the hill, T3.blockW to each side), seen from above.
+    const inBlock = (x: number, z: number) => tn.portals.some((p, pi) => {
+      const f = frames[pi], u = (x - p.x) * f.ux + (z - p.z) * f.uz, v = (x - p.x) * f.vx + (z - p.z) * f.vz;
+      return u > -0.3 && u < T3.block && Math.abs(v) < T3.blockW;
     });
     for (const list of cells) for (const cell of list) {
       const ci = cell % (n - 1), cj = Math.floor(cell / (n - 1));
       for (let b = 0; b < F; b++) for (let a = 0; a < F; a++) {
         const fi = ci * F + a, fj = cj * F + b, A = vert(fi, fj), B = vert(fi + 1, fj), C = vert(fi, fj + 1), D = vert(fi + 1, fj + 1);
         for (const tri of [[A, C, B], [B, C, D]]) {
-          // Out if any corner is in the mouth: a steep face's long thin triangles would otherwise leave a comb across it.
-          if (!tri.some(k => mouth(pos[3 * k], pos[3 * k + 1], pos[3 * k + 2]))) idx.push(tri[0], tri[1], tri[2]);
+          if (!tri.some(k => inBlock(pos[3 * k], pos[3 * k + 2]))) idx.push(tri[0], tri[1], tri[2]);
         }
       }
     }
+    // The blocks: the cut face square to the track with the round mouth in it (from under the ground in front up to the
+    // hill), the hill's surface over the block, and a strip of the ground in front; each a little wider than the gap left
+    // for it and a hair under the finer ground where they overlap, so no seam shows. Their own points (crisp edges).
+    const S = 0.25, M = 0.45, sink = 0.012;
+    tn.portals.forEach((p, pi) => {
+      const f = frames[pi], W = T3.blockW + M, yc = p.y + T3.lift;
+      const wx = (u: number, v: number) => p.x + f.ux * u + f.vx * v, wz = (u: number, v: number) => p.z + f.uz * u + f.vz * v;
+      const nv = Math.ceil((2 * W) / S), vs = (i: number) => -W + (2 * W * i) / nv;
+      // A sheet over (u, v) at the ground's height (less `sink`): rows from u0 to u1.
+      const sheet = (u0: number, u1: number) => {
+        const nu = Math.max(1, Math.ceil((u1 - u0) / S)), base = pos.length / 3;
+        for (let r = 0; r <= nu; r++) for (let i = 0; i <= nv; i++) {
+          const u = u0 + ((u1 - u0) * r) / nu, v = vs(i), x = wx(u, v), z = wz(u, v);
+          point(x, height(x, z) - sink, z, x / 5, z / 5);
+        }
+        for (let r = 0; r < nu; r++) for (let i = 0; i < nv; i++) {
+          const a0 = base + r * (nv + 1) + i, a1 = a0 + 1, b0 = a0 + nv + 1, b1 = b0 + 1;
+          idx.push(a0, a1, b0, a1, b1, b0);
+        }
+      };
+      sheet(0.02, T3.block + M);           // the hill over the block
+      sheet(-0.3 - M, -0.02);              // the ground in front
+      // The cut face, in the portal's plane: from under the lower of the ground just in front and just behind, to the
+      // hill just behind; the mouth a circle of the lining's size (cut level where the ground in front comes over it).
+      const top: number[] = [], bot: number[] = [];
+      for (let i = 0; i <= nv; i++) {
+        const v = vs(i), hb = height(wx(0.02, v), wz(0.02, v)), hf = height(wx(-0.02, v), wz(-0.02, v));
+        top.push(hb - sink); bot.push(Math.min(hb, hf) - 0.5);
+      }
+      const outline: THREE.Vector2[] = [];
+      for (let i = 0; i <= nv; i++) outline.push(new THREE.Vector2(vs(i), bot[i] - yc));
+      for (let i = nv; i >= 0; i--) outline.push(new THREE.Vector2(vs(i), top[i] - yc));
+      const hole: THREE.Vector2[] = [], R = T3.lining, low = Math.min(...bot) - yc + 0.05;
+      for (let k = 0; k < 40; k++) { const a = (k / 40) * Math.PI * 2; hole.push(new THREE.Vector2(Math.cos(a) * R, Math.max(low, Math.sin(a) * R))); }
+      if (THREE.ShapeUtils.isClockWise(outline)) outline.reverse();
+      if (!THREE.ShapeUtils.isClockWise(hole)) hole.reverse();
+      const tris = THREE.ShapeUtils.triangulateShape(outline, [hole]), all = [...outline, ...hole], base = pos.length / 3;
+      for (const q of all) { const x = wx(0, q.x), z = wz(0, q.x); point(x, yc + q.y, z, q.x / 5, (yc + q.y) / 5); }
+      // Wound to face out of the hill (toward -u).
+      for (const [a, b, c] of tris) {
+        const A = all[a], B = all[b], C = all[c], cross = (B.x - A.x) * (C.y - A.y) - (B.y - A.y) * (C.x - A.x);
+        // Counterclockwise in (v, y) faces -u (v is to the right of u seen from above, so v x up = -u).
+        if (cross > 0) idx.push(base + a, base + b, base + c); else idx.push(base + a, base + c, base + b);
+      }
+    });
     if (!idx.length) return null;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     geo.setIndex(idx); geo.computeVertexNormals();
-    // A cut face is rock: weigh rock in by the finer surface's own slope.
+    // A cut face is rock: weigh rock in by the finer surface's own slope (and no sand or snow, laid from above, on it).
     const nr = geo.getAttribute('normal');
     const steep = (k: number) => { const ny = Math.abs(nr.getY(k)), sl = Math.sqrt(Math.max(0, 1 - ny * ny)) / Math.max(ny, 1e-3); return sl <= 0.5 ? 0 : sl >= 0.8 ? 1 : ((sl - 0.5) / 0.3) ** 2 * (3 - 2 * (sl - 0.5) / 0.3); };
     if (gc) {
@@ -281,7 +468,7 @@ export function portalPatches(tn: Tunnels, orig: Terrain, land: Terrain): { skip
       geo.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
     }
     if (gt) geo.setAttribute('tint', new THREE.Float32BufferAttribute(tint, 3));
-    if (gs) { for (let k = 0; k < pos.length / 3; k++) splat[4 * k] = Math.max(splat[4 * k], steep(k)); geo.setAttribute('splat', new THREE.Float32BufferAttribute(splat, 4)); }
+    if (gs) { for (let k = 0; k < pos.length / 3; k++) { const r = steep(k); splat[4 * k] = Math.max(splat[4 * k], r); splat[4 * k + 1] *= 1 - r; } geo.setAttribute('splat', new THREE.Float32BufferAttribute(splat, 4)); }
     const mesh = new THREE.Mesh(geo, material);
     mesh.receiveShadow = true; mesh.userData.tunnel = 'patch';
     return mesh;
@@ -318,7 +505,7 @@ export function keepOut<T extends { swept: { n: number; P: Float32Array }; occlu
  * in (5 behind the portal to 3 past the far one), an eye on the track a little behind and above it, looking down the track ahead.
  * Writes `out` and returns true then; false otherwise. No allocations.
  */
-export function tunnelEye(tn: Tunnels, sw: Swept, at: number, _p: { x: number; y: number; z: number }, out: { eye: THREE.Vector3; look: THREE.Vector3; up: THREE.Vector3 }): boolean {
+export function tunnelEye(tn: Tunnels, sw: Swept, at: number, _p: { x: number; y: number; z: number }, out: { eye: THREE.Vector3; look: THREE.Vector3; up: THREE.Vector3; deep: number }): boolean {
   if (at < 0 || at >= sw.n) return false;
   let near = false;
   for (let i = Math.max(0, at - 15); i <= Math.min(sw.n - 1, at + 25) && !near; i++) near = tn.kind[i] === BORE;
@@ -328,5 +515,11 @@ export function tunnelEye(tn: Tunnels, sw: Swept, at: number, _p: { x: number; y
   out.eye.set(sw.P[b], sw.P[b + 1] + 0.42, sw.P[b + 2]);
   out.look.set(sw.P[a], sw.P[a + 1] + 0.15, sw.P[a + 2]);
   out.up.set(0, 1, 0);
+  // How far into the tunnel the eye is (0 at a portal or outside, 1 from T3.adapt in): the eye getting used to the dark.
+  const e = Math.max(0, at - 8);
+  let gap = 0;
+  if (tn.kind[e] === BORE) { let lo = e, hi = e; while (lo > 0 && tn.kind[lo - 1] === BORE) lo--; while (hi < sw.n - 1 && tn.kind[hi + 1] === BORE) hi++; gap = Math.min(e - lo, hi - e) * 0.2; }
+  const k = Math.min(1, gap / T3.adapt);
+  out.deep = k * k * (3 - 2 * k);
   return Number.isFinite(out.eye.x + out.eye.y + out.eye.z + out.look.x + out.look.y + out.look.z);
 }

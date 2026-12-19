@@ -3,6 +3,7 @@
 // Usage: node tunnel_shot.cjs '<json jobs>'
 // job: {tag, ids, start, map:{id,seed}, skin, graphics: 'simple'|'nice'|'best', out, w, h, port (5231),
 //   hideBot (it moves by itself: for pixel comparisons), cost (the counters again without the tunnels' meshes),
+//   plainGround (the ground drawn as with no tunnels, and none of the tunnels' meshes: to compare),
 //   still: {theta, phi, radius, focus: [x,y,z] | 'portal0' | 'portal1' | 'mid' (the tunnel's middle) | 'cut' (a cutting) | 'end' | 'start'}
 //   or play: {secs: [t1, t2, ...], ride: bool, follow: bool, count} (a race played frame by frame; a picture at each time,
 //   out gets -<t>.png on the end)}
@@ -43,6 +44,7 @@ const jobs = JSON.parse(process.argv[2]);
         else if (f === 'mid') f = P(Math.round((tn.portals[0].at + tn.portals[1].at) / 2));
         else if (f === 'cut') { let best = [0, 0]; for (let i = 0; i < tn.n; i++) { if (tn.kind[i] !== 1) continue; let k = i; while (k + 1 < tn.n && tn.kind[k + 1] === 1) k++; if (k - i > best[1] - best[0]) best = [i, k]; i = k; } f = P(Math.round((best[0] + best[1]) / 2)); }
         if (j.hideBot && M.bot && M.bot.group) M.bot.group.visible = false;   // it blinks and turns by itself (for pixel comparisons)
+        if (j.plainGround) { v.tunnels = null; v.showGround(v.terrain, true); v.scene.traverse(o => { if (o.userData.tunnel) o.visible = false; }); }   // the ground as with no tunnels (to compare)
         v.goal = null; v.radiusGoal = null; v.cam.theta = j.still.theta; v.cam.phi = j.still.phi; v.cam.radius = j.still.radius; v.focus.set(f[0], f[1], f[2]); v.target.copy(v.focus);
         const r0 = v.machineViews; v.machineViews = []; v.render(0.001, 0); v.render(0.001, 0); v.machineViews = r0;
         const ri = v.renderer.info.render, counts = { calls: ri.calls, triangles: ri.triangles };
