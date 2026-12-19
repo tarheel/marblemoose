@@ -68,10 +68,9 @@ export const PLAYLISTS: Record<string, string[]> = {
 };
 export const ISLAND_SONGS = ['bossa', 'lagoon', 'yacht', 'reggae', 'slackkey', 'surf'];
 /** The race themes in each scenery's style; the Island terrain gets the island versions. Races take them in turn:
- *  the original Marble Run theme, Mozart's Rondo alla Turca, Comet Chase, then Grieg's Mountain King (one
- *  orchestral version for every scenery). */
+ *  the original Marble Run theme, Mozart's Rondo alla Turca, Comet Chase, then Grieg's Mountain King. */
 const RACE_STYLES = ['meadow', 'desert', 'snow', 'moon', 'jupiter', 'candy', 'island'];
-export const RACE_THEMES: Record<string, string[]> = Object.fromEntries(RACE_STYLES.map(k => [k, [`race-${k}`, `turca-${k}`, `chase-${k}`, 'race-mountainking']]));
+export const RACE_THEMES: Record<string, string[]> = Object.fromEntries(RACE_STYLES.map(k => [k, [`race-${k}`, `turca-${k}`, `chase-${k}`, `king-${k}`]]));
 
 /** The building playlist for a scenery skin on a terrain (map id). */
 export function landPlaylist(skin: string, map: string): string[] {

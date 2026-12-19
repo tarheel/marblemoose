@@ -17,7 +17,7 @@ const BAR = 16;
 // The theme, in eighths (2 sixteenths): two phrases in B minor, two that climb on F sharp, and B minor again.
 const bm = 'B3/2 C#4/2 D4/2 E4/2 F#4/2 D4/2 F#4/4 E#4/2 C#4/2 E#4/4 E4/2 C4/2 E4/4 B3/2 C#4/2 D4/2 E4/2 F#4/2 D4/2 F#4/2 B4/2 A4/2 F#4/2 D4/2 F#4/2 A4/8';
 const fs = 'F#4/2 G#4/2 A#4/2 B4/2 C#5/2 A#4/2 C#5/4 D5/2 A#4/2 D5/4 C#5/2 A#4/2 C#5/4 F#4/2 G#4/2 A#4/2 B4/2 C#5/2 A#4/2 C#5/4 D5/2 A#4/2 D5/4 C#5/8';
-const THEME = [bm, bm, fs, bm].join(' ');
+export const THEME = [bm, bm, fs, bm].join(' ');
 if (melLen(THEME) !== 16 * BAR) throw new Error('mountain king: theme length');
 const T = 16 * BAR;
 const tune = (v = 0.85) => mel(THEME, 0, v);
