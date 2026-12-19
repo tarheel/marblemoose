@@ -267,5 +267,6 @@ track's colliders, and the different insertion order changes the contact solving
 marginal spot (chaotic, not a tunnel effect). Over 40 start heights (22 + 0.01 k), Earth, 10 marbles: no tunnels 39
 of 40 races clean (the one loss at the same spot, sample ~151), ground re-made 38 of 40, trench 38 of 40 (the same
 races and marbles as re-made). Mountain 0 run 26 (Moon, 5): fails with or without tunnels (0 of 40 start heights
-clean in every mode; 175 to 191 of 200 marbles lost at the same volcano). Not fixed: making the ground first would
-change runs with no tunnel (their colliders are made in the same order as before; those must not change).
+clean in every mode; 175 to 191 of 200 marbles lost at the same volcano). Not changed: the failure rate is the same
+with and without tunnels (1 and 2 of 40 races), ordinary chaos at a marginal spot; making the trench before the track
+would mean changing the order in sim.ts (shared physics) for no gain in the rate.
