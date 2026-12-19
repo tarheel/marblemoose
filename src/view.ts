@@ -22,7 +22,7 @@ import { setLooksLevel, setLooksEnv, relook, plastic, lathe, ball, merged, kept,
 import { RealLook } from './real3d';
 import { TOWER, planSupports, towerBeams, type Plan, type Support, type V3 } from './towers';
 import { tunnelsOf, type Tunnels } from './core/tunnels';
-import { tunnelMeshes, portalPatches, keepOut, MarbleGhosts, GROUND_ORDER, TUNNEL3D } from './tunnels3d';
+import { tunnelMeshes, portalPatches, keepOut, MarbleGhosts, VehicleGhosts, GROUND_ORDER, TUNNEL3D, type VehicleGhost } from './tunnels3d';
 
 const LOOK: Record<WorldName, { sky: number; ground: number; hemi: number; bounce: number }> = {
   earth: { sky: 0x8fd0ff, ground: 0x58b973, hemi: 0xffffff, bounce: 0x9fd8ae },
@@ -122,6 +122,9 @@ export class View {
   private tunnels: Tunnels | null = null;
   private land: Terrain = FLAT;
   readonly ghosts = new MarbleGhosts();
+  /** Trains' and coaster cars' ghosts in a line's tunnel, and the vehicles of the lines shown. */
+  readonly vehicleGhosts = new VehicleGhosts();
+  private vehicles: VehicleGhost[] = [];
   private tunnelGhost: THREE.Object3D | null = null;
   /** The tunnel lining's and daylight's materials, brightened in the ride view as the eye gets used to the dark. */
   private tunnelLit: { lining: THREE.MeshBasicMaterial | null; day: THREE.MeshBasicMaterial | null } = { lining: null, day: null };
@@ -217,7 +220,7 @@ export class View {
       this.selArrow.visible = false;
     }
     this.scene.add(this.selArrow);
-    this.scene.add(this.ghosts.mesh);
+    this.scene.add(this.ghosts.mesh, this.vehicleGhosts.mesh);
     this.scene.add(this.track, this.machineGroup, this.marker, this.marks.sel, this.marks.warn, this.scenery.group, this.sky.group, this.sky.world, this.life.group);
     this.real = new RealLook(this.renderer, this.camera, this.scene, () => this.applyReal());
     this.setWorld('earth');
@@ -433,7 +436,8 @@ export class View {
     });
 
     // Tunnels: portals, lining and lights, the ghost of their track and the dotted line over them (tunnels3d.ts).
-    if (tn) for (const o of tunnelMeshes(tn, sw, ix => run.colorOf(ix), land)) { this.track.add(o); if (o.userData.tunnel === 'ghost') this.tunnelGhost = o; if (o.userData.tunnel === 'lining') this.tunnelLit.lining = (o as THREE.Mesh).material as THREE.MeshBasicMaterial; if (o.userData.tunnel === 'day') this.tunnelLit.day = (o as THREE.Mesh).material as THREE.MeshBasicMaterial; }
+    const tunnelPaint = (ix: number, kind: string) => (kind === 'coaster' ? run.colors[ix] ?? COASTER_PAINT.rails : run.colorOf(ix));
+    if (tn) for (const o of tunnelMeshes(tn, sw, tunnelPaint, land)) { this.track.add(o); if (o.userData.tunnel === 'ghost') this.tunnelGhost = o; if (o.userData.tunnel === 'lining') this.tunnelLit.lining = (o as THREE.Mesh).material as THREE.MeshBasicMaterial; if (o.userData.tunnel === 'day') this.tunnelLit.day = (o as THREE.Mesh).material as THREE.MeshBasicMaterial; }
 
     const cv = coverMesh(sw);
     if (cv.indices.length) {
@@ -658,6 +662,7 @@ export class View {
     const land = this.tunnels ? this.tunnels.drawn(run.terrain) : run.terrain, ground = (x: number, z: number) => land.height(x, z);
     this.machineViews = machines.map(m => buildMachineView(m, m instanceof Coaster ? run.colors[m.piece] ?? COASTER_PAINT.cars : run.colorOf(m.piece), ground));
     for (const v of this.machineViews) this.machineGroup.add(v.group);
+    this.vehicles = this.machineViews.flatMap(v => v.vehicles ?? []);
   }
 
   /** Which piece is under this point on the screen? -1 if none. */
@@ -922,6 +927,7 @@ export class View {
     // Marbles in a tunnel show faintly through the hill, as does the tunnel's track; not from inside (the ride view).
     const inside = !!this.ride || this.rideBlend > 0;
     this.ghosts.update(this.marbleMeshes, this.tunnels && !inside ? this.land : null);
+    this.vehicleGhosts.update(this.vehicles, this.tunnels && this.tunnels.total > this.tunnels.n && !inside ? this.land : null);
     if (this.tunnelGhost) this.tunnelGhost.visible = !inside;
     if (this.tunnelLit.lining) {
       // Deep in a tunnel the eye gets used to the dark: the lining looks lighter and the daylight ahead brighter.

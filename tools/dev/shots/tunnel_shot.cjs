@@ -5,8 +5,12 @@
 //   hideBot (it moves by itself: for pixel comparisons), cost (the counters again without the tunnels' meshes),
 //   plainGround (the ground drawn as with no tunnels, and none of the tunnels' meshes: to compare),
 //   still: {theta, phi, radius, focus: [x,y,z] | 'portal0' | 'portal1' | 'mid' (the tunnel's middle) | 'cut' (a cutting) | 'end' | 'start'}
-//   or play: {secs: [t1, t2, ...], ride: bool, follow: bool, count} (a race played frame by frame; a picture at each time,
-//   out gets -<t>.png on the end)}
+//   or play: {secs: [t1, t2, ...], ride: bool, follow: bool, count, cam: {theta, phi, radius, focus} (a fixed camera, as
+//   still's), tunnel: 'rail'|'coaster' (step on, to at most the last time, until a vehicle of that line is in a tunnel;
+//   then the pictures)} (a race played frame by frame; a picture at each time, out gets -<t>.png on the end)}
+// Focus 'portal<k>', 'mid' and 'cut' are on any route (the lines' too: design step 6); 'lmid' is the middle of the
+// first line tunnel. disaster: {kind, at (seconds into the race), aim ('portal' aims an earthquake at the first portal's piece)}
+// starts a disaster at that time in a play job.
 const { chromium } = require('playwright');
 const fs = require('fs');
 const jobs = JSON.parse(process.argv[2]);
@@ -25,6 +29,16 @@ const jobs = JSON.parse(process.argv[2]);
       const real = requestAnimationFrame.bind(window); window.__cb = null; window.__man = false;
       window.requestAnimationFrame = f => { if (window.__man) { window.__cb = f; return 0; } return real(f); };
       localStorage.setItem('marblemoose.v2', s); localStorage.setItem('marblemoose.settings', t);
+      window.__focus = (f, P, sw, tn) => {
+        if (Array.isArray(f)) return f;
+        if (f === 'start') return P(0); if (f === 'end') return P(sw.n - 1);
+        let m = /^portal(\d+)$/.exec(f);
+        if (m) return P(tn.portals[+m[1]].at);
+        if (f === 'mid') return P(Math.round((tn.portals[0].at + tn.portals[1].at) / 2));
+        if (f === 'lmid') { const ps = tn.portals.filter(p => p.route > 0); return P(Math.round((ps[0].at + ps[1].at) / 2)); }
+        if (f === 'cut' || f === 'lcut') { let best = [0, 0]; for (let i = f === 'lcut' ? tn.n : 0; i < tn.total; i++) { if (tn.kind[i] !== 1) continue; let k = i; while (k + 1 < tn.total && tn.kind[k + 1] === 1 && tn.route[k + 1] === tn.route[i]) k++; if (k - i > best[1] - best[0]) best = [i, k]; i = k; } return P(Math.round((best[0] + best[1]) / 2)); }
+        return P(0);
+      };
     }, [JSON.stringify(store), JSON.stringify(sett)]);
     await pg.goto(`http://localhost:${j.port || 5231}/marblemoose/`, { waitUntil: 'load' }); await pg.waitForFunction('window.marblemoose');
     await pg.waitForTimeout(1500);
@@ -37,12 +51,9 @@ const jobs = JSON.parse(process.argv[2]);
       await pg.evaluate(() => window.marblemoose.view.warm());
       const info = await pg.evaluate((j) => {
         const M = window.marblemoose, v = M.view, run = M.run, sw = run.swept, tn = v.tunnels;
-        const P = i => [sw.P[3 * i], sw.P[3 * i + 1], sw.P[3 * i + 2]];
+        const Q = tn ? tn.P : sw.P, P = i => [Q[3 * i], Q[3 * i + 1], Q[3 * i + 2]];
         let f = j.still.focus;
-        if (f === 'start') f = P(0); else if (f === 'end') f = P(sw.n - 1);
-        else if (f === 'portal0') f = P(tn.portals[0].at); else if (f === 'portal1') f = P(tn.portals[1].at);
-        else if (f === 'mid') f = P(Math.round((tn.portals[0].at + tn.portals[1].at) / 2));
-        else if (f === 'cut') { let best = [0, 0]; for (let i = 0; i < tn.n; i++) { if (tn.kind[i] !== 1) continue; let k = i; while (k + 1 < tn.n && tn.kind[k + 1] === 1) k++; if (k - i > best[1] - best[0]) best = [i, k]; i = k; } f = P(Math.round((best[0] + best[1]) / 2)); }
+        f = window.__focus(f, P, sw, tn);
         if (j.hideBot && M.bot && M.bot.group) M.bot.group.visible = false;   // it blinks and turns by itself (for pixel comparisons)
         if (j.plainGround) { v.tunnels = null; v.showGround(v.terrain, true); v.scene.traverse(o => { if (o.userData.tunnel) o.visible = false; }); }   // the ground as with no tunnels (to compare)
         v.goal = null; v.radiusGoal = null; v.cam.theta = j.still.theta; v.cam.phi = j.still.phi; v.cam.radius = j.still.radius; v.focus.set(f[0], f[1], f[2]); v.target.copy(v.focus);
@@ -65,18 +76,38 @@ const jobs = JSON.parse(process.argv[2]);
         if (p.ride) document.getElementById('ride').click();
         document.getElementById('go').click();
       }, j.play);
-      let t = 0;
-      for (const at of j.play.secs) {
-        const steps = Math.round((at - t) / 0.05); t = at;
+      let t = 0, shift = 0;
+      if (j.play.tunnel) {
+        // Step on until a vehicle of that line is in a tunnel (its middle under the drawn ground), then shift the times.
+        for (; t < j.play.secs[j.play.secs.length - 1]; t += 0.25) {
+          await pg.evaluate(n => { for (let i = 0; i < n; i++) { const f = window.__cb; window.__cb = null; window.__t += 50; f(window.__t); } }, 5);
+          const inside = await pg.evaluate(kind => { const v = window.marblemoose.view; v.vehicleGhosts.update(v.vehicles.filter(x => kind === 'rail' ? x.wide < 1.2 : x.wide >= 1.2), v.land); return v.vehicleGhosts.mesh.count > 0; }, j.play.tunnel);
+          if (inside) break;
+        }
+        shift = t; console.log(j.tag, 'vehicle in tunnel at', t);
+      }
+      if (j.disaster) {
+        const steps = Math.round(j.disaster.at / 0.05);
+        await pg.evaluate(n => { for (let i = 0; i < n; i++) { const f = window.__cb; window.__cb = null; window.__t += 50; f(window.__t); } }, steps); t = j.disaster.at;
+        const r = await pg.evaluate(d => window.__disaster ? window.__disaster(d) : 'no hook', j.disaster); console.log(j.tag, 'disaster', JSON.stringify(r));
+        shift = t;
+      }
+      for (const at0 of j.play.secs) {
+        const at = at0 + shift, steps = Math.round((at - t) / 0.05); t = at;
         await pg.evaluate(n => { for (let i = 0; i < n; i++) { const f = window.__cb; window.__cb = null; window.__t += 50; f(window.__t); } }, steps);
-        const info = await pg.evaluate(() => {
+        const info = await pg.evaluate((j) => {
           const M = window.marblemoose, v = M.view, sim = M.sim;
+          if (j.play.cam) {
+            const c = j.play.cam, tn = v.tunnels, sw = M.run.swept, Q = tn ? tn.P : sw.P, f = window.__focus(c.focus, i => [Q[3 * i], Q[3 * i + 1], Q[3 * i + 2]], sw, tn);
+            if (j.hideBot && M.bot && M.bot.group) M.bot.group.visible = false;
+            v.goal = null; v.radiusGoal = null; v.cam.theta = c.theta; v.cam.phi = c.phi; v.cam.radius = c.radius; v.focus.set(f[0], f[1], f[2]); v.target.copy(v.focus);
+          }
           window.__r(1.0, sim.clock); window.__r(0.001, sim.clock);
           const ri = v.renderer.info.render, lead = sim.marbles[0];
           window.__url = document.querySelector('canvas').toDataURL('image/png');
           return { ride: !!v.ride, at: lead ? lead.at : null, p: lead ? Object.values(lead.body.translation()).map(x => +x.toFixed(1)) : null, home: sim.home, marbles: sim.marbles.length, calls: ri.calls, triangles: ri.triangles };
-        });
-        const url = await pg.evaluate('window.__url'); fs.writeFileSync(out.replace(/\.png$/, `-${at}.png`), Buffer.from(url.split(',')[1], 'base64'));
+        }, j);
+        const url = await pg.evaluate('window.__url'); fs.writeFileSync(out.replace(/\.png$/, `-${at0}.png`), Buffer.from(url.split(',')[1], 'base64'));
         console.log(j.tag, at, JSON.stringify(info), errs.join(' | '));
       }
     }

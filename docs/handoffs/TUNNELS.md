@@ -315,3 +315,85 @@ stopped inside the Mountain tunnel after the meteor); the game's usual clearing 
 (tools/dev/shots/disaster_shot.cjs, which now takes the start height) the earthquake, tsunami and tornado drew
 without errors; the portals stand through all of them (they are not pieces: the disasters' tunnel rules are not
 built).
+
+### 2026-12-19: step 6, railway and coaster tunnels
+
+**Built.** Railway lines (rail, long rail, left, right, hill up, hill down) and coaster lines (track, left, right,
+hill, drop, lift) go into the ground by the plain track's rules: a tunnel under 1.5 or more of cover over what passes,
+a cutting below that; never near water below its level, never deeper than 40 under the ground; never near the start
+(the line's own station is above ground: stations, a line's far end, the coaster's loop and the marble track's
+machines are never in the ground); two tunnels' linings never meet (a line's and the marble track's too); and a piece
+goes in only if the line's own pieces can come out again from its end (railway: within its 60 along, climbing with
+hill up and level track; coaster: by an energy forecast along the way out, with lifts and drops). Each line is its own
+route in `Tunnels` (after the marble track's samples; `route`, `sizes`), so the marble track's numbers are unchanged
+and a run with no line in the ground is exactly as before.
+
+What passes, measured from the rails (`BORES` in tunnels.ts): railway 1.5 each side of the middle (both tracks 0.8
+out, a car 0.45 each side of its track and a little room), 1.67 over the rails (a car and its marbles), floor 0.35
+under them; coaster 1.27 each side (its car leaning in a turn: `COASTER.room`), 1.87 over the rails (car and riders),
+0.35 under. On a slope the top is raised by the lining's pitch (`pitchedTop`), so a lining on a climbing coaster never
+pokes out of the hill. The physics trench is 5 each side under a line's tunnel (the plain track's is 3.7), the lids
+over it are the hill's own triangles as before; trains and cars are kinematic (they never touch the ground), and a
+marble riding one through a tunnel lands on the trench's floor (`Sim.floor`, `along`, and the lift's `aloft` ask the
+tunnels: see below).
+
+**Drawn.** A toy railway tunnel mouth: a horseshoe arch in stone gray with a brick-red band round the mouth, set
+into a cut face of rock as plain track's is; the coaster's cream with a band in the coaster's paint. The lining is a horseshoe (round top, straight
+sides, flat floor), with ribs, the strip of lights and the daylight disc as for plain track. No posts, lattices or
+catwalks inside a tunnel (a coaster's catwalk stops at the portal; a lift in a tunnel has no walkway); in a cutting
+they stand on its floor. Over a line's tunnel the drawn hill is kept at least 1.4 over the lining (`raiseAt`), a
+little higher than the map where the hill falls away to one side. Ghost: a faint tube along each rail of a railway, one
+along the coaster's rails, and the trains and coaster cars in a tunnel as faint boxes (`VehicleGhosts`, one instanced
+mesh); marbles in them as the plain track's bright dots.
+
+**Ride view.** The coaster's ride view goes through the tunnel with the lining, ribs, lights and daylight, and the
+eye's getting used to the dark (`lineDeep`). There is no train ride view (none existed before). The Ride button for
+the marble track stays as it was (shown for plain-track tunnels).
+
+**Different from the design, and why.**
+- The coaster's loop never goes into the ground (a loop in a tunnel would need a lining 6 high; not worth it).
+- The coaster's way out is an energy forecast (`coasterQ`: the forecast's own losses, lift to chain speed, a drop
+  gains, a hill needs speed), not the full coaster physics: close enough to refuse a piece whose line would stall in
+  the ground; the real forecast (`run.coasterWith`) still refuses as before when the built line is too slow.
+- The hill over a line's tunnel is raised a little where needed (above), so the drawn ground differs from the map
+  there; the physics ground does not (lids are the map's own).
+
+**Shared physics files, every changed line.** `src/core/sim.ts` line 56 (`along` takes the tunnels, default null),
+line 60 (`along` asks `tunnels.floorAt` when given), line 163 (`Sim.floor` takes an optional height and asks
+`tunnels.floorAt` with it); `src/core/machines.ts` line 1219 (the lift's `aloft` passes the marble's height to
+`sim.floor`). Without a tunnel the numbers are the same as before (floorAt is the ground's height outside a trench).
+`run.ts`, `pieces.ts`, `sweep.ts` unchanged.
+
+**Checks.** test/lineTunnels.test.ts (9): a railway and a coaster through a ridge make route-1 portals and are refused
+('hill') with tunnels off; stations, the far ends and the loop are refused in the ground; linings apart; way-out walks
+(railway and coaster) never left stuck in the ground; the trench under lines and lids over linings; 10 marbles ride a
+railway and a coaster through a tunnel on Jupiter, Earth and Moon, all home. Wide check below.
+
+**Wide check** (tools/dev/checks/line_tunnels.test.ts; Rolling hills 0 and 1, Island 0 and 1, Canyon 9 and 0,
+Mountain 3 and 0; 6 kept runs a map and kind; a race at Jupiter, Earth and Moon with 1, 5 and 10 marbles on each):
+
+| | runs kept | with a tunnel | with a cutting | races | marbles home | no way out | dead ends | walks stuck |
+|---|---|---|---|---|---|---|---|---|
+| Railway, tunnels on | 47 | 10 | 47 | 423 | 2256 of 2256 | 3 of 54 entered | 0 | 0 of 270 |
+| Railway, tunnels off (same builder) | 48 | - | - | 432 | 2304 of 2304 | - | - | - |
+| Coaster, tunnels on | 48 | 14 | 48 | 432 | 2304 of 2304 | 0 of 50 entered | 0 | 0 of 250 |
+| Coaster, tunnels off | 48 | - | - | 432 | 2304 of 2304 | - | - | - |
+
+Every race clean, no marble lost to the ground, water or stranded, with or without tunnels. "No way out": the
+check's own builder (at most 12 more pieces, 600 tries) did not get a railway out of the ground after going in (Rolling
+hills 1 twice, Canyon 9 once), though the look-ahead had found a way: its search may use pieces in an order the builder
+did not try; no state with nothing that fits was met (dead ends 0), and a child's random walk of the line's pieces from
+where it went in never got stuck in the ground. Island gets railway tunnels on seed 0 (2 runs), coaster on seed 0 (1).
+
+**Drawn hill over a line's tunnel.** First pictures showed a bare, flattened shelf over the first few units of each
+line tunnel: the cuttings' sides (5 wide for lines) reached over the tunnel and cut the hill down to the lining's
+keep. Now the hill over a line's tunnel is never cut, only raised (`drawnAt`), and ground that was raised keeps the
+map's own look (terrain3d.ts: `dug` below 0 is not bare). Plain track's drawing is unchanged.
+
+**Cost.** The Canyon railway run at Nice, from above a cutting: 128 draw calls, 119 without the tunnels' meshes (+9:
+portals, bands, lining, daylight, lights, dots, ghosts, patches); 550k triangles, 461k without. Line tunnels add no
+light and allocate nothing per frame (the vehicle ghosts are one instanced mesh, updated in place). The piece menu
+on a line in the ground (every piece checked, as after each change): about 9 ms on average, 34 at worst, against 7
+above ground (test/lineTunnels.test.ts, this machine).
+
+Pictures: /mnt/project-files/terrain/tunnels/v3/ (step6-*).

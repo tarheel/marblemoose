@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { VehicleGhost } from './tunnels3d';
 import type { Run } from './core/run';
 import { COASTER, CHUTE, PLATFORM, FLAG_CHAIN, coasterTrack, CoasterTrack } from './core/coaster';
 import { Coaster } from './core/machines';
@@ -86,7 +87,7 @@ function drawTrack(group: THREE.Group, tr: CoasterTrack, paint: (i: number) => n
   // Supports, the catwalks and the stations: one merged mesh, colored per vertex, glossy like the looks kit's plastic.
   const b = new Beams();
   supports(b, tr, P, U, T, postBlocked, ground);
-  catwalks(b, tr, P, U, T);
+  catwalks(b, tr, P, U, T, ground);
   stations(b, group, tr, postBlocked, ground);
   if (b.count) { const m = new THREE.Mesh(b.geometry(), vertexMat({ roughness: 0.32, metalness: 0.05 })); m.castShadow = true; m.receiveShadow = true; group.add(m); }
 }
@@ -205,11 +206,12 @@ function supports(b: Beams, tr: CoasterTrack, P: Float64Array, U: Float64Array, 
 }
 
 /** Up every lift hill: a grated catwalk beside the track on its left, with a handrail, and the chain between the rails. */
-function catwalks(b: Beams, tr: CoasterTrack, P: Float64Array, U: Float64Array, T: Float64Array) {
+function catwalks(b: Beams, tr: CoasterTrack, P: Float64Array, U: Float64Array, T: Float64Array, ground: (x: number, z: number) => number = () => -Infinity) {
   const n = tr.n, half = COASTER.gauge / 2, out = half + 0.42, wide = 0.17, rail = 0.62;
   let lastPost = -Infinity;
   for (let i = 0; i + 1 < n; i++) {
     if (!(tr.flags[i] & FLAG_CHAIN) || !(tr.flags[i + 1] & FLAG_CHAIN)) continue;
+    if (ground(P[3 * i], P[3 * i + 2]) > P[3 * i + 1] + 0.3) continue;      // in a tunnel (the drawn hill over it): no catwalk there
     const at = (j: number, side: number, lift: number) => {
       const tx = T[3 * j], ty = T[3 * j + 1], tz = T[3 * j + 2], ux = U[3 * j], uy = U[3 * j + 1], uz = U[3 * j + 2];
       const rx = ty * uz - tz * uy, ry = tz * ux - tx * uz, rz = tx * uy - ty * ux;
@@ -312,7 +314,7 @@ const CLEAR = () => new THREE.MeshStandardMaterial({ color: 0xcfeaff, transparen
  * the physics' pose, tipping included; its frame underneath stays with the rails and its wheel sets ride the rails
  * themselves, joined to the frame by links that stretch where the car rolls about its heartline.
  */
-export function coasterView(m: Coaster, color: number): { group: THREE.Group; update(clock?: number): void } {
+export function coasterView(m: Coaster, color: number): { group: THREE.Group; update(clock?: number): void; vehicles: VehicleGhost[] } {
   const group = new THREE.Group(), bodyMat = vertexMat({ roughness: 0.38, metalness: 0.15 }), steel = vertexMat({ roughness: 0.4, metalness: 0.45 }), people = vertexMat({ roughness: 0.75, metalness: 0 });
   const chassisGeo = chassis(), bogieGeo = bogie(shade(color, 0.55)), linkGeo = link(), clear = CLEAR(), screenGeo = carScreen(), screen = CLEAR();
   // Parts that repeat (both cars' frames, the four wheel sets and links, both screens, the four lap bars) are instanced
@@ -395,5 +397,8 @@ export function coasterView(m: Coaster, color: number): { group: THREE.Group; up
     gate.position.y = g.y + m.edge + 0.6;
   };
   update();
-  return { group, update };
+  // For their ghosts in a tunnel (tunnels3d.ts): each car, the box it fills with its riders.
+  const C = COASTER.car, ghostColor = new THREE.Color(color);
+  const vehicles: VehicleGhost[] = cars.map(c => ({ obj: c.body, x: (C.tub.x0 - C.thick + C.seat.x1) / 2, y: 0.65, len: C.seat.x1 - C.tub.x0 + C.thick, high: 1.3, wide: 2 * (C.tub.halfWide + C.thick), color: ghostColor }));
+  return { group, update, vehicles };
 }

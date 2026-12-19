@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { R, WALL, MR } from './core/constants';
-import { Tunnels, BORE, type Portal } from './core/tunnels';
+import { Tunnels, BORE, BORES, type Portal, type BoreSize } from './core/tunnels';
+import { RAIL } from './core/rails';
 import { gridHeight, type Terrain } from './core/terrain';
 import type { Swept } from './core/sweep';
 import { plastic, kept } from './looks';
@@ -57,105 +58,194 @@ function archGeometry(): THREE.BufferGeometry {
 }
 const ringGeometry = () => kept('tunnel-ring2', () => new THREE.TorusGeometry(T3.ring, T3.ringTube, 12, 40));
 
+/**
+ * A line's portal (design step 6): a toy railway (or coaster) tunnel mouth, a horseshoe: round over the top, straight
+ * sides down to the floor the track is laid on. Its sizes from what passes (BoreSize): the mouth's radius `ring`, its
+ * middle `lift` over the rails; the floor `floor` under the middle; the arch's half-width, how far its outer round's
+ * middle is over the mouth's, how far its front stands out of the cut face and how far it is set into it; a painted
+ * band round the mouth (`band` wide, `bandDeep` proud of the arch's front).
+ */
+export const LINE_PORTAL = { arch: 0.6, archUp: 0.3, front: 0.45, inset: 0.3, round: 0.12, band: 0.26, bandDeep: 0.1, block: 1.8, blockW: 0.9, back: 7, ahead: 6, across: 12 };
+const LP = LINE_PORTAL;
+/** The mouth's floor under its middle: at the bottom of what is built under the rails, a little lower. */
+export const mouthFloor = (s: BoreSize) => s.lift + s.base + 0.15;
+/**
+ * The mouth's outline at angle `a` (around its middle; x across, y up; 0 to the right, counterclockwise): round over the
+ * top; below the middle, straight sides down to the floor and the floor across (a quarter of the lower half each side, the
+ * floor the middle half).
+ */
+export function mouthPoint(s: BoreSize, a: number, r = s.ring): [number, number] {
+  const sn = Math.sin(a), f = mouthFloor(s);
+  if (sn >= 0) return [Math.cos(a) * r, sn * r];
+  const t = ((((a - Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) / Math.PI;   // 0 at the left side, 1 at the right
+  if (t < 0.25) return [-r, -f * (t / 0.25)];
+  if (t > 0.75) return [r, -f * ((1 - t) / 0.25)];
+  return [-r + (2 * r * (t - 0.25)) / 0.5, -f];
+}
+/** A horseshoe shape: outer half-width `A` (its round's middle `up` over the origin) down to `-foot`, the mouth inside. */
+function horseshoe(A: number, up: number, foot: number, r: number, open: number): THREE.Shape {
+  const sh = new THREE.Shape();
+  sh.moveTo(-A, -foot); sh.lineTo(-r, -foot); sh.lineTo(-r, open);
+  sh.absarc(0, open, r, Math.PI, 0, true);            // over the top of the mouth, clockwise
+  sh.lineTo(r, -foot); sh.lineTo(A, -foot); sh.lineTo(A, up);
+  sh.absarc(0, up, A, 0, Math.PI, false);              // over the top of the arch
+  sh.lineTo(-A, -foot);
+  return sh;
+}
+/** A line portal's arch (along +Z, front at z = -front, the mouth's middle at the origin), per kind of line. */
+function lineArchGeometry(s: BoreSize): THREE.BufferGeometry {
+  return kept(`tunnel-line-arch-${s.kind}`, () => {
+    const r = LP.round, foot = mouthFloor(s) - r, A = s.ring + LP.arch - r;
+    const g = new THREE.ExtrudeGeometry(horseshoe(A, LP.archUp, foot, s.ring + r, 0), { depth: LP.front + LP.inset - 2 * r, bevelEnabled: true, bevelThickness: r, bevelSize: r, bevelSegments: 3, curveSegments: 32 });
+    g.translate(0, 0, r - LP.front);
+    return g;
+  });
+}
+/** The painted band round a line portal's mouth, on the arch's front. */
+function lineBandGeometry(s: BoreSize): THREE.BufferGeometry {
+  return kept(`tunnel-line-band-${s.kind}`, () => {
+    const g = new THREE.ExtrudeGeometry(horseshoe(s.ring + LP.band, 0, mouthFloor(s), s.ring + 0.02, 0), { depth: LP.bandDeep, bevelEnabled: false, curveSegments: 32 });
+    g.translate(0, 0, -LP.front - LP.bandDeep + 0.01);
+    return g;
+  });
+}
+/** A portal's sizes for the drawing: plain track's (TUNNEL3D) or a line's (LINE_PORTAL with its BoreSize). */
+export function portalDims(p: { size: BoreSize }) {
+  const s = p.size;
+  if (s.kind === 'track') return { ring: T3.lining, lift: T3.lift, foot: T3.foot, arch: T3.arch, front: T3.front, block: T3.block, blockW: T3.blockW, back: T3.back, ahead: T3.ahead, across: T3.across, line: false, size: s };
+  return { ring: s.ring, lift: s.lift, foot: mouthFloor(s), arch: s.ring + LP.arch, front: LP.front + LP.bandDeep, block: LP.block, blockW: s.ring + LP.blockW, back: LP.back, ahead: LP.ahead, across: LP.across, line: true, size: s };
+}
+/** The colors of a line's portal: a railway's in stone and brick (railways are not painted); the coaster's white, its band in the line's paint. */
+export const LINE_LOOK = { railArch: 0xcfc6b6, railBand: 0xa8432e, coasterArch: 0xf4f1e8, railGhost: 0xd9cbb8 };
+
 /** A frame at a portal: `dir` into the tunnel (level), `side` to its right, up. */
 const frame = (p: Portal) => ({ ux: p.dx, uz: p.dz, vx: -p.dz, vz: p.dx });
 
 /**
  * The tunnels' meshes that go with the track (in View.track, so a new run disposes them and the kit's materials follow
- * the graphics level): portals, lining, lights, the ghost of the tunnel's track and the dotted line.
+ * the graphics level): portals, lining, lights, the ghost of their track and the dotted line. Plain track's tunnels and
+ * the lines' (design step 6: bigger, a horseshoe mouth; `colorOf` gets the route's kind).
  */
-export function tunnelMeshes(tn: Tunnels, sw: Swept, colorOf: (piece: number) => number, land: Terrain): THREE.Object3D[] {
-  const out: THREE.Object3D[] = [], m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color(), zAxis = new THREE.Vector3(0, 0, 1), v = new THREE.Vector3();
-  // Portals: the arch (cream) and the ring (the piece's paint), facing out of the tunnel.
-  if (tn.portals.length) {
-    const arches = new THREE.InstancedMesh(archGeometry(), plastic(0xf4f1e8), tn.portals.length);
-    const rings = new THREE.InstancedMesh(ringGeometry(), plastic(0xffffff), tn.portals.length);
-    tn.portals.forEach((p, i) => {
+export function tunnelMeshes(tn: Tunnels, _sw: Swept, colorOf: (piece: number, kind: BoreSize['kind']) => number, land: Terrain): THREE.Object3D[] {
+  const out: THREE.Object3D[] = [], m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color(), zAxis = new THREE.Vector3(0, 0, 1), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+  const P = tn.P, T = tn.T;
+  // Portals of plain track: the arch (cream) and the ring (the piece's paint), facing out of the tunnel.
+  const plain = tn.portals.filter(p => p.size.kind === 'track');
+  if (plain.length) {
+    const arches = new THREE.InstancedMesh(archGeometry(), plastic(0xf4f1e8), plain.length);
+    const rings = new THREE.InstancedMesh(ringGeometry(), plastic(0xffffff), plain.length);
+    plain.forEach((p, i) => {
       // The arch's +Z points into the tunnel: its front stands T3.front out of the cut face (the portal's plane), the ring on it.
       q.setFromUnitVectors(zAxis, v.set(p.dx, 0, p.dz));
-      m.compose(new THREE.Vector3(p.x, p.y + T3.lift, p.z), q, new THREE.Vector3(1, 1, 1));
+      m.compose(new THREE.Vector3(p.x, p.y + T3.lift, p.z), q, one);
       arches.setMatrixAt(i, m);
-      m.compose(new THREE.Vector3(p.x - p.dx * T3.front, p.y + T3.lift, p.z - p.dz * T3.front), q, new THREE.Vector3(1, 1, 1));
-      rings.setMatrixAt(i, m); rings.setColorAt(i, col.setHex(colorOf(p.piece)));
+      m.compose(new THREE.Vector3(p.x - p.dx * T3.front, p.y + T3.lift, p.z - p.dz * T3.front), q, one);
+      rings.setMatrixAt(i, m); rings.setColorAt(i, col.setHex(colorOf(p.piece, 'track')));
     });
     arches.castShadow = rings.castShadow = true; arches.receiveShadow = true; arches.userData.tunnel = rings.userData.tunnel = 'portals';
     out.push(arches, rings);
   }
+  // Portals of lines: a horseshoe arch and a band round the mouth; a railway's in stone and brick, the coaster's white and painted.
+  for (const kind of ['rail', 'coaster'] as const) {
+    const list = tn.portals.filter(p => p.size.kind === kind);
+    if (!list.length) continue;
+    const size = BORES[kind];
+    const arches = new THREE.InstancedMesh(lineArchGeometry(size), plastic(kind === 'rail' ? LINE_LOOK.railArch : LINE_LOOK.coasterArch), list.length);
+    const bands = new THREE.InstancedMesh(lineBandGeometry(size), plastic(0xffffff), list.length);
+    list.forEach((p, i) => {
+      q.setFromUnitVectors(zAxis, v.set(p.dx, 0, p.dz));
+      m.compose(new THREE.Vector3(p.x, p.y + size.lift, p.z), q, one);
+      arches.setMatrixAt(i, m); bands.setMatrixAt(i, m);
+      bands.setColorAt(i, col.setHex(kind === 'rail' ? LINE_LOOK.railBand : colorOf(p.piece, kind)));
+    });
+    arches.castShadow = bands.castShadow = true; arches.receiveShadow = true; arches.userData.tunnel = bands.userData.tunnel = 'portals';
+    out.push(arches, bands);
+  }
   // The lining: a stone tube round each tunnel, dark inside and lighter toward its portals (unlit: the hill keeps the
   // sun out), from the front of one arch to the front of the other (cut square there), with a rib every T3.ribEvery
-  // and a strip of light along its crown; small lamps on the strip. One mesh (vertex colors), one for the lamps.
+  // and a strip of light along its crown; small lamps on the strip. One mesh (vertex colors), one for the lamps. A
+  // line's is a horseshoe (mouthPoint), as its portals are.
   const lp: number[] = [], lc: number[] = [], li: number[] = [], K = 16, lights: THREE.Matrix4[] = [];
   const dotPts: THREE.Matrix4[] = [], dotCols: number[] = [], up = new THREE.Vector3(), nrm = new THREE.Vector3();
+  let shape: BoreSize | null = null;
   const ring = (cx: number, cy: number, cz: number, sx: number, sz: number, r: number, clamp: (o: number[]) => void, color: THREE.Color, from = 0, to = Math.PI * 2, steps = K) => {
     const o = [0, 0, 0];
     for (let k = 0; k <= steps; k++) {
-      const ang = from + ((to - from) * k) / steps, cs = Math.cos(ang) * r, sn = Math.sin(ang) * r;
+      const ang = from + ((to - from) * k) / steps;
+      let cs = Math.cos(ang) * r, sn = Math.sin(ang) * r;
+      if (shape) [cs, sn] = mouthPoint(shape, ang, r);
       o[0] = cx + sx * cs + up.x * sn; o[1] = cy + up.y * sn; o[2] = cz + sz * cs + up.z * sn;
       clamp(o); lp.push(o[0], o[1], o[2]); lc.push(color.r, color.g, color.b);
     }
   };
   const strip = (r0: number, r1: number, steps: number) => { for (let k = 0; k < steps; k++) li.push(r0 + k, r0 + k + 1, r1 + k, r0 + k + 1, r1 + k + 1, r1 + k); };
   for (const s of tn.stretches) {
+    const size = tn.sizeAt(s.from), line = size.kind !== 'track', [r0, r1] = tn.span(tn.route[s.from]);
+    const R0 = line ? size.ring : T3.lining, LIFT = line ? size.lift : T3.lift, FRONT = line ? LP.front + LP.bandDeep : T3.front, KR = line ? 32 : K;
+    shape = line ? size : null;
     for (let a = s.from; a <= s.to; a++) {
       if (tn.kind[a] !== BORE) continue;
       let b = a;
       while (b + 1 <= s.to && tn.kind[b + 1] === BORE) b++;
       // A little past each portal, then cut at the arch's front (square to the portal, along the track).
-      const from = Math.max(0, a - 3), to = Math.min(sw.n - 1, b + 3);
+      const from = Math.max(r0, a - 3), to = Math.min(r1 - 1, b + 3);
       const ends = tn.portals.filter(p => p.at === a || p.at === b);
       let near: typeof ends = [];
       const clampTo = (o: number[], tx: number, ty: number, tz: number) => {
         for (const p of near) {
           const u = (o[0] - p.x) * p.dx + (o[2] - p.z) * p.dz, along = tx * p.dx + tz * p.dz;
-          if (u < -T3.front + 0.01 && Math.abs(along) > 0.05) { const k = (-T3.front + 0.01 - u) / along; o[0] += tx * k; o[1] += ty * k; o[2] += tz * k; }
+          if (u < -FRONT + 0.01 && Math.abs(along) > 0.05) { const k = (-FRONT + 0.01 - u) / along; o[0] += tx * k; o[1] += ty * k; o[2] += tz * k; }
         }
       };
       let dist = 0, sinceLight = T3.lightEvery / 2, sinceDot = 0, sinceRib = T3.ribEvery / 2;
-      const len = (i: number) => Math.hypot(sw.P[3 * i + 3] - sw.P[3 * i], sw.P[3 * i + 4] - sw.P[3 * i + 1], sw.P[3 * i + 5] - sw.P[3 * i + 2]);
+      const len = (i: number) => Math.hypot(P[3 * i + 3] - P[3 * i], P[3 * i + 4] - P[3 * i + 1], P[3 * i + 5] - P[3 * i + 2]);
       let total = 0; for (let i = a; i < b; i++) total += len(i);
       let at0 = 0; for (let i = from; i < a; i++) at0 -= len(i);
       dist = at0;
       const wall: number[] = [], crown: number[] = [];
+      const near8 = line ? Math.ceil(8 * 0.2 / Math.max(0.05, len(a))) + 8 : 8;
       for (let i = from; i <= to; i++) {
-        const c = 3 * i, px = sw.P[c], py = sw.P[c + 1] + T3.lift, pz = sw.P[c + 2];
+        const c = 3 * i, px = P[c], py = P[c + 1] + LIFT, pz = P[c + 2];
         if (i > from) { const st = len(i - 1); dist += st; if (dist > 0 && dist < total) { sinceLight += st; sinceDot += st; sinceRib += st; } }
         // A level side, and up square to the track.
-        const tx = sw.T[c], ty = sw.T[c + 1], tz = sw.T[c + 2], sl = Math.hypot(tx, tz) || 1, sx = -tz / sl, sz = tx / sl, tl = Math.hypot(tx, ty, tz) || 1;
+        const tx = T[c], ty = T[c + 1], tz = T[c + 2], sl = Math.hypot(tx, tz) || 1, sx = -tz / sl, sz = tx / sl, tl = Math.hypot(tx, ty, tz) || 1;
         up.set(-sz * ty, sz * tx - sx * tz, sx * ty); if (up.y < 0) up.negate(); up.normalize();
         // Cut square at a portal only near it (a bending tunnel can pass behind the other portal's plane).
-        near = ends.filter(p => Math.abs(p.at - i) <= 8);
+        near = ends.filter(p => Math.abs(p.at - i) <= near8);
         const clamp = (o: number[]) => clampTo(o, tx / tl, ty / tl, tz / tl);
-        const day = Math.max(0, 1 - Math.max(0, Math.min(dist, total - dist)) / 4);
+        const day = Math.max(0, 1 - Math.max(0, Math.min(dist, total - dist)) / (line ? 6 : 4));
         col.copy(DARK).lerp(DAY, day * day);
-        wall.push(lp.length / 3); ring(px, py, pz, sx, sz, T3.lining, clamp, col);
+        wall.push(lp.length / 3); ring(px, py, pz, sx, sz, R0, clamp, col, 0, Math.PI * 2, KR);
         // The strip of light along the crown (a narrow band just inside the wall).
-        crown.push(lp.length / 3); ring(px, py, pz, sx, sz, T3.lining - 0.012, clamp, col.copy(LAMP).lerp(DAY, day * day * 0.5), Math.PI / 2 - 0.045, Math.PI / 2 + 0.045, 1);
+        const band = line ? 0.03 : 0.045;
+        crown.push(lp.length / 3); ring(px, py, pz, sx, sz, R0 - 0.012, clamp, col.copy(LAMP).lerp(DAY, day * day * 0.5), Math.PI / 2 - band, Math.PI / 2 + band, 1);
         // A rib: a round band standing in from the wall, lighter stone.
         if (sinceRib >= T3.ribEvery && dist > 0.6 && total - dist > 0.6) {
           sinceRib = 0;
-          const rc = col.copy(RIB).lerp(DAY, day * day), r0 = lp.length / 3, w = T3.rib;
+          const rc = col.copy(RIB).lerp(DAY, day * day), q0 = lp.length / 3, w = line ? T3.rib * 2 : T3.rib;
           // Over the track only (it would show through the track's see-through trough).
-          for (const [du, dr] of [[-w, 0], [-w / 2, -w * 0.8], [w / 2, -w * 0.8], [w, 0]]) ring(px + (tx / tl) * du, py + (ty / tl) * du, pz + (tz / tl) * du, sx, sz, T3.lining + dr, clamp, rc, -0.3, Math.PI + 0.3, 24);
-          for (let r = 0; r < 3; r++) strip(r0 + r * 25, r0 + (r + 1) * 25, 24);
+          for (const [du, dr] of [[-w, 0], [-w / 2, -w * 0.8], [w / 2, -w * 0.8], [w, 0]]) ring(px + (tx / tl) * du, py + (ty / tl) * du, pz + (tz / tl) * du, sx, sz, R0 + dr, clamp, rc, -0.3, Math.PI + 0.3, 24);
+          for (let r = 0; r < 3; r++) strip(q0 + r * 25, q0 + (r + 1) * 25, 24);
         }
         if (sinceLight >= T3.lightEvery && dist > 0.8 && total - dist > 0.8) {
           sinceLight = 0;
-          lights.push(new THREE.Matrix4().makeTranslation(px + up.x * (T3.lining - 0.07), py + up.y * (T3.lining - 0.07), pz + up.z * (T3.lining - 0.07)));
+          lights.push(new THREE.Matrix4().makeTranslation(px + up.x * (R0 - 0.07), py + up.y * (R0 - 0.07), pz + up.z * (R0 - 0.07)));
         }
         // The dotted line over the route, on the drawn ground, lying on it.
-        if (sinceDot >= T3.dotEvery && dist > 1 && total - dist > 1) {
+        if (sinceDot >= T3.dotEvery * (line ? 1.5 : 1) && dist > 1 && total - dist > 1) {
           sinceDot = 0;
           const h = (x: number, z: number) => land.height(x, z), gy = h(px, pz);
           nrm.set(h(px - 0.3, pz) - h(px + 0.3, pz), 0.6, h(px, pz - 0.3) - h(px, pz + 0.3)).normalize();
           q.setFromUnitVectors(new THREE.Vector3(0, 1, 0), nrm);
-          dotPts.push(new THREE.Matrix4().compose(new THREE.Vector3(px, gy + 0.05, pz), q, new THREE.Vector3(1, 1, 1)));
-          dotCols.push(colorOf(sw.piece[i]));
+          dotPts.push(new THREE.Matrix4().compose(new THREE.Vector3(px, gy + 0.05, pz), q, new THREE.Vector3(1, 1, 1).multiplyScalar(line ? 1.4 : 1)));
+          dotCols.push(size.kind === 'rail' ? LINE_LOOK.railBand : colorOf(tn.piece[i], size.kind));
         }
       }
-      for (let k = 1; k < wall.length; k++) { strip(wall[k - 1], wall[k], K); strip(crown[k - 1], crown[k], 1); }
+      for (let k = 1; k < wall.length; k++) { strip(wall[k - 1], wall[k], KR); strip(crown[k - 1], crown[k], 1); }
       a = b;
     }
   }
+  shape = null;
   if (li.length) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(lc, 3)); g.setIndex(li);
@@ -165,9 +255,11 @@ export function tunnelMeshes(tn: Tunnels, sw: Swept, colorOf: (piece: number) =>
   }
   // Daylight at each portal, seen from inside: a bright disc just outside the arch, facing in (front faces only, so
   // from outside it is not drawn), in the sky's light. It grows as the eye comes nearer, as a real tunnel's mouth does.
+  // A line's is its mouth's shape.
   for (const p of tn.portals) {
-    const disc = new THREE.Mesh(kept('tunnel-day', () => new THREE.CircleGeometry(T3.lining * 0.98, 24)), dayMaterial());
-    disc.position.set(p.x - p.dx * (T3.front + 0.05), p.y + T3.lift, p.z - p.dz * (T3.front + 0.05));
+    const d = portalDims(p);
+    const disc = new THREE.Mesh(d.line ? mouthDisc(d.size) : kept('tunnel-day', () => new THREE.CircleGeometry(T3.lining * 0.98, 24)), dayMaterial());
+    disc.position.set(p.x - p.dx * (d.front + 0.05), p.y + d.lift, p.z - p.dz * (d.front + 0.05));
     // The circle faces +z; turn it to face into the tunnel (along the portal's direction, pointing in).
     disc.lookAt(disc.position.x + p.dx, disc.position.y, disc.position.z + p.dz);
     disc.userData.tunnel = 'day';
@@ -186,9 +278,18 @@ export function tunnelMeshes(tn: Tunnels, sw: Swept, colorOf: (piece: number) =>
     out.push(im);
   }
   // The ghost: a plain tube along the tunnel in the piece's paint, faint, only where the hill hides it (see ghostTube).
-  const ghost = ghostTube(tn, sw, colorOf);
+  const ghost = ghostTube(tn, colorOf);
   if (ghost) out.push(ghost);
   return out;
+}
+
+/** A line's daylight disc: its mouth's shape, a little inside it, facing +z. */
+function mouthDisc(s: BoreSize): THREE.BufferGeometry {
+  return kept(`tunnel-day-${s.kind}`, () => {
+    const pts: THREE.Vector2[] = [];
+    for (let k = 0; k < 48; k++) { const [x, y] = mouthPoint(s, (k / 48) * Math.PI * 2, s.ring * 0.98); pts.push(new THREE.Vector2(x, y)); }
+    return new THREE.ShapeGeometry(new THREE.Shape(pts));
+  });
 }
 
 const dayMats = new Map<string, THREE.MeshBasicMaterial>();
@@ -204,27 +305,38 @@ function dayMaterial(): THREE.MeshBasicMaterial {
  * past each portal, in the paint of each piece. Drawn as a flat faint tint, brighter toward its outline (see
  * GHOST_SHADER), only where something nearer hides it.
  */
-function ghostTube(tn: Tunnels, sw: Swept, colorOf: (piece: number) => number): THREE.Mesh | null {
-  const pos: number[] = [], nrm: number[] = [], col: number[] = [], idx: number[] = [], K = 10, r = T3.ghost, c = new THREE.Color();
-  for (let a = 0; a < sw.n; a++) {
+function ghostTube(tn: Tunnels, colorOf: (piece: number, kind: BoreSize['kind']) => number): THREE.Mesh | null {
+  const pos: number[] = [], nrm: number[] = [], col: number[] = [], idx: number[] = [], K = 10, c = new THREE.Color(), P = tn.P, T = tn.T;
+  // The tubes per kind: plain track one, as wide as its trough; a railway's two rails' worth (one tube along each track);
+  // the coaster one along its rails.
+  const TUBES: Record<BoreSize['kind'], { side: number; up: number; r: number }[]> = {
+    track: [{ side: 0, up: T3.ghostUp, r: T3.ghost }],
+    rail: [{ side: -RAIL.apart, up: 0, r: 0.22 }, { side: RAIL.apart, up: 0, r: 0.22 }],
+    coaster: [{ side: 0, up: 0.02, r: 0.3 }],
+  };
+  for (let a = 0; a < tn.total; a++) {
     if (tn.kind[a] !== BORE) continue;
     let b = a;
-    while (b + 1 < sw.n && tn.kind[b + 1] === BORE) b++;
-    const from = Math.max(0, a - 2), to = Math.min(sw.n - 1, b + 2), base = pos.length / 3;
-    for (let i = from; i <= to; i++) {
-      const q = 3 * i, tx = sw.T[q], ty = sw.T[q + 1], tz = sw.T[q + 2], sl = Math.hypot(tx, tz) || 1, sx = -tz / sl, sz = tx / sl;
-      // Up square to the track and to the level side.
-      let ux = -sz * ty, uy = sz * tx - sx * tz, uz = sx * ty;
-      const ul = Math.hypot(ux, uy, uz) || 1; ux /= ul; uy /= ul; uz /= ul; if (uy < 0) { ux = -ux; uy = -uy; uz = -uz; }
-      c.setHex(colorOf(sw.piece[i]));
-      for (let k = 0; k <= K; k++) {
-        const ang = (k / K) * Math.PI * 2, cs = Math.cos(ang), sn = Math.sin(ang);
-        const nx = sx * cs + ux * sn, ny = uy * sn, nz = sz * cs + uz * sn;
-        pos.push(sw.P[q] + nx * r, sw.P[q + 1] + T3.ghostUp + ny * r, sw.P[q + 2] + nz * r); nrm.push(nx, ny, nz); col.push(c.r, c.g, c.b);
-      }
-      if (i > from) {
-        const r0 = base + (i - from - 1) * (K + 1), r1 = r0 + K + 1;
-        for (let k = 0; k < K; k++) idx.push(r0 + k, r1 + k, r0 + k + 1, r0 + k + 1, r1 + k, r1 + k + 1);
+    while (b + 1 < tn.total && tn.kind[b + 1] === BORE && tn.same(a, b + 1)) b++;
+    const kind = tn.sizeAt(a).kind, [r0, r1] = tn.span(tn.route[a]), from = Math.max(r0, a - 2), to = Math.min(r1 - 1, b + 2);
+    for (const tube of TUBES[kind]) {
+      const base = pos.length / 3, r = tube.r;
+      for (let i = from; i <= to; i++) {
+        const q = 3 * i, tx = T[q], ty = T[q + 1], tz = T[q + 2], sl = Math.hypot(tx, tz) || 1, sx = -tz / sl, sz = tx / sl;
+        // Up square to the track and to the level side.
+        let ux = -sz * ty, uy = sz * tx - sx * tz, uz = sx * ty;
+        const ul = Math.hypot(ux, uy, uz) || 1; ux /= ul; uy /= ul; uz /= ul; if (uy < 0) { ux = -ux; uy = -uy; uz = -uz; }
+        c.setHex(kind === 'rail' ? LINE_LOOK.railGhost : colorOf(tn.piece[i], kind));
+        const ox = P[q] + sx * tube.side, oy = P[q + 1] + tube.up, oz = P[q + 2] + sz * tube.side;
+        for (let k = 0; k <= K; k++) {
+          const ang = (k / K) * Math.PI * 2, cs = Math.cos(ang), sn = Math.sin(ang);
+          const nx = sx * cs + ux * sn, ny = uy * sn, nz = sz * cs + uz * sn;
+          pos.push(ox + nx * r, oy + ny * r, oz + nz * r); nrm.push(nx, ny, nz); col.push(c.r, c.g, c.b);
+        }
+        if (i > from) {
+          const q0 = base + (i - from - 1) * (K + 1), q1 = q0 + K + 1;
+          for (let k = 0; k < K; k++) idx.push(q0 + k, q1 + k, q0 + k + 1, q0 + k + 1, q1 + k, q1 + k + 1);
+        }
       }
     }
     a = b;
@@ -328,6 +440,43 @@ export class MarbleGhosts {
 }
 
 /**
+ * A vehicle that can go through a line's tunnel (design step 6), for its ghost: the object the line's view moves (its
+ * origin on the rails, +X forward, +Y up), and the box it fills in its own frame (middle `x` forward and `y` up; length,
+ * height and width).
+ */
+export interface VehicleGhost { obj: THREE.Object3D; x: number; y: number; len: number; high: number; wide: number; color: THREE.Color }
+/**
+ * The ghosts of trains and coaster cars in a tunnel: one instanced box, kept by the view for good, shown for every vehicle
+ * whose middle is under the drawn ground, as the marbles' ghosts are (the same faint outline as a tunnel's track). The
+ * marbles riding them get their own ghosts (MarbleGhosts). No allocations per frame.
+ */
+export class VehicleGhosts {
+  readonly mesh: THREE.InstancedMesh;
+  private m = new THREE.Matrix4(); private p = new THREE.Vector3(); private s = new THREE.Vector3();
+  constructor(max = 24) {
+    this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), ghostMaterial(0.22, 0.5, false), max);
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3).fill(1), 3);
+    this.mesh.userData.tunnel = 'vehicles'; this.mesh.count = 0; this.mesh.renderOrder = GHOST_ORDER; this.mesh.frustumCulled = false; this.mesh.visible = false;
+  }
+  /** Shows a ghost for each of `list` whose middle is under the ground `land` (null: none), in its color. */
+  update(list: readonly VehicleGhost[], land: Terrain | null) {
+    let n = 0;
+    if (land) for (const v of list) {
+      const o = v.obj;
+      if (n >= this.mesh.instanceMatrix.count || !o.visible) continue;
+      this.p.set(v.x, v.y, 0).applyQuaternion(o.quaternion).add(o.position);
+      if (!(this.p.y < gridHeight(land.grid!, land.outer, this.p.x, this.p.z) - 0.05)) continue;
+      this.m.compose(this.p, o.quaternion, this.s.set(v.len, v.high, v.wide));
+      this.mesh.setMatrixAt(n, this.m); this.mesh.setColorAt(n, v.color);
+      n++;
+    }
+    this.mesh.count = n; this.mesh.visible = n > 0;
+    if (n) { this.mesh.instanceMatrix.needsUpdate = true; if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true; }
+  }
+}
+
+/**
  * The drawn ground at each portal, finer than the grid (TUNNEL3D.fine cells to a grid cell): the cutting ends in a cut
  * face square to the track with a round mouth in it behind the arch, blending back into the grid's own surface at the
  * patch's edge so no seam shows. Returns the grid cells it replaces (to leave out of the ground mesh) and a function
@@ -335,12 +484,12 @@ export class MarbleGhosts {
  * realistic one), so it is lit and textured alike.
  */
 export function portalPatches(tn: Tunnels, orig: Terrain, land: Terrain): { skip: Uint8Array; build: (ground: THREE.BufferGeometry, material: THREE.Material, rock: THREE.Color) => THREE.Mesh | null } {
-  const g = land.grid!, n = g.n, skip = new Uint8Array((n - 1) * (n - 1)), cells: number[][] = [];
-  tn.portals.forEach(p => {
-    const f = frame(p), list: number[] = [];
+  const g = land.grid!, n = g.n, skip = new Uint8Array((n - 1) * (n - 1)), cells: number[][] = [], dims = tn.portals.map(portalDims);
+  tn.portals.forEach((p, pi) => {
+    const f = frame(p), list: number[] = [], D = dims[pi];
     for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) {
       const cx = g.x0 + (i + 0.5) * g.cell - p.x, cz = g.z0 + (j + 0.5) * g.cell - p.z, u = cx * f.ux + cz * f.uz, v = cx * f.vx + cz * f.vz;
-      if (u < -T3.back || u > T3.ahead || Math.abs(v) > T3.across) continue;
+      if (u < -D.back || u > D.ahead || Math.abs(v) > D.across) continue;
       const c = j * (n - 1) + i;
       if (skip[c]) continue;
       skip[c] = 1; list.push(c);
@@ -370,10 +519,11 @@ export function portalPatches(tn: Tunnels, orig: Terrain, land: Terrain): { skip
       const coarse = gridHeight(g, land.outer, x, z);
       let fine = Math.min(orig.height(x, z), tn.drawnAt(orig, x, z, reach)), wgt = 0;
       tn.portals.forEach((p, pi) => {
-        const f = frames[pi], dx = x - p.x, dz = z - p.z, u = dx * f.ux + dz * f.uz, v = dx * f.vx + dz * f.vz;
-        const edge = Math.min(u + T3.back, T3.ahead - u, T3.across - Math.abs(v));
+        const f = frames[pi], D = dims[pi], dx = x - p.x, dz = z - p.z, u = dx * f.ux + dz * f.uz, v = dx * f.vx + dz * f.vz;
+        const edge = Math.min(u + D.back, D.ahead - u, D.across - Math.abs(v));
         wgt = Math.max(wgt, Math.min(1, Math.max(0, (edge - 1.6) / 1.4)));
-        if (u < -0.02) fine = Math.min(fine, p.y + T3.lift - T3.foot - 0.05 + Math.max(0, Math.abs(v) - T3.arch - 0.25) + Math.max(0, -u - 2.5));
+        // A line's track lies on the ground: its apron is level with the floor under the track for longer.
+        if (u < -0.02) fine = Math.min(fine, p.y + D.lift - D.foot - 0.05 + Math.max(0, Math.abs(v) - D.arch - 0.25) + Math.max(0, -u - (D.line ? D.back - 2 : 2.5)));
       });
       return coarse + (fine - coarse) * wgt * wgt * (3 - 2 * wgt);
     };
@@ -399,7 +549,7 @@ export function portalPatches(tn: Tunnels, orig: Terrain, land: Terrain): { skip
     // into the hill, T3.blockW to each side), seen from above.
     const inBlock = (x: number, z: number) => tn.portals.some((p, pi) => {
       const f = frames[pi], u = (x - p.x) * f.ux + (z - p.z) * f.uz, v = (x - p.x) * f.vx + (z - p.z) * f.vz;
-      return u > -0.3 && u < T3.block && Math.abs(v) < T3.blockW;
+      return u > -0.3 && u < dims[pi].block && Math.abs(v) < dims[pi].blockW;
     });
     for (const list of cells) for (const cell of list) {
       const ci = cell % (n - 1), cj = Math.floor(cell / (n - 1));
@@ -415,7 +565,7 @@ export function portalPatches(tn: Tunnels, orig: Terrain, land: Terrain): { skip
     // for it and a hair under the finer ground where they overlap, so no seam shows. Their own points (crisp edges).
     const S = 0.25, M = 0.45, sink = 0.012;
     tn.portals.forEach((p, pi) => {
-      const f = frames[pi], W = T3.blockW + M, yc = p.y + T3.lift;
+      const f = frames[pi], D = dims[pi], W = D.blockW + M, yc = p.y + D.lift;
       const wx = (u: number, v: number) => p.x + f.ux * u + f.vx * v, wz = (u: number, v: number) => p.z + f.uz * u + f.vz * v;
       const nv = Math.ceil((2 * W) / S), vs = (i: number) => -W + (2 * W * i) / nv;
       // A sheet over (u, v) at the ground's height (less `sink`): rows from u0 to u1.
@@ -430,7 +580,7 @@ export function portalPatches(tn: Tunnels, orig: Terrain, land: Terrain): { skip
           idx.push(a0, a1, b0, a1, b1, b0);
         }
       };
-      sheet(0.02, T3.block + M);           // the hill over the block
+      sheet(0.02, D.block + M);            // the hill over the block
       sheet(-0.3 - M, -0.02);              // the ground in front
       // The cut face, in the portal's plane: from under the lower of the ground just in front and just behind, to the
       // hill just behind; the mouth a circle of the lining's size (cut level where the ground in front comes over it).
@@ -442,8 +592,11 @@ export function portalPatches(tn: Tunnels, orig: Terrain, land: Terrain): { skip
       const outline: THREE.Vector2[] = [];
       for (let i = 0; i <= nv; i++) outline.push(new THREE.Vector2(vs(i), bot[i] - yc));
       for (let i = nv; i >= 0; i--) outline.push(new THREE.Vector2(vs(i), top[i] - yc));
-      const hole: THREE.Vector2[] = [], R = T3.lining, low = Math.min(...bot) - yc + 0.05;
-      for (let k = 0; k < 40; k++) { const a = (k / 40) * Math.PI * 2; hole.push(new THREE.Vector2(Math.cos(a) * R, Math.max(low, Math.sin(a) * R))); }
+      const hole: THREE.Vector2[] = [], R = D.ring, low = Math.min(...bot) - yc + 0.05;
+      for (let k = 0; k < 40; k++) {
+        const a = (k / 40) * Math.PI * 2, [hx, hy] = D.line ? mouthPoint(D.size, a) : [Math.cos(a) * R, Math.sin(a) * R];
+        hole.push(new THREE.Vector2(hx, Math.max(low, hy)));
+      }
       if (THREE.ShapeUtils.isClockWise(outline)) outline.reverse();
       if (!THREE.ShapeUtils.isClockWise(hole)) hole.reverse();
       const tris = THREE.ShapeUtils.triangulateShape(outline, [hole]), all = [...outline, ...hole], base = pos.length / 3;
@@ -496,7 +649,17 @@ export function keepOut<T extends { swept: { n: number; P: Float32Array }; occlu
       extra.push({ x, y: t.height(x, z) - r, z, r });
     }
   }
-  for (const p of tn.portals) extra.push({ x: p.x, y: t.height(p.x, p.z) - 5, z: p.z, r: 5 });
+  // The lines' cuttings (their own trench, wider).
+  since = Infinity;
+  for (let i = tn.n; i < tn.total; i++) {
+    const c = 3 * i, x = tn.P[c], z = tn.P[c + 2], size = tn.sizeAt(i);
+    if (tn.kind[i] !== 0 && tn.kind[i] !== BORE && ++since >= 5) {
+      since = 0;
+      const deep = Math.max(0, t.height(x, z) - (tn.P[c + 1] - size.base - 0.15)), r = size.wide + deep + 1;
+      extra.push({ x, y: t.height(x, z) - r, z, r });
+    }
+  }
+  for (const p of tn.portals) { const r = p.size.kind === 'track' ? 5 : 7; extra.push({ x: p.x, y: t.height(p.x, p.z) - r, z: p.z, r }); }
   return Object.create(run, { swept: { value: { ...run.swept, P } }, occluders: { value: [...run.occluders, ...extra] } }) as T;
 }
 
@@ -522,4 +685,32 @@ export function tunnelEye(tn: Tunnels, sw: Swept, at: number, _p: { x: number; y
   const k = Math.min(1, gap / T3.adapt);
   out.deep = k * k * (3 - 2 * k);
   return Number.isFinite(out.eye.x + out.eye.y + out.eye.z + out.look.x + out.look.y + out.look.z);
+}
+
+/** Per tunnels: how far along its route each sample is (for lineDeep). */
+const cums = new WeakMap<Tunnels, Float32Array>();
+/**
+ * How deep in a line's tunnel the eye at (x, y, z) is, for the ride view (0 outside or at a portal, 1 from TUNNEL3D.adapt
+ * in, eased): the eye getting used to the dark, as tunnelEye has it for plain track. No allocations once worked out.
+ */
+export function lineDeep(tn: Tunnels, x: number, y: number, z: number): number {
+  if (tn.total === tn.n) return 0;
+  let cum = cums.get(tn);
+  if (!cum) {
+    cum = new Float32Array(tn.total);
+    for (let i = tn.n + 1; i < tn.total; i++) cum[i] = tn.same(i, i - 1) ? cum[i - 1] + Math.hypot(tn.P[3 * i] - tn.P[3 * i - 3], tn.P[3 * i + 1] - tn.P[3 * i - 2], tn.P[3 * i + 2] - tn.P[3 * i - 1]) : 0;
+    cums.set(tn, cum);
+  }
+  let best = -1, bd = Infinity;
+  for (let i = tn.n; i < tn.total; i++) {
+    if (tn.kind[i] !== BORE) continue;
+    const s = tn.sizeAt(i), dx = x - tn.P[3 * i], dy = y - tn.P[3 * i + 1] - s.lift, dz = z - tn.P[3 * i + 2], d = dx * dx + dy * dy + dz * dz;
+    if (d < bd && d < s.ring * s.ring) { bd = d; best = i; }
+  }
+  if (best < 0) return 0;
+  let lo = best, hi = best;
+  while (lo > tn.n && tn.kind[lo - 1] === BORE && tn.same(lo, lo - 1)) lo--;
+  while (hi + 1 < tn.total && tn.kind[hi + 1] === BORE && tn.same(hi, hi + 1)) hi++;
+  const k = Math.min(1, Math.min(cum[best] - cum[lo], cum[hi] - cum[best]) / T3.adapt);
+  return k * k * (3 - 2 * k);
 }

@@ -8,6 +8,7 @@ import { Rocket, Claw } from './core/machines';
 import { ROCKET, CLAW } from './core/pieces';
 import { trainsView } from './rails3d';
 import { coasterView } from './coaster3d';
+import type { VehicleGhost } from './tunnels3d';
 import { holeView } from './hole3d';
 import { trampolineView } from './trampoline3d';
 import { Trampoline } from './core/trampoline';
@@ -19,7 +20,8 @@ import { PAINTS, MR } from './core/constants';
 import { chrome, paint, paint as kitPaint, plastic, rubber, steel, wood, clear, lathe, roundedBox, dome, ball, post, part, kept, merged, bake, bakeInto, dropBaked, rod as kitRod, type Piece } from './looks';
 
 /** The moving and decorative parts of a mechanism. The fixed solid parts marbles touch are drawn with the track. */
-export interface MachineView { group: THREE.Group; update(clock: number): void }
+/** `vehicles`: a line's trains or cars, for their ghosts in a tunnel (tunnels3d.ts). */
+export interface MachineView { group: THREE.Group; update(clock: number): void; vehicles?: VehicleGhost[] }
 
 const INK = 0x1b2238;
 const UP = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);

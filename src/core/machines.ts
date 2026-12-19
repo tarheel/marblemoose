@@ -1216,7 +1216,7 @@ class PenGate {
 }
 
 /** Off the track and above the ground or water under it (in a mechanism or in the air), not lying on it or floating. */
-const aloft = (sim: Sim, m: Marble) => { const p = m.body.translation(); return p.y > sim.floor(p.x, p.z) + 0.6; };
+const aloft = (sim: Sim, m: Marble) => { const p = m.body.translation(); return p.y > sim.floor(p.x, p.z, p.y) + 0.6; };
 
 /**
  * Whether any marble is still on its way to a mechanism whose way out is track sample `out`: not home, not one of the

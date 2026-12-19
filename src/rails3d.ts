@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { LINE_LOOK, type VehicleGhost } from './tunnels3d';
 import type { Run } from './core/run';
 import { RAIL, STATION, HOPPER, Track, layTracks } from './core/rails';
 import { Trains, TRAIN, SlideGate, VehiclePose } from './core/machines';
@@ -260,7 +261,7 @@ function wagon(tint: number): THREE.Group {
 }
 
 /** The trains on one line, and the loading gate, moved to where the physics has them. */
-export function trainsView(tr: Trains): { group: THREE.Group; update(clock?: number): void } {
+export function trainsView(tr: Trains): { group: THREE.Group; update(clock?: number): void; vehicles: VehicleGhost[] } {
   const group = new THREE.Group(), parts: { engine: THREE.Group; car: THREE.Group }[] = [];
   for (let k = 0; k < tr.count; k++) {
     const e = engine(LIVERY[k % LIVERY.length]), c = wagon(k % 2 ? 0x7d5a3c : 0x8b4a32);
@@ -311,5 +312,11 @@ export function trainsView(tr: Trains): { group: THREE.Group; update(clock?: num
     door.position.set(l.c.x - uz * d, l.c.y - D.below - D.thick / 2, l.c.z + ux * d);
   };
   update();
-  return { group, update };
+  // For their ghosts in a tunnel (tunnels3d.ts): each engine and wagon, the box it fills.
+  const ghostColor = new THREE.Color(LINE_LOOK.railGhost), H = TRAIN.hold;
+  const vehicles: VehicleGhost[] = parts.flatMap(p => [
+    { obj: p.engine, x: 0, y: 0.55, len: TRAIN.engine, high: 1.1, wide: 0.8, color: ghostColor },
+    { obj: p.car, x: 0, y: (H.floor + H.end) / 2, len: 2 * H.halfLen + 0.2, high: H.floor + H.end, wide: 2 * H.halfWide + 0.2, color: ghostColor },
+  ]);
+  return { group, update, vehicles };
 }

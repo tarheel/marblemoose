@@ -19,7 +19,7 @@ import { loadSettings, saveSettings } from './settings';
 import { SettingsPanel } from './settingsPanel';
 import { CoasterSounds, rideEye, rideEyeBuf } from './coasterRide';
 import { tunnelsOf } from './core/tunnels';
-import { tunnelEye } from './tunnels3d';
+import { tunnelEye, lineDeep } from './tunnels3d';
 import { DISASTERS, Disaster, DisasterKind, METEOR, TornadoStorm, breakable, offered, startDisaster } from './core/disasters';
 import { DisasterView } from './disasters3d';
 import { startCloud, Cloud } from './cloud';
@@ -135,7 +135,7 @@ async function boot() {
   const NOTHING_FITS_UNDER = 'No way out of the hill from here. Tap Delete to back the track out of the hill.';
   const UNDER_WHY = 'No way out of the hill that way. Try another piece.';
   /** Is the run's end in a tunnel or cutting? */
-  const underground = () => { const tn = tunnelsOf(run); return !!tn && tn.kind[tn.n - 1] !== 0; };
+  const underground = () => { const tn = tunnelsOf(run); return !!tn && tn.kind[run.onLine && tn.total > tn.n ? tn.total - 1 : tn.n - 1] !== 0; };
   const nothingFits = () => (underground() ? NOTHING_FITS_UNDER : NOTHING_FITS);
 
   function say(text: string, hold = 2400) {
@@ -420,7 +420,7 @@ async function boot() {
     sim.setTrack(run.swept, run.extras, run.finish, run.machines, fresh);
     sim.setTunnels(tunnelsOf(run));                                 // the trench and lids under the run's tunnels and cuttings, if any
     view.setMachines(sim.machines, run);
-    $('ride').hidden = !sim.machines.some(m => m instanceof Coaster) && !tunnelsOf(run)?.portals.length;   // ride a coaster, or through a tunnel
+    $('ride').hidden = !sim.machines.some(m => m instanceof Coaster) && !tunnelsOf(run)?.portals.some(p => p.route === 0);   // ride a coaster, or through a plain track's tunnel
     refreshPalette();
     if (lookAtEnd) { const e = run.end; view.focus.set(e.x, e.y, e.z); }
   }
@@ -1073,7 +1073,7 @@ async function boot() {
       if (l.shrink <= 0) { if (!m.home && m.racer >= 0) board.out(m.racer); view.removeMarble(l.mesh); looks.delete(m); sim.remove(m); continue; }
       l.mesh.position.set(p.x, p.y, p.z); l.mesh.quaternion.set(r.x, r.y, r.z, r.w);
       if (l.shrink < 1) l.mesh.scale.setScalar(l.shrink);
-      const far = along(m, run.terrain, sim.water);                                         // riders count as ahead of those still waiting (see along)
+      const far = along(m, run.terrain, sim.water, sim.tunnels);                                         // riders count as ahead of those still waiting (see along)
       if (far > leadFar) { leadFar = far; lead = m; }
       if (m.racer >= 0) board.progress(m.racer, far);
       if (!m.home && m.at < 0 && p.y > Math.max(floor, sim.water) + 0.6) inside ??= m;           // in a mechanism (or in the air), not on the track
@@ -1091,7 +1091,7 @@ async function boot() {
     // The ride view, if it is on and the followed marble is riding a coaster; otherwise (or if anything is odd) the usual camera.
     const riding = riddenCoaster(lead);
     const bores = tunnelsOf(run);
-    if (riding && rideEye(riding, eye)) { rideAt.eye.fromArray(eye.eye); rideAt.look.fromArray(eye.look); rideAt.up.fromArray(eye.up); rideAt.deep = 0; view.ride = rideAt; }
+    if (riding && rideEye(riding, eye)) { rideAt.eye.fromArray(eye.eye); rideAt.look.fromArray(eye.look); rideAt.up.fromArray(eye.up); rideAt.deep = bores ? lineDeep(bores, eye.eye[0], eye.eye[1], eye.eye[2]) : 0; view.ride = rideAt; }
     else if (ride && follow && lead && bores && tunnelEye(bores, run.swept, lead.at, lead.body.translation(), rideAt)) view.ride = rideAt;   // through a tunnel
     else view.ride = null;
 

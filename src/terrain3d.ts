@@ -62,8 +62,9 @@ export function buildGround(terrain: Terrain, tile: THREE.Texture, palette: Pale
     const hz = (h[Math.min(n - 1, j + 1) * n + i] - h[Math.max(0, j - 1) * n + i]) / (2 * g.cell);
     const slope = Math.hypot(hx, hz);
     // Ground a tunnel's cutting dug out (`dug`, how far the drawn ground is from the map's own here): bare, rock on its
-    // sides and gravel (the sand photo, laid from above, so it does not smear) on its floor.
-    const bare = dug ? smooth(0.15, 0.6, Math.abs(dug[k])) : 0, side = smooth(0.7, 1.1, slope);
+    // sides and gravel (the sand photo, laid from above, so it does not smear) on its floor. Ground raised over a line's
+    // tunnel (dug below 0, tunnels.ts raiseAt) keeps the map's own look.
+    const bare = dug ? smooth(0.15, 0.6, Math.max(0, dug[k])) : 0, side = smooth(0.7, 1.1, slope);
     // Tops lighter, hollows deeper: measured against the ground's average round about, so it works on every map.
     const rel = y - near[k], up = smooth(0, RELIEF, rel), down = smooth(0, RELIEF, -rel);
     c.copy(GRASS);

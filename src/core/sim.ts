@@ -53,11 +53,11 @@ export interface Marble {
  * it got, so it ranks ahead of marbles still waiting to go in. -Infinity for marbles home, on the ground or afloat.
  * `water` is the water line (the Sim's `water`, which a flood may raise).
  */
-export function along(m: Marble, terrain: Terrain = FLAT, water = terrain.water): number {
+export function along(m: Marble, terrain: Terrain = FLAT, water = terrain.water, tunnels: Tunnels | null = null): number {
   if (m.home) return -Infinity;
   if (m.at >= 0) return m.at;
   const p = m.body.translation();
-  return m.reach >= 0 && p.y > Math.max(terrain.height(p.x, p.z), water) + 0.6 ? m.reach + 0.5 : -Infinity;
+  return m.reach >= 0 && p.y > Math.max(tunnels ? tunnels.floorAt(terrain, p.x, p.y, p.z) : terrain.height(p.x, p.z), water) + 0.6 ? m.reach + 0.5 : -Infinity;
 }
 
 /**
@@ -160,7 +160,7 @@ export class Sim {
   get scale() { return Math.sqrt(this.g / G0); }
 
   /** What a marble here lands on: the ground, or the water over it. */
-  floor(x: number, z: number) { return Math.max(this.terrain.height(x, z), this.water); }
+  floor(x: number, z: number, y = Infinity) { return Math.max(y < Infinity && this.tunnels ? this.tunnels.floorAt(this.terrain, x, y, z) : this.terrain.height(x, z), this.water); }
 
   /** Is this marble floating (at least a quarter of it under the water line)? */
   afloat(m: Marble) { return !m.home && m.body.translation().y < this.water + 0.5 * MR; }

@@ -19,6 +19,8 @@
 import type { Run, Pose } from './run';
 import { pieceGeom, type PieceGeom } from './pieces';
 import { R, WALL, GROUND_CLEAR } from './constants';
+import { RAIL, type Line } from './rails';
+import { COASTER } from './coaster';
 import { Terrain, gridTerrain, gridHeight, surface, REACH, CELL } from './terrain';
 
 /** The sizes the rules and the trench use. */
@@ -41,15 +43,43 @@ export const TUNNEL = {
   apart: 1.8, lining: 0.85,
   /** The drawn hill over a tunnel stays at least this much over the trough's top where a cutting nearby would cut it away. */
   keep: 0.9,
+  /** The same over a line's tunnel (design step 6): its lining is big, and stands 0.78 over what passes. */
+  lineKeep: 1.4,
 };
 
 /** The pieces that may go underground: plain track, no mechanism, no lift, no line (the design's table). */
 export const TUNNEL_PIECES = new Set(['straight', 'long', 'curve-l', 'curve-r', 'uturn-l', 'uturn-r', 's-l', 's-r', 'chute', 'drop']);
+/**
+ * The line pieces that may go underground (design step 6): a railway's rail pieces, and the coaster's track, turns,
+ * hills, drops and lift hills. Never a station, the coaster's loop (a loop would need a cavern) or the end stations.
+ */
+export const LINE_TUNNEL_PIECES: Record<'rail' | 'coaster', Set<string>> = {
+  rail: new Set(['rail', 'rail-long', 'rail-l', 'rail-r', 'rail-up', 'rail-down']),
+  coaster: new Set(['cst-track', 'cst-l', 'cst-r', 'cst-hill', 'cst-drop', 'cst-lift']),
+};
 
 /** What each track sample is: open, a cutting, or a tunnel. */
 export const OPEN = 0, CUT = 1, BORE = 2;
 
 const RW = R + WALL;
+
+/**
+ * What passes through a tunnel, per kind of route: plain track (a marble's trough), a railway (both tracks, a train on
+ * each and the marbles in its car) or the coaster (its two cars and their riders). Measured from the route's middle (the
+ * trough's middle; a line's middle at its rails' tops): `base` down to the bottom of what is built, `top` up to the top of
+ * what passes (the cover is measured over it), `half` across to each side (the height rule's reach), `probe` how far to
+ * each side the cover is judged, `wide` the trench's level floor to each side (physics), `ring` the lining's radius and
+ * `lift` its middle over the route's middle (drawing), `apart` the room a lining needs (two linings keep the sum apart).
+ * A line's `top` is the lining's top less 0.78, as plain track's is, so 1.5 of cover leaves the same 0.72 over the lining.
+ */
+export interface BoreSize { kind: 'track' | 'rail' | 'coaster'; base: number; top: number; half: number; probe: number; wide: number; ring: number; lift: number; apart: number }
+export const BORES: Record<'track' | 'rail' | 'coaster', BoreSize> = {
+  track: { kind: 'track', base: RW, top: RW, half: RW, probe: TUNNEL.probe, wide: TUNNEL.wide, ring: 0.95, lift: 0.1, apart: TUNNEL.apart / 2 },
+  // Tracks 0.8 each side of the middle, a car 0.45 each side of its track, marbles in it up to about 1.1 over the rails.
+  rail: { kind: 'rail', base: RAIL.base, top: 1.67, half: RAIL.apart + 0.7, probe: 2.1, wide: 5, ring: 1.9, lift: 0.55, apart: 1.95 },
+  // A car 0.8 each side, 1.3 over the rails with its riders; it leans into the turns (its room, COASTER.room, allows for it).
+  coaster: { kind: 'coaster', base: COASTER.base, top: 1.87, half: COASTER.room.r, probe: 2.1, wide: 5, ring: 1.9, lift: 0.75, apart: 1.95 },
+};
 /** As in Run.check: ground this much higher than where a piece starts is a hill. */
 const HILL_RISE = 0.5;
 /** As in Run.check: the room a track sample takes up. */
@@ -86,50 +116,80 @@ function classify(n: number, P: ArrayLike<number>, under: Uint8Array, cover: Flo
   return kind;
 }
 
-/** Where a tunnel begins or ends: on the track at sample `at`, `dir` pointing into the tunnel (level part, unit), the piece's index. */
-export interface Portal { at: number; x: number; y: number; z: number; dx: number; dy: number; dz: number; piece: number; entry: boolean }
-/** A stretch of track in the ground: samples `from` to `to` (both included), each a cutting or a tunnel. */
+/**
+ * Where a tunnel begins or ends: on the route at sample `at`, `dir` pointing into the tunnel (level part, unit), the
+ * piece's index; `route` (0 the marble track, k the run's k-th line), the size of what passes through (`size`).
+ */
+export interface Portal { at: number; x: number; y: number; z: number; dx: number; dy: number; dz: number; piece: number; entry: boolean; route: number; size: BoreSize }
+/** A stretch of a route in the ground: samples `from` to `to` (both included), each a cutting or a tunnel. */
 export interface Stretch { from: number; to: number }
 
 /**
  * The run's tunnels and cuttings. Made by `tunnelsOf(run)` (null when there are none, so a run with none is drawn and
- * simulated exactly as before).
+ * simulated exactly as before). Its samples are the marble track's (the first `n`, as the run's swept track has them)
+ * and, after them, each line's middle in the ground's way (design step 6), each sample's route in `route` and the size
+ * of what passes through each route in `sizes`.
  */
 export class Tunnels {
-  /** Per track sample of the run: OPEN, CUT or BORE; and the ground over its top (negative: below it), for samples in the ground. */
+  /** Per sample: OPEN, CUT or BORE; and the ground over its top (negative: below it), for samples in the ground. */
   readonly kind: Uint8Array;
   readonly cover: Float32Array;
   readonly stretches: Stretch[] = [];
   readonly portals: Portal[] = [];
   /** Changes whenever anything that shapes the ground changes (for the physics, which lays its ground again only then). */
   readonly key: string;
+  /** Every sample, the marble track's and the lines'. */
+  readonly total: number;
+  /** Per sample, its route (0 the marble track); per route, the size of what passes through it, and its first sample. */
+  readonly route: Uint8Array;
+  readonly sizes: BoreSize[];
+  readonly starts: number[];
   private physics = new WeakMap<Terrain, Terrain>();
   private shown = new WeakMap<Terrain, Terrain>();
 
-  constructor(readonly n: number, readonly P: Float32Array, readonly T: Float32Array, readonly piece: ArrayLike<number>, kind: Uint8Array, cover: Float32Array) {
+  /** `n`: the marble track's samples (the first n of P). `route`, `sizes`, `starts`: the routes, if there are lines (else all plain track). */
+  constructor(readonly n: number, readonly P: Float32Array, readonly T: Float32Array, readonly piece: ArrayLike<number>, kind: Uint8Array, cover: Float32Array,
+    route?: Uint8Array, sizes: BoreSize[] = [BORES.track], starts: number[] = [0]) {
     this.kind = kind; this.cover = cover;
+    const all = this.total = kind.length;
+    this.route = route ?? new Uint8Array(all); this.sizes = sizes; this.starts = starts;
+    const rt = this.route;
     let key = '';
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < all; i++) {
       if (!kind[i]) continue;
       let j = i;
-      while (j + 1 < n && kind[j + 1]) j++;
+      while (j + 1 < all && kind[j + 1] && rt[j + 1] === rt[i]) j++;
       this.stretches.push({ from: i, to: j });
       key += `${i}:${j}:${P[3 * i].toFixed(2)},${P[3 * i + 2].toFixed(2)};`;
       i = j;
     }
-    for (let i = 0; i < n; i++) {
-      if (kind[i] === BORE && (i === 0 || kind[i - 1] !== BORE)) this.portals.push(this.portal(i, 1));
-      if (kind[i] === BORE && i + 1 < n && kind[i + 1] !== BORE) this.portals.push(this.portal(i, -1));
+    for (let i = 0; i < all; i++) {
+      if (kind[i] === BORE && (i === 0 || kind[i - 1] !== BORE || rt[i - 1] !== rt[i])) this.portals.push(this.portal(i, 1));
+      if (kind[i] === BORE && i + 1 < all && rt[i + 1] === rt[i] && kind[i + 1] !== BORE) this.portals.push(this.portal(i, -1));
       if (kind[i]) key += kind[i];
     }
     this.key = key;
   }
   private portal(i: number, way: 1 | -1): Portal {
     const c = 3 * i, l = Math.hypot(this.T[c], this.T[c + 2]) || 1;
-    return { at: i, x: this.P[c], y: this.P[c + 1], z: this.P[c + 2], dx: (way * this.T[c]) / l, dy: 0, dz: (way * this.T[c + 2]) / l, piece: this.piece[i], entry: way > 0 };
+    return { at: i, x: this.P[c], y: this.P[c + 1], z: this.P[c + 2], dx: (way * this.T[c]) / l, dy: 0, dz: (way * this.T[c + 2]) / l, piece: this.piece[i], entry: way > 0, route: this.route[i], size: this.sizes[this.route[i]] };
+  }
+  /** The size of what passes through at sample i. */
+  sizeAt(i: number): BoreSize { return this.sizes[this.route[i]]; }
+  /** The samples of route r: [first, last + 1). */
+  span(r: number): [number, number] { return [this.starts[r], r + 1 < this.starts.length ? this.starts[r + 1] : this.total]; }
+  /** Are both samples on the same route? */
+  same(i: number, j: number): boolean { return j >= 0 && j < this.total && this.route[i] === this.route[j]; }
+  /**
+   * What a marble at (x, y, z) would land on: under the original ground's surface (in a tunnel or cutting, riding a train
+   * through it, say) the trench's floor, else that surface. `t` is the ground the run is built on (or a disaster's).
+   */
+  floorAt(t: Terrain, x: number, y: number, z: number): number {
+    const h = t.height(x, z);
+    return y < h - 0.05 ? this.ground(t).height(x, z) : h;
   }
   /** Is this track sample inside a tunnel (not a cutting)? */
-  bored(i: number): boolean { return i >= 0 && i < this.n && this.kind[i] === BORE; }
+  bored(i: number): boolean { return i >= 0 && i < this.total && this.kind[i] === BORE; }
 
   /** The physics ground: `t` with a trench under every tunnel and cutting (see the top of this file). Same object for the same `t`. */
   ground(t: Terrain): Terrain {
@@ -146,22 +206,23 @@ export class Tunnels {
 
   /**
    * Calls `f` for each piece of the route in the ground (from sample i to i + 1) passing within `reach` of (x, z) (seen
-   * from above): the distance across, the trench floor's height there, the trough's top, and whether it is a tunnel's
-   * (a segment touching a tunnel sample is a tunnel's). A cutting's segment that ends at a tunnel does not reach past that
-   * end: the cutting stops square at the portal instead of biting into the hill.
+   * from above): the distance across, the trench floor's height there, the top of what passes, whether it is a tunnel's
+   * (a segment touching a tunnel sample is a tunnel's), and the size of what passes. A cutting's segment that ends at a
+   * tunnel does not reach past that end: the cutting stops square at the portal instead of biting into the hill.
    */
-  around(x: number, z: number, reach: number, f: (d: number, floor: number, top: number, bored: boolean, over: boolean) => void) {
-    const P = this.P, kind = this.kind;
+  around(x: number, z: number, reach: number, f: (d: number, floor: number, top: number, bored: boolean, over: boolean, size: BoreSize) => void) {
+    const P = this.P, kind = this.kind, all = this.total;
     for (const s of this.stretches) {
+      const size = this.sizes[this.route[s.from]];
       for (let i = s.from; i <= s.to; i++) {
         const j = Math.min(i + 1, s.to), a = 3 * i, b = 3 * j, ex = P[b] - P[a], ez = P[b + 2] - P[a + 2], L = ex * ex + ez * ez;
         const raw = L > 0 ? ((x - P[a]) * ex + (z - P[a + 2]) * ez) / L : 0, u = Math.max(0, Math.min(1, raw));
         const dx = x - P[a] - ex * u, dz = z - P[a + 2] - ez * u, d2 = dx * dx + dz * dz;
         if (d2 > reach * reach) continue;
         const bored = kind[i] === BORE || kind[j] === BORE;
-        if (!bored && ((raw < 0 && i > 0 && kind[i - 1] === BORE) || (raw > 1 && j + 1 < this.n && kind[j + 1] === BORE))) continue;
-        const y = P[a + 1] + (P[b + 1] - P[a + 1]) * u;
-        f(Math.sqrt(d2), y - RW - TUNNEL.floor, y + RW, bored, kind[i] === BORE && kind[j] === BORE && (raw > -0.01 || this.wedge(x, z, i, i - 1)) && (raw < 1.01 || this.wedge(x, z, j, j + 1)));
+        if (!bored && ((raw < 0 && i > 0 && kind[i - 1] === BORE && this.same(i, i - 1)) || (raw > 1 && j + 1 < all && kind[j + 1] === BORE && this.same(j, j + 1)))) continue;
+        const y = P[a + 1] + (P[b + 1] - P[a + 1]) * u, top = size === BORES.track || L === 0 ? size.top : pitchedTop(size, (P[b + 1] - P[a + 1]) / Math.sqrt(L));
+        f(Math.sqrt(d2), y - size.base - TUNNEL.floor, y + top, bored, kind[i] === BORE && kind[j] === BORE && (raw > -0.01 || this.wedge(x, z, i, i - 1)) && (raw < 1.01 || this.wedge(x, z, j, j + 1)), size);
       }
     }
   }
@@ -171,7 +232,7 @@ export class Tunnels {
    * outside of a bend, between the two)? Not if `o` is not in the tunnel, or (x, z) is alongside that segment instead.
    */
   private wedge(x: number, z: number, k: number, o: number): boolean {
-    if (o < 0 || o >= this.n || this.kind[o] !== BORE) return false;
+    if (!this.same(k, o) || this.kind[o] !== BORE) return false;
     const P = this.P, a = 3 * k, b = 3 * o;
     return (x - P[a]) * (P[a] - P[b]) + (z - P[a + 2]) * (P[a + 2] - P[b + 2]) >= 0;
   }
@@ -179,9 +240,9 @@ export class Tunnels {
   /** The height the trench brings the ground down to at (x, z) (Infinity where it does not reach): `all` with the tunnels' (the physics), else the cuttings' only. */
   trench(x: number, z: number, all: boolean, reach: number): number {
     let low = Infinity;
-    this.around(x, z, reach, (d, floor, _top, bored) => {
-      if (bored) { if (all && d <= TUNNEL.wide) low = Math.min(low, floor); }
-      else low = Math.min(low, floor + Math.max(0, d - TUNNEL.wide) * TUNNEL.side);
+    this.around(x, z, reach, (d, floor, _top, bored, _over, size) => {
+      if (bored) { if (all && d <= size.wide) low = Math.min(low, floor); }
+      else low = Math.min(low, floor + Math.max(0, d - size.wide) * TUNNEL.side);
     });
     return low;
   }
@@ -193,18 +254,33 @@ export class Tunnels {
    */
   drawnAt(orig: Terrain, x: number, z: number, reach: number): number {
     let low = Infinity, keep = -Infinity;
-    this.around(x, z, reach, (d, floor, top, bored, over) => {
-      if (!bored) low = Math.min(low, floor + Math.max(0, d - TUNNEL.wide) * TUNNEL.side);
-      else if (over) keep = Math.max(keep, top + TUNNEL.keep - Math.max(0, d - TUNNEL.lining - 0.4) * TUNNEL.side);   // sloped as a cutting's sides
+    this.around(x, z, reach, (d, floor, top, bored, over, size) => {
+      if (!bored) low = Math.min(low, floor + Math.max(0, d - size.wide) * TUNNEL.side);
+      // Over a line's tunnel the hill is never cut down (its cuttings' wider sides would reach far over it): only raised (raiseAt).
+      else if (over) keep = Math.max(keep, size === BORES.track ? top + TUNNEL.keep - Math.max(0, d - TUNNEL.lining - 0.4) * TUNNEL.side : Infinity);   // sloped as a cutting's sides
     });
     return low === Infinity ? low : Math.max(low, Math.min(orig.height(x, z), keep));
+  }
+  /**
+   * Over a line's tunnel the drawn hill is never lower than its lining's top and a little more (TUNNEL.keep over what
+   * passes, sloped down beyond the lining as a cutting's sides): a big lining under a hill that falls away to one side
+   * would show through it between the grid's points. -Infinity where no line's tunnel is near. Plain track's tunnels
+   * are not raised (their 1.5 of cover over a trough is plenty).
+   */
+  raiseAt(x: number, z: number, reach: number): number {
+    let raise = -Infinity;
+    this.around(x, z, reach, (d, _floor, top, bored, over, size) => {
+      if (bored && over && size !== BORES.track) raise = Math.max(raise, lineKeep(d, top, size));
+    });
+    return raise;
   }
 
   /** How far out from the route the trench can reach on this ground (its level floor and a cutting's sides). */
   reach(t: Terrain): number {
-    let deep = 0;
-    for (let i = 0; i < this.n; i++) if (this.kind[i] === CUT) deep = Math.max(deep, t.height(this.P[3 * i], this.P[3 * i + 2]) - (this.P[3 * i + 1] - RW - TUNNEL.floor));
-    return TUNNEL.wide + Math.max(0, deep) / TUNNEL.side + CELL;
+    let deep = 0, wide = TUNNEL.wide;
+    for (let i = 0; i < this.total; i++) if (this.kind[i] === CUT) deep = Math.max(deep, t.height(this.P[3 * i], this.P[3 * i + 2]) - (this.P[3 * i + 1] - this.sizeAt(i).base - TUNNEL.floor));
+    for (const s of this.stretches) wide = Math.max(wide, this.sizeAt(s.from).wide);
+    return wide + Math.max(0, deep) / TUNNEL.side + CELL;
   }
 
   /** `t` with the trench cut: under tunnels too for the physics (`all`), only under cuttings for the drawing. */
@@ -213,6 +289,7 @@ export class Tunnels {
     const h = src ? Float32Array.from(src.h) : new Float32Array(n * n).fill(t.outer);
     const reach = this.reach(t);
     this.points(reach, (k, x, z) => { h[k] = Math.min(h[k], all ? this.trench(x, z, true, reach) : this.drawnAt(t, x, z, reach)); });
+    if (!all && this.total > this.n) this.points(reach, (k, x, z) => { h[k] = Math.max(h[k], this.raiseAt(x, z, reach)); });   // over lines' tunnels
     return gridTerrain(t.id, t.seed, t.outer, t.water, h, t.snow);
   }
 
@@ -237,6 +314,8 @@ export class Tunnels {
     const g = t.grid;
     if (!g) return null;
     const cut = this.ground(t).grid!, n = g.n, low = new Uint8Array(n * n);
+    let wide = TUNNEL.wide;
+    for (const s of this.stretches) wide = Math.max(wide, this.sizeAt(s.from).wide);
     let any = false;
     for (let k = 0; k < n * n; k++) if (cut.h[k] < g.h[k] - 1e-4) { low[k] = 1; any = true; }
     if (!any) return null;
@@ -250,7 +329,7 @@ export class Tunnels {
     const high = (i: number, j: number) => {
       const x = g.x0 + i * g.cell, z = g.z0 + j * g.cell, y = g.h[j * n + i];
       let ok = true;
-      this.around(x, z, TUNNEL.wide + 2 * CELL, (_d, _floor, top, bored) => { if (!bored || y < top + 0.6) ok = false; });
+      this.around(x, z, wide + 2 * CELL, (_d, _floor, top, bored) => { if (!bored || y < top + 0.6) ok = false; });
       return ok;
     };
     for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) {
@@ -270,16 +349,97 @@ export class Tunnels {
 /** Per swept (a run's track as it is now): its tunnels, or null. */
 const made = new WeakMap<object, Tunnels | null>();
 
+/**
+ * The least height of the drawn hill `d` across from a line's tunnel whose top (what passes) is `top`: its lining's top
+ * (0.78 over `top`) and 0.62 more, level out to a grid cell beyond the lining, then sloped as a cutting's sides.
+ */
+const lineKeep = (d: number, top: number, size: BoreSize) => top + TUNNEL.lineKeep - Math.max(0, d - size.ring - CELL) * TUNNEL.side;
+
 /** The run's tunnels and cuttings, or null if it has none (always on Flat). */
 export function tunnelsOf(run: Run): Tunnels | null {
   if (!run.terrain.grid) return null;
   const sw = run.swept;
   if (made.has(sw)) return made.get(sw)!;
-  const f = flagsOf(run);
+  const f = flagsOf(run), lines = linesOf(run).filter(l => l.any);
   let out: Tunnels | null = null;
-  if (f.under.some(u => u)) out = new Tunnels(sw.n, sw.P, sw.T, sw.piece, classify(sw.n, sw.P, f.under, f.cover, !run.ended), f.cover);
+  if (!lines.length) {
+    if (f.under.some(u => u)) out = new Tunnels(sw.n, sw.P, sw.T, sw.piece, classify(sw.n, sw.P, f.under, f.cover, !run.ended), f.cover);
+  } else {
+    // The marble track's samples, then each line's in the ground's way, each classified on its own.
+    let total = sw.n;
+    for (const l of lines) total += l.n;
+    const P = new Float32Array(3 * total), T = new Float32Array(3 * total), piece = new Int32Array(total), kind = new Uint8Array(total), cover = new Float32Array(total), route = new Uint8Array(total);
+    P.set(sw.P.subarray(0, 3 * sw.n)); T.set(sw.T.subarray(0, 3 * sw.n)); piece.set(Array.from(sw.piece).slice(0, sw.n));
+    kind.set(classify(sw.n, sw.P, f.under, f.cover, !run.ended)); cover.set(f.cover.subarray(0, sw.n));
+    const sizes = [BORES.track], starts = [0];
+    let at = sw.n;
+    lines.forEach((l, k) => {
+      P.set(l.P, 3 * at); T.set(l.T, 3 * at); piece.set(l.line.piece, at); cover.set(l.cover, at);
+      kind.set(classify(l.n, l.P, l.under, l.cover, l.line.to < 0), at);
+      route.fill(k + 1, at, at + l.n); sizes.push(l.size); starts.push(at);
+      at += l.n;
+    });
+    out = new Tunnels(sw.n, P, T, piece, kind, cover, route, sizes, starts);
+  }
   made.set(sw, out);
   return out;
+}
+
+/** A line's samples in the world, with what the tunnels need to know of each: in the ground, and the ground over its top. */
+interface LineFlags { line: Line; size: BoreSize; n: number; P: Float32Array; T: Float32Array; under: Uint8Array; cover: Float32Array; any: boolean }
+const lineFlags = new WeakMap<object, LineFlags[]>();
+/**
+ * The run's lines and, for each sample of their middles, whether it is in the ground. Only the samples of a piece the
+ * height rule refuses (a line piece that went through the ground under the tunnel rules) can be, so a line the old rules
+ * took is never dug into. Per swept (the run as it is now).
+ */
+export function linesOf(run: Run): LineFlags[] {
+  const sw = run.swept;
+  let out = lineFlags.get(sw);
+  if (out) return out;
+  out = [];
+  const t = run.terrain, dug = new Map<number, boolean>();
+  for (const line of run.lines) {
+    const size = BORES[line.kind], c = line.center, n = c.length / 3, P = Float32Array.from(c), T = new Float32Array(3 * n), under = new Uint8Array(n), cover = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = 3 * Math.max(0, i - 1), b = 3 * Math.min(n - 1, i + 1), tx = c[b] - c[a], ty = c[b + 1] - c[a + 1], tz = c[b + 2] - c[a + 2], l = Math.hypot(tx, ty, tz) || 1;
+      T[3 * i] = tx / l; T[3 * i + 1] = ty / l; T[3 * i + 2] = tz / l;
+    }
+    let any = false;
+    if (t.grid && boring(t)) for (let i = 0; i < n; i++) {
+      const ix = line.piece[i];
+      let d = dug.get(ix);
+      if (d === undefined) {
+        const p = run.placements[ix];
+        d = LINE_TUNNEL_PIECES[line.kind].has(run.ids[ix]) && p.at.y + p.geom.lowest < GROUND_CLEAR + run.groundUnder(p.geom, p.at);
+        dug.set(ix, d);
+      }
+      if (!d) continue;
+      const x = P[3 * i], y = P[3 * i + 1], z = P[3 * i + 2], pr = probeAs(t, size, x, y, z, T[3 * i], T[3 * i + 1], T[3 * i + 2]);
+      under[i] = pr.under ? 1 : 0; cover[i] = pr.cover; any ||= pr.under;
+    }
+    out.push({ line, size, n, P, T, under, cover, any });
+  }
+  lineFlags.set(sw, out);
+  return out;
+}
+
+/** probe() for what passes through a line (`tx, ty, tz` the way it goes). */
+function probeAs(t: Terrain, size: BoreSize, x: number, y: number, z: number, tx: number, ty: number, tz: number) {
+  return { under: t.highest(x, z, size.half) + GROUND_CLEAR > y - size.base, cover: lineCover(t, size, x, y, z, tx, ty, tz) };
+}
+/**
+ * The ground over a line's top here: the middle and `probe` to each side, over `top`, raised where the line climbs or
+ * falls: the lining stands square to the track, its middle `lift` over the track's, so straight over the track it
+ * reaches its radius over the cosine of the pitch (see pitchedTop).
+ */
+function lineCover(t: Terrain, size: BoreSize, x: number, y: number, z: number, tx: number, ty: number, tz: number): number {
+  const l = Math.hypot(tx, tz) || 1, sx = -tz / l, sz = tx / l, pr = size.probe;
+  return Math.min(t.height(x, z), t.height(x + sx * pr, z + sz * pr), t.height(x - sx * pr, z - sz * pr)) - (y + pitchedTop(size, ty / l));
+}
+/** What passes through a line's tunnel reaches this high over the line's middle where it climbs or falls at `slope`. */
+export function pitchedTop(size: BoreSize, slope: number): number {
+  return size.top + size.ring * (Math.sqrt(1 + slope * slope) - 1);
 }
 
 /** For each track sample: whether it is in the ground (plain track pieces only), and the ground over its top. */
@@ -319,20 +479,21 @@ interface Dug { P: Float32Array; under: Uint8Array; cover: Float32Array; m: numb
  * keep (open ones clear the water as before; in the ground: no deeper than TUNNEL.deepest, not near the start, never
  * below the water level near water). Null if a rule is broken.
  */
-function dig(t: Terrain, geom: PieceGeom, at: Pose): Dug | null {
+function dig(t: Terrain, geom: PieceGeom, at: Pose, size: BoreSize = BORES.track): Dug | null {
+  const RW = size.base, HALF = size.half, PROBE = size.probe, TOP = size.top;
   const c = Math.cos(at.yaw), s = Math.sin(at.yaw), S = geom.samples, m = S.length - 1;
   const P = new Float32Array(3 * m), under = new Uint8Array(m), cover = new Float32Array(m);
   for (let k = 0; k < m; k++) { const p = S[k + 1]; P[3 * k] = at.x + p.x * c - p.z * s; P[3 * k + 1] = at.y + p.y; P[3 * k + 2] = at.z + p.x * s + p.z * c; }
   // The highest ground (or water) under the piece, as Run.groundUnder has it for plain track (no room balls): the joint's too.
-  let any = false, floor = Math.max(t.water, t.highest(at.x, at.z, RW));
+  let any = false, floor = Math.max(t.water, t.highest(at.x, at.z, HALF));
   for (let k = 0; k < m; k++) {
-    const x = P[3 * k], y = P[3 * k + 1], z = P[3 * k + 2], hi = t.highest(x, z, RW), bottom = y - RW;
+    const x = P[3 * k], y = P[3 * k + 1], z = P[3 * k + 2], hi = t.highest(x, z, HALF), bottom = y - RW;
     if (hi > floor) floor = hi;
     if (!(hi + GROUND_CLEAR > bottom)) { if (bottom < t.water + GROUND_CLEAR) return null; continue; }
     // In the ground: the ground over its top, the middle and a little to each side.
     const a = S[Math.max(1, k)], b = S[Math.min(m, k + 2)], tx = (b.x - a.x) * c - (b.z - a.z) * s, tz = (b.x - a.x) * s + (b.z - a.z) * c;
-    const l = Math.hypot(tx, tz) || 1, sx = (-tz / l) * TUNNEL.probe, sz = (tx / l) * TUNNEL.probe;
-    const cv = Math.min(t.height(x, z), t.height(x + sx, z + sz), t.height(x - sx, z - sz)) - (y + RW);
+    const l = Math.hypot(tx, tz) || 1, sx = (-tz / l) * PROBE, sz = (tx / l) * PROBE;
+    const cv = size === BORES.track ? Math.min(t.height(x, z), t.height(x + sx, z + sz), t.height(x - sx, z - sz)) - (y + TOP) : lineCover(t, size, x, y, z, tx, b.y - a.y, tz);
     under[k] = 1; cover[k] = cv; any = true;
     if (cv > TUNNEL.deepest) return null;
     if (x * x + z * z < TUNNEL.pad * TUNNEL.pad) return null;
@@ -350,20 +511,20 @@ function dig(t: Terrain, geom: PieceGeom, at: Pose): Dug | null {
  */
 const digs = new WeakMap<Terrain, Map<string, Dug | null>>();
 const DIG_KEEP = 40000;
-function digged(t: Terrain, geom: PieceGeom, at: Pose): Dug | null {
+function digged(t: Terrain, geom: PieceGeom, at: Pose, size: BoreSize = BORES.track): Dug | null {
   let m = digs.get(t);
   if (!m) digs.set(t, m = new Map());
   const key = `${geom.def.id}:${at.x},${at.y},${at.z},${at.yaw}`;   // exactly: the same spot reached the same way
   let d = m.get(key);
-  if (d === undefined) { if (m.size >= DIG_KEEP) m.clear(); d = dig(t, geom, at); m.set(key, d); }
+  if (d === undefined) { if (m.size >= DIG_KEEP) m.clear(); d = dig(t, geom, at, size); m.set(key, d); }
   return d;
 }
 
 /** Carrying on in the ground ('low') is a tunnel only while the ground over the piece rises above where the run went in (`wentIn`), or if the piece comes out. */
-function lowOk(t: Terrain, d: Dug, wentIn: number): boolean {
+function lowOk(t: Terrain, d: Dug, wentIn: number, half = RW): boolean {
   if (!d.under[d.m - 1]) return true;
   let top = -Infinity;
-  for (let k = 0; k < d.m; k++) top = Math.max(top, t.highest(d.P[3 * k], d.P[3 * k + 2], RW));
+  for (let k = 0; k < d.m; k++) top = Math.max(top, t.highest(d.P[3 * k], d.P[3 * k + 2], half));
   return top > wentIn + HILL_RISE;
 }
 
@@ -377,6 +538,8 @@ function lowOk(t: Terrain, d: Dug, wentIn: number): boolean {
  * TUNNEL.cover over the track, and the portal is a square cut face there (see TUNNELS.md).
  */
 export function bores(run: Run, id: string, geom: PieceGeom, at: Pose, why: string): boolean {
+  const line = run.onLine;
+  if (line) return lineBores(run, line, id, geom, at, why);
   const r = boreRules(run, id, geom, at, why);
   if (!r) return false;
   if (r === OUT) return true;
@@ -413,6 +576,7 @@ function boreRules(run: Run, id: string, geom: PieceGeom, at: Pose, why: string)
       if (dx * dx + dy * dy + dz * dz < TUNNEL.apart * TUNNEL.apart) return null;
     }
   }
+  if (!apartFromLines(run, d, BORES.track, null)) return null;
   if (!under[m - 1]) return OUT;
   // It ends in the ground: where did this stretch go in (the run's, or this piece's own first sample in the ground)?
   let went: number;
@@ -477,15 +641,15 @@ const FALL = 0.15;
  * that over a spot as far away as the spot is. Track in the ground keeps TUNNEL.pad from the start, so no way out is
  * looked for nearer it.
  */
-function toDaylight(t: Terrain, x: number, y: number, z: number, yaw: number, range: number): number {
-  const g = t.grid!, n = g.n, top = y - RW - GROUND_CLEAR, r = range + 3, w = t.water, fx = Math.cos(yaw), fz = Math.sin(yaw);
+function toDaylight(t: Terrain, x: number, y: number, z: number, yaw: number, range: number, base = RW, slope = -FALL): number {
+  const g = t.grid!, n = g.n, top = y - base - GROUND_CLEAR, r = range + 3, w = t.water, fx = Math.cos(yaw), fz = Math.sin(yaw);
   const i0 = Math.max(0, Math.ceil((x - r - g.x0) / g.cell)), i1 = Math.min(n - 1, Math.floor((x + r - g.x0) / g.cell));
   const j0 = Math.max(0, Math.ceil((z - r - g.z0) / g.cell)), j1 = Math.min(n - 1, Math.floor((z + r - g.z0) / g.cell));
   let best = Infinity, order = Infinity;
   // Beyond the grid the ground is level at `outer`: as far as the grid's nearest edge.
   const e = g.x0 + (n - 1) * g.cell, f = g.z0 + (n - 1) * g.cell;
   const edge = Math.max(0, Math.min(x - g.x0, e - x, z - g.z0, f - z) - 3);
-  if (edge <= range && Math.max(t.outer, w) < top - FALL * edge) best = order = edge;
+  if (edge <= range && Math.max(t.outer, w) < top + slope * edge) best = order = edge;
   for (let j = j0; j <= j1; j++) {
     const dz = g.z0 + j * g.cell - z;
     for (let i = i0; i <= i1; i++) {
@@ -495,18 +659,18 @@ function toDaylight(t: Terrain, x: number, y: number, z: number, yaw: number, ra
       const px = g.x0 + i * g.cell, pz = g.z0 + j * g.cell;
       if (px * px + pz * pz < PAD_OUT * PAD_OUT) continue;
       const h = g.h[j * n + i], low = h > w ? h : w;
-      if (low >= top - FALL * d) continue;
+      if (low >= top + slope * d) continue;
       if (d < best) best = d;
       // For the order only: low ground behind costs a turn first (about TURN for a U-turn), and the track falls on the way.
       const o = dd + (dd > 1e-6 ? TURN * 0.5 * (1 - (dx * fx + dz * fz) / dd) : 0);
-      if (o < order && low < top - FALL * o) order = o;
+      if (o < order && low < top + slope * o) order = o;
     }
   }
   return best === Infinity ? Infinity : order === Infinity ? best + 2 * TURN : order;
 }
 
 /** What the look-ahead keeps per run (its track as now): the track's samples and those in the ground, every other one, hashed by 2-unit cell; and its room balls. */
-interface Room { all: Map<number, number[]>; under: Map<number, number[]>; blobs: { x: number; y: number; z: number; r: number }[] }
+interface Room { all: Map<number, number[]>; under: Map<number, number[]>; blobs: { x: number; y: number; z: number; r: number }[]; lines: Map<number, number[]> }
 const rooms = new WeakMap<object, Room>();
 const cellKey = (x: number, z: number) => (Math.floor(x / 2) + 4096) * 8192 + (Math.floor(z / 2) + 4096);
 function roomOf(run: Run): Room {
@@ -516,14 +680,17 @@ function roomOf(run: Run): Room {
   const f = flagsOf(run), all = new Map<number, number[]>(), under = new Map<number, number[]>();
   const put = (m: Map<number, number[]>, i: number) => { const k = cellKey(sw.P[3 * i], sw.P[3 * i + 2]); let a = m.get(k); if (!a) m.set(k, a = []); a.push(sw.P[3 * i], sw.P[3 * i + 1], sw.P[3 * i + 2]); };
   for (let i = 0; i < sw.n; i += 2) { put(all, i); if (f.under[i]) put(under, i); }
-  r = { all, under, blobs: run.occluders };
+  // The lines' samples in the ground (their linings are wider: see apartFromLines), every other one.
+  const lines = new Map<number, number[]>();
+  for (const l of linesOf(run)) if (l.any) for (let i = 0; i < l.n; i += 2) if (l.under[i]) { const k = cellKey(l.P[3 * i], l.P[3 * i + 2]); let a = lines.get(k); if (!a) lines.set(k, a = []); a.push(l.P[3 * i], l.P[3 * i + 1], l.P[3 * i + 2]); }
+  r = { all, under, blobs: run.occluders, lines };
   rooms.set(sw, r);
   return r;
 }
 /** Is any point of `m` within `r` of (x, y, z)? */
 function nearIn(m: Map<number, number[]>, x: number, y: number, z: number, r: number): boolean {
-  const cx = Math.floor(x / 2), cz = Math.floor(z / 2), rr = r * r;
-  for (let a = cx - 1; a <= cx + 1; a++) for (let b = cz - 1; b <= cz + 1; b++) {
+  const cx = Math.floor(x / 2), cz = Math.floor(z / 2), rr = r * r, w = Math.ceil(r / 2);
+  for (let a = cx - w; a <= cx + w; a++) for (let b = cz - w; b <= cz + w; b++) {
     const p = m.get((a + 4096) * 8192 + (b + 4096));
     if (!p) continue;
     for (let k = 0; k < p.length; k += 3) { const dx = x - p[k], dy = y - p[k + 1], dz = z - p[k + 2]; if (dx * dx + dy * dy + dz * dz < rr) return true; }
@@ -640,6 +807,7 @@ function layAhead(run: Run, room: Room, node: Step, geom: PieceGeom, at: Pose): 
     }
     if (d.under[k]) {
       if (nearIn(room.under, x, y, z, ap)) return null;
+      if (room.lines.size && nearIn(room.lines, x, y, z, BORES.track.apart + BORES.rail.apart)) return null;
       for (const s of near) {
         const Q = s.d!.P, U = s.d!.under, lim = s === node ? s.d!.m - 10 : s.d!.m;
         for (let i = 0; i < lim; i += 2) { if (!U[i]) continue; const dx = x - Q[3 * i], dy = y - Q[3 * i + 1], dz = z - Q[3 * i + 2]; if (dx * dx + dy * dy + dz * dz < ap * ap) return null; }
@@ -651,6 +819,202 @@ function layAhead(run: Run, room: Room, node: Step, geom: PieceGeom, at: Pose): 
   let k0 = d.m - 1;
   while (k0 > 0 && d.under[k0 - 1]) k0--;
   return { d, went: k0 === 0 ? node.went : Math.max(t.height(P[3 * k0], P[3 * k0 + 2]), t.water) };
+}
+
+/**
+ * Tunnels apart, with lines (design step 6): the samples of `d` (a piece laid, of size `size`) in the ground keep the
+ * room of both linings (BoreSize.apart each) from every line's samples in the ground, and from the marble track's for a
+ * line's piece. `own` is the line being built (its last stretch, behind the joint, is the piece's own tunnel going on).
+ */
+function apartFromLines(run: Run, d: Dug, size: BoreSize, own: LineFlags | null): boolean {
+  const lines = linesOf(run), sw = run.swept;
+  const close = (x: number, y: number, z: number, Q: ArrayLike<number>, U: Uint8Array, from: number, to: number, r: number) => {
+    for (let i = from; i < to; i += 2) { if (!U[i]) continue; const dx = x - Q[3 * i], dy = y - Q[3 * i + 1], dz = z - Q[3 * i + 2]; if (dx * dx + dy * dy + dz * dz < r * r) return true; }
+    return false;
+  };
+  const f = own ? flagsOf(run) : null;
+  for (let k = 0; k < d.m; k++) {
+    if (!d.under[k]) continue;
+    const x = d.P[3 * k], y = d.P[3 * k + 1], z = d.P[3 * k + 2];
+    for (const l of lines) {
+      if (!l.any) continue;
+      // The line's own last stretch, as far back along it as two linings, is where this piece carries its tunnel on.
+      let to = l.n;
+      if (l === own) { let len = 0; while (to > 1 && len < 2 * size.apart + 1) { to--; len += Math.hypot(l.P[3 * to] - l.P[3 * to - 3], l.P[3 * to + 2] - l.P[3 * to - 1]); } }
+      if (close(x, y, z, l.P, l.under, 0, to, size.apart + l.size.apart)) return false;
+    }
+    if (f && close(x, y, z, sw.P, f.under, 0, sw.n, size.apart + BORES.track.apart)) return false;
+  }
+  return true;
+}
+
+/** A line piece's look-ahead root: laid in the ground, where it ends, where its stretch went in, and (the coaster) its speed there. */
+interface LineRoot { d: Dug; end: Pose; went: number; q: number; blobs: number[] }
+/**
+ * The fitting rule for a line piece (design step 6): as for plain track (shaped ground, never near the start, not too
+ * deep, never below the water level near water, tunnels apart), for a railway's rail pieces and the coaster's track,
+ * turns, hills, drops and lift hills; and if it ends in the ground, only if that line's own pieces can come out of the
+ * ground again (lineSearch). Stations and the coaster's loop never go into the ground.
+ */
+function lineRules(run: Run, kind: 'rail' | 'coaster', id: string, geom: PieceGeom, at: Pose, why: string): LineRoot | typeof OUT | null {
+  const t = run.terrain, size = BORES[kind];
+  if (!boring(t) || !LINE_TUNNEL_PIECES[kind].has(id) || (why !== 'hill' && why !== 'low')) return null;
+  const lines = linesOf(run), lf = lines[lines.length - 1], n0 = lf.n;   // the line being built is the run's last
+  if (why === 'low' && !(n0 > 0 && lf.under[n0 - 1])) return null;
+  const d = dig(t, geom, at, size);
+  if (!d || !d.any) return null;
+  let from = n0;
+  while (from > 0 && lf.under[from - 1]) from--;
+  if (why === 'low' && !lowOk(t, d, Math.max(t.height(lf.P[3 * from], lf.P[3 * from + 2]), t.water), size.half)) return null;
+  if (!apartFromLines(run, d, size, lf)) return null;
+  // The coaster's speed where the piece ends (the forecast); too slow is the speed rule's to refuse, not this one's.
+  let q = Infinity;
+  if (kind === 'coaster') { const tr = run.coasterWith(id); if (!tr.ok) return OUT; q = tr.q[tr.n - 1]; }
+  if (!d.under[d.m - 1]) return OUT;
+  let k0 = d.m - 1;
+  while (k0 > 0 && d.under[k0 - 1]) k0--;
+  const went = k0 === 0 && from < n0 ? Math.max(t.height(lf.P[3 * from], lf.P[3 * from + 2]), t.water) : Math.max(t.height(d.P[3 * k0], d.P[3 * k0 + 2]), t.water);
+  const c = Math.cos(at.yaw), s = Math.sin(at.yaw), blobs: number[] = [];
+  for (const b of geom.blobs) blobs.push(at.x + b.x * c - b.z * s, at.y + b.y, at.z + b.x * s + b.z * c, b.r);
+  return { d, end: endOf(geom, at), went, q, blobs };
+}
+const endOf = (geom: PieceGeom, at: Pose): Pose => {
+  const e = geom.exit, c = Math.cos(at.yaw), s = Math.sin(at.yaw);
+  return { x: at.x + e.x * c - e.z * s, y: at.y + e.y, z: at.z + e.x * s + e.z * c, yaw: at.yaw + e.yaw };
+};
+
+/** The line look-ahead's verdicts, per run (its track as now): the piece and where it goes. */
+const lineSeen = new WeakMap<object, Map<string, boolean>>();
+function lineBores(run: Run, kind: 'rail' | 'coaster', id: string, geom: PieceGeom, at: Pose, why: string): boolean {
+  const r = lineRules(run, kind, id, geom, at, why);
+  if (!r) return false;
+  if (r === OUT) return true;
+  let memo = lineSeen.get(run.swept);
+  if (!memo) lineSeen.set(run.swept, memo = new Map());
+  const key = `${id}:${at.x},${at.y},${at.z},${at.yaw}`;
+  let ok = memo.get(key);
+  if (ok === undefined) { ok = lineSearch(run, kind, r); memo.set(key, ok); }
+  return ok;
+}
+
+/**
+ * Each line's look-ahead: the pieces it lays, and how steeply the line can climb at most (for toDaylight's bound). A
+ * railway climbs with Hill up (1 in 4 at most); the coaster with a lift hill (about 1 in 1 at its steepest).
+ */
+export const LINE_AHEAD = {
+  rail: { pieces: ['rail', 'rail-l', 'rail-r', 'rail-up', 'rail-down'], climb: RAIL.hill.grade },
+  coaster: { pieces: ['cst-track', 'cst-l', 'cst-r', 'cst-lift', 'cst-drop', 'cst-hill'], climb: 1.05 },
+};
+/**
+ * The coaster's speed (q = v*v/g) after piece `id` of length `len` from speed q, roughly as the forecast has it, or null
+ * if it would be too slow: rolling loss on the level (more in the banked turns, the drop and the hill); a drop gains its
+ * fall; a hill needs the speed to crest it; a lift hill's chain carries the train over at the chain's speed.
+ */
+function coasterQ(id: string, q: number, len: number): number | null {
+  const C = COASTER, loss = 2 * C.mu * len;
+  let out: number;
+  if (id === 'cst-lift') out = C.chain;
+  else if (id === 'cst-drop') out = Math.min(C.cap, q + C.drop.fall - 1.5 * loss);
+  else if (id === 'cst-hill') out = q < C.hill.rise + C.qMin + 0.3 ? -1 : q - 1.5 * loss;
+  else out = q - (id === 'cst-track' ? 1 : 1.3) * loss;
+  return out >= C.qMin + 0.1 ? out : null;
+}
+
+/** A step of a line's look-ahead: as Step, with the coaster's speed at its end and its room balls in the world. */
+interface LineStep { d: Dug | null; geom: PieceGeom | null; at: Pose; parent: LineStep | null; end: Pose; len: number; went: number; f: number; q: number; blobs: number[] }
+/** How many pieces the line look-aheads tried (for tests and the wide check). */
+export const lineStats = { tries: 0, searches: 0 };
+
+/**
+ * Can the line's own pieces bring it out of the ground again from the end of `root`? The plain track look-ahead (see
+ * search), with the line's pieces (LINE_AHEAD), each laid by Run.check's rules (the height rule as it measures it, room
+ * for the line's room balls against the run and the path, the coaster's speed roughly) and the line tunnel rules;
+ * toDaylight's bound lets the line climb. Within AHEAD.reach along the line and AHEAD.tries pieces.
+ */
+function lineSearch(run: Run, kind: 'rail' | 'coaster', root: LineRoot): boolean {
+  const t = run.terrain, W = AHEAD.weight, size = BORES[kind], A = LINE_AHEAD[kind];
+  lineStats.searches++;
+  const h0 = toDaylight(t, root.end.x, root.end.y, root.end.z, root.end.yaw, AHEAD.reach, size.base, A.climb);
+  if (h0 === Infinity) return false;
+  const visited = new Set<string>(), open: LineStep[] = [{ d: root.d, geom: null, at: root.end, parent: null, end: root.end, len: 0, went: root.went, f: W * h0, q: root.q, blobs: root.blobs }];
+  let tries = 0;
+  while (open.length && tries < AHEAD.tries) {
+    let bi = 0;
+    for (let i = 1; i < open.length; i++) if (open[i].f < open[bi].f) bi = i;
+    const node = open[bi]; open[bi] = open[open.length - 1]; open.pop();
+    if (!node.d) {
+      tries++;
+      const out = layLine(run, kind, node);
+      if (out === true) { lineStats.tries += tries; return true; }
+      if (!out) continue;
+      const h = toDaylight(t, node.end.x, node.end.y, node.end.z, node.end.yaw, AHEAD.reach - node.len, size.base, A.climb);
+      if (h === Infinity) continue;
+      node.d = out.d; node.went = out.went; node.f = node.len + W * h;
+      open.push(node);
+      continue;
+    }
+    const vk = `${Math.round(node.end.x * 2)},${Math.round(node.end.y * 2)},${Math.round(node.end.z * 2)},${((Math.round(node.end.yaw / (Math.PI / 4)) % 8) + 8) % 8}`;
+    if (visited.has(vk)) continue;
+    visited.add(vk);
+    for (const pid of A.pieces) {
+      const geom = pieceGeom(pid), at = node.end, len = node.len + lengthOf(geom);
+      if (len > AHEAD.reach) continue;
+      const q = kind === 'coaster' ? coasterQ(pid, node.q, lengthOf(geom)) : Infinity;
+      if (q === null) continue;
+      const pe = endOf(geom, at);
+      open.push({ d: null, geom, at, parent: node, end: pe, len, went: 0, f: len + Math.max(0, node.f - node.len - W * Math.hypot(pe.x - at.x, pe.z - at.z)), q, blobs: [] });
+    }
+  }
+  lineStats.tries += tries;
+  return false;
+}
+
+/**
+ * Lays a line piece for the look-ahead after the path `node.parent`, by Run.check's rules for a line piece and the
+ * tunnel rules: true if it comes out of the ground (its end clear), its samples and where its stretch went in if it
+ * fits and stays in the ground, null if it does not fit.
+ */
+function layLine(run: Run, kind: 'rail' | 'coaster', node: LineStep): { d: Dug; went: number } | true | null {
+  const t = run.terrain, size = BORES[kind], geom = node.geom!, at = node.at, parent = node.parent!;
+  const d = digged(t, geom, at, size);
+  if (!d) return null;
+  const floor = run.groundUnder(geom, at), inGround = at.y + geom.lowest < GROUND_CLEAR + floor;
+  if (inGround) {
+    if (!d.any) return null;
+    const why = floor > surface(t, at.x, at.z) + HILL_RISE ? 'hill' : 'low';
+    if (why === 'low' && !lowOk(t, d, parent.went, size.half)) return null;
+  }
+  // Room (Run.check): the piece's room balls against the run's track and room balls, and the path's room balls but
+  // the piece before's (two line pieces in a row join up).
+  const c = Math.cos(at.yaw), s = Math.sin(at.yaw), B = node.blobs, room = roomOf(run);
+  for (const b of geom.blobs) B.push(at.x + b.x * c - b.z * s, at.y + b.y, at.z + b.x * s + b.z * c, b.r);
+  for (let k = 0; k < B.length; k += 4) {
+    const x = B[k], y = B[k + 1], z = B[k + 2], r = B[k + 3];
+    if (nearIn(room.all, x, y, z, r + TRACK_BLOB)) return null;
+    for (const o of room.blobs) { const dx = x - o.x, dy = y - o.y, dz = z - o.z, rr = r + o.r; if (dx * dx + dy * dy + dz * dz < rr * rr) return null; }
+    for (let p = parent.parent; p; p = p.parent) {
+      const Q = p.blobs;
+      for (let j = 0; j < Q.length; j += 4) { const dx = x - Q[j], dy = y - Q[j + 1], dz = z - Q[j + 2], rr = r + Q[j + 3]; if (dx * dx + dy * dy + dz * dz < rr * rr) return null; }
+    }
+  }
+  // Tunnels apart: from the run's (the line's own last stretch aside), and from the path's (all but the piece before).
+  if (d.any) {
+    const lines = linesOf(run);
+    if (!apartFromLines(run, d, size, lines[lines.length - 1])) return null;
+    const ap = 2 * size.apart;
+    for (let k = 0; k < d.m; k += 2) {
+      if (!d.under[k]) continue;
+      const x = d.P[3 * k], y = d.P[3 * k + 1], z = d.P[3 * k + 2];
+      for (let p = parent.parent; p; p = p.parent) {
+        const Q = p.d!.P, U = p.d!.under;
+        for (let i = 0; i < p.d!.m; i += 2) { if (!U[i]) continue; const dx = x - Q[3 * i], dy = y - Q[3 * i + 1], dz = z - Q[3 * i + 2]; if (dx * dx + dy * dy + dz * dz < ap * ap) return null; }
+      }
+    }
+  }
+  if (!inGround || !d.under[d.m - 1]) return true;
+  let k0 = d.m - 1;
+  while (k0 > 0 && d.under[k0 - 1]) k0--;
+  return { d, went: k0 === 0 ? parent.went : Math.max(t.height(d.P[3 * k0], d.P[3 * k0 + 2]), t.water) };
 }
 
 /** For tests and the drawing: the height of the ground drawn under a run with these tunnels (cuttings cut), at x, z. */
