@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { rapier } from './helpers';
+import { noTunnels } from '../src/core/tunnels';
 import { Run, DEMO_RUN, WHY } from '../src/core/run';
 import { Sim, WATER } from '../src/core/sim';
 import { PIECES } from '../src/core/pieces';
@@ -66,7 +67,8 @@ describe('shaped ground', () => {
   test('a hill in the way is told apart from a run that has come down too low', () => {
     // A ridge across the way ahead, 6 high, 30 out.
     const ridge = handMade(x => Math.max(0, 6 - Math.abs(x - 30) * 0.8));
-    const run = new Run(['start', 'long', 'long'], undefined, [], ridge);
+    // With tunnels off: on shaped ground a hill in the way of plain track is a tunnel (test/tunnels.test.ts).
+    const run = new Run(['start', 'long', 'long'], undefined, [], noTunnels(ridge));
     const flat = new Run(['start', 'long', 'long']);
     expect(flat.check('long').ok).toBe(true);
     let ids = [...run.ids], why = '';
@@ -139,7 +141,7 @@ describe('Rolling hills', () => {
     // Long straights from the start toward the hills ahead, at a few headings.
     const why = new Set<string>();
     for (const turn of [[], ['curve-l'], ['curve-r'], ['curve-l', 'curve-l'], ['curve-r', 'curve-r']]) {
-      const run = new Run(['start', ...turn], undefined, [], hills);
+      const run = new Run(['start', ...turn], undefined, [], noTunnels(hills));   // tunnels off (else plain track bores through)
       for (let k = 0; k < 40; k++) { const v = run.check('long'); if (!v.ok) { why.add(v.why); break; } run.append('long'); }
     }
     expect([...why]).toContain('hill');

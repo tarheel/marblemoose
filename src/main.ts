@@ -18,6 +18,7 @@ import { STUDIO_SONGS, LAND_SONG } from './studio/songs';
 import { loadSettings, saveSettings } from './settings';
 import { SettingsPanel } from './settingsPanel';
 import { CoasterSounds, rideEye, rideEyeBuf } from './coasterRide';
+import { tunnelsOf } from './core/tunnels';
 import { DISASTERS, Disaster, DisasterKind, METEOR, TornadoStorm, breakable, offered, startDisaster } from './core/disasters';
 import { DisasterView } from './disasters3d';
 import { startCloud, Cloud } from './cloud';
@@ -410,6 +411,7 @@ async function boot() {
     view.setRun(run);
     standBot();
     sim.setTrack(run.swept, run.extras, run.finish, run.machines, fresh);
+    sim.setTunnels(tunnelsOf(run));                                 // the trench and lids under the run's tunnels and cuttings, if any
     view.setMachines(sim.machines, run);
     $('ride').hidden = !sim.machines.some(m => m instanceof Coaster);
     refreshPalette();

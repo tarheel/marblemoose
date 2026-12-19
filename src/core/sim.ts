@@ -4,6 +4,7 @@ import { MeshData, FinishZone } from './pieces';
 import type { PlacedMachine } from './run';
 import { Machine, MachineEvent, buildMachine } from './machines';
 import { Terrain, FLAT } from './terrain';
+import type { Tunnels } from './tunnels';
 import { R, MR, G0, FAN_G, LIN_DAMP, ANG_DAMP, SPAWN_SPEED, FLOW_RISE, FLOW_BRAKE, BLOWER_SPEED, BLOWER_GRIP, BRAKE_Q, BRAKE_GRIP, ROLL_LOSS, RACERS, MARBLE_KINDS } from './constants';
 
 type Rapier = typeof RAPIER_NS;
@@ -128,7 +129,7 @@ export class Sim {
     this.terrain = terrain; this.water = terrain.water;
     const ground = this.ground = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, terrain.outer - 1, 0));
     const solid = (d: RAPIER_NS.ColliderDesc) => this.world.createCollider(d.setFriction(grip(0.9)).setRestitution(0.3), ground);
-    const g = terrain.grid;
+    const g = (this.tunnels?.ground(terrain) ?? terrain).grid;   // with the tunnels' trench, if any (tunnels.ts)
     if (!g) { solid(RAPIER.ColliderDesc.cuboid(5000, 1, 5000)); return; }
     // Shaped ground: a heightfield over the grid (heights column by column, rows along z), and the level ground beyond
     // it as four boxes round it, so the boxes do not fill the hollows.
@@ -141,6 +142,19 @@ export class Sim {
     solid(RAPIER.ColliderDesc.cuboid(far, 1, (far - half) / 2).setTranslation(mid, 0, mid + half + (far - half) / 2));
     solid(RAPIER.ColliderDesc.cuboid((far - half) / 2, 1, half).setTranslation(mid - half - (far - half) / 2, 0, mid));
     solid(RAPIER.ColliderDesc.cuboid((far - half) / 2, 1, half).setTranslation(mid + half + (far - half) / 2, 0, mid));
+    const lid = this.tunnels?.lids(terrain);                     // the hill over a tunnel, closing its trench from above
+    if (lid) solid(RAPIER.ColliderDesc.trimesh(lid.verts, lid.idx).setTranslation(0, 1 - terrain.outer, 0));
+  }
+
+  /**
+   * Tunnels and cuttings (tunnels.ts): the ground's collider gets their trench and lids. `terrain` stays the ground the
+   * run is built on, so a disaster's ground (cutTrench, setTerrain) gets the trench too. Lays the ground again only if they changed.
+   */
+  tunnels: Tunnels | null = null;
+  setTunnels(t: Tunnels | null) {
+    if ((t?.key ?? '') === (this.tunnels?.key ?? '')) { this.tunnels = t; return; }
+    const water = this.water;
+    this.tunnels = t; this.setTerrain(this.terrain); this.water = water;
   }
 
   get scale() { return Math.sqrt(this.g / G0); }

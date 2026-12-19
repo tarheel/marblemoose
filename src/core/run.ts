@@ -4,6 +4,7 @@ import { R, WALL, START_HEIGHT, GROUND_CLEAR, MAX_HEIGHT, COASTER_CEILING, PAINT
 import { Line, layTracks } from './rails';
 import { CoasterTrack, FLAG_CHAIN, FLAG_LOOP, coasterTrack } from './coaster';
 import { Terrain, FLAT, surface, dry } from './terrain';
+import { bores } from './tunnels';
 
 export interface Pose { x: number; y: number; z: number; yaw: number }
 /** `from`..`to` are the piece's marble track samples; `railFrom` is where its railway samples start (see Run.lines). */
@@ -129,7 +130,7 @@ export class Run {
     // Lifts on shaped ground are measured point by point (liftGround): they rise over ground that is higher ahead.
     const lift = def.cat === 'lifts' && !!this.terrain.grid;
     const floor = lift ? this.liftGround(geom, at) : this.groundUnder(geom, at), clear = def.cat === 'lifts' ? 0 : GROUND_CLEAR;
-    if (at.y + geom.lowest < clear + floor) return { ok: false, why: floor > surface(this.terrain, at.x, at.z) + HILL_RISE ? 'hill' : 'low' };
+    if (at.y + geom.lowest < clear + floor) { const why = floor > surface(this.terrain, at.x, at.z) + HILL_RISE ? 'hill' : 'low'; if (!bores(this, id, geom, at, why)) return { ok: false, why }; }   // plain track may go through the ground (tunnels.ts)
     if (lift && this.buried(geom, at)) return { ok: false, why: 'hill' };
     // Everything may stand over water on legs, except the finish: its tub needs dry land under it.
     if (geom.finish) { const f = place(geom.finish, at); if (!dry(this.terrain, f.x, f.z, geom.finish.r)) return { ok: false, why: 'wet' }; }

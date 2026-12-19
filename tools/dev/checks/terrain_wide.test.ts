@@ -14,6 +14,7 @@ import { Gate } from '../src/core/machines';
 import { PIECES } from '../src/core/pieces';
 import { WORLDS, G0, MR } from '../src/core/constants';
 import { makeTerrain } from '../src/core/terrain';
+import { noTunnels } from '../src/core/tunnels';
 
 const OUT = process.env.OUT ?? '/tmp/terrain_wide.txt';
 const log = (...a) => fs.appendFileSync(OUT, a.map(x => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ') + '\n');
@@ -62,7 +63,7 @@ async function raceOn(ids, terrain) {
 const maps = (process.env.MAPS ?? 'flat:0,hills:0').split(',').map(s => { const [id, seed] = s.split(':'); return { id, seed: +seed }; });
 const RUNS = +(process.env.RUNS ?? 40), RACE = process.env.RACE === '1';
 for (const m of maps) test(`${m.id} ${m.seed}`, async () => {
-  const terrain = makeTerrain(m.id, m.seed);
+  const terrain = noTunnels(makeTerrain(m.id, m.seed));        // random runs bore no tunnels yet (TUNNELS.md step 4)
   const sum = { runs: 0, steps: 0, stuck: 0, trapped: 0, home: 0, ground: 0, water: 0, stranded: 0, unfinished: 0 };
   for (let k = 1; k <= RUNS; k++) {
     const b = randomRun(k * 7919, 6 + (k % 9), terrain);

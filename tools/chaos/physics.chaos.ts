@@ -15,6 +15,7 @@ import { Gate } from '../../src/core/machines';
 import { PIECES, pieceDef } from '../../src/core/pieces';
 import { WORLDS, G0 } from '../../src/core/constants';
 import { MAPS, makeTerrain, roll, MapId } from '../../src/core/terrain';
+import { noTunnels } from '../../src/core/tunnels';
 import { DISASTERS, startDisaster, Disaster, breakable } from '../../src/core/disasters';
 
 const OUT = '/tmp/chaos';
@@ -35,7 +36,8 @@ test.each(Array.from({ length: RUNS }, (_, k) => SEED0 + k))('chaos seed %i', as
   const rnd = mulberry(seed), pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)], chance = (p: number) => rnd() < p;
   const log: string[] = [], findings: Finding[] = [];
   const map = pick(MAPS).id as MapId;
-  const terrain = chance(0.3) && map !== 'flat' ? roll(map, -1, rnd) : makeTerrain(map);
+  // Random builds bore no tunnels yet (docs/handoffs/TUNNELS.md, step 4): the same ground with tunnels off.
+  const terrain = noTunnels(chance(0.3) && map !== 'flat' ? roll(map, -1, rnd) : makeTerrain(map));
   let run = new Run(['start'], undefined, [], terrain);
   const where = () => `${terrain.id}/${terrain.seed}`;
   const find = (kind: string, detail: string) => findings.some(f => f.kind === kind && f.detail === detail) || findings.push({ kind, detail, ids: run.ids.slice(), terrain: where(), seed, log: log.slice(-15) });
