@@ -397,3 +397,15 @@ on a line in the ground (every piece checked, as after each change): about 9 ms 
 above ground (test/lineTunnels.test.ts, this machine).
 
 Pictures: /mnt/project-files/terrain/tunnels/v3/ (step6-*).
+
+### 2026-12-19: step 4, tunnels on random runs (nothing to build)
+
+There is no random run builder a player meets. What builds runs at random: the 30 random runs in
+test/pieces.test.ts (on Flat, where nothing is ever in the ground), the chaos tool (tools/chaos/physics.chaos.ts) and
+the terrain wide check (tools/dev/checks/terrain_wide.test.ts), both pinned with `noTunnels` and left so (their
+numbers were measured without tunnels); this note's wide checks (tools/dev/checks/tunnels.test.ts,
+line_tunnels.test.ts) are the random builders that do use tunnels. The dice on the land panel ("another land of this
+map", `roll` in terrain.ts) only change the ground: the run is laid on it by the same rules as a hand-built one, so it
+gets tunnels wherever the rules make them, already. The owner's answer 5 ("seldom, one or two a run at most") is kept
+for when a random builder for players is made: give it the plain track's rules, steer it away from the ground unless
+a hill is in the way, and stop it going in again after its second tunnel. Pinned layouts unchanged.
