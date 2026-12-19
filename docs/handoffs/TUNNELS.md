@@ -163,3 +163,48 @@ tunnels (the base commit 03b50e2): Flat and Rolling hills, Simple and Nice, two 
 helper robot hidden: it blinks by itself and differs between two runs of the same code). Cost of a tunnel (renderer
 counters, the same picture with and without the tunnels' meshes): Canyon run, 8 more draw calls and 19,204 more
 triangles at Simple, Nice and Best; Mountain run, 8 more draw calls and 26,444 more triangles.
+
+### 2026-12-19: step 3, the cameras
+
+- **Follow camera.** It stays outside: while the followed marble is in a tunnel it does not look for a clearer view
+  (the marble shows through the hill as its ghost, and swinging round would only dive into the ground); elsewhere it
+  judges sightlines against the drawn ground (cuttings cut), as before against the plain ground.
+- **Ride view.** The existing ride view was the coaster's only. The Ride button now also shows when the run has a
+  tunnel, and while the followed marble is within 15 samples behind or 25 ahead of a tunnel, the camera sits on the
+  track 1.6 behind it, 0.42 up, looking 3.2 down the track: into the portal ring, the dark tube with its strip of
+  lights, daylight growing at the far portal (`tunnelEye`, no allocation). The tunnel's ghost is hidden then.
+
+### 2026-12-19: wide check (tools/dev/checks/tunnels.test.ts)
+
+Semi-random runs that head into the ground (plain track mostly, some mechanisms and lifts), dig a way out through
+plain track (8 pieces deep at most, 400 tries) and finish; kept only if they finish having gone through a tunnel or a
+cutting. 8 kept runs per map and seed, each raced at Jupiter, Earth and Moon gravity with 1, 5 and 10 marbles (the
+start gate holds 10). Measured:
+
+| Map and seed | Runs built | Went in | No way out | Kept (with a tunnel) | Races | All home | Marbles home |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Canyon 9 | 55 | 22 | 13 | 8 (8) | 72 | 72 | 384 / 384 |
+| Canyon 0 | 25 | 12 | 3 | 8 (5) | 72 | 72 | 384 / 384 |
+| Canyon 5 | 40 | 21 | 12 | 8 (6) | 72 | 72 | 384 / 384 |
+| Mountain 3 | 59 | 45 | 34 | 8 (3) | 72 | 72 | 384 / 384 |
+| Mountain 0 | 31 | 26 | 18 | 8 (3) | 72 | 71 | 383 / 384 |
+| Mountain 1 | 38 | 33 | 24 | 8 (4) | 72 | 72 | 384 / 384 |
+| Rolling hills 0 | 159 | 152 | 151 | 1 (0) | 9 | 9 | 48 / 48 |
+| Rolling hills 1 | 159 | 150 | 149 | 1 (0) | 9 | 9 | 48 / 48 |
+| Island 0 | 159 | 99 | 95 | 4 (0) | 36 | 35 | 191 / 192 |
+| Island 1 | 159 | 91 | 87 | 3 (0) | 27 | 27 | 144 / 144 |
+
+513 races, 511 with every marble home; 2734 of 2736 marbles home. The two lost marbles left the track far from any
+stretch in the ground: Mountain 0 run 26 (Moon, 5 marbles) at a volcano, sample 612 (its cutting is at 992 to 1030),
+and Island 0 run 112 (Earth, 10) at the end of a curve after two chutes, sample 148 (its cutting at 225 to 259); the
+same races with the trench left out of the physics: on the Mountain run none of the five gets home (they leave at the
+same volcano); on the Island run all ten do. The trench changes the physics world enough to tip a marginal spot
+elsewhere in the run; neither loss is in or near a tunnel or cutting.
+
+Dead ends: of the runs that went into the ground, the share with no way out within 8 plain pieces was 3/12 to 13/22
+on Canyon, 18/26 to 34/45 on Mountain, and 149/150 to 151/152 on Rolling hills, 87/91 to 95/99 on Island. On Rolling
+hills (hills at most 5 over the start) and Island no searched or random build found a way through a hill and out
+again: plain track only goes down, and their hills are too low and soft for a track to come out below the far side
+having had 1.5 of cover; their "cuttings" are mostly track just under the 0.3 clearance. A hand search (four leads
+into the Rolling hills, every plain piece, 5 deep) found no way out either. Tunnels there are dead ends in practice:
+the "nothing fits" hint and Undo cover it, and the random builder (step 4) should not bore on those maps.

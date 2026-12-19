@@ -73,7 +73,7 @@ The run is built on a map, chosen in Settings under Terrain: **Flat** (the groun
 - Water: each map has one water level (on Rolling hills, ponds 4.2 below the start, at most 1.8 deep), drawn as one see-through sheet in the scenery skin's water color, with sand at its edge. Track, mechanisms and stations may stand over water on legs that reach the bed; only the finish needs dry land ("The finish needs dry land."). A marble that lands in water floats (a lift and drag force below the water line, in `sim.ts`), drifts on a slow current, splashes, and is out of the race as one on the ground is.
 - Supports, piers, lattices and legs reach down to the ground under them. The camera stays 0.6 above the ground and swings round when a hill hides the marble it follows. A marble that falls off lands on the real ground, rolls downhill and is out of the race.
 - Snow is drawn from 12 above the start unless a map sets its own snow line (`Terrain.snow`; the Mountain's is 8 below the start). No trees, flowers or hay stand on a map's own snow.
-- Not done yet: tunnels. Design and progress notes: [docs/handoffs/TERRAIN.md](docs/handoffs/TERRAIN.md).
+- Tunnels (plain track): track that would run into a hill goes through it. With less than 1.5 of ground over the track the ground is cut open (a cutting, sloped sides); deeper, it is a tunnel, with a toy portal in the piece's paint at each end, a dark lining with small lights, the tunnel's track and marbles showing faintly through the hill, and a dotted line on the ground above. Never near the start, below water near water, or more than 40 deep; machines, lifts and the finish stay above ground. The Ride button rides through a tunnel too. Nothing new is saved. Not done yet: tunnels on random runs, the disasters' tunnel rules, and railway and coaster tunnels. Design and progress notes: [docs/handoffs/TUNNELS.md](docs/handoffs/TUNNELS.md).
 
 ## Scenery
 
@@ -214,11 +214,11 @@ A **Station** starts a railway line. The strip then holds only rail pieces (Rail
 | A line needs room for both tracks, a train on each, the turnaround loops and the station buildings | no room |
 | Rails need about 0.65 under them | too low |
 
-Not done yet: real recorded train sounds (the chuff and whistle are synthesized), tunnels (they wait for terrain).
+Not done yet: real recorded train sounds (the chuff and whistle are synthesized), tunnels (plain track has them; railway tunnels are a later step of [docs/handoffs/TUNNELS.md](docs/handoffs/TUNNELS.md)).
 
 ## Rollercoaster
 
-Marbles ride a coaster train (design and progress notes in [docs/COASTER.md](docs/COASTER.md)). Not done yet: tunnels, and a listen to the sounds on a real device.
+Marbles ride a coaster train (design and progress notes in [docs/COASTER.md](docs/COASTER.md)). Not done yet: tunnels (a later step of [docs/handoffs/TUNNELS.md](docs/handoffs/TUNNELS.md)), and a listen to the sounds on a real device.
 
 - A **Coaster station** starts a coaster line. The strip then holds only coaster pieces (Track, Lift hill, Drop, Hill, Left, Right, Loop, End station) until the End station, and then the ordinary pieces again. The line is one track, drawn with real slopes.
 - **Loading.** Marbles come into the station through a clear tube with an air brake at its start (the bullfrog's), and queue single file against a gate. While a car stands under the chute beyond it, the gate slides up, they roll off into the chute, and a door across the chute slides open to let them drop into the car's tub (five fit on its floor). The gate and the door never close on a marble: they wait while one is in the way. About four or five go into the front car, the train creeps one car length, and about four or five go into the rear car.

@@ -19,6 +19,7 @@ import { loadSettings, saveSettings } from './settings';
 import { SettingsPanel } from './settingsPanel';
 import { CoasterSounds, rideEye, rideEyeBuf } from './coasterRide';
 import { tunnelsOf } from './core/tunnels';
+import { tunnelEye } from './tunnels3d';
 import { DISASTERS, Disaster, DisasterKind, METEOR, TornadoStorm, breakable, offered, startDisaster } from './core/disasters';
 import { DisasterView } from './disasters3d';
 import { startCloud, Cloud } from './cloud';
@@ -413,7 +414,7 @@ async function boot() {
     sim.setTrack(run.swept, run.extras, run.finish, run.machines, fresh);
     sim.setTunnels(tunnelsOf(run));                                 // the trench and lids under the run's tunnels and cuttings, if any
     view.setMachines(sim.machines, run);
-    $('ride').hidden = !sim.machines.some(m => m instanceof Coaster);
+    $('ride').hidden = !sim.machines.some(m => m instanceof Coaster) && !tunnelsOf(run)?.portals.length;   // ride a coaster, or through a tunnel
     refreshPalette();
     if (lookAtEnd) { const e = run.end; view.focus.set(e.x, e.y, e.z); }
   }
@@ -1083,18 +1084,21 @@ async function boot() {
     tracking = !!(watch || (follow && lead));
     // The ride view, if it is on and the followed marble is riding a coaster; otherwise (or if anything is odd) the usual camera.
     const riding = riddenCoaster(lead);
+    const bores = tunnelsOf(run);
     if (riding && rideEye(riding, eye)) { rideAt.eye.fromArray(eye.eye); rideAt.look.fromArray(eye.look); rideAt.up.fromArray(eye.up); view.ride = rideAt; }
+    else if (ride && follow && lead && bores && tunnelEye(bores, run.swept, lead.at, lead.body.translation(), rideAt)) view.ride = rideAt;   // through a tunnel
     else view.ride = null;
 
     // If built pieces stand between the camera and the marble it is following, swing round to a clear view.
     handsOff = touches.size ? 0 : handsOff + dt;
     sinceLook += dt;
-    if (follow && lead && !view.ride && lead.at >= 0 && sinceLook > 0.2) {
-      const p = lead.body.translation(), sw = run.swept, angles = view.goal ?? view.cam;
-      hidden = blocked(sw, run.occluders, eyeAt(p, angles, view.cam.radius, run.terrain), p, lead.at, run.terrain) ? hidden + sinceLook : 0;
+    // In a tunnel the marble shows through the hill (its ghost), so the camera stays put; in a cutting the ground is cut away.
+    if (follow && lead && !view.ride && lead.at >= 0 && sinceLook > 0.2 && !bores?.bored(lead.at)) {
+      const p = lead.body.translation(), sw = run.swept, angles = view.goal ?? view.cam, land = bores ? bores.drawn(run.terrain) : run.terrain;
+      hidden = blocked(sw, run.occluders, eyeAt(p, angles, view.cam.radius, land), p, lead.at, land) ? hidden + sinceLook : 0;
       sinceLook = 0;
       if (hidden > 0.35 && handsOff > 1.5) {
-        const better = pickVantage(sw, run.occluders, p, lead.at, angles, view.cam.radius, run.terrain);
+        const better = pickVantage(sw, run.occluders, p, lead.at, angles, view.cam.radius, land);
         if (better) { view.goal = better; hidden = 0; }
       }
     } else if (!follow || !lead) hidden = 0;
