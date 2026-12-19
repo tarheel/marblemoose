@@ -44,7 +44,7 @@ const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 
 /** Everything drawn: the ground, the track, marbles, and a camera that orbits a point it glides toward. */
 /** One thing left out of the picture, for the cost test (see View.probe). */
-export type Probe = 'none' | 'no-shadows' | 'no-scenery-shadows' | 'no-scenery' | 'no-sky' | 'no-pieces' | 'old-meadow' | 'soft-pixels' | 'small-shadow-map' | 'no-env' | 'no-tone';
+export type Probe = 'none' | 'no-shadows' | 'no-scenery-shadows' | 'no-scenery' | 'no-sky' | 'no-pieces' | 'old-meadow' | 'soft-pixels' | 'small-shadow-map' | 'no-env' | 'no-tone' | 'half-shadows';
 
 export class View {
   readonly renderer: THREE.WebGLRenderer;
@@ -333,11 +333,15 @@ export class View {
       const sh = this.sun.shadow, was = sh.mapSize.x, set = (n: number) => { sh.mapSize.set(n, n); sh.map?.dispose(); sh.map = null; };
       set(1024); this.unprobe = () => set(was);
     }
+    else if (p === 'half-shadows') { const was = this.lean; this.lean = true; this.unprobe = () => { this.lean = was; }; }
     else if (p === 'no-env') { const was = this.scene.environment; this.scene.environment = null; this.unprobe = () => { this.scene.environment = was; }; }
     else if (p === 'no-tone') { const was = this.renderer.toneMapping; this.renderer.toneMapping = THREE.NoToneMapping; this.unprobe = () => { this.renderer.toneMapping = was; }; }
     this.warmWanted = true;
   }
   private unprobe: (() => void) | null = null;
+  /** Draw shadows at half the rate (see render). Auto turns it on for a device that had to give up sharpness. */
+  lean = false;
+  private leanSkip = false;
   private snapR = new THREE.Vector3();
   private snapU = new THREE.Vector3();
   private snapC = new THREE.Vector3();
@@ -855,7 +859,13 @@ export class View {
     // all through a zoom. Its middle moves only by whole shadow-map pixels, seen from the sun, so shadows' edges do not
     // crawl while the camera pans.
     const half = this.ride || this.rideBlend > 0 ? 55 : radius < 18 ? 30 : radius < 30 ? 42 : 55, sc = this.sun.shadow.camera;
-    if (sc.right !== half) { sc.left = -half; sc.right = half; sc.top = half; sc.bottom = -half; sc.updateProjectionMatrix(); }
+    const refit = sc.right !== half;
+    if (refit) { sc.left = -half; sc.right = half; sc.top = half; sc.bottom = -half; sc.updateProjectionMatrix(); }
+    // Lean: the shadow map is drawn again only every other picture (the one between keeps the last map and its own
+    // matching view, so still things' shadows stay exactly right and a moving thing's shadow is one picture late).
+    // Measured on a base iPad, the shadow map is a fifth to a quarter of the chip's time for a picture.
+    this.leanSkip = this.lean && !this.leanSkip && !refit && !!this.sun.shadow.map;
+    this.sun.shadow.autoUpdate = !this.leanSkip;
     const mid = this.snapC.copy(shade), dir = this.snapD.set(sa.x, sa.y, sa.z).normalize(), texel = 2 * half / this.sun.shadow.mapSize.x;
     const right = this.snapR.set(0, 1, 0).cross(dir).normalize(), up = this.snapU.crossVectors(dir, right);
     const r = Math.round(mid.dot(right) / texel) * texel, u = Math.round(mid.dot(up) / texel) * texel, d = mid.dot(dir);

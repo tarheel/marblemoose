@@ -366,6 +366,8 @@ export class Sharpness {
   private slow = 0;
   /** The frame rate smoothed over the last few seconds; one second alone wobbles by more than the gap between the bars. */
   private avg = 0;
+  /** Whether it has had to step down since the last reset: this device cannot hold the level's own sharpness for long. */
+  stepped = false;
   private dip = 0;                 // seconds left of a dip
   private sinceDip = 1e9;
   private dipGap = 0;
@@ -378,7 +380,7 @@ export class Sharpness {
   constructor(public cap: number, start = cap) { this.ratio = Math.min(cap, start); }
 
   /** A new level or screen: start again from the level's own sharpness. */
-  reset(cap: number, start = cap) { this.cap = cap; this.ratio = Math.min(cap, start); this.void(); this.low = this.good = this.slow = 0; this.avg = 0; this.wait = Sharpness.FIRST_WAIT; this.sinceRaise = 1e9; this.dip = 0; this.sinceDip = 1e9; this.dipGap = 0; }
+  reset(cap: number, start = cap) { this.cap = cap; this.ratio = Math.min(cap, start); this.void(); this.low = this.good = this.slow = 0; this.avg = 0; this.wait = Sharpness.FIRST_WAIT; this.sinceRaise = 1e9; this.dip = 0; this.sinceDip = 1e9; this.dipGap = 0; this.stepped = false; }
   /** Leaves the next `secs` seconds out: a scene just built is slow for a moment whatever the sharpness. */
   hold(secs: number) { this.held = secs; this.void(); this.low = this.good = this.slow = 0; this.avg = 0; }
   private held = 0;
@@ -408,7 +410,7 @@ export class Sharpness {
     // never climb back to the sharpness it began at.
     if (fps < Sharpness.SPELL * hz) {
       if (++this.slow >= 2) {
-        this.slow = this.low = this.good = 0; this.avg = 0;
+        this.slow = this.low = this.good = 0; this.avg = 0; this.stepped = true;
         this.cap = Math.max(Sharpness.FLOOR, Math.min(this.cap, this.ratio - Sharpness.STEP));
         const dip = this.sinceDip >= this.dipGap;
         if (dip) { this.dip = Sharpness.DIP_SECS; this.sinceDip = 0; this.dipGap = this.dipGap ? this.dipGap * 2 : Sharpness.DIP_GAP; }
@@ -421,7 +423,7 @@ export class Sharpness {
     if (avg < Sharpness.LOW * hz) {
       this.good = 0;
       if (++this.low < 2) return null;
-      this.low = 0; this.avg = 0;
+      this.low = 0; this.avg = 0; this.stepped = true;
       if (this.sinceRaise <= Sharpness.SOON) this.wait = Math.min(Sharpness.MAX_WAIT, this.wait * 2);
       if (this.ratio <= Sharpness.FLOOR) return null;
       this.ratio = Math.max(Sharpness.FLOOR, this.ratio - Sharpness.STEP);

@@ -715,7 +715,7 @@ async function boot() {
     panel.close(); hint.hidden = true;
     // A measurement at a fixed level, and the two that leave things out, draw at the level's own sharpness, not at one
     // Auto has lowered (only Test scenes on Auto shows Auto's sharpness at work).
-    if (settings.graphics !== 'auto' || costs || parts || steady || chip) { sharpNext = null; view.setSharpness(view.sharpest); }
+    if (settings.graphics !== 'auto' || costs || parts || steady || chip) { sharpNext = null; view.setSharpness(view.sharpest); view.lean = false; }
     if (chip) tests.startChip(); else if (steady) tests.startSteady(); else if (parts) tests.startParts(skin); else tests.start(costs);
     if (parts) view.setSharpness(view.sharpest);          // Scenery parts plays at Nice whatever the setting
   };
@@ -1124,6 +1124,9 @@ async function boot() {
     const tDraw = performance.now(), ri = view.renderer.info, progs = ri.programs?.length ?? 0, texs = ri.memory.textures, geos = ri.memory.geometries;
     // A new sharpness clears the picture, so it is set here, just before drawing, never after (the page would flash).
     if (sharpNext !== null) { view.setSharpness(sharpNext); sharpNext = null; }
+    // A device that had to give up sharpness also draws its shadows every other picture (the first thing given up
+    // costs the least to look at). Never under a measurement at a fixed level or one that leaves things out.
+    if (!tests.costing) view.lean = settings.graphics === 'auto' && sharp.stepped;
     bot.update(paused ? 0 : dt, view.camera.position);
     view.render(dt, sim.clock);
     const tEnd = performance.now(), drawMs = tEnd - tDraw;

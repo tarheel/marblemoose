@@ -53,6 +53,7 @@ export const COST_BASE = 'Everything on';
  */
 export const CHIP: { name: string; probe: Probe }[] = [
   ...COSTS,
+  { name: 'Shadows every other time', probe: 'half-shadows' },
   { name: 'Small shadow map (1024)', probe: 'small-shadow-map' },
   { name: 'No light from the sky', probe: 'no-env' },
   { name: 'No tone mapping', probe: 'no-tone' },
