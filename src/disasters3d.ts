@@ -9,6 +9,7 @@ import { BEAVERS, Beavers, ERUPTION, Eruption, TSUNAMI, Tsunami, Wildfire, Disas
 import type { View } from './view';
 import type { Terrain } from './core/terrain';
 import { plastic } from './looks';
+import { towerGeometry } from './towers';
 import { CandyStormView } from './candyStorm3d';
 import { Particles, Puff, funnelGeometry, funnelMaterial, furTexture, lumpy, rippleNormals, scaleTexture, softDisc, volcanoMesh } from './fx3d';
 
@@ -361,10 +362,16 @@ export class DisasterView {
     const made = this.whole(piece, dir, wave, lift, wave === 0 ? (d instanceof Meteor ? 4 : 1.5) : 0.6);
     if (!made) { if (lift) this.lifted(run, piece, lift); else this.debris(run, piece); return; }
     for (const post of this.view.postsOf(piece)) {
-      const g = new THREE.Group(), m = new THREE.Mesh(this.postGeo, plastic(0xf4f1e8));
-      m.scale.set(1, post.h, 1); m.castShadow = true; g.add(m); g.position.set(post.x, post.y, post.z);
-      const half = post.h / 2;
-      this.addFaller(g, [new THREE.Vector3(0, -half, 0), new THREE.Vector3(0, half, 0)], new THREE.Vector3(0, 1, 0), [], dir, wave, lift, 0.3);
+      // A tower comes down whole (its legs and braces as one shape, towers.ts), a post as a post of its thickness.
+      const g = new THREE.Group(), plan = post.plan, half = post.h / 2, pts = [new THREE.Vector3(0, -half, 0), new THREE.Vector3(0, half, 0)];
+      let geo: THREE.BufferGeometry | null = null;
+      if (plan?.kind === 'tower') {
+        geo = towerGeometry(plan.tower, post); const m = new THREE.Mesh(geo, plastic(0xf4f1e8)); m.castShadow = true; g.add(m);
+        for (const f of plan.tower.feet) pts.push(new THREE.Vector3(f[0] - post.x, f[1] - post.y, f[2] - post.z));
+      } else { const m = new THREE.Mesh(this.postGeo, plastic(0xf4f1e8)), w = plan?.thick ?? 1; m.scale.set(w, post.h, w); m.castShadow = true; g.add(m); }
+      g.position.set(post.x, post.y, post.z);
+      this.addFaller(g, pts, new THREE.Vector3(0, 1, 0), [], dir, wave, lift, 0.3);
+      if (geo) this.fallers[this.fallers.length - 1].geos = [geo];
     }
     if (d && !(d instanceof Meteor) && wave === 0 && !lift) this.debris(run, piece, 4);
   }

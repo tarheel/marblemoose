@@ -20,6 +20,7 @@ import { LifeView } from './life3d';
 import type { Quality } from './perf';
 import { setLooksLevel, setLooksEnv, relook, plastic, lathe, ball, merged, kept, type Piece } from './looks';
 import { RealLook } from './real3d';
+import { TOWER, planSupports, towerBeams, type Plan, type Support, type V3 } from './towers';
 
 const LOOK: Record<WorldName, { sky: number; ground: number; hemi: number; bounce: number }> = {
   earth: { sky: 0x8fd0ff, ground: 0x58b973, hemi: 0xffffff, bounce: 0x9fd8ae },
@@ -90,6 +91,8 @@ export class View {
   dark = 0;
   flash = 0;
   private props: { mesh: THREE.InstancedMesh; piece: number[]; mats: THREE.Matrix4[] }[] = [];
+  /** What each support post (props[0]) is drawn as: a post of some thickness or a tower (towers.ts). */
+  private postPlan: Plan[] = [];
   private lineGroups: THREE.Object3D[] = [];
   private run: Run | null = null;
   /** The ground the shown run is built on. Supports go down to it, and the camera stays above it. */
@@ -445,9 +448,11 @@ export class View {
 
     // Support posts under the open track, skipping any that would spear something lower down. Each is a toy's post: a
     // turned foot on the ground, the post, a collar at its top, and a saddle under the trough (see the drawing below).
+    // Tall ones are drawn as towers (towers.ts).
     const dummy = new THREE.Object3D(), posts: THREE.Matrix4[] = [], rings: THREE.Matrix4[] = [], ringPiece: number[] = [], postPiece: number[] = [];
     const feet: THREE.Matrix4[] = [], collars: THREE.Matrix4[] = [], saddles: THREE.Matrix4[] = [], basis = new THREE.Matrix4(), along = new THREE.Vector3(), side = new THREE.Vector3(), up = new THREE.Vector3();
     const zAxis = new THREE.Vector3(0, 0, 1), dir = new THREE.Vector3();
+    const stands: Support[] = [], standAt: number[] = [], postPlan: Plan[] = [], footPiece: number[] = [];
     let sinceRing = 0;
     for (let i = 4; i < sw.n; i++) {
       const c = 3 * i;
@@ -465,14 +470,46 @@ export class View {
       if (i % 12 !== 4 || Math.abs(sw.T[c + 1]) > 0.5 || sw.roll[i]) continue;
       const h = sw.P[c + 1] - (R + WALL), foot = ground(sw.P[c], sw.P[c + 2]);
       if (h - foot < 0.3 || run.postBlocked(sw.P[c], sw.P[c + 2], h, i)) continue;
-      dummy.position.set(sw.P[c], (h + foot) / 2, sw.P[c + 2]); dummy.quaternion.identity(); dummy.scale.set(1, h - foot, 1); dummy.updateMatrix();
-      posts.push(dummy.matrix.clone()); postPiece.push(sw.piece[i]);
-      feet.push(new THREE.Matrix4().makeTranslation(sw.P[c], foot - 0.03, sw.P[c + 2]));      // sunk a little, for sloping ground
-      collars.push(new THREE.Matrix4().makeTranslation(sw.P[c], h, sw.P[c + 2]));
+      const al = Math.hypot(sw.T[c], sw.T[c + 2]) || 1;
+      stands.push({ x: sw.P[c], z: sw.P[c + 2], top: h, ground: foot, ax: sw.T[c] / al, az: sw.T[c + 2] / al }); standAt.push(i);
+    }
+    // Tall supports are towers, as wide as they have room for (towers.ts): nothing of the run, a railway or a coaster
+    // lower down may be inside the space a tower's legs and braces fill.
+    const lineDots = run.lines.flatMap(l => l.center);
+    const plans = planSupports(stands, ground, (k, x, z, below) => {
+      if (run.postBlocked(x, z, below, standAt[k])) return true;
+      for (let j = 0; j < lineDots.length; j += 3) if (lineDots[j + 1] < below - 0.3 && (lineDots[j] - x) ** 2 + (lineDots[j + 2] - z) ** 2 < 1.1 ** 2) return true;
+      return false;
+    });
+    const legs: THREE.Matrix4[] = [], legPiece: number[] = [], braces: THREE.Matrix4[] = [], bracePiece: number[] = [], hubs: THREE.Matrix4[] = [], hubPiece: number[] = [];
+    const a3 = new THREE.Vector3(), b3 = new THREE.Vector3(), yAxis = new THREE.Vector3(0, 1, 0);
+    const beam = (a: V3, b: V3, out: THREE.Matrix4[]) => {
+      a3.set(...a); b3.set(...b); dir.subVectors(b3, a3);
+      dummy.position.addVectors(a3, b3).multiplyScalar(0.5); dummy.quaternion.setFromUnitVectors(yAxis, dir.clone().normalize());
+      dummy.scale.set(1, dir.length(), 1); dummy.updateMatrix(); out.push(dummy.matrix.clone());
+    };
+    stands.forEach((s, k) => {
+      const i = standAt[k], c = 3 * i, piece = sw.piece[i], plan = plans[k], h = s.top, foot = s.ground;
+      // A tower's post stays in the list with no width, so postsOf still finds every support's middle and length.
+      const w = plan.kind === 'post' ? plan.thick : 0;
+      dummy.position.set(s.x, (h + foot) / 2, s.z); dummy.quaternion.identity(); dummy.scale.set(w, h - foot, w); dummy.updateMatrix();
+      posts.push(dummy.matrix.clone()); postPiece.push(piece); postPlan.push(plan);
+      if (plan.kind === 'post') {
+        feet.push(new THREE.Matrix4().makeTranslation(s.x, foot - 0.03, s.z).scale(new THREE.Vector3(w, 1, w)));      // sunk a little, for sloping ground
+        collars.push(new THREE.Matrix4().makeTranslation(s.x, h, s.z).scale(new THREE.Vector3(w, 1, w)));
+      } else {
+        const t = plan.tower, parts = towerBeams(t);
+        for (const f of t.feet) { feet.push(new THREE.Matrix4().makeTranslation(f[0], f[1] - 0.03, f[2]).scale(new THREE.Vector3(TOWER.foot, TOWER.foot, TOWER.foot))); footPiece.push(piece); }
+        collars.push(new THREE.Matrix4().makeTranslation(s.x, h, s.z).scale(new THREE.Vector3(1.8, 1, 1.8)));
+        for (const [a, b] of parts.legs) { beam(a, b, legs); legPiece.push(piece); }
+        for (const [a, b] of parts.braces) { beam(a, b, braces); bracePiece.push(piece); }
+        for (const p of parts.hubs) { hubs.push(new THREE.Matrix4().makeTranslation(...p)); hubPiece.push(piece); }
+      }
+      if (plan.kind === 'post') footPiece.push(piece);
       // The saddle hugs the trough's underside, square to the track: its local Z along the track, Y as near up as that allows.
       along.set(sw.T[c], sw.T[c + 1], sw.T[c + 2]).normalize(); side.set(0, 1, 0).cross(along).normalize(); up.crossVectors(along, side);
       saddles.push(basis.makeBasis(side, up, along).setPosition(sw.P[c], sw.P[c + 1], sw.P[c + 2]).clone());
-    }
+    });
     const instanced = (geo: THREE.BufferGeometry, mat: THREE.Material, list: THREE.Matrix4[], piece: number[], tint?: (i: number) => number) => {
       if (!list.length) return;
       const im = new THREE.InstancedMesh(geo, mat, list.length);
@@ -480,17 +517,24 @@ export class View {
       im.castShadow = true; this.track.add(im);
       this.props.push({ mesh: im, piece, mats: list });
     };
-    // The post first (postsOf reads it): a round post stretched to length. Foot, collar and saddle keep their size, in
-    // the piece's paint; the post itself is cream plastic.
+    // The post first (postsOf reads it): a round post stretched to length, thicker if tall (towers.ts). Foot, collar and
+    // saddle keep their size (but for a thick post's foot and collar, as thick as it), in the piece's paint; the post
+    // itself is cream plastic. A tower's feet (smaller) and collar (wider) are in the same lists.
     instanced(new THREE.CylinderGeometry(0.08, 0.08, 1, 12), plastic(0xf4f1e8), posts, postPiece);
+    this.postPlan = postPlan;
     const paintOf = (list: number[]) => (i: number) => run.colorOf(list[i]);
-    instanced(lathe([[0, 0], [0.21, 0], [0.22, 0.03], [0.2, 0.06], [0.14, 0.09], [0.1, 0.13], [0.085, 0.19], [0, 0.19]], 12), plastic(0xffffff), feet, postPiece, paintOf(postPiece));
+    instanced(lathe([[0, 0], [0.21, 0], [0.22, 0.03], [0.2, 0.06], [0.14, 0.09], [0.1, 0.13], [0.085, 0.19], [0, 0.19]], 12), plastic(0xffffff), feet, footPiece, paintOf(footPiece));
     instanced(lathe([[0, -0.16], [0.08, -0.16], [0.1, -0.13], [0.1, -0.05], [0.12, -0.03], [0.12, 0], [0, 0]], 12), plastic(0xffffff), collars, postPiece, paintOf(postPiece));
     instanced(merged('support-saddle', () => {
       // An arc round the trough's underside, stretched along the track into a band, with rounded ends.
       const r = R + WALL + 0.04, t = 0.045, end = (a: number): Piece => ({ geo: ball(t, 8), at: [r * Math.cos(a), r * Math.sin(a), 0], size: [1, 1, 1.7] });
       return [{ geo: new THREE.TorusGeometry(r, t, 6, 8, 1.5), turn: [0, 0, -Math.PI / 2 - 0.75], size: [1, 1, 1.7] }, end(-Math.PI / 2 - 0.75), end(-Math.PI / 2 + 0.75)];
     }), plastic(0xffffff), saddles, postPiece, paintOf(postPiece));
+    // Towers: cream legs and braces, and a ball in the piece's paint at each joint, like a construction kit's hubs.
+    instanced(kept('tower-leg', () => new THREE.CylinderGeometry(TOWER.leg, TOWER.leg, 1, 8, 1, true)), plastic(0xf4f1e8), legs, legPiece);
+    instanced(kept('tower-brace', () => new THREE.CylinderGeometry(TOWER.brace, TOWER.brace, 1, 6, 1, true)), plastic(0xf4f1e8), braces, bracePiece);
+    instanced(kept('tower-hub', () => new THREE.SphereGeometry(TOWER.hub, 6, 4)), plastic(0xffffff), hubs, hubPiece, paintOf(hubPiece));
+    if (hubs.length) this.props[this.props.length - 1].mesh.castShadow = false;      // too small to show in a shadow
     // Rings round tube track: a glossy plastic collar with rounded edges, hugging the tube from just outside the marbles' room (R).
     const c0 = R + 0.06, c1 = R + WALL + 0.055;
     instanced(kept('tube-ring', () => new THREE.LatheGeometry([[c0, -0.06], [c1 - 0.025, -0.065], [c1, -0.04], [c1 + 0.005, 0], [c1, 0.04], [c1 - 0.025, 0.065], [c0, 0.06], [c0, -0.06]].map(([r, y]) => new THREE.Vector2(r, y)), 28).rotateX(Math.PI / 2)),
@@ -522,11 +566,11 @@ export class View {
 
   /** For disasters: the drawn meshes of a piece (its track and its extras), to copy and topple. */
   meshesOf(piece: number): THREE.Mesh[] { return this.glass.filter(g => g.piece === piece).map(g => g.mesh); }
-  /** For disasters: a piece's support posts, as the post's middle, its length (posts are the first props). */
-  postsOf(piece: number): { x: number; y: number; z: number; h: number }[] {
-    const p = this.props[0], out: { x: number; y: number; z: number; h: number }[] = [], v = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+  /** For disasters: a piece's support posts, as the post's middle, its length (posts are the first props), and what it is drawn as (towers.ts). */
+  postsOf(piece: number): { x: number; y: number; z: number; h: number; plan?: Plan }[] {
+    const p = this.props[0], out: { x: number; y: number; z: number; h: number; plan?: Plan }[] = [], v = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
     if (!p || !(p.mesh.geometry instanceof THREE.CylinderGeometry)) return out;
-    p.piece.forEach((ix, i) => { if (ix === piece) { p.mats[i].decompose(v, q, sc); out.push({ x: v.x, y: v.y, z: v.z, h: sc.y }); } });
+    p.piece.forEach((ix, i) => { if (ix === piece) { p.mats[i].decompose(v, q, sc); out.push({ x: v.x, y: v.y, z: v.z, h: sc.y, plan: this.postPlan[i] }); } });
     return out;
   }
 
