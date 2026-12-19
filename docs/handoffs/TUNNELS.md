@@ -208,3 +208,64 @@ again: plain track only goes down, and their hills are too low and soft for a tr
 having had 1.5 of cover; their "cuttings" are mostly track just under the 0.3 clearance. A hand search (four leads
 into the Rolling hills, every plain piece, 5 deep) found no way out either. Tunnels there are dead ends in practice:
 the "nothing fits" hint and Undo cover it, and the random builder (step 4) should not bore on those maps.
+
+### 2026-12-19: a way out before going in (the exit rule)
+
+The wide check above found that most builds that went into the ground could not come out again (151 of 152 on
+Rolling hills): the old rule took any piece into a hill and left the child at a dead end underground.
+
+- **Rule.** A piece that goes into the ground (tunnel or cutting) is accepted only if plain track can come out again
+  from its end with the usual clearance, within 60 along the track (`AHEAD.reach`); the same for every further piece
+  in the ground. Otherwise the piece is refused as before tunnels ('hill' or 'low'). `bores()` in tunnels.ts; run.ts
+  is untouched (its one-line hook is step 1's).
+- **Search.** Best-first over plain pieces (straight, curves, S-bends, U-turns; the pieces that can bore) from the
+  piece's end, each step laid with the same rules as `Run.check` would use (height, room against the run and the
+  search's own path, tunnel rules, 1.8 apart), lazily: a step is only laid when it is taken from the queue. Ordered
+  by length so far plus twice an estimate of the way to daylight (`toDaylight`: the nearest grid point, outside the
+  start's pad, low enough that falling track could reach it, with a penalty for turning round); a step with no such
+  point within reach is dropped without laying it. Budget: 150 steps per candidate, 400 for all the candidates of
+  one menu refresh, which share one search (`aheadAll`, per run end, cached until the run changes).
+- **Cost.** All pieces checked per menu refresh (tools/dev/checks/tunnel_timing.test.ts, 150 states per map, this
+  machine): before, 2.1 to 3.6 ms on average, at worst 14.5 in the ground; now 3.3 to 4.7 ms on average over all
+  states, 8.6 to 15.9 on average with the end in the ground, 20 to 24 at worst (Rolling hills' 53 is the first
+  check, compiling; it was 58 to 74 before). test/tunnels.test.ts bounds it (60 average, 250 worst).
+- **False refusals** (a way out exists but the budget missed it), against a search with 5000 steps, on candidates
+  in the ground: Mountain 3 6 of 131, Mountain 0 0 of 76, Mountain 1 14 of 271, Canyon 9 0 of 74, Canyon 5 0 of 206.
+  A refusal only means "not that piece here"; it never strands the run.
+- **Hint.** In the ground, a refused piece says "No way out of the hill that way. Try another piece." and a dead
+  end (should not happen now) "No way out of the hill from here. Tap Delete to back the track out of the hill."
+  (no recorded voice yet; the device voice says them).
+
+Wide check again (same settings; dig up to 12 pieces, 600 tries; random walks of plain pieces from where each run
+went in, 5 per run, counting walks left with nothing that fits while in the ground):
+
+| Map and seed | Runs built | Went in | No way out | Walks stuck | Kept (with a tunnel) | Races | All home |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Canyon 9 | 24 | 9 | 1 | 0 of 45 | 8 (8) | 72 | 72 |
+| Canyon 0 | 19 | 9 | 0 | 0 of 45 | 8 (5) | 72 | 72 |
+| Canyon 5 | 16 | 9 | 0 | 0 of 45 | 8 (5) | 72 | 72 |
+| Mountain 3 | 13 | 9 | 0 | 0 of 45 | 8 (7) | 72 | 72 |
+| Mountain 0 | 9 | 8 | 0 | 0 of 40 | 8 (3) | 72 | 72 |
+| Mountain 1 | 9 | 9 | 0 | 0 of 45 | 8 (7) | 72 | 72 |
+| Rolling hills 0 | 83 | 9 | 0 | 0 of 45 | 8 (0) | 72 | 72 |
+| Rolling hills 1 | 84 | 8 | 0 | 0 of 40 | 8 (0) | 72 | 72 |
+| Island 0 | 32 | 11 | 0 | 0 of 55 | 8 (0) | 72 | 72 |
+| Island 1 | 27 | 10 | 0 | 0 of 50 | 8 (0) | 72 | 72 |
+
+720 races, all marbles home (3840). The one "no way out" (Canyon 9 run 19) is the check's own dig giving up (12
+pieces, 600 tries); an exhaustive search from the same end found a way out (11,210 steps). Rolling hills and Island
+now get cuttings and no tunnels in these builds: their hills are too low and soft for track to come out below the far
+side; "Runs built" there is high because most leads never get into the ground at all.
+
+### 2026-12-19: the two lost marbles, explained
+
+Island 0 run 112 (Earth, 10 marbles; cutting at samples 225 to 259, the marble left at sample 148): the same race
+with the ground re-made in the physics world after the track, but with no trench (the ground exactly as without
+tunnels), loses the same marble at the same time and place; with the trench made before the track, all ten get home.
+So the trench itself does nothing there: `Sim.setTunnels` removes the ground body and makes it again after the
+track's colliders, and the different insertion order changes the contact solving order, which is enough to tip a
+marginal spot (chaotic, not a tunnel effect). Over 40 start heights (22 + 0.01 k), Earth, 10 marbles: no tunnels 39
+of 40 races clean (the one loss at the same spot, sample ~151), ground re-made 38 of 40, trench 38 of 40 (the same
+races and marbles as re-made). Mountain 0 run 26 (Moon, 5): fails with or without tunnels (0 of 40 start heights
+clean in every mode; 175 to 191 of 200 marbles lost at the same volcano). Not fixed: making the ground first would
+change runs with no tunnel (their colliders are made in the same order as before; those must not change).

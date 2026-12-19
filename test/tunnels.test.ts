@@ -151,7 +151,7 @@ describe('the fitting rule', () => {
     }
     expect(times.length).toBeGreaterThan(5);
     const mean = times.reduce((a, b) => a + b, 0) / times.length;
-    // Measured about 13 ms on average, 22 at worst, on the machine that wrote this; generous for slower ones.
+    // Measured about 16 ms on average, 22 at worst, in the ground on the Mountain (machine that wrote this); generous for slower ones.
     expect(mean).toBeLessThan(60);
     expect(Math.max(...times)).toBeLessThan(250);
   });
