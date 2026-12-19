@@ -26,6 +26,7 @@ const level = process.argv[2] || 'simple', scale = +(process.argv[3] || 1), shot
     const lab = () => document.querySelector('.testing span')?.textContent ?? '';
     const f = t => { if (last) window.__fr.push([t, t - last, lab()]); last = t; requestAnimationFrame(f); }; requestAnimationFrame(f);
   });
+  if (process.env.CHIP) await pg.evaluate(() => { const t = window.marblemoose.tests; t.chipRounds = 2; t.chipRest = 2; });
   const tTest = await pg.evaluate(() => performance.now());
   await pg.evaluate(id => document.getElementById(id).click(), process.env.CHIP ? 'test-chip' : process.env.STEADY ? 'test-steady' : process.env.COSTS ? 'test-costs' : 'test-scenes');
   const t0 = Date.now();

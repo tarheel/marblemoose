@@ -49,16 +49,18 @@ export const COST_BASE = 'Everything on';
  * The chip timing test: a still picture of the Medium and of the Large scene, each drawn in short bursts with one thing
  * left out at a time, the chip made to finish every picture (one pixel read back) before the next is sent. The time
  * per picture is then the chip's own, not rounded to the screen's 60 a second as a frame rate is. Each thing is timed
- * `CHIP_ROUNDS` times, in turn with everything on, and a burst is short enough that a device does not slow itself down in it.
+ * `CHIP_ROUNDS` times, in turn with everything on, with a rest at a very soft picture before every burst.
  */
 export const CHIP: { name: string; probe: Probe }[] = [
   ...COSTS,
+  { name: 'Shadows every other time', probe: 'half-shadows' },
   { name: 'Small shadow map (1024)', probe: 'small-shadow-map' },
   { name: 'No light from the sky', probe: 'no-env' },
   { name: 'No tone mapping', probe: 'no-tone' },
 ];
-export const CHIP_ROUNDS = 3;
-export const CHIP_BURST = 6;
+export const CHIP_ROUNDS = 5;
+export const CHIP_BURST = 10;
+export const CHIP_REST = 20;
 export interface ChipRow { scene: string; name: string; ms: number[] }
 const median = (a: number[]) => { const b = a.slice().sort((x, y) => x - y); return b.length ? (b[(b.length - 1) >> 1] + b[b.length >> 1]) / 2 : NaN; };
 export function formatChip(rows: ChipRow[], info: ReportInfo, cancelled = false): string {
@@ -66,17 +68,17 @@ export function formatChip(rows: ChipRow[], info: ReportInfo, cancelled = false)
   const lines = [`marblemoose chip timing${cancelled ? ' (stopped early)' : ''}`];
   for (const scene of [...new Set(rows.map(r => r.scene))]) {
     const mine = rows.filter(r => r.scene === scene), base = mine.find(r => r.name === COST_BASE), b = base ? median(base.ms) : NaN;
-    lines.push(`${scene} scene`, `${pad('Left out', 26)}${pad('ms', 7)}${pad('saves', 8)}share`);
-    if (base) lines.push(`${pad(COST_BASE, 26)}${pad(b.toFixed(1), 7)}${pad('', 8)}(each round: ${base.ms.map(x => x.toFixed(1)).join(' ')})`);
+    lines.push(`${scene} scene`, `${pad('Left out', 26)}${pad('ms', 7)}${pad('saves', 8)}${pad('share', 7)}each round`);
+    if (base) lines.push(`${pad(COST_BASE, 26)}${pad(b.toFixed(1), 7)}${pad('', 15)}${base.ms.map(x => x.toFixed(1)).join(' ')}`);
     for (const r of mine) {
       if (r === base || !r.ms.length) continue;
       const m = median(r.ms), d = b - m;
-      lines.push(`${pad(r.name, 26)}${pad(m.toFixed(1), 7)}${pad(d.toFixed(1), 8)}${isNaN(d) ? '' : Math.round(100 * d / b) + '%'}`);
+      lines.push(`${pad(r.name, 26)}${pad(m.toFixed(1), 7)}${pad(d.toFixed(1), 8)}${pad(isNaN(d) ? '' : Math.round(100 * d / b) + '%', 7)}${r.ms.map(x => x.toFixed(1)).join(' ')}`);
     }
     lines.push('');
   }
   lines.push(
-    ...wrap('How to read it: ms is how long the graphics chip took over one still picture (the middle of several bursts), saves is how much of that goes away with the thing left out, and share is that as a part of the whole picture. A 60-a-second screen allows 16.7 ms. If the rounds of "Everything on" differ a lot from each other, the device was changing speed and small savings mean nothing.', 66),
+    ...wrap('How to read it: ms is how long the graphics chip took over one still picture (the middle of its rounds; each round is a burst of ten pictures after a rest), saves is how much of that goes away with the thing left out, and share is that as a part of the whole picture. A 60-a-second screen allows 16.7 ms. A saving counts when it is bigger than the spread between the rounds of the same row.', 66),
     '',
     `Graphics: ${info.graphics}`,
     `Pixels: ${info.canvas.w} x ${info.canvas.h}, screen pixel ratio ${+info.pixelRatio.toFixed(2)}, drawn at ${+info.drawRatio.toFixed(2)}`,
@@ -301,30 +303,38 @@ export class TestScenes {
     this.next();
   }
   /**
-   * One burst per frame callback. The frame just drawn showed the thing left out for the first time (so its shaders
-   * and shadow map exist); now the same picture is drawn `CHIP_BURST` times, waiting for the chip after each.
-   * Returns whether the scene is done.
+   * Called once per frame callback; returns whether the scene is done. Each thing is timed like this: a rest at a
+   * very soft picture (`CHIP_REST` frames, so the device has no reason to slow its chip: a base iPad does after 15 s
+   * a little over budget), then the thing is left out and two ordinary frames are drawn at the level's own sharpness
+   * (so its shaders and shadow map exist), then a burst: the same picture `CHIP_BURST` times, waiting for the chip
+   * after each, timed as one span (a phone's clock ticks in whole milliseconds).
    */
   private chipStep(): boolean {
     const v = this.host.view, list = [{ name: COST_BASE, probe: 'none' as Probe }, ...CHIP], n = list.length, scene = this.steps[this.k].name;
-    const gl = v.renderer.getContext();
-    if (this.chipAt >= 0) {
-      const what = list[this.chipAt % n], times: number[] = [];
-      for (let i = 0; i < CHIP_BURST; i++) {
-        const t = performance.now();
-        v.render(0); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.chipPixel);
-        times.push(performance.now() - t);
-      }
-      let row = this.chipRows.find(r => r.scene === scene && r.name === what.name);
-      if (!row) this.chipRows.push(row = { scene, name: what.name, ms: [] });
-      row.ms.push(median(times));
-    }
-    this.chipAt++;
-    if (this.chipAt >= n * CHIP_ROUNDS) { v.probe('none'); this.chipAt = -1; return true; }
-    v.probe(list[this.chipAt % n].probe);
-    this.label.dataset.left = `${Math.round(100 * this.chipAt / (n * CHIP_ROUNDS))}%`;
-    return false;
+    if (this.chipAt < 0) { this.chipAt = 0; this.chipPhase = 0; }
+    const ph = this.chipPhase++;
+    if (ph === 0) { v.probe('none'); v.setSharpness(0.5); return false; }
+    if (ph < this.chipRest) return false;
+    const what = list[this.chipAt % n];
+    if (ph === this.chipRest) { v.setSharpness(v.sharpest); v.probe(what.probe); return false; }
+    if (ph < this.chipRest + 2) return false;
+    const gl = v.renderer.getContext(), draw = () => { v.render(0); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.chipPixel); };
+    draw();
+    const t = performance.now();
+    for (let i = 0; i < CHIP_BURST; i++) draw();
+    let row = this.chipRows.find(r => r.scene === scene && r.name === what.name);
+    if (!row) this.chipRows.push(row = { scene, name: what.name, ms: [] });
+    row.ms.push((performance.now() - t) / CHIP_BURST);
+    this.chipAt++; this.chipPhase = 0;
+    this.label.dataset.left = `${Math.round(100 * this.chipAt / (n * this.chipRounds))}%`;
+    if (this.chipAt < n * this.chipRounds) return false;
+    v.probe('none'); v.setSharpness(v.sharpest); this.chipAt = -1;
+    return true;
   }
+  private chipPhase = 0;
+  /** Rounds and rest frames; fewer in the dev script, where software drawing takes a third of a second a picture. */
+  chipRounds = CHIP_ROUNDS;
+  chipRest = CHIP_REST;
 
   startSteady() {
     if (this.active) return;
