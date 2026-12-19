@@ -131,6 +131,12 @@ async function boot() {
   /** Whether the run is at a dead end (see refreshPalette). */
   let stuck = false;
   const NOTHING_FITS = 'Nothing fits here. Tap Delete to remove the last piece and try something new.';
+  // In a tunnel or cutting (tunnels.ts): every piece laid there leaves a way out, so this should not happen; if it does, back out.
+  const NOTHING_FITS_UNDER = 'No way out of the hill from here. Tap Delete to back the track out of the hill.';
+  const UNDER_WHY = 'No way out of the hill that way. Try another piece.';
+  /** Is the run's end in a tunnel or cutting? */
+  const underground = () => { const tn = tunnelsOf(run); return !!tn && tn.kind[tn.n - 1] !== 0; };
+  const nothingFits = () => (underground() ? NOTHING_FITS_UNDER : NOTHING_FITS);
 
   function say(text: string, hold = 2400) {
     hint.textContent = text; hint.hidden = false;
@@ -161,13 +167,13 @@ async function boot() {
     if (mode !== 'add' && sel >= 0) { tryEdit(id, b); return; }
     const ids = run.ids.slice(), colors = run.colors.slice();
     const v = run.append(id, paint);
-    if (!v.ok && stuck) { say(NOTHING_FITS, 0); shake(b); select(run.ids.length - 1); return; }
+    if (!v.ok && stuck) { say(nothingFits(), 0); shake(b); select(run.ids.length - 1); return; }
     if (!v.ok) {
       // "Too slow, add a chute" is no help when a chute would be too low itself: then the cure is a lift.
       const why = v.why === 'slow' && run.onLine !== 'coaster' && !fits('chute') ? 'low' : v.why;
       // Straight after a chute, "add a chute first" sounds like the chute did not count: ask for another.
       const slow = run.ids[run.ids.length - 1] === 'chute' ? 'Still too slow. Add another chute.' : WHY.slow;
-      say(why === 'slow' && run.onLine === 'coaster' ? WHY_COASTER_SLOW : early(id, why) ? STATION_FIRST[pieceDef(id)?.line ?? 'rail'] : why === 'slow' ? slow : WHY[why], why === 'ended' ? 4200 : undefined);
+      say(why === 'slow' && run.onLine === 'coaster' ? WHY_COASTER_SLOW : early(id, why) ? STATION_FIRST[pieceDef(id)?.line ?? 'rail'] : why === 'slow' ? slow : (why === 'hill' || why === 'low') && underground() ? UNDER_WHY : WHY[why], why === 'ended' ? 4200 : undefined);
       shake(b);
       // A finished run: choose the finish, so its Delete button is right there.
       if (why === 'ended') select(run.ids.length - 1);
@@ -217,8 +223,8 @@ async function boot() {
     // A dead end: no finish yet, and no piece in any tab fits. Say what to do, and keep saying it until something fits.
     const was = stuck;
     stuck = !run.ended && run.ids.length > 1 && !PIECES.some(p => run.check(p.id).ok);
-    if (stuck) say(NOTHING_FITS, 0);
-    else if (was && hint.textContent === NOTHING_FITS) hint.hidden = true;
+    if (stuck) say(nothingFits(), 0);
+    else if (was && (hint.textContent === NOTHING_FITS || hint.textContent === NOTHING_FITS_UNDER)) hint.hidden = true;
     // Choose the last piece, so the Delete the hint names is right there in its bar (after the change that led here settles).
     if (stuck && !was) setTimeout(() => { if (stuck && sel < 0) select(run.ids.length - 1); }, 0);
   }

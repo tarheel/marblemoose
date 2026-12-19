@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { rapier } from './helpers';
 import { Run } from '../src/core/run';
 import { Sim, STEP } from '../src/core/sim';
-import { pieceGeom } from '../src/core/pieces';
+import { pieceGeom, PIECES } from '../src/core/pieces';
 import { MR } from '../src/core/constants';
 import { FLAT, REACH, CELL, gridTerrain, makeTerrain, checksum, type Terrain } from '../src/core/terrain';
 import { tunnelsOf, bores, noTunnels, drawnHeight, TUNNEL, TUNNEL_PIECES, OPEN, CUT, BORE } from '../src/core/tunnels';
@@ -63,7 +63,7 @@ describe('the fitting rule', () => {
 
   test('never near the start', () => {
     const near = handMade(x => Math.max(0, Math.min(20, 12 + (x - 14) * 3)));
-    const far = handMade(x => Math.max(0, Math.min(20, 12 + (x - 34) * 3)));
+    const far = handMade(x => Math.max(x < 50 ? 0 : -20, Math.min(20, 12 + (x - 34) * 3, 20 - (x - 60) * 3)));   // a ridge with a valley beyond
     expect(lay(new Run(['start'], 10, [], near), ['long', 'long'])).toBe('long:hill');
     const run = new Run(['start'], 10, [], far);
     expect(lay(run, ['long', 'long', 'long', 'long'])).toBe('');
@@ -71,11 +71,17 @@ describe('the fitting rule', () => {
   });
 
   test(`never more than ${TUNNEL.deepest} under the ground`, () => {
-    const steep = (top: number) => handMade(x => Math.max(0, Math.min(top, (x - 30) * 3)));
+    // A ridge `top` high from x = 40 to 50, a deep valley beyond: through the low one; the high one would be deeper than
+    // allowed on the way, so there is no way through it and the track may not go in at all.
+    const steep = (top: number) => handMade(x => Math.max(x < 45 ? 0 : -30, Math.min(top, (x - 30) * 3, top - (x - 50) * 3)));
     const deep = new Run(['start'], 10, [], steep(70)), shallow = new Run(['start'], 10, [], steep(30));
     expect(lay(deep, LONGS)).toBe('long:hill');
-    expect(kinds(deep).has(BORE)).toBe(true);
-    expect(lay(shallow, Array(5).fill('long'))).toBe('');
+    expect(kinds(deep).has(BORE)).toBe(false);
+    expect(lay(shallow, Array(6).fill('long'))).toBe('');
+    expect(kinds(shallow).has(BORE)).toBe(true);
+    const most = (run: Run) => { const tn = tunnelsOf(run)!; let d = -Infinity; for (let i = 0; i < tn.n; i++) if (tn.kind[i]) d = Math.max(d, tn.cover[i]); return d; };
+    expect(most(shallow)).toBeGreaterThan(15); expect(most(shallow)).toBeLessThanOrEqual(TUNNEL.deepest);
+    expect(most(deep)).toBeLessThan(TUNNEL.cover);
   });
 
   test('a tunnel keeps clear of the run\'s other tunnels', () => {
@@ -86,6 +92,68 @@ describe('the fitting rule', () => {
     expect(bores(run, 'long', geom, { x: P[k], y: P[k + 1], z: P[k + 2], yaw: 0 }, 'hill')).toBe(false);
     expect(bores(run, 'long', geom, { x: P[k], y: P[k + 1], z: P[k + 2] + 1, yaw: 0 }, 'hill')).toBe(false);
     expect(bores(run, 'long', geom, { x: P[k], y: P[k + 1], z: P[k + 2] + 6, yaw: 0 }, 'hill')).toBe(true);
+  });
+
+  test('a tunnel only starts where plain track can come out again', () => {
+    // A hillside with a valley beyond: the track goes in and fits all the way through.
+    const through = new Run(['start'], 10, [], ridge(12));
+    expect(lay(through, LONGS)).toBe('');
+    expect(tunnelsOf(through)!.kind[through.swept.n - 1]).toBe(OPEN);
+    // A soft hill that rises and never falls away again (slower than track can fall): there is no way out, so going in
+    // is refused as before tunnels, with 'hill', at the same piece.
+    const soft = handMade(x => Math.max(0, Math.min(8, (x - 20) * 0.1)));
+    const run = new Run(['start'], 10, [], soft), old = new Run(['start'], 10, [], noTunnels(soft));
+    const v = lay(run, LONGS);
+    expect(v).toBe('long:hill');
+    expect(v).toBe(lay(old, LONGS));
+    expect(run.ids).toEqual(old.ids);
+    expect(tunnelsOf(run)).toBeNull();
+  });
+
+  test('every piece laid underground leaves a way out (random builds on hilly maps)', () => {
+    // Pieces chosen at random among those that fit, plain track mostly: whenever the run is in the ground, something
+    // still fits (the look-ahead never lets a piece lead into a dead end).
+    function lcg(seed: number) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+    const plain = [...TUNNEL_PIECES];
+    let under = 0;
+    for (const [map, seed] of [['canyon', 9], ['summit', 3], ['canyon', 0]] as const) {
+      const t = makeTerrain(map, seed);
+      for (let k = 0; k < 12; k++) {
+        const rnd = lcg(k * 7919 + seed), run = new Run(['start'], 10 + 2 * Math.floor(rnd() * 7), [], t);
+        for (let g = 0; g < 30; g++) {
+          const ok = plain.filter(id => run.check(id).ok);
+          const inGround = !!tunnelsOf(run) && tunnelsOf(run)!.kind[run.swept.n - 1] !== OPEN;
+          if (inGround) { under++; expect(ok.length, `${map}:${seed} ${run.ids.join(' ')}`).toBeGreaterThan(0); }
+          if (!ok.length) break;
+          run.append(rnd() < 0.35 && ok.includes('chute') ? 'chute' : ok[Math.floor(rnd() * ok.length)]);
+        }
+      }
+    }
+    expect(under).toBeGreaterThan(20);
+  });
+
+  test('the piece menu stays quick with the look-ahead', () => {
+    // Every piece checked at the end of a run that has gone into a mountainside (as refreshPalette does after a change).
+    const t = makeTerrain('summit', 3);
+    function lcg(seed: number) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+    const times: number[] = [];
+    for (let k = 0; k < 30 && times.length < 15; k++) {
+      const rnd = lcg(k * 7919 + 3), run = new Run(['start'], 10 + 2 * Math.floor(rnd() * 7), [], t);
+      for (let g = 0; g < 24 && times.length < 15; g++) {
+        const ok = [...TUNNEL_PIECES].filter(id => run.check(id).ok);
+        if (!ok.length) break;
+        run.append(ok[Math.floor(rnd() * ok.length)]);
+        if (!tunnelsOf(run) || tunnelsOf(run)!.kind[run.swept.n - 1] === OPEN) continue;
+        const fresh = new Run(run.ids, run.startHeight, [], t), t0 = performance.now();
+        for (const p of PIECES) fresh.check(p.id);
+        times.push(performance.now() - t0);
+      }
+    }
+    expect(times.length).toBeGreaterThan(5);
+    const mean = times.reduce((a, b) => a + b, 0) / times.length;
+    // Measured about 13 ms on average, 22 at worst, on the machine that wrote this; generous for slower ones.
+    expect(mean).toBeLessThan(60);
+    expect(Math.max(...times)).toBeLessThan(250);
   });
 
   test('a run gone too low on level ground is still too low', () => {

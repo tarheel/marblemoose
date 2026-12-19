@@ -5,11 +5,13 @@
 // For each map and seed: semi-random runs that head for the ground (plain track mostly, some mechanisms and lifts on
 // the way), kept only if they go through at least one tunnel or cutting and come out again, then finished; a race on
 // each at every gravity and marble count asked for, counting marbles home, lost to the ground or water, and stranded.
-// Also counts builds left with nothing that fits while in the ground (a dead end underground).
+// Also counts builds left with nothing that fits while in the ground (a dead end underground): the search for a way
+// out (`noWayOut`), and random walks out of the ground from where each run went in (`walkStuck`, as a child might build).
 import * as fs from 'fs';
 import { test } from 'vitest';
 import { rapier } from './helpers';
 import { Run } from '../src/core/run';
+import { PIECES } from '../src/core/pieces';
 import { Sim, STEP } from '../src/core/sim';
 import { Gate } from '../src/core/machines';
 import { WORLDS, G0, MR } from '../src/core/constants';
@@ -27,7 +29,7 @@ const inGround = run => { const t = tunnelsOf(run); return !!t && t.kind[t.n - 1
 
 /**
  * A run that goes into the ground and out again, then finishes: a random lead-in (plain track mostly) until the run's
- * end is in the ground, then a search through plain pieces for a way out (at most 8 pieces, 400 tries), then pieces
+ * end is in the ground, then a search through plain pieces for a way out (at most 12 pieces, 600 tries: as far as the look-ahead, AHEAD.reach), then pieces
  * that fit until a finish does. `deadEnd` counts the times the search found nothing that fits in the ground.
  */
 export function tunnelRun(seed, terrain) {
@@ -39,13 +41,14 @@ export function tunnelRun(seed, terrain) {
     run.append(rnd() < 0.35 && ok.includes('chute') ? 'chute' : ok[Math.floor(rnd() * ok.length)]);
   }
   if (!inGround(run)) return { ids: run.ids, start: run.startHeight, ended: false, hasBore: false, hasCut: false, deadEnd, entered: false };
+  const into = run.ids.slice();
   const shuffled = () => { const a = [...PLAIN]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const dig = depth => {
     if (!inGround(run)) return true;
-    if (depth >= 8 || tries > 400) return false;
+    if (depth >= 12 || tries > 600) return false;
     const ok = shuffled().filter(id => run.check(id).ok);
     if (!ok.length) { deadEnd++; return false; }
-    for (const id of ok) { tries++; run.append(id); if (dig(depth + 1)) return true; run.undo(); if (tries > 400) return false; }
+    for (const id of ok) { tries++; run.append(id); if (dig(depth + 1)) return true; run.undo(); if (tries > 600) return false; }
     return false;
   };
   const out = dig(0);
@@ -56,7 +59,7 @@ export function tunnelRun(seed, terrain) {
     run.append(ok[Math.floor(rnd() * ok.length)]);
   }
   const t = tunnelsOf(run);
-  return { ids: run.ids, start: run.startHeight, ended: run.ended && out, hasBore: !!t && [...t.kind].includes(BORE), hasCut: !!t && [...t.kind].includes(CUT), deadEnd, entered: true, out };
+  return { ids: run.ids, start: run.startHeight, ended: run.ended && out, hasBore: !!t && [...t.kind].includes(BORE), hasCut: !!t && [...t.kind].includes(CUT), deadEnd, entered: true, out, into };
 }
 
 export async function raceOn(ids, start, terrain, g, n) {
@@ -80,14 +83,30 @@ export async function raceOn(ids, start, terrain, g, n) {
   return { home: sim.home, of: n, ground, water, stranded, secs: +t.toFixed(1), where };
 }
 
+/**
+ * As a child might build: from a run that has gone into the ground, random plain pieces that fit (no going back),
+ * until it is out of the ground. True if it ever reaches a state where nothing at all fits while in the ground.
+ */
+export function walkStuck(ids, start, terrain, seed) {
+  const rnd = lcg(seed), run = new Run(ids, start, [], terrain);
+  for (let k = 0; k < 40 && inGround(run); k++) {
+    const ok = PLAIN.filter(id => run.check(id).ok);
+    if (!ok.length) return !PIECES.some(p => run.check(p.id).ok);
+    run.append(ok[Math.floor(rnd() * ok.length)]);
+  }
+  return false;
+}
+
 const maps = (process.env.MAPS ?? 'hills:0,canyon:9,island:0,summit:3').split(',').map(s => { const [id, seed] = s.split(':'); return { id, seed: +seed }; });
 const RUNS = +(process.env.RUNS ?? 30), GRAV = (process.env.GRAV ?? 'jupiter,earth').split(',').filter(g => g && g !== 'none'), COUNTS = (process.env.MARBLES ?? '10').split(',').map(Number);
 for (const m of maps) test(`${m.id} ${m.seed}`, async () => {
   const terrain = makeTerrain(m.id, m.seed);
-  const sum = { built: 0, entered: 0, noWayOut: 0, kept: 0, withBore: 0, withCut: 0, deadEnds: 0, races: 0, clean: 0, marbles: 0, home: 0, ground: 0, water: 0, stranded: 0 };
+  const sum = { built: 0, entered: 0, noWayOut: 0, walks: 0, walkStuck: 0, kept: 0, withBore: 0, withCut: 0, deadEnds: 0, races: 0, clean: 0, marbles: 0, home: 0, ground: 0, water: 0, stranded: 0 };
   for (let k = 1; sum.kept < RUNS && k < RUNS * 20; k++) {
     const b = tunnelRun(k * 7919 + m.seed, terrain);
-    sum.built++; sum.deadEnds += b.deadEnd; if (b.entered) sum.entered++; if (b.entered && !b.out) sum.noWayOut++;
+    sum.built++; sum.deadEnds += b.deadEnd; if (b.entered) sum.entered++; if (b.entered && !b.out) { sum.noWayOut++; log(`  ${m.id}:${m.seed} run ${k} no way out: start ${b.start}:`, b.ids.join(' ')); }
+    // Five random walks out of the ground from where it went in (as a child might build), counting those left with nothing that fits.
+    if (b.entered) for (let w = 0; w < 5; w++) { sum.walks++; if (walkStuck(b.into, b.start, terrain, k * 31 + w)) { sum.walkStuck++; log(`  ${m.id}:${m.seed} run ${k} walk ${w} stuck: start ${b.start}:`, b.into.join(' ')); } }
     if (!b.ended || !(b.hasBore || b.hasCut)) continue;
     sum.kept++; if (b.hasBore) sum.withBore++; if (b.hasCut) sum.withCut++;
     if (process.env.LIST) log(`  ${m.id}:${m.seed} run ${k} kept${b.hasBore ? ' bore' : ''}${b.hasCut ? ' cut' : ''} start ${b.start}:`, b.ids.join(' '));
