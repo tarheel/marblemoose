@@ -270,3 +270,48 @@ races and marbles as re-made). Mountain 0 run 26 (Moon, 5): fails with or withou
 clean in every mode; 175 to 191 of 200 marbles lost at the same volcano). Not changed: the failure rate is the same
 with and without tunnels (1 and 2 of 40 races), ordinary chaos at a marginal spot; making the trench before the track
 would mean changing the order in sim.ts (shared physics) for no gain in the rate.
+
+### 2026-12-19: looks, second pass
+
+Pictures (before and after) in the project files under terrain/tunnels/v2/.
+
+- **Ghost.** One plain tube along each tunnel (front faces only: one layer), in the piece's paint: a flat tint at
+  20% with a soft outline rising to about 58% (`ghostFlat`, `ghostRim`), lightened a little toward white. The old
+  ghost (the track's own meshes, see-through) is gone, and with it the ground texture showing through it. Marbles in
+  a tunnel are drawn as solid bright dots (their paint lightened, a white rim), 1.45 times a marble. Dotted line:
+  smaller, paler dots at 60%.
+- **Portal.** A thick arch (rounded front edge, 0.55 deep) set 0.25 into a cut face of rock in the portal's plane;
+  the ring stands on its front. The ground round each portal is laid again finer (8 to a cell) as two sheets: the
+  hill behind the face and the ground in front, with an apron sloping down to the arch's foot; the cut face closes
+  the step between them, with a round hole for the lining. Faces steeper than 0.8 are rock (and no sand or snow, laid
+  from above). Cut ground (cuttings and portal approaches) is gravel on the floor and rock on its sides, from how far
+  the drawn ground moved (`dug` in terrain3d.ts), so no grass streaks in a trench.
+- **Ride view.** The lining is cut square at each arch's front; ribs (over the track only, every 1.5), a pale strip of
+  light along the crown with the small lamps on it, a disc of daylight just outside each arch facing in (drawn only
+  from inside; from outside it is the light at the end of a tunnel). Going in, the lining lightens (up to 1.9 times,
+  over the first 6) and the daylight brightens: the eye getting used to the dark (`tunnelEye` sets `deep`; the view
+  scales the lining's and daylight's material colors; no light, no post-processing, nothing allocated per frame).
+- **Measured:** runs with no tunnel pixel-identical to before these changes (Rolling hills and Mountain, Simple and
+  Nice, 4 of 4, robot hidden). Draw calls on the Canyon run: 99 to 101 at Nice from above (was 99 with the old ghost).
+
+Known rough edges: on the Canyon wall the realistic rock still streaks on near-vertical ground (the map's own, not the
+tunnel's); a thin edge of the cut face can show beside an arch on a steep side slope (Mountain run 7); in the Desert
+skin a cutting's floor is pale sand with stepped edges (the 2-unit grid); in the ride view the eye can leave the tube
+for a moment on a tight U-turn (it sits on the track 1.6 behind the marble).
+
+Island: no run in the wide check (16 kept runs on two seeds) or by hand had a tunnel, only cuttings: Island's hills
+are too low for track to come out below the far side with 1.5 of cover.
+
+### 2026-12-19: disasters on tunnel runs (checked, no tunnel rules built)
+
+Every disaster (earthquake aimed at the portal piece so the crack crosses the tunnel, flood, tornado, meteor,
+wildfire, tsunami, and lightning, eruption, beavers, hail) on the Canyon and Mountain tunnel runs and the Island run
+(a cutting; no Island tunnel exists), 10 marbles at Earth, started 4 s into the race (test script, not kept):
+no exception, no marble position NaN, every disaster ended (4 to 20 s). After the earthquake the physics ground keeps
+the trench: everywhere along the stretches in the ground it stays at least 0.84 below the track (`Sim.setTerrain`
+re-applies the tunnels to the cracked ground). After Rebuild (as the game does: ground back, `sim.rebuild()`), a new
+race of ten brought all ten home in all 30 cases. Marbles not home after a disaster had left on broken track (one
+stopped inside the Mountain tunnel after the meteor); the game's usual clearing applies to them. In the browser
+(tools/dev/shots/disaster_shot.cjs, which now takes the start height) the earthquake, tsunami and tornado drew
+without errors; the portals stand through all of them (they are not pieces: the disasters' tunnel rules are not
+built).

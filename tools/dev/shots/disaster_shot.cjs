@@ -3,7 +3,7 @@
 // level, starts the disaster with a fixed seed and steps physics, disaster and drawing by hand (as main.ts's frame loop
 // does), taking a picture at each of `times` seconds.
 // Usage: node disaster_shot.cjs '<json jobs>' [scale]
-// job: {tag, ids, map:{id,seed}, skin, quality, disaster, seed, aim (piece index), times:[s...], theta, phi, radius, useShot (the camera the game moves to), focus:[x,y,z]|'start'|'end'|'mid'|'disaster'|'beaver', w, h, outDir}
+// job: {tag, ids, start (height), map:{id,seed}, skin, quality, disaster, seed, aim (piece index), times:[s...], theta, phi, radius, useShot (the camera the game moves to), focus:[x,y,z]|'start'|'end'|'mid'|'disaster'|'beaver', w, h, outDir}
 const { chromium } = require('playwright');
 const fs = require('fs');
 const jobs = JSON.parse(process.argv[2]), scale = +(process.argv[3] || 1);
@@ -15,6 +15,7 @@ const jobs = JSON.parse(process.argv[2]), scale = +(process.argv[3] || 1);
     pg.on('console', m => { if (m.type() === 'error' || m.text().startsWith('[shot]')) errs.push(m.text()); }); pg.on('pageerror', e => errs.push(String(e)));
     const cur = { ids: j.ids || ['start'], colors: (j.ids || ['start']).map(() => null), world: 'earth', count: 10 };
     if (j.map) cur.map = j.map;
+    if (j.start) cur.start = j.start;
     const store = { v: 2, next: 1, current: cur, slots: [] };
     const q = j.quality || 'nice';
     const sett = { v: 1, sound: false, music: 'off', musicVol: 0.5, sfxVol: 1, skin: j.skin || 'meadow', graphics: q, showFps: false };
