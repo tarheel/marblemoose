@@ -22,7 +22,7 @@ import { setLooksLevel, setLooksEnv, relook, plastic, lathe, ball, merged, kept,
 import { RealLook } from './real3d';
 import { TOWER, planSupports, towerBeams, type Plan, type Support, type V3 } from './towers';
 import { tunnelsOf, type Tunnels } from './core/tunnels';
-import { tunnelMeshes, portalPatches, keepOut, MarbleGhosts, VehicleGhosts, GROUND_ORDER, TUNNEL3D, type VehicleGhost } from './tunnels3d';
+import { tunnelMeshes, portalPatches, keepOut, ghostBroken, MarbleGhosts, VehicleGhosts, GROUND_ORDER, TUNNEL3D, type VehicleGhost } from './tunnels3d';
 
 const LOOK: Record<WorldName, { sky: number; ground: number; hemi: number; bounce: number }> = {
   earth: { sky: 0x8fd0ff, ground: 0x58b973, hemi: 0xffffff, bounce: 0x9fd8ae },
@@ -612,7 +612,10 @@ export class View {
       const cv = coverMesh({ ...sw, brk });
       this.cover.geometry.setIndex(new THREE.BufferAttribute(cv.indices, 1));
     }
-    this.drawLines(run, run.lines.filter(l => !broken.has(l.from)));
+    // With tunnels, the lines' posts stand on the ground drawn (cuttings cut), as setRun has them; the ghost shows the gaps.
+    const land = this.tunnels ? this.tunnels.drawn(run.terrain) : null;
+    this.drawLines(run, run.lines.filter(l => !broken.has(l.from)), land ? (x, z) => land.height(x, z) : undefined);
+    if (this.tunnelGhost) ghostBroken(this.tunnelGhost as THREE.Mesh, broken);
   }
 
   /**

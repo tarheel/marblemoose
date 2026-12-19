@@ -190,6 +190,18 @@ export class Tunnels {
   }
   /** Is this track sample inside a tunnel (not a cutting)? */
   bored(i: number): boolean { return i >= 0 && i < this.total && this.kind[i] === BORE; }
+  /**
+   * Is (x, y, z) inside a tunnel (under the hill, not in a cutting, not out past a portal): alongside a stretch between
+   * two tunnel samples, within its lining across (`size.half` and `pad`), and between the trench floor and the top of
+   * what passes (and `pad`)? The disasters' rule for what the sky and the surface cannot reach (disasters.ts).
+   */
+  inside(x: number, y: number, z: number, pad = 0.4): boolean {
+    let hit = false;
+    this.around(x, z, this.wide + pad, (d, floor, top, _bored, over, size) => { if (!hit && over && d <= size.half + pad && y >= floor - pad && y <= top + pad) hit = true; });
+    return hit;
+  }
+  /** The widest lining's half width (how far `inside` looks across). */
+  private get wide(): number { let w = 0; for (const s of this.sizes) w = Math.max(w, s.half); return w; }
 
   /** The physics ground: `t` with a trench under every tunnel and cutting (see the top of this file). Same object for the same `t`. */
   ground(t: Terrain): Terrain {

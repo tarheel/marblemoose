@@ -103,3 +103,8 @@ Drawing only: core/disasters.ts, the physics and the sounds are unchanged. No ne
 - Tsunami: the sheet is 170 wide; past 35% of its half width the crest sinks, the water behind settles, and the front curves back; water behind the wave runs down to sea level off the coast; vertex alpha fades whatever lies at or under the sea. No more vertical drop at the ends.
 - Wildfire: each piece's flames run along it from the end nearest the fire (from the middle for the first spark) over up to 1.6 s, each starting small and taking hold; burnt patches spread out under them.
 - Beavers: `shot` looks from high up (phi 0.72), so trees no longer block the view, and `focus` sits halfway between where they head and where they are, so the ones walking in are in the picture.
+
+### Tunnels (2026-12-19)
+- Runs can go through hills now. What each disaster does to track and marbles in a tunnel (the sky and the surface
+  do not reach in; the ground and the water do) is in docs/handoffs/TUNNELS.md, "step 5, the disasters' tunnel
+  rules". Core: `inTunnel`, `openPointsOf`, `exposed`, `sheltered` in disasters.ts; with no tunnel nothing changes.

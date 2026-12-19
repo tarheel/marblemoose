@@ -409,3 +409,46 @@ map", `roll` in terrain.ts) only change the ground: the run is laid on it by the
 gets tunnels wherever the rules make them, already. The owner's answer 5 ("seldom, one or two a run at most") is kept
 for when a random builder for players is made: give it the plain track's rules, steer it away from the ground unless
 a hill is in the way, and stop it going in again after its second tunnel. Pinned layouts unchanged.
+
+### 2026-12-19: step 5, the disasters' tunnel rules
+
+**The rule.** A point is in a tunnel when it is inside a tunnel's lining (`Tunnels.inside`: alongside a stretch
+between two tunnel samples, within the lining's half width and 0.4, between the trench floor and the top of what
+passes and 0.4). A cutting is open to the sky. The sky and the surface reach only the points of a piece outside
+tunnels (`openPointsOf` in disasters.ts); a piece with any such point is hit as before and breaks whole (as pieces
+always do), so a portal's piece, partly in the tunnel, can break; a piece wholly in a tunnel (`exposed` leaves it out)
+cannot. The ground and water reach every point. Marbles in a tunnel (`sheltered`) feel no blast, jolt or wind. A
+railway or coaster line still breaks whole when any of it is hit (one machine runs it), its tunnel part with it. With
+no tunnel every point is open and every disaster is exactly as before (same random numbers, same targets).
+
+| Disaster | Inside a tunnel |
+|---|---|
+| Meteor | Goes for a piece in the open. Aimed at one wholly in a tunnel, it lands on the hill over that piece's middle: a crater on the hill, the tunnel whole; it breaks only open pieces within its blast (3), not the target or its neighbors. Its shove does not reach marbles inside. |
+| Lightning | Strikes the highest open points; never a piece wholly inside; its jolt does not reach marbles inside. |
+| Tornado | Crosses through an open piece and breaks what its core passes over in the open; its wind does not reach marbles inside. |
+| Wildfire | Starts in and spreads through pieces in the open only (fire needs air); it can jump past a tunnel as it jumps between any pieces near each other. |
+| Hail, candy storm | Stones and sweets fall over open pieces; real bodies, they land on the hill (its lids) and never get in. The candy storm's giant jawbreaker is the meteor's rule without the aimed landing on the hill (aimed at a piece inside, it picks an open one). |
+| Eruption | Bombs land on open pieces, break by open points; their shove does not reach marbles inside. |
+| Beavers | Go only for pieces in the open (they walk on the ground). |
+| Earthquake | Shakes every marble, in tunnels too. The collapse share is drawn from open pieces (a piece in the rock does not fall). A crack crossing a tunnel breaks the pieces there, tunnel or not; the physics ground is the crack's trench and the tunnel's together (`Sim.setTerrain` lays the tunnels again on the cracked ground); the portals stay; the ghost shows the gap (`ghostBroken`). |
+| Flood (not offered in the game) | Its water line is one height: it fills every tunnel below it, as if through the ground. Track whose lowest point is under it washes out, tunnel track too. A flood aimed (at random) at track in a tunnel rises from the tunnel's floor, not the hilltop. Marbles under the water in a tunnel float up against the lining and are counted out where they are (today's rule, `Sim.afloat`), seen as ghost dots through the hill; nothing is washed out of a portal. |
+| Tsunami | Its water reaches every point under it, tunnels too, as for the flood; marbles in it are floated and pushed as anywhere. |
+
+Portals are not pieces: every disaster leaves them standing (a crater or a crack can be drawn over one). Rebuild puts
+everything back (the ground, the track, the ghost whole). After a break, railway and coaster posts stand on the ground
+as drawn with the cuttings, as when the run is laid (view.ts `setBroken`; it used the map's ground before).
+
+**Different from the design.** The flood's water does not have to find a way in through a portal: one water line for
+the whole board (as the flood always was). The meteor on the hill can still break a portal's piece within its blast.
+
+Tests: test/tunnelDisasters.test.ts (a plain-track run through a plateau, three pieces wholly in the tunnel): the
+rule's points and pieces, and none change with no tunnel; meteor, lightning, tornado, wildfire, eruption, beavers,
+candy and hail on six seeds each never break the buried pieces; a meteor aimed at one lands on the hill and breaks
+nothing; the earthquake never dooms buried pieces, its crack through the tunnel breaks the piece there, the physics
+ground under the tunnel is never above either trench, and after Rebuild ten marbles all come home; the flood on
+twelve seeds washes out every piece under its line (the tunnel's too, on some seeds) and never rises from the hilltop.
+
+Pictures: /mnt/project-files/terrain/tunnels/v3/step5-* (every disaster on a Canyon run with a plain-track tunnel,
+Meadow at Simple and Nice and Snow at Nice: before, during, after, and after Rebuild; one sheet per scenery, rows in
+the order meteor, lightning, earthquake, tornado, flood, flood on the tunnel, hail, beavers, wildfire, tsunami,
+eruption, candy). tools/dev/shots/disaster_shot.cjs takes `focus: 'tunnel'` and `rebuild`.

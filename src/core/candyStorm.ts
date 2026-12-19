@@ -9,7 +9,7 @@ import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import type { Run } from './run';
 import type { Sim } from './sim';
 import { G0 } from './constants';
-import { Disaster, breakable, choose, pointsOf, middleOf } from './disasters';
+import { Disaster, breakable, choose, pointsOf, exposed, openPointsOf, openMiddleOf, sheltered } from './disasters';
 // disasters.ts starts this one (startDisaster), so the class is made on first use: by then disasters.ts has finished
 // loading whichever file was imported first (a class extending a not-yet-loaded import would throw).
 
@@ -64,12 +64,13 @@ function make() { return class extends Disaster implements CandyStorm {
   private colors = 0;
   constructor(run: Run, random: () => number, broken?: ReadonlySet<number>, aim = -1) {
     super(run, random);
-    const pool = breakable(run, broken);
+    // Sweets fall from the sky: on what is in the open, never into a tunnel (disasters.ts, `exposed`).
+    const pool = exposed(run, broken);
     this.target = choose(pool, random, aim);
-    this.spots = pool.flatMap(i => pointsOf(run, i));
+    this.spots = pool.flatMap(i => openPointsOf(run, i));
     if (!this.spots.length) this.spots = pointsOf(run, 0);
     this.top = Math.max(...this.spots.map(q => q.y)) + CANDY_STORM.above;
-    this.at = this.target >= 0 ? middleOf(run, this.target) : { x: run.end.x, y: 0, z: run.end.z };
+    this.at = this.target >= 0 ? openMiddleOf(run, this.target) : { x: run.end.x, y: 0, z: run.end.z };
     const a = random() * 2 * Math.PI, G = CANDY_STORM.giant;
     this.from = { x: this.at.x + Math.cos(a) * G.slant, y: this.at.y + G.high, z: this.at.z + Math.sin(a) * G.slant };
   }
@@ -109,15 +110,15 @@ function make() { return class extends Disaster implements CandyStorm {
       const c = this.at, hit = new Set<number>();
       if (this.target >= 0) {
         hit.add(this.target); hit.add(this.target - 1); hit.add(this.target + 1);
-        for (const i of breakable(this.run)) if (pointsOf(this.run, i).some(q => Math.hypot(q.x - c.x, q.y - c.y, q.z - c.z) < G.blast)) hit.add(i);
+        for (const i of breakable(this.run)) if (openPointsOf(this.run, i).some(q => Math.hypot(q.x - c.x, q.y - c.y, q.z - c.z) < G.blast)) hit.add(i);
       }
       this.events.push({ type: 'impact', ...c, r: G.blast });
-      this.breakNow(sim, [...hit]);
+      this.breakNow(sim, [...hit].filter(i => openPointsOf(this.run, i).length > 0));
       const k = Math.sqrt(sim.g / G0);
       for (const m of sim.marbles) {
         if (m.home) continue;
         const p = m.body.translation(), dx = p.x - c.x, dy = p.y - c.y, dz = p.z - c.z, d = Math.hypot(dx, dy, dz);
-        if (d > G.push || d < 1e-3) continue;
+        if (d > G.push || d < 1e-3 || sheltered(this.run, p)) continue;
         const s = G.shove * k * (1 - d / G.push) * m.body.mass(), h = Math.hypot(dx, dz) || 1;
         m.body.applyImpulse({ x: (dx / h) * s * 0.8, y: s * 0.6, z: (dz / h) * s * 0.8 }, true);
       }

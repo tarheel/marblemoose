@@ -15,6 +15,7 @@ import type { Blob } from './pieces';
 import { G0, MR, R, WALL } from './constants';
 import { cutTrench, type MapId, type Terrain } from './terrain';
 import { candyStorm } from './candyStorm';
+import { tunnelsOf } from './tunnels';
 
 export type DisasterKind = 'meteor' | 'lightning' | 'earthquake' | 'tornado' | 'flood' | 'hail' | 'beavers' | 'wildfire' | 'tsunami' | 'eruption' | 'candy';
 
@@ -120,6 +121,44 @@ export function middleOf(run: Run, piece: number): P3 {
   for (const q of pts) { const d = (q.x - c.x) ** 2 + (q.y - c.y) ** 2 + (q.z - c.z) ** 2; if (d < bd) { bd = d; best = q; } }
   return best;
 }
+
+/**
+ * Tunnels (docs/handoffs/TUNNELS.md, step 5): what the sky and the surface reach. A point of a piece inside a tunnel
+ * (under the hill: `Tunnels.inside`; a cutting is open to the sky) is out of reach of meteors, lightning, tornadoes,
+ * wildfire, hail, candy, lava bombs and beavers. A piece with any point outside is hit as before (it breaks whole, as
+ * pieces always do), so a portal's piece, partly in the tunnel, can break; a piece wholly inside cannot. The ground and
+ * water still reach in: the earthquake's crack, the flood and the tsunami go by all of a piece's points.
+ */
+export function inTunnel(run: Run, x: number, y: number, z: number): boolean {
+  const tn = run.terrain.grid ? tunnelsOf(run) : null;
+  return !!tn && tn.stretches.length > 0 && tn.inside(x, y, z);
+}
+const OPEN = new WeakMap<object, Map<number, P3[]>>();
+/** The points of a piece (pointsOf) out of the tunnels, that the sky and the surface reach; empty if it is all inside one. */
+export function openPointsOf(run: Run, piece: number): P3[] {
+  const tn = run.terrain.grid ? tunnelsOf(run) : null;
+  if (!tn || !tn.portals.length) return pointsOf(run, piece);
+  let m = OPEN.get(run.swept);
+  if (!m) OPEN.set(run.swept, m = new Map());
+  let out = m.get(piece);
+  if (!out) m.set(piece, out = pointsOf(run, piece).filter(q => !tn.inside(q.x, q.y, q.z)));
+  return out;
+}
+/** The pieces the sky and the surface can hit: `breakable` without those wholly inside a tunnel. */
+export function exposed(run: Run, broken?: ReadonlySet<number>): number[] {
+  return breakable(run, broken).filter(i => openPointsOf(run, i).length > 0);
+}
+/** The middle of a piece's open part (middleOf, among its open points), or of all of it if none is open. */
+export function openMiddleOf(run: Run, piece: number): P3 {
+  const pts = openPointsOf(run, piece);
+  if (!pts.length) return middleOf(run, piece);
+  const c = pts.reduce((a, q) => ({ x: a.x + q.x / pts.length, y: a.y + q.y / pts.length, z: a.z + q.z / pts.length }), { x: 0, y: 0, z: 0 });
+  let best = pts[0], bd = Infinity;
+  for (const q of pts) { const d = (q.x - c.x) ** 2 + (q.y - c.y) ** 2 + (q.z - c.z) ** 2; if (d < bd) { bd = d; best = q; } }
+  return best;
+}
+/** Is this marble inside a tunnel (out of reach of a blast, a jolt or the wind)? */
+export function sheltered(run: Run, p: P3): boolean { return inTunnel(run, p.x, p.y, p.z); }
 
 /** The pieces hit, grown to whole railway and coaster lines, without the start and the finish. */
 export function withLines(run: Run, hit: Iterable<number>): number[] {
@@ -241,9 +280,11 @@ export class Meteor extends Disaster {
   private landed = false;
   constructor(run: Run, random: () => number, broken?: ReadonlySet<number>, aim = -1) {
     super(run, random);
-    const pool = breakable(run, broken);
-    this.target = choose(pool, random, aim);
-    this.at = this.target >= 0 ? middleOf(run, this.target) : { x: run.end.x, y: 0, z: run.end.z };
+    // It goes for a piece in the open (exposed). Aimed at one wholly in a tunnel, it lands on the hill over it.
+    const pool = exposed(run, broken);
+    this.target = choose(pool, random, aim, breakable(run, broken));
+    const m = this.target >= 0 ? openMiddleOf(run, this.target) : null;
+    this.at = !m ? { x: run.end.x, y: 0, z: run.end.z } : openPointsOf(run, this.target).length ? m : { x: m.x, y: groundAt(run, m.x, m.z), z: m.z };
     const a = random() * 2 * Math.PI;
     this.from = { x: this.at.x + Math.cos(a) * METEOR.slant, y: this.at.y + METEOR.high, z: this.at.z + Math.sin(a) * METEOR.slant };
     this.events.push({ type: 'fall', ...this.from });
@@ -261,16 +302,17 @@ export class Meteor extends Disaster {
       this.landed = true;
       const M = METEOR, c = this.at, hit = new Set<number>();
       if (this.target >= 0) {
-        hit.add(this.target); hit.add(this.target - 1); hit.add(this.target + 1);
-        for (const i of breakable(this.run)) if (pointsOf(this.run, i).some(q => Math.hypot(q.x - c.x, q.y - c.y, q.z - c.z) < M.blast)) hit.add(i);
+        // On the hill over a tunnel it hits only what is in the open within its blast (a crater on the hill, the tunnel whole).
+        if (openPointsOf(this.run, this.target).length) { hit.add(this.target); hit.add(this.target - 1); hit.add(this.target + 1); }
+        for (const i of breakable(this.run)) if (openPointsOf(this.run, i).some(q => Math.hypot(q.x - c.x, q.y - c.y, q.z - c.z) < M.blast)) hit.add(i);
       }
       this.events.push({ type: 'impact', ...c, r: M.blast });
-      this.breakNow(sim, [...hit]);
+      this.breakNow(sim, [...hit].filter(i => openPointsOf(this.run, i).length > 0));
       const k = Math.sqrt(sim.g / G0);
       for (const m of sim.marbles) {
         if (m.home) continue;
         const p = m.body.translation(), dx = p.x - c.x, dy = p.y - c.y, dz = p.z - c.z, d = Math.hypot(dx, dy, dz);
-        if (d > M.push * 1.0 || d < 1e-3) continue;
+        if (d > M.push * 1.0 || d < 1e-3 || sheltered(this.run, p)) continue;
         const s = M.shove * k * (1 - d / M.push) * m.body.mass(), h = Math.hypot(dx, dz) || 1;
         m.body.applyImpulse({ x: (dx / h) * s * 0.8, y: s * 0.6, z: (dz / h) * s * 0.8 }, true);
       }
@@ -293,8 +335,8 @@ export class Lightning extends Disaster {
   private far = false;
   constructor(run: Run, random: () => number, broken?: ReadonlySet<number>, aim = -1) {
     super(run, random);
-    const top = (i: number) => pointsOf(run, i).reduce((a, q) => (q.y > a.y ? q : a));
-    const all = breakable(run, broken), pool = [...all].sort((a, b) => top(b).y - top(a).y).slice(0, 3);
+    const top = (i: number) => openPointsOf(run, i).reduce((a, q) => (q.y > a.y ? q : a));
+    const all = exposed(run, broken), pool = [...all].sort((a, b) => top(b).y - top(a).y).slice(0, 3);
     this.target = choose(pool, random, aim, all);
     this.at = this.target >= 0 ? top(this.target) : { x: run.end.x, y: 0, z: run.end.z };
     this.events.push({ type: 'dark', secs: LIGHTNING.dark });
@@ -312,7 +354,7 @@ export class Lightning extends Disaster {
       for (const m of sim.marbles) {
         if (m.home) continue;
         const p = m.body.translation(), d = Math.hypot(p.x - c.x, p.y - c.y, p.z - c.z);
-        if (d > LIGHTNING.reach) continue;
+        if (d > LIGHTNING.reach || sheltered(this.run, p)) continue;
         const s = LIGHTNING.jolt * k * (1 - d / LIGHTNING.reach) * m.body.mass(), h = Math.hypot(p.x - c.x, p.z - c.z) || 1;
         m.body.applyImpulse({ x: ((p.x - c.x) / h) * s * 0.5, y: s, z: ((p.z - c.z) / h) * s * 0.5 }, true);
       }
@@ -356,7 +398,8 @@ export class Earthquake extends Disaster {
   private heading: number;
   constructor(run: Run, random: () => number, broken?: ReadonlySet<number>, aim = -1) {
     super(run, random);
-    const pool = breakable(run, broken);
+    // A piece wholly in a tunnel lies in the rock: the shaking does not bring it down (a crack through it does, below).
+    const pool = exposed(run, broken);
     for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
     if (pool.includes(aim)) pool.unshift(...pool.splice(pool.indexOf(aim), 1));      // the aimed piece goes in the first wave
     const take = pool.slice(0, pool.length ? Math.max(1, Math.round(pool.length * QUAKE.share)) : 0);
@@ -453,13 +496,13 @@ export class TornadoStorm extends Disaster {
   private points = new Map<number, P3[]>();
   constructor(run: Run, random: () => number, broken?: ReadonlySet<number>, aim = -1) {
     super(run, random);
-    const pool = breakable(run, broken);
+    const pool = exposed(run, broken);
     this.target = choose(pool, random, aim);
-    this.mid = this.target >= 0 ? middleOf(run, this.target) : { x: run.end.x, y: 0, z: run.end.z };
+    this.mid = this.target >= 0 ? openMiddleOf(run, this.target) : { x: run.end.x, y: 0, z: run.end.z };
     const a = random() * 2 * Math.PI;
     this.dir = { x: Math.cos(a), z: Math.sin(a) };
     let far = 10;
-    for (const i of pool) { const pts = pointsOf(run, i); this.points.set(i, pts); for (const q of pts) far = Math.max(far, Math.hypot(q.x - this.mid.x, q.z - this.mid.z)); }
+    for (const i of pool) { const pts = openPointsOf(run, i); this.points.set(i, pts); for (const q of pts) far = Math.max(far, Math.hypot(q.x - this.mid.x, q.z - this.mid.z)); }
     this.speed = (2 * (far + TORNADO_STORM.reach)) / TORNADO_STORM.secs;
     this.events.push({ type: 'funnel', secs: TORNADO_STORM.secs });
   }
@@ -494,7 +537,7 @@ export class TornadoStorm extends Disaster {
       for (const m of sim.marbles) {
         if (m.home) continue;
         const p = m.body.translation(), dx = p.x - b.x, dz = p.z - b.z, r = Math.hypot(dx, dz);
-        if (r > S.reach || p.y > b.y + S.top) continue;
+        if (r > S.reach || p.y > b.y + S.top || sheltered(this.run, p)) continue;
         const fall = lv * (r < S.core ? 1 : 1 - (r - S.core) / (S.reach - S.core)), ux = r > 1e-3 ? dx / r : 0, uz = r > 1e-3 ? dz / r : 0;
         const swirl = S.swirl * (r < S.core ? r / S.core : S.core / r);
         const ax = -uz * swirl - ux * S.inflow + this.dir.x * this.speed, az = ux * swirl - uz * S.inflow + this.dir.z * this.speed, ay = up * (r < S.core ? 1 : 0.4);
@@ -530,7 +573,9 @@ export class Flood extends Disaster {
     const low3 = [...pool].sort((a, b) => this.lows.get(a)! - this.lows.get(b)!).slice(0, 3);
     this.target = low3.length ? low3[Math.floor(random() * low3.length)] : -1;
     const at = this.target >= 0 ? pointsOf(run, this.target).reduce((a, q) => (q.y < a.y ? q : a)) : { x: run.end.x, y: 0, z: run.end.z };
-    this.ground = groundAt(run, at.x, at.z);
+    // Under a target in a tunnel the water rises from the tunnel's floor, not the hilltop (so it does not drown the hill).
+    const tn = run.terrain.grid ? tunnelsOf(run) : null;
+    this.ground = tn ? tn.floorAt(run.terrain, at.x, at.y, at.z) : groundAt(run, at.x, at.z);
     this.line = Math.max(this.ground + 1, this.target >= 0 ? this.lows.get(this.target)! + FLOOD.over : this.ground + 1);
     const a = random() * 2 * Math.PI;
     this.flow = { x: Math.cos(a), z: Math.sin(a) };
@@ -590,7 +635,7 @@ export class Hail extends Disaster {
   private due = 0;
   constructor(run: Run, random: () => number, broken?: ReadonlySet<number>) {
     super(run, random);
-    this.spots = breakable(run, broken).flatMap(i => pointsOf(run, i));
+    this.spots = exposed(run, broken).flatMap(i => openPointsOf(run, i));
     if (!this.spots.length) this.spots = pointsOf(run, 0);
     this.top = Math.max(...this.spots.map(q => q.y)) + HAIL.above;
     this.events.push({ type: 'dark', secs: HAIL.secs + 1.5 }, { type: 'hail', secs: HAIL.secs });
@@ -648,7 +693,7 @@ export class Beavers extends Disaster {
   private slapped = new Map<unknown, number>();
   constructor(run: Run, random: () => number, broken?: ReadonlySet<number>, aim = -1) {
     super(run, random);
-    const pool = breakable(run, broken), sw = run.swept, B = BEAVERS;
+    const pool = exposed(run, broken), sw = run.swept, B = BEAVERS;
     const spots: { piece: number; x: number; z: number }[] = [];
     for (const p of pool) {
       // A post's foot (where the drawn posts stand), or the lowest part of it if that is within reach of the ground.
@@ -766,7 +811,7 @@ export class Eruption extends Disaster {
   private blown = false;
   constructor(run: Run, random: () => number, broken?: ReadonlySet<number>, aim = -1) {
     super(run, random);
-    const E = ERUPTION, pool = breakable(run, broken);
+    const E = ERUPTION, pool = exposed(run, broken);
     this.target = choose(pool, random, aim);
     const all = run.placements.flatMap((_, i) => pointsOf(run, i)), top = Math.max(...all.map(q => q.y));
     const c = all.reduce((a, q) => ({ x: a.x + q.x / all.length, y: 0, z: a.z + q.z / all.length }), { x: 0, y: 0, z: 0 });
@@ -778,9 +823,9 @@ export class Eruption extends Disaster {
     this.base = Math.max(groundAt(run, vx, vz), Number.isFinite(run.terrain.water) ? run.terrain.water : -Infinity);
     this.vent = { x: vx, y: Math.max(this.base + E.tall, top + 8), z: vz };
     if (this.target < 0) { this.done = true; return; }
-    const spots = [middleOf(run, this.target)];
+    const spots = [openMiddleOf(run, this.target)];
     for (let i = 1; i < E.bombs; i++) {
-      const p = middleOf(run, pool[Math.floor(random() * pool.length)]);
+      const p = openMiddleOf(run, pool[Math.floor(random() * pool.length)]);
       if (i % 2 === 0) { const r = 3 + random() * 8, b = random() * 2 * Math.PI; p.x += Math.cos(b) * r; p.z += Math.sin(b) * r; p.y = groundAt(run, p.x, p.z); }
       spots.push(p);
     }
@@ -811,13 +856,13 @@ export class Eruption extends Disaster {
       b.landed = true;
       const c = b.to, hit: number[] = [];
       if (b === this.bombs[0] && this.target >= 0) hit.push(this.target);
-      for (const i of breakable(this.run, sim.broken)) if (pointsOf(this.run, i).some(q => Math.hypot(q.x - c.x, q.y - c.y, q.z - c.z) < E.blast)) hit.push(i);
+      for (const i of breakable(this.run, sim.broken)) if (openPointsOf(this.run, i).some(q => Math.hypot(q.x - c.x, q.y - c.y, q.z - c.z) < E.blast)) hit.push(i);
       this.events.push({ type: 'bomb', ...c, r: E.blast });
       this.breakNow(sim, hit);
       for (const m of sim.marbles) {
         if (m.home) continue;
         const p = m.body.translation(), dx = p.x - c.x, dy = p.y - c.y, dz = p.z - c.z, d = Math.hypot(dx, dy, dz);
-        if (d > E.push || d < 1e-3) continue;
+        if (d > E.push || d < 1e-3 || sheltered(this.run, p)) continue;
         const s = E.shove * k * (1 - d / E.push) * m.body.mass(), h = Math.hypot(dx, dz) || 1;
         m.body.applyImpulse({ x: (dx / h) * s * 0.8, y: s * 0.6, z: (dz / h) * s * 0.8 }, true);
       }
@@ -846,10 +891,12 @@ export class Wildfire extends Disaster {
   readonly target: number;
   constructor(run: Run, random: () => number, broken?: ReadonlySet<number>, aim = -1) {
     super(run, random);
-    const pool = breakable(run, broken), W = WILDFIRE;
+    // Fire needs air: it neither starts in nor spreads through a piece wholly in a tunnel (it can jump past one, as
+    // it jumps between any pieces near each other).
+    const pool = exposed(run, broken), W = WILDFIRE;
     this.target = choose(pool, random, aim);
     if (this.target < 0) { this.done = true; return; }
-    const pts = new Map(pool.map(p => [p, pointsOf(run, p)]));
+    const pts = new Map(pool.map(p => [p, openPointsOf(run, p)]));
     const near = (a: number, b: number) => Math.abs(a - b) === 1 || pts.get(a)!.some(p => pts.get(b)!.some(q => (p.x - q.x) ** 2 + (p.y - q.y) ** 2 + (p.z - q.z) ** 2 < W.near * W.near));
     const cap = Math.max(1, Math.floor(pool.length / 2)), at = new Map<number, number>([[this.target, W.spark]]);
     // Spread in time order, like a fire: always take the earliest burning piece not yet spread from.
@@ -869,7 +916,7 @@ export class Wildfire extends Disaster {
     this.events.push({ type: 'fire', secs: Math.min(W.most, this.plan[this.plan.length - 1].at + W.burn) + W.after });
     this.events.push({ type: 'dark', secs: Math.min(W.most, this.plan[this.plan.length - 1].at + W.burn) + W.after });
   }
-  get focus(): P3 | null { return this.done || this.target < 0 ? null : middleOf(this.run, this.target); }
+  get focus(): P3 | null { return this.done || this.target < 0 ? null : openMiddleOf(this.run, this.target); }
   step(sim: Sim, dt: number) {
     this.t += dt;
     const W = WILDFIRE;

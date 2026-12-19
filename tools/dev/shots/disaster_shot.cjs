@@ -3,7 +3,8 @@
 // level, starts the disaster with a fixed seed and steps physics, disaster and drawing by hand (as main.ts's frame loop
 // does), taking a picture at each of `times` seconds.
 // Usage: node disaster_shot.cjs '<json jobs>' [scale]
-// job: {tag, ids, start (height), map:{id,seed}, skin, quality, disaster, seed, aim (piece index), times:[s...], theta, phi, radius, useShot (the camera the game moves to), focus:[x,y,z]|'start'|'end'|'mid'|'disaster'|'beaver', w, h, outDir}
+// job: {tag, ids, start (height), map:{id,seed}, skin, quality, disaster, seed, aim (piece index), times:[s...], theta, phi, radius, useShot (the camera the game moves to), focus:[x,y,z]|'start'|'end'|'mid'|'disaster'|'beaver'|'tunnel' (the first tunnel's middle), w, h, outDir,
+//   rebuild (one more picture after Rebuild, as the game does it: ground back, the button pressed), port}
 const { chromium } = require('playwright');
 const fs = require('fs');
 const jobs = JSON.parse(process.argv[2]), scale = +(process.argv[3] || 1);
@@ -56,11 +57,21 @@ const jobs = JSON.parse(process.argv[2]), scale = +(process.argv[3] || 1);
         let f = j.focus || 'disaster';
         if (f === 'beaver') { const bv = d.beavers.find(b => b.state === 'chew') || d.beavers.find(b => b.state !== 'gone' && b.state !== 'wait'); f = bv ? [bv.x, bv.y + 0.4, bv.z] : 'disaster'; }
         if (f === 'disaster') { const w = d.focus; f = w ? [w.x, w.y, w.z] : P(Math.floor(sw.n / 2)); }
+        else if (f === 'tunnel') { const tn = v.tunnels, a = tn.portals[0].at, b = tn.portals[1].at, k = Math.round((a + b) / 2); f = [tn.P[3 * k], tn.P[3 * k + 1], tn.P[3 * k + 2]]; }
         else if (f === 'start') f = P(0); else if (f === 'end') f = P(sw.n - 1); else if (f === 'mid') f = P(Math.floor(sw.n / 2));
         v.focus.set(f[0], f[1], f[2]); v.target.copy(v.focus);
         v.render(0.001, 0); v.render(0.001, 0);
         const ri = v.renderer.info.render;
         shots.push({ t: T, url: document.querySelector('canvas').toDataURL('image/jpeg', 0.9), calls: ri.calls, tris: ri.triangles });
+      }
+      if (j.rebuild) {
+        // As the game: the disaster dropped (its ground back, its drawing cleared), then Rebuild.
+        d.dispose(sim); fx.clear(); if (sim.terrain !== run.terrain) { sim.setTerrain(run.terrain); v.setGround(run.terrain); }
+        document.getElementById('rebuild').click();
+        for (let k = 0; k < 10; k++) { sim.step(); if (v.advance) v.advance(STEP); }
+        v.render(0.001, 0); v.render(0.001, 0);
+        const ri = v.renderer.info.render;
+        shots.push({ t: 'rebuilt', url: document.querySelector('canvas').toDataURL('image/jpeg', 0.9), calls: ri.calls, tris: ri.triangles });
       }
       return shots;
     }, { ...j, times });

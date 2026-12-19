@@ -306,7 +306,7 @@ function dayMaterial(): THREE.MeshBasicMaterial {
  * GHOST_SHADER), only where something nearer hides it.
  */
 function ghostTube(tn: Tunnels, colorOf: (piece: number, kind: BoreSize['kind']) => number): THREE.Mesh | null {
-  const pos: number[] = [], nrm: number[] = [], col: number[] = [], idx: number[] = [], K = 10, c = new THREE.Color(), P = tn.P, T = tn.T;
+  const pos: number[] = [], nrm: number[] = [], col: number[] = [], idx: number[] = [], tri: number[] = [], K = 10, c = new THREE.Color(), P = tn.P, T = tn.T;
   // The tubes per kind: plain track one, as wide as its trough; a railway's two rails' worth (one tube along each track);
   // the coaster one along its rails.
   const TUBES: Record<BoreSize['kind'], { side: number; up: number; r: number }[]> = {
@@ -335,7 +335,7 @@ function ghostTube(tn: Tunnels, colorOf: (piece: number, kind: BoreSize['kind'])
         }
         if (i > from) {
           const q0 = base + (i - from - 1) * (K + 1), q1 = q0 + K + 1;
-          for (let k = 0; k < K; k++) idx.push(q0 + k, q1 + k, q0 + k + 1, q0 + k + 1, q1 + k, q1 + k + 1);
+          for (let k = 0; k < K; k++) { idx.push(q0 + k, q1 + k, q0 + k + 1, q0 + k + 1, q1 + k, q1 + k + 1); tri.push(tn.piece[i - 1], tn.piece[i - 1]); }
         }
       }
     }
@@ -347,7 +347,20 @@ function ghostTube(tn: Tunnels, colorOf: (piece: number, kind: BoreSize['kind'])
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx);
   const mesh = new THREE.Mesh(g, ghostMaterial(T3.ghostFlat, T3.ghostRim, false));
   mesh.renderOrder = GHOST_ORDER; mesh.userData.tunnel = 'ghost';
+  mesh.userData.full = Uint32Array.from(idx); mesh.userData.tri = Int32Array.from(tri);
   return mesh;
+}
+
+/**
+ * Leaves out of the tunnels' ghost what a disaster broke (each triangle goes with the piece of the sample it starts
+ * at), so the ghost shows the gap where a crack or a flood took the track in a tunnel. An empty set puts it all back.
+ */
+export function ghostBroken(mesh: THREE.Mesh, broken: ReadonlySet<number>) {
+  const full = mesh.userData.full as Uint32Array | undefined, tri = mesh.userData.tri as Int32Array | undefined;
+  if (!full || !tri) return;
+  const keep: number[] = [];
+  for (let t = 0; t < tri.length; t++) if (!broken.has(tri[t])) keep.push(full[3 * t], full[3 * t + 1], full[3 * t + 2]);
+  mesh.geometry.setIndex(keep.length === full.length ? new THREE.BufferAttribute(full, 1) : keep);
 }
 
 /**
