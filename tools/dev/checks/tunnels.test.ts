@@ -62,7 +62,7 @@ export function tunnelRun(seed, terrain) {
 export async function raceOn(ids, start, terrain, g, n) {
   const R = await rapier(), run = new Run(ids, start, [], terrain), sim = new Sim(R, terrain);
   sim.setGravity(g); sim.setTrack(run.swept, run.extras, run.finish, run.machines); sim.setTunnels(tunnelsOf(run));
-  (sim.machines.find(m => m instanceof Gate)).race(sim, n);
+  n = (sim.machines.find(m => m instanceof Gate)).race(sim, n).length;   // the start gate has room for so many
   const metered = run.machines.reduce((k, m) => k + (m.kind === 'toilet' || m.kind === 'gate' || m.kind === 'tornado' || m.kind === 'pegs' ? 0 : m.kind === 'train' || m.kind === 'coaster' ? 3 : 1), 0);
   const scale = Math.sqrt(G0 / g), limit = (30 + run.swept.n * 0.2 * 1.2 + metered * (25 + n * 4)) * scale;
   let t = 0;
@@ -93,9 +93,9 @@ for (const m of maps) test(`${m.id} ${m.seed}`, async () => {
     if (process.env.LIST) log(`  ${m.id}:${m.seed} run ${k} kept${b.hasBore ? ' bore' : ''}${b.hasCut ? ' cut' : ''} start ${b.start}:`, b.ids.join(' '));
     for (const gname of GRAV) for (const n of COUNTS) {
       const r = await raceOn(b.ids, b.start, terrain, WORLDS[gname].g, n);
-      sum.races++; sum.marbles += n; sum.home += r.home; sum.ground += r.ground; sum.water += r.water; sum.stranded += r.stranded;
-      if (r.home === n) sum.clean++;
-      else log(`  ${m.id}:${m.seed} run ${k} ${gname} ${n}: not all home`, { ...r }, `start ${b.start}:`, b.ids.join(' '));
+      sum.races++; sum.marbles += r.of; sum.home += r.home; sum.ground += r.ground; sum.water += r.water; sum.stranded += r.stranded;
+      if (r.home === r.of) sum.clean++;
+      else log(`  ${m.id}:${m.seed} run ${k} ${gname} ${r.of}: not all home`, { ...r }, `start ${b.start}:`, b.ids.join(' '));
     }
   }
   log(`${m.id}:${m.seed}`, sum);

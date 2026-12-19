@@ -43,7 +43,7 @@ const speckle = (i: number, j: number) => { let h = Math.imul(i * 374761393 + j 
  * instead of the palette's colors and grid: the same mesh, with the photo textures blended by the same weights; and
  * the water takes the look's settings (`water`).
  */
-export function buildGround(terrain: Terrain, tile: THREE.Texture, palette: Palette, real: THREE.Material | null = null, water: RealWater | null = null): THREE.Group {
+export function buildGround(terrain: Terrain, tile: THREE.Texture, palette: Palette, real: THREE.Material | null = null, water: RealWater | null = null, skip: Uint8Array | null = null): THREE.Group {
   const GRASS = new THREE.Color(palette.grass), GRASS_LOW = new THREE.Color(palette.grassLow), GRASS_HIGH = new THREE.Color(palette.grassHigh);
   const ROCK = new THREE.Color(palette.rock), SAND = new THREE.Color(palette.sand), SNOW = new THREE.Color(palette.snow);
   const BED = new THREE.Color(palette.water).lerp(new THREE.Color(palette.grassLow), 0.35).multiplyScalar(0.55);
@@ -88,6 +88,7 @@ export function buildGround(terrain: Terrain, tile: THREE.Texture, palette: Pale
   const idx = new Uint32Array((n - 1) * (n - 1) * 6);
   let q = 0;
   for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) {
+    if (skip && skip[j * (n - 1) + i]) continue;        // cells drawn finer elsewhere (a tunnel's portal, tunnels3d.ts)
     const a = j * n + i, b = a + 1, cc = a + n, d = cc + 1;
     idx[q++] = a; idx[q++] = cc; idx[q++] = b;
     idx[q++] = b; idx[q++] = cc; idx[q++] = d;
@@ -96,7 +97,7 @@ export function buildGround(terrain: Terrain, tile: THREE.Texture, palette: Pale
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  geo.setIndex(new THREE.BufferAttribute(skip ? idx.slice(0, q) : idx, 1));
   geo.computeVertexNormals();
   let material = real;
   if (!material) { const map = tile.clone(); map.repeat.set(1, 1); map.needsUpdate = true; material = new THREE.MeshStandardMaterial({ vertexColors: true, map, roughness: 0.95 }); }

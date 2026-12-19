@@ -123,3 +123,43 @@ Differs from the design:
   drawn portal (step 2) is a square cut face there, never a long ragged hole.
 - **Lids are the original ground's triangles**, not flat boxes: a marble on the hill above rolls on the hill as drawn.
 - **"Low" continuation** (above) is an added rule.
+
+### 2026-12-19: step 2, the drawing
+
+Built: `src/tunnels3d.ts`, hooks in `src/view.ts` and `src/terrain3d.ts` (buildGround takes cells to leave out), and
+`tools/dev/shots/tunnel_shot.cjs` for pictures. Nothing is made for a run with no tunnel; no light is added.
+
+- **Portals.** A cream arch (plastic, the looks kit, so the graphics level swaps it as it does the rest) with a round
+  hole and a ring in the piece's paint, instanced (two draw calls for all portals).
+- **The ground at a portal.** The grid cells round each portal (5 behind, 5 ahead, 9.5 to each side) are left out of
+  the ground mesh and drawn again 8 times finer, with the ground mesh's own attributes (colors; the realistic ground's
+  shade and weights), so they are lit and textured alike, blending into the grid's surface at the patch's edge. In it:
+  an apron in front of the portal at the arch's foot (rising 1 in 1 beyond its sides and further out), so the track
+  leaving a slope at a slant never buries half the arch; a square face behind; the mouth (no triangle with a corner in
+  the lining's circle, from just in front of the portal to 1.2 in). A steep face's cut is rock-colored (by its slope).
+- **Lining.** A tube round the tunnel (radius 0.95), unlit, dark inside, lighter over the 4 next to each portal; lights
+  are small unlit dots along its top every 1.6 (instanced, one draw call). Drawn both sides.
+- **Cuttings.** The drawn ground is `Tunnels.drawn(t)`: the cuttings' trench (sloped sides 1 in 1) on whatever skin,
+  plain or realistic. Over a tunnel the drawn hill is kept at least 0.9 over the trough's top (sloped 1 in 1 to each
+  side), so a cutting nearby (a run zigzagging down a slope) never cuts the hill off the tunnel; the first pictures
+  showed the lining in the open there.
+- **Props.** The scenery and the animals are handed the run with its tunnels' track lifted to the surface over it (so
+  trees stay on the hill, none on the route) and keep-out blobs over cuttings and portals.
+- **Supports.** They stand on the drawn ground: none inside a tunnel, on the floor in a cutting.
+- **The ghost.** The tunnel's stretch of the drawn track (its geometry shared, its own index) and each marble under the
+  drawn ground (one instanced mesh, no allocation per frame), unlit, faint (0.3 and 0.85), with the depth test reversed
+  (`GreaterDepth`: drawn only where something nearer hides it). It is drawn among the opaque things, right after the
+  ground (the ground of a run with tunnels is drawn first, render order -2, the ghosts -1), so only the ground hides it
+  and supports, arches and trees in front cover it as usual. Hidden in the ride view.
+- **Dotted line.** Small flat dots on the drawn ground over the tunnel, every 1.1.
+- **Marbles in deep tunnels.** main.ts cleared a marble more than 10 below the run's ground; in a tunnel that is the
+  normal path (the pictures caught a whole race vanishing in a Canyon tunnel). The check now uses the physics ground.
+
+Differs from the design: the ghost is not drawn "without the depth test" but with it reversed, after the ground only:
+without it the tunnel's track would show through itself, the arches and the supports in front of it.
+
+Measured (Playwright, Chromium with SwiftShader, 1024 x 768): runs with no tunnel are pixel-identical to before the
+tunnels (the base commit 03b50e2): Flat and Rolling hills, Simple and Nice, two views each, 8 of 8 identical (the
+helper robot hidden: it blinks by itself and differs between two runs of the same code). Cost of a tunnel (renderer
+counters, the same picture with and without the tunnels' meshes): Canyon run, 8 more draw calls and 19,204 more
+triangles at Simple, Nice and Best; Mountain run, 8 more draw calls and 26,444 more triangles.

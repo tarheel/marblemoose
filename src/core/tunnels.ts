@@ -39,6 +39,8 @@ export const TUNNEL = {
   side: 1,
   /** Two tunnels' routes no nearer than this (their linings, TUNNEL.lining each, must not touch). */
   apart: 1.8, lining: 0.85,
+  /** The drawn hill over a tunnel stays at least this much over the trough's top where a cutting nearby would cut it away. */
+  keep: 0.9,
 };
 
 /** The pieces that may go underground: plain track, no mechanism, no lift, no line (the design's table). */
@@ -146,7 +148,7 @@ export class Tunnels {
    * (a segment touching a tunnel sample is a tunnel's). A cutting's segment that ends at a tunnel does not reach past that
    * end: the cutting stops square at the portal instead of biting into the hill.
    */
-  around(x: number, z: number, reach: number, f: (d: number, floor: number, top: number, bored: boolean) => void) {
+  around(x: number, z: number, reach: number, f: (d: number, floor: number, top: number, bored: boolean, over: boolean) => void) {
     const P = this.P, kind = this.kind;
     for (const s of this.stretches) {
       for (let i = s.from; i <= s.to; i++) {
@@ -157,9 +159,19 @@ export class Tunnels {
         const bored = kind[i] === BORE || kind[j] === BORE;
         if (!bored && ((raw < 0 && i > 0 && kind[i - 1] === BORE) || (raw > 1 && j + 1 < this.n && kind[j + 1] === BORE))) continue;
         const y = P[a + 1] + (P[b + 1] - P[a + 1]) * u;
-        f(Math.sqrt(d2), y - RW - TUNNEL.floor, y + RW, bored);
+        f(Math.sqrt(d2), y - RW - TUNNEL.floor, y + RW, bored, kind[i] === BORE && kind[j] === BORE && (raw > -0.01 || this.wedge(x, z, i, i - 1)) && (raw < 1.01 || this.wedge(x, z, j, j + 1)));
       }
     }
+  }
+
+  /**
+   * Is (x, z), beyond the end `k` of a tunnel's segment, also beyond the neighboring segment from `k` to `o` (on the
+   * outside of a bend, between the two)? Not if `o` is not in the tunnel, or (x, z) is alongside that segment instead.
+   */
+  private wedge(x: number, z: number, k: number, o: number): boolean {
+    if (o < 0 || o >= this.n || this.kind[o] !== BORE) return false;
+    const P = this.P, a = 3 * k, b = 3 * o;
+    return (x - P[a]) * (P[a] - P[b]) + (z - P[a + 2]) * (P[a + 2] - P[b + 2]) >= 0;
   }
 
   /** The height the trench brings the ground down to at (x, z) (Infinity where it does not reach): `all` with the tunnels' (the physics), else the cuttings' only. */
@@ -170,6 +182,20 @@ export class Tunnels {
       else low = Math.min(low, floor + Math.max(0, d - TUNNEL.wide) * TUNNEL.side);
     });
     return low;
+  }
+
+  /**
+   * The drawn ground's height at (x, z) where the trench changes it (else Infinity): the cuttings' trench, except that
+   * over a tunnel the hill is kept at least TUNNEL.keep over the trough's top, so a cutting nearby (a run doubling back
+   * down a slope) never cuts the hill off a tunnel.
+   */
+  drawnAt(orig: Terrain, x: number, z: number, reach: number): number {
+    let low = Infinity, keep = -Infinity;
+    this.around(x, z, reach, (d, floor, top, bored, over) => {
+      if (!bored) low = Math.min(low, floor + Math.max(0, d - TUNNEL.wide) * TUNNEL.side);
+      else if (over) keep = Math.max(keep, top + TUNNEL.keep - Math.max(0, d - TUNNEL.lining - 0.4) * TUNNEL.side);   // sloped as a cutting's sides
+    });
+    return low === Infinity ? low : Math.max(low, Math.min(orig.height(x, z), keep));
   }
 
   /** How far out from the route the trench can reach on this ground (its level floor and a cutting's sides). */
@@ -184,7 +210,7 @@ export class Tunnels {
     const n = 2 * REACH / CELL + 1, src = t.grid;
     const h = src ? Float32Array.from(src.h) : new Float32Array(n * n).fill(t.outer);
     const reach = this.reach(t);
-    this.points(reach, (k, x, z) => { h[k] = Math.min(h[k], this.trench(x, z, all, reach)); });
+    this.points(reach, (k, x, z) => { h[k] = Math.min(h[k], all ? this.trench(x, z, true, reach) : this.drawnAt(t, x, z, reach)); });
     return gridTerrain(t.id, t.seed, t.outer, t.water, h, t.snow);
   }
 

@@ -21,6 +21,8 @@ import type { Quality } from './perf';
 import { setLooksLevel, setLooksEnv, relook, plastic, lathe, ball, merged, kept, type Piece } from './looks';
 import { RealLook } from './real3d';
 import { TOWER, planSupports, towerBeams, type Plan, type Support, type V3 } from './towers';
+import { tunnelsOf, type Tunnels } from './core/tunnels';
+import { tunnelMeshes, portalPatches, keepOut, MarbleGhosts, GROUND_ORDER } from './tunnels3d';
 
 const LOOK: Record<WorldName, { sky: number; ground: number; hemi: number; bounce: number }> = {
   earth: { sky: 0x8fd0ff, ground: 0x58b973, hemi: 0xffffff, bounce: 0x9fd8ae },
@@ -116,6 +118,11 @@ export class View {
   readonly real: RealLook;
   private realOn = false;
   private shownRun: Run | null = null;
+  /** The shown run's tunnels and cuttings (tunnels.ts), the ground drawn with them (cuttings cut), the marbles' ghosts in them, and the tunnel track's ghost. */
+  private tunnels: Tunnels | null = null;
+  private land: Terrain = FLAT;
+  readonly ghosts = new MarbleGhosts();
+  private tunnelGhost: THREE.Object3D | null = null;
   /** Angles the camera is easing toward, when it is moving itself to a clearer view. */
   goal: Angles | null = null;
   /** A distance the camera is easing to, or null. */
@@ -208,6 +215,7 @@ export class View {
       this.selArrow.visible = false;
     }
     this.scene.add(this.selArrow);
+    this.scene.add(this.ghosts.mesh);
     this.scene.add(this.track, this.machineGroup, this.marker, this.marks.sel, this.marks.warn, this.scenery.group, this.sky.group, this.sky.world, this.life.group);
     this.real = new RealLook(this.renderer, this.camera, this.scene, () => this.applyReal());
     this.setWorld('earth');
@@ -370,7 +378,7 @@ export class View {
     this.applyReal();
     this.setWorld(this.world);
     if (this.terrain.grid) this.showGround(this.terrain, true);
-    if (this.shownRun) { this.scenery.update(id, this.shownRun); this.life.update(id, this.shownRun); }
+    if (this.shownRun) { const room = this.tunnels ? keepOut(this.shownRun, this.tunnels) : this.shownRun; this.scenery.update(id, room); this.life.update(id, room); }
   }
 
   /** Rebuilds the drawn track from a run. */
@@ -384,9 +392,13 @@ export class View {
     }
     const sw = run.swept;
     this.sw = sw; this.run = run; this.props = []; this.lineGroups = [];
+    const tn = tunnelsOf(run), bored = (tn?.key ?? '') !== (this.tunnels?.key ?? '');
+    this.tunnels = tn; this.tunnelGhost = null;
     if (run.terrain !== this.runGround) { this.runGround = run.terrain; this.showGround(run.terrain); }
-    this.shownRun = run; this.scenery.update(this.skin, run); this.life.update(this.skin, run);
-    const ground = (x: number, z: number) => run.terrain.height(x, z);
+    else if (bored) this.showGround(this.terrain, true);
+    const room = tn ? keepOut(run, tn) : run, land = tn ? tn.drawn(run.terrain) : run.terrain;     // supports stand on a cutting's floor
+    this.shownRun = run; this.scenery.update(this.skin, room); this.life.update(this.skin, room);
+    const ground = (x: number, z: number) => land.height(x, z);
 
     // The trough is see-through so marbles show inside it. Blending only looks right when the far
     // parts are drawn first, so each piece gets its own mesh and they are ordered every frame.
@@ -413,6 +425,9 @@ export class View {
       const mid = 3 * Math.floor((p.from + p.to) / 2);
       this.glass.push({ mesh, at: new THREE.Vector3(sw.P[mid], sw.P[mid + 1], sw.P[mid + 2]), piece: ix });
     });
+
+    // Tunnels: portals, lining and lights, the ghost of their track and the dotted line over them (tunnels3d.ts).
+    if (tn) for (const o of tunnelMeshes(tn, sw, ix => run.colorOf(ix), land, whole, t.segStart, t.indices)) { this.track.add(o); if (o.userData.tunnel === 'ghost') this.tunnelGhost = o; }
 
     const cv = coverMesh(sw);
     if (cv.indices.length) {
@@ -606,9 +621,17 @@ export class View {
       this.shaped.traverse(o => { const m = o as THREE.Mesh; m.geometry?.dispose(); const mat = m.material as THREE.MeshStandardMaterial | undefined; if (mat?.userData.keep) return; mat?.map?.dispose(); mat?.dispose(); });
       this.shaped = null;
     }
-    this.plane.visible = !t.grid; this.life.ground = t;
+    // With tunnels, the ground drawn has the cuttings cut, and a finer patch at each portal (tunnels3d.ts).
+    const tn = t.grid ? this.tunnels : null, land = tn ? tn.drawn(t) : t, patch = tn?.portals.length ? portalPatches(tn, t, land) : null;
+    this.land = land;
+    this.plane.visible = !t.grid; this.life.ground = land;
     this.plane.material = (this.realOn && this.real.ground(true)) || this.groundMat;
-    if (t.grid) { this.shaped = buildGround(t, this.tile, skinOf(this.skin).palette, this.realOn ? this.real.ground(false) : null, this.realOn ? this.real.water() : null); this.scene.add(this.shaped); }
+    if (t.grid) { this.shaped = buildGround(land, this.tile, skinOf(this.skin).palette, this.realOn ? this.real.ground(false) : null, this.realOn ? this.real.water() : null, patch?.skip ?? null); this.scene.add(this.shaped); }
+    if (patch && this.shaped) {
+      const base = this.shaped.children[0] as THREE.Mesh, mesh = patch.build(base.geometry, base.material as THREE.Material, new THREE.Color(skinOf(this.skin).palette.rock));
+      if (mesh) this.shaped.add(mesh);
+      for (const o of this.shaped.children) if (o === base || o === mesh) o.renderOrder = GROUND_ORDER;   // drawn first, so the ghosts show through it alone
+    }
   }
 
   /** Rebuilds the moving parts of the mechanisms. Call after setRun, with the physics world's machines. */
@@ -624,7 +647,7 @@ export class View {
     });
     this.machineGroup.clear();
     // Coaster cars take the station's paint if it has one, and a strong blue if not (the rainbow's white or yellow looks washed out on them).
-    const ground = (x: number, z: number) => run.terrain.height(x, z);
+    const land = this.tunnels ? this.tunnels.drawn(run.terrain) : run.terrain, ground = (x: number, z: number) => land.height(x, z);
     this.machineViews = machines.map(m => buildMachineView(m, m instanceof Coaster ? run.colors[m.piece] ?? COASTER_PAINT.cars : run.colorOf(m.piece), ground));
     for (const v of this.machineViews) this.machineGroup.add(v.group);
   }
@@ -882,6 +905,10 @@ export class View {
     this.glass.sort((a, b) => b.at.distanceToSquared(this.camera.position) - a.at.distanceToSquared(this.camera.position));
     this.glass.forEach((g, i) => { g.mesh.renderOrder = i + 1; });
     if (this.cover) this.cover.renderOrder = this.glass.length + 2;
+    // Marbles in a tunnel show faintly through the hill, as does the tunnel's track; not from inside (the ride view).
+    const inside = !!this.ride || this.rideBlend > 0;
+    this.ghosts.update(this.marbleMeshes, this.tunnels && !inside ? this.land : null);
+    if (this.tunnelGhost) this.tunnelGhost.visible = !inside;
     if (this.warmWanted) void this.warm();
     // Props: only the patches the camera sees, or whose shadows reach what it sees (scenery3d.ts `cull`).
     this.camera.updateMatrixWorld();
