@@ -375,3 +375,21 @@ Owner: "OK, let's improve those" (the realistic Meadow animals had only been che
 - **Counts:** triangles per figure (realistic) deer 1,820 (1,780), rabbit 892 (868), butterfly 252 (196), shark 684, fish 318; draw calls per species unchanged.
 - **Pictures** (project files, terrain/motion3): `meadow-deer-before-after.jpg`, `meadow-deer-close-before-after.jpg`, `meadow-deer-simple-before-after.jpg`, `meadow-rabbit-before-after.jpg`, `meadow-shark-before-after.jpg` (rows: a stride, a pause's start, its end; before above, after below), `meadow-deer-graze-close.gif`, `meadow-deer-hill-after.jpg`, `meadow-rabbit-hill-after.jpg` (Rolling hills), `meadow-butterfly-after.jpg`, `meadow-fish-after.jpg`.
 - **Not done / not checked.** Ear and tail flicks during pauses (the ears and tail are in the head and body parts; flicking them needs a part or a shader weight; not done). The butterfly and fish films are badly framed (the film tool's camera aims at a fixed height; the fish frames show only the sea bed): their motion was looked at only in the shark frames and by the numbers. The deer's hooves slide a little while the front legs splay into and out of the graze. Birds not filmed. An iPad.
+
+## Props off screen are not drawn (2026-12-18, later)
+
+- **What:** patch culling for the scenery props, faceted and realistic alike (src/scenery3d.ts). Each kind's shown props are kept in patch order (a 30-unit grid) with a bounding sphere per patch. Each frame `cull(camera, sunDir)`, called by View just before rendering, keeps the patches that meet the camera's view, or whose shadow could reach it: the patch's sphere is swept away from the sun (four samples) far enough to reach below its lowest base. The drawn instances (and the tree shadow stand-ins') are rewritten only when that set of patches changes; no allocations per frame. `culling = false` draws everything, as before.
+- **Disasters' hooks unchanged:** `props()`, `take(id)`, `hide(id)`, `restore()` and the ids are as they were; a taken or hidden prop leaves its patch at the next redraw. Test: test/scenery.test.ts "props off screen are not drawn".
+- **Measured** (headless Chromium, SwiftShader, 800x520; one frame, three.js `renderer.info`, shadow pass included; tools/dev/shots/cull_measure.cjs). Draw calls / triangles, culling on vs off:
+
+  | land, quality | usual camera | close | ride-like |
+  |---|---|---|---|
+  | Flat, Simple | 149 / 140k vs 150 / 160k | 94 / 109k vs 95 / 133k | 94 / 112k vs 95 / 133k |
+  | Rolling hills, Simple | 151 / 208k vs 151 / 227k | 95 / 176k vs 96 / 200k | 96 / 184k vs 96 / 200k |
+  | Flat, Nice | 148 / 195k vs 149 / 227k | 93 / 139k vs 94 / 200k | 93 / 154k vs 94 / 200k |
+  | Rolling hills, Nice | 150 / 255k vs 150 / 301k | 94 / 215k vs 95 / 274k | 95 / 232k vs 95 / 274k |
+
+  Props drawn fall from about 310 to 145 to 220; their triangles by a third to a half (Nice close: 63k vs 121k). Draw calls barely move: a kind is one call whatever its count, and it drops only when none of that kind is in view. Pictures culling on vs off: pixel-identical in all twelve cases.
+  Test scenes (Meadow, Nice; tools/dev/shots/test_scenes.cjs), culling on vs off, triangles: Small 221k vs 258k, Medium 539k vs 544k, Large 935k vs 990k; draws 165/521/285 vs 164/519/287. Their frame times in SwiftShader are not a guide to an iPad.
+- **Pictures** (project files, terrain/motion3): `cull-on-off.jpg` (every case, on beside off), `cull-counts.txt` (all the numbers).
+- **Not done.** A far stand-in for realistic trees (a cheaper model past some distance): not built, so no measured win to show. Not checked on an iPad.

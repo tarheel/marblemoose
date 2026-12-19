@@ -250,6 +250,50 @@ describe('hooks for disasters', () => {
   });
 });
 
+describe('props off screen are not drawn (2026-12-18)', () => {
+  test('cull keeps every prop the camera or its shadow can reach, drops far ones, and the hooks still work', async () => {
+    const THREE = await import('three');
+    const { SceneryView } = await import('../src/scenery3d');
+    const run = new Run(DEMO_RUN, undefined, [], HILLS), v = new SceneryView();
+    v.update('meadow', run);
+    const all = v.props().length, cam = new THREE.PerspectiveCamera(45, 1.5, 0.1, 2000);
+    cam.position.set(0, 12, 30); cam.lookAt(0, 0, 0); cam.updateMatrixWorld();
+    const sun = new THREE.Vector3(0.4, 0.8, 0.45).normalize();   // (toward the sun)
+    // Every instance drawn matches a prop shown (same place); every prop the camera can see is among them.
+    const drawn = () => {
+      const out: [number, number][] = [], m = new THREE.Matrix4(), q = new THREE.Vector3();
+      for (const mesh of v.group.children as THREE_T.InstancedMesh[]) {
+        if (mesh.layers.mask !== 1 || !mesh.visible) continue;
+        for (let i = 0; i < mesh.count; i++) { mesh.getMatrixAt(i, m); q.setFromMatrixPosition(m); out.push([q.x, q.z]); }
+      }
+      return out;
+    };
+    const F = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    const check = () => {
+      v.cull(cam, sun);
+      const d = drawn(), key = (x: number, z: number) => `${x.toFixed(3)},${z.toFixed(3)}`, set = new Set(d.map(([x, z]) => key(x, z)));
+      expect(d.length).toBe(v.stats.shown);
+      for (const p of v.props()) if (F.containsPoint(new THREE.Vector3(p.x, p.y + p.h / 2, p.z))) expect(set.has(key(p.x, p.z)), `prop ${p.id}`).toBe(true);
+      return d.length;
+    };
+    const n = check();
+    expect(n).toBeGreaterThan(0); expect(n).toBeLessThan(all);
+    // Off: everything shown is drawn, as before.
+    v.culling = false; v.cull(cam, sun); expect(v.stats.shown).toBe(all); v.culling = true;
+    // The same camera again changes nothing; hide, take and restore still keep the books with culling on.
+    expect(check()).toBe(n);
+    const seen = v.props().find(p => F.containsPoint(new THREE.Vector3(p.x, p.y + p.h / 2, p.z)))!;
+    expect(v.hide(seen.id)).toBe(true); expect(check()).toBe(n - 1);
+    v.restore(); expect(check()).toBe(n);
+    const far = v.props().reduce((a, b) => (Math.hypot(b.x, b.z - 30) > Math.hypot(a.x, a.z - 30) ? b : a));
+    const mesh = v.take(far.id)!; expect(mesh).not.toBeNull(); mesh.geometry.dispose();
+    expect(v.props().length).toBe(all - 1);
+    // Looking straight down from high up sees everything.
+    cam.position.set(0, 900, 0.01); cam.lookAt(0, 0, 0); cam.updateMatrixWorld();
+    v.restore(); v.cull(cam, sun); expect(v.stats.shown).toBe(all);
+  });
+});
+
 describe('skies', () => {
   test('every skin has a sky; the sun is drawn where the light comes from; Meadow keeps its light', async () => {
     const { SKY_LOOKS } = await import('../src/sky3d');

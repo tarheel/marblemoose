@@ -839,6 +839,9 @@ export class View {
     this.glass.forEach((g, i) => { g.mesh.renderOrder = i + 1; });
     if (this.cover) this.cover.renderOrder = this.glass.length + 2;
     if (this.warmWanted) void this.warm();
+    // Props: only the patches the camera sees, or whose shadows reach what it sees (scenery3d.ts `cull`).
+    this.camera.updateMatrixWorld();
+    this.scenery.cull(this.camera, this.snapD);
     this.renderer.render(this.scene, this.camera);
   }
 }

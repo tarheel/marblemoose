@@ -292,6 +292,17 @@ const standInMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: 
 standInMat.userData.keep = true;
 
 /** The props of one skin on one land, and which of them the current run hides. */
+/** Patch culling's grid: cells this wide (units), and a cell's key (sorts cells row by row). */
+const PATCH = 30;
+const patchKey = (x: number, z: number) => (Math.floor(z / PATCH) + 64) * 128 + Math.floor(x / PATCH) + 64;
+/** One kind's instanced mesh, its props, and (patch culling) every shown prop's instance in patch order. */
+interface Entry {
+  mesh: THREE.InstancedMesh; list: number[]; tint?: (x: number, z: number) => number; standIn?: THREE.InstancedMesh; casts: boolean;
+  stage: Float32Array; stageColor?: Float32Array; stageStand?: Float32Array;
+  /** Patch k holds staged instances ranges[k] to ranges[k + 1]; its sphere (x, y, z, r, height) and whether it is drawn now. */
+  ranges: number[]; patchAt: number[]; spheres: Float32Array; vis: Uint8Array; dirty: boolean;
+}
+
 export class SceneryView {
   readonly group = new THREE.Group();
   private skin: SkinId | null = null;
@@ -302,7 +313,16 @@ export class SceneryView {
   private gone = new Set<number>();
   /** Props left out for now because they stand between the camera and the marble it follows (see veil). */
   private veiled = new Set<number>();
-  private meshes: { mesh: THREE.InstancedMesh; list: number[]; tint?: (x: number, z: number) => number; standIn?: THREE.InstancedMesh }[] = [];
+  private meshes: Entry[] = [];
+  /**
+   * Patch culling (2026-12-18): each kind's shown props are kept in patch order (a coarse grid, PATCH wide) with a
+   * bounding sphere per patch; each frame `cull` puts into the drawn instances only the patches that meet the camera's
+   * view, or whose shadows could fall into it. Off: everything shown is drawn, as before.
+   */
+  culling = true;
+  private frustum = new THREE.Frustum();
+  private cullM = new THREE.Matrix4();
+  private cullS = new THREE.Sphere();
   /** Realistic models in place of the faceted ones, while a realistic look is on (null: today's). */
   private real: RealProps | null = null;
   /** How many instances, draw calls (not counting shadows) and triangles are shown now. */
@@ -377,29 +397,102 @@ export class SceneryView {
 
   private shows(id: number) { return Number.isInteger(id) && id >= 0 && id < this.placed.length && !this.hidden[id] && !this.gone.has(id); }
 
+  /**
+   * Draws only the patches of props that the camera can see, or whose shadows (cast away from the sun; `sunDir`
+   * points toward it) can reach what it sees. Call once a frame before rendering. Writes instances only when that set changes.
+   */
+  cull(camera: THREE.Camera, sunDir: THREE.Vector3) {
+    const F = this.frustum, S = this.cullS;
+    F.setFromProjectionMatrix(this.cullM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    // How far a shadow reaches per unit of height, along the ground.
+    const down = Math.max(0.15, Math.abs(sunDir.y));
+    let shown = 0, tris = 0, draws = 0;
+    for (const e of this.meshes) {
+      let changed = e.dirty;
+      const np = e.ranges.length - 1;
+      for (let k = 0; k < np; k++) {
+        const b = 5 * k, cx = e.spheres[b], cy = e.spheres[b + 1], cz = e.spheres[b + 2], r = e.spheres[b + 3];
+        let on = !this.culling || F.intersectsSphere(S.set(S.center.set(cx, cy, cz), r));
+        if (!on && e.casts) {
+          // Its shadow: the sphere swept away from the sun down to below the patch's ground.
+          const L = (e.spheres[b + 4] + 2 * r) / down;
+          for (let t = 1; t <= 4 && !on; t++) on = F.intersectsSphere(S.set(S.center.set(cx - sunDir.x * L * t / 4, cy - sunDir.y * L * t / 4, cz - sunDir.z * L * t / 4), r));
+        }
+        const v = on ? 1 : 0;
+        if (e.vis[k] !== v) { e.vis[k] = v; changed = true; }
+      }
+      if (changed) this.compact(e);
+      const g = e.mesh.geometry;
+      shown += e.mesh.count; if (e.mesh.visible) draws++;
+      tris += e.mesh.count * ((g.index ? g.index.count : g.getAttribute('position').count) / 3);
+    }
+    const st = this.stats; st.props = this.placed.length; st.shown = shown; st.draws = draws; st.triangles = tris;
+  }
+
+  /** Copies the patches marked visible into the drawn instances (and the stand-ins'). */
+  private compact(e: Entry) {
+    const { mesh, standIn } = e, M = mesh.instanceMatrix.array as Float32Array, C = mesh.instanceColor?.array as Float32Array | undefined;
+    const SM = standIn?.instanceMatrix.array as Float32Array | undefined;
+    let n = 0;
+    for (let k = 0; k + 1 < e.ranges.length; k++) {
+      if (!e.vis[k]) continue;
+      const a = e.ranges[k], b = e.ranges[k + 1];
+      M.set(e.stage.subarray(16 * a, 16 * b), 16 * n);
+      if (C && e.stageColor) C.set(e.stageColor.subarray(3 * a, 3 * b), 3 * n);
+      if (SM && e.stageStand) SM.set(e.stageStand.subarray(16 * a, 16 * b), 16 * n);
+      n += b - a;
+    }
+    mesh.count = n; mesh.visible = n > 0; mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.computeBoundingSphere();
+    if (standIn) { standIn.count = n; standIn.visible = n > 0; standIn.instanceMatrix.needsUpdate = true; standIn.computeBoundingSphere(); }
+    e.dirty = false;
+  }
+
   /** Writes the shown instances' matrices: every prop not hidden by the run and not gone. */
   private draw() {
     const hidden = this.hidden, m = new THREE.Matrix4(), shear = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color();
     let shown = 0, tris = 0;
-    for (const { mesh, list, tint, standIn } of this.meshes) {
-      let n = 0;
+    for (const e of this.meshes) {
+      const { mesh, list, tint, standIn } = e;
+      // Each prop's bounding sphere from its model's (and its stand-in's), at its size.
+      const g = mesh.geometry;
+      if (!g.boundingSphere) g.computeBoundingSphere();
+      const sg = standIn?.geometry;
+      if (sg && !sg.boundingSphere) sg.computeBoundingSphere();
+      const bs = g.boundingSphere!, reach = Math.max(bs.radius + Math.hypot(bs.center.x, bs.center.z), sg ? sg.boundingSphere!.radius + sg.boundingSphere!.center.length() : 0);
+      let n = 0, k = 0, key = NaN;
       for (const i of list) {
         if (hidden[i] || this.gone.has(i) || this.veiled.has(i)) continue;
         const p = this.placed[i];
         m.compose(v.set(0, 0, 0), q.setFromAxisAngle(up, p.turn), s.setScalar(p.size));
         // A prop that lies along the ground is sheared onto its slope (uprights stay upright), then moved into place.
         shear.set(1, 0, 0, p.x, p.gx, 1, p.gz, p.y, 0, 0, 1, p.z, 0, 0, 0, 1);
-        mesh.setMatrixAt(n, m.premultiply(shear));
-        standIn?.setMatrixAt(n, m);
-        if (mesh.instanceColor) mesh.setColorAt(n, c.setHex(this.tint(i, tint)));
+        m.premultiply(shear).toArray(e.stage, 16 * n);
+        if (e.stageStand) m.toArray(e.stageStand, 16 * n);
+        if (e.stageColor) c.setHex(this.tint(i, tint)).toArray(e.stageColor, 3 * n);
+        // Patches: a new one wherever the grid cell changes (the list is in cell order).
+        const pk = patchKey(p.x, p.z);
+        if (pk !== key) { key = pk; e.ranges[k] = n; e.patchAt[k] = pk; k++; }
         n++;
       }
-      mesh.count = n; mesh.visible = n > 0;
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      mesh.computeBoundingSphere();
-      if (standIn) { standIn.count = n; standIn.visible = n > 0; standIn.instanceMatrix.needsUpdate = true; standIn.computeBoundingSphere(); }
-      const g = mesh.geometry;
+      e.ranges[k] = n; e.ranges.length = k + 1;
+      // Each patch's sphere round its props' spheres, and how high its tops stand over its lowest base.
+      e.spheres = new Float32Array(5 * k); e.vis = new Uint8Array(k);
+      for (let pk = 0; pk < k; pk++) {
+        const a = e.ranges[pk], b = e.ranges[pk + 1];
+        let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity, rr = 0;
+        for (let t = a; t < b; t++) {
+          const E = e.stage, o = 16 * t, sc = Math.hypot(E[o], E[o + 1], E[o + 2]), cy = E[o + 13] + bs.center.y * sc, r = reach * sc * (1 + Math.abs(E[o + 1]) + Math.abs(E[o + 9]));
+          x0 = Math.min(x0, E[o + 12]); x1 = Math.max(x1, E[o + 12]); z0 = Math.min(z0, E[o + 14]); z1 = Math.max(z1, E[o + 14]);
+          y0 = Math.min(y0, cy); y1 = Math.max(y1, cy); rr = Math.max(rr, r);
+        }
+        const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2;
+        e.spheres.set([cx, cy, cz, Math.hypot(x1 - cx, y1 - cy, z1 - cz) + rr, y1 - y0 + rr], 5 * pk);
+      }
+      e.dirty = true;
+      // Everything shown is drawn until the next cull.
+      e.vis.fill(1); this.compact(e);
       shown += n; tris += n * ((g.index ? g.index.count : g.getAttribute('position').count) / 3);
     }
     this.stats = { props: this.placed.length, shown, draws: this.meshes.filter(x => x.mesh.visible).length, triangles: tris };
@@ -423,7 +516,9 @@ export class SceneryView {
     this.dropMeshes();
     const skinId = this.skin!, skin = skinOf(skinId);
     skin.kinds.forEach((k, ki) => {
-      const list = this.placed.map((p, i) => (p.kind === ki ? i : -1)).filter(i => i >= 0);
+      // (In patch order, see `cull`.)
+      const list = this.placed.map((p, i) => (p.kind === ki ? i : -1)).filter(i => i >= 0)
+        .sort((a, b) => patchKey(this.placed[a].x, this.placed[a].z) - patchKey(this.placed[b].x, this.placed[b].z) || a - b);
       if (!list.length) return;
       const real = this.real?.prop(k.id, skinId) ?? null;   // null unless the look is this skin's
       const mat = real ? real.mat : new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: ROUGH[skinId] ?? 0.85 });
@@ -441,7 +536,9 @@ export class SceneryView {
         this.group.add(standIn);
       }
       this.group.add(mesh);
-      this.meshes.push({ mesh, list, tint: real?.tint, standIn });
+      this.meshes.push({ mesh, list, tint: real?.tint, standIn, casts: cast !== 'none', stage: new Float32Array(16 * list.length),
+        stageColor: mesh.instanceColor ? new Float32Array(3 * list.length) : undefined, stageStand: standIn ? new Float32Array(16 * list.length) : undefined,
+        ranges: [], patchAt: [], spheres: new Float32Array(0), vis: new Uint8Array(0), dirty: true });
     });
   }
 
