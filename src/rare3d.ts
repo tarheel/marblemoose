@@ -43,6 +43,8 @@ export class RareView {
     if (skin !== this.skin || run.terrain !== this.terrain) {
       this.skin = skin; this.terrain = run.terrain;
       this.rare.setLand(skin, run.terrain, placeProps(skin, run.terrain));
+      // Its model is built now, while the land is being built anyway, not when it first comes by.
+      if (this.rare.kind) this.dancer.prepare(this.rare.kind.id);
     }
     this.rare.setRun(run);
   }

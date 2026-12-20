@@ -584,7 +584,27 @@ export class DancerView {
   private signText = '';
   /** World place: feet at `at`, facing `heading` (radians, 0 facing +z), `size` 0 to 1 (growing in, shrinking away). */
   readonly root = new THREE.Group();
-  constructor() { this.group.add(this.root); this.group.visible = false; void this.mats; }
+  /**
+   * The materials: one shader for every creature (roughness is a setting, not a new shader), prepared by the view's
+   * shader warm-up (view.ts warm) through a hidden stand-in, so nothing compiles when a creature first comes.
+   */
+  private warmer: THREE.Mesh;
+  constructor() {
+    this.group.add(this.root); this.group.visible = false; void this.mats;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(9), 3));
+    this.warmer = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }));
+    this.warmer.castShadow = true; this.warmer.receiveShadow = true; this.warmer.visible = false;
+    this.group.add(this.warmer);
+    // (And the sign's: a picture on a board.)
+    const tex = new THREE.DataTexture(new Uint8Array([200, 160, 100, 255]), 1, 1); tex.needsUpdate = true; tex.colorSpace = THREE.SRGBColorSpace;
+    const sw = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ roughness: 0.95, map: tex }));
+    sw.castShadow = true; sw.visible = false;
+    this.group.add(sw);
+  }
+
+  /** Builds creature `id` now if it is not built yet (when the skin changes, so its first coming does not stall a frame). */
+  prepare(id: string) { if (CREATURES[id] && !this.built.has(id)) this.built.set(id, this.make(CREATURES[id]())); }
 
   get build(): Build | null { return this.cur?.c.build ?? null; }
 

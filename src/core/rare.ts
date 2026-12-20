@@ -127,7 +127,11 @@ export class Rare {
   setRun(run: Built) { this.wander.setRun(run); }
 
   /** Brings it now (tests, the debug button), to dance `move` first if given. */
-  summon(move?: DanceId) { this.want = move ?? null; this.clock.left = 0; }
+  summon(move?: DanceId) {
+    this.want = move ?? null; this.clock.left = 0;
+    // Already out: it dances next, as soon as it is in the picture.
+    if (this.state === 'walk') { this.dances = this.danced + 1; this.nextDance = this.walked; }
+  }
 
   get party(): Party | null { return this.wander.parties.find(p => p.active) ?? null; }
 

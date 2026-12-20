@@ -184,22 +184,22 @@ const floss: Dance = {
   at(beat, o) {
     o.set(STANDING ?? standing());
     // a = +1: arms to its right (-x), hips to its left; -1 the other way.
-    const s = Math.cos(Math.PI * beat), a = squarish(s, 0.55), mid = 1 - a * a;
+    const s = Math.cos(Math.PI * beat), a = Math.tanh(2.4 * s) / Math.tanh(2.4), mid = 1 - a * a;
     // Ease in over the first beat.
     const w = smooth(beat / 1.0);
-    o[C.x] = 0.19 * a * w; o[C.y] = -0.06 + 0.035 * mid - 0.02 * w; o[C.roll] = -0.1 * a * w; o[C.yaw] = 0.1 * a * w;
+    o[C.x] = 0.19 * a * w; o[C.y] = lerp(STAND.y, -0.08 + 0.035 * mid, w); o[C.roll] = -0.1 * a * w; o[C.yaw] = 0.1 * a * w;
     o[C.spine + 2] = 0.06 * a * w; o[C.chest + 2] = 0.07 * a * w; o[C.chest + 1] = -0.12 * a * w;
-    o[C.head + 1] = -0.12 * a * w; o[C.head + 2] = 0.05 * a; o[C.head] = 0.06 * mid;
+    o[C.head + 1] = -0.12 * a * w; o[C.head + 2] = 0.05 * a * w; o[C.head] = 0.06 * mid * w;
     // Left arm: across the front to its right when a = 1, out and behind when a = -1 (and the right arm the other way round).
     const arm = (at: number, cross: number) => {
       const t = (1 - cross) / 2;                         // 0: crossing in front, 1: own side behind
       o[at + A.raise] = lerp(0.13, 0.75 + 0.17 * (1 - t) * (1 - t), w);
       o[at + A.aim] = lerp(1.35, -1.0 + t * 3.4, w);
-      o[at + A.elbow] = lerp(0.25, 0.08 + 0.3 * (1 - t), w); o[at + A.twist] = 0; o[at + A.hand] = HAND.fist; o[at + A.wrist] = 0.1;
+      o[at + A.elbow] = lerp(0.25, 0.08 + 0.3 * (1 - t), w); o[at + A.twist] = 0; o[at + A.hand] = HAND.fist; o[at + A.wrist] = 0.1 * w;
     };
     arm(C.armL, a); arm(C.armR, -a);
     o[C.legL + F.x] = 0.12 * w; o[C.legR + F.x] = 0.12 * w;
-    o[C.mouth] = 0.35; o[C.tail] = -0.6 * a;
+    o[C.mouth] = 0.35 * w; o[C.tail] = -0.6 * a * w;
     return o;
   },
 };
@@ -226,18 +226,18 @@ const runningman: Dance = {
     const st = STANDING ?? standing();
     for (const at of [C.legL, C.legR]) for (let k = 0; k < 6; k++) o[at + k] = lerp(st[at + k], o[at + k], w);
     const v = frac(beat);
-    o[C.y] = -0.09 + 0.05 * Math.cos(2 * Math.PI * (v - 0.75)) * w;
+    o[C.y] = lerp(STAND.y, -0.09 + 0.05 * Math.cos(2 * Math.PI * (v - 0.75)), w);
     o[C.pitch] = 0.12 * w; o[C.z] = -0.04 * w;
     const side = Math.cos(Math.PI * beat);              // +1: left knee up (beat 0)
-    o[C.roll] = -0.04 * side; o[C.chest + 1] = 0.1 * side * w; o[C.head] = -0.05 + 0.06 * Math.cos(2 * Math.PI * v);
+    o[C.roll] = -0.04 * side * w; o[C.chest + 1] = 0.1 * side * w; o[C.head] = (-0.05 + 0.06 * Math.cos(2 * Math.PI * v)) * w;
     // Arms pump against the legs: left knee up, right arm forward.
     const pump = (at: number, f: number) => {
-      o[at + A.raise] = lerp(0.13, 0.35 + 0.45 * Math.max(0, f) + 0.2 * Math.max(0, -f), w);
-      o[at + A.aim] = lerp(1.35, f >= 0 ? 0.25 : 2.7, w);
-      o[at + A.elbow] = lerp(0.25, 1.55 + 0.25 * f, w); o[at + A.hand] = HAND.fist; o[at + A.twist] = 0.15;
+      o[at + A.raise] = lerp(0.13, 0.3 + 0.32 * (f + 1), w);
+      o[at + A.aim] = lerp(1.35, 0.3, w);
+      o[at + A.elbow] = lerp(0.25, 1.55 + 0.25 * f, w); o[at + A.hand] = HAND.fist; o[at + A.twist] = 0.15 * w;
     };
     pump(C.armL, -side); pump(C.armR, side);
-    o[C.mouth] = 0.25; o[C.tail] = 0.4 * side;
+    o[C.mouth] = 0.25 * w; o[C.tail] = 0.4 * side * w;
     return o;
   },
 };
@@ -472,8 +472,8 @@ export function walk(pace: number, gait: number, o: Pose, S: Stride = STRIDE): P
   o[C.yaw] = 0.06 * g * Math.sin(2 * Math.PI * u); o[C.chest + 1] = -0.1 * g * Math.sin(2 * Math.PI * u);
   // Arms swing against the legs.
   const arm = (at: number, f: number) => {
-    const sw = 0.4 * f * g;
-    o[at + A.raise] = 0.12 + Math.abs(sw); o[at + A.aim] = sw >= 0 ? 0.35 : Math.PI - 0.35; o[at + A.elbow] = 0.3 + 0.25 * Math.max(0, f) * g;
+    // (A signed swing: forward for more than 0, back for less, at aim 0.)
+    o[at + A.raise] = 0.4 * f * g; o[at + A.aim] = 0; o[at + A.elbow] = 0.3 + 0.25 * Math.max(0, f) * g;
   };
   arm(C.armL, -xl); arm(C.armR, -xr);
   o[C.tail] = 0.3 * g * Math.sin(2 * Math.PI * u);

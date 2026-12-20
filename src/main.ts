@@ -1,3 +1,4 @@
+import { DANCES, DANCE_IDS } from './core/dances';
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import './style.css';
@@ -672,6 +673,11 @@ async function boot() {
   gfxRow.appendChild(steadyButton);
   const chipButton = document.createElement('button'); chipButton.type = 'button'; chipButton.className = 'toy'; chipButton.id = 'test-chip'; chipButton.textContent = 'Chip timing';
   gfxRow.appendChild(chipButton);
+  // The rare dancing creature (src/rare3d.ts), brought at once to try it: each press picks the next move.
+  const rareButton = document.createElement('button'); rareButton.type = 'button'; rareButton.className = 'toy'; rareButton.id = 'test-rare'; rareButton.textContent = 'Bring the dancer';
+  let rareMove = 0;
+  rareButton.addEventListener('click', () => { const id = DANCE_IDS[rareMove++ % DANCE_IDS.length]; view.rare.summon(id); rareButton.textContent = `Dancer coming: ${DANCES[id].name}`; });
+  gfxRow.appendChild(rareButton);
   const testNote = document.createElement('p'); testNote.className = 'set-note';
   // The frame rate readout and the test scenes are for finding out how well a device draws: shown only with ?debug in the address.
   // Which build this is, to tell whether a change has reached the device yet (date and commit).
