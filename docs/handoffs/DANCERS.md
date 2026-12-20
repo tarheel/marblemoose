@@ -13,6 +13,9 @@ hand-lettered sign when you zoom in on it.
 | Desert | Chupacabra (`chupacabra`) |
 | Candy | Gingerbread man (`gingerbread`) |
 
+Owner, 2026-12-20: the common yeti (Snow) and gingerbread men (Candy) no longer walk by, so the rare ones feel
+special (species lines removed from `PASSERS` in src/core/wander.ts; their rigs are left in place, unused).
+
 ## Files
 
 - `src/core/dances.ts`: one skeleton for every creature, poses as flat channel lists (lengths in leg lengths, so a

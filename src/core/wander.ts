@@ -66,8 +66,9 @@ export const PASSERS: Record<SkinId, Species[]> = {
     sp('lizard', 'land', 0.4, 0.3, 1.1, [1, 1], { weight: 2, pause: { every: [1.5, 4], secs: [0.8, 2.5], kind: 'rest' }, secs: 40, tau: 0.15 }),
     sp('tortoise', 'land', 0.7, 0.7, 0.35, [1, 1], { weight: 2, slope: 0.3, pause: { every: [8, 14], secs: [3, 5], kind: 'look' }, secs: 160 }),
   ],
+  // (No yeti or gingerbread men walk by any more (owner, 2026-12-20): those two are the Snow's and Candy's rare dancers,
+  // src/core/rare.ts. Their rigs stay in life3d.ts and the realistic looks, unused.)
   snow: [
-    sp('yeti', 'land', 1.1, 3.0, 0.8, [1, 1], { weight: 2, slope: 0.4, pause: { every: [9, 15], secs: [3, 5], kind: 'look' }, secs: 110 }),
     sp('penguin', 'land', 0.4, 0.9, 0.8, [2, 4], { spacing: 1.5, weight: 3, slope: 0.3, slide: true, secs: 70 }),
   ],
   moon: [
@@ -82,7 +83,6 @@ export const PASSERS: Record<SkinId, Species[]> = {
   ],
   candy: [
     sp('gummysnake', 'land', 0.5, 0.4, 0.5, [1, 1], { weight: 3, slope: 0.35, secs: 110 }),
-    sp('gingerbread', 'land', 0.5, 1.3, 1.0, [1, 2], { spacing: 1.6, weight: 2, pause: { every: [7, 12], secs: [2, 3], kind: 'look' }, secs: 80 }),
     sp('unicorn', 'land', 1.0, 2.4, 1.6, [1, 2], { spacing: 2.8, weight: 2, slope: 0.4, pause: { every: [8, 14], secs: [2, 4], kind: 'graze' }, secs: 60, hurry: 1.8, fly: { every: [12, 30], arrive: 0.5 } }),
   ],
 };
