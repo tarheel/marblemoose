@@ -26,8 +26,12 @@ export const OWN_SIGNS: Record<string, string[]> = {
   gingerbread: [],
 };
 
-/** Signs weighted above the rest in a creature's own list (picked this many times as often). */
-export const SIGN_WEIGHT: Record<string, number> = { 'BIGFOOT IS REAL': 3 };
+/**
+ * Signs weighted above the rest in a creature's own list (picked this many times as often). Written as pairs, not as
+ * an object with the sign as a key: the build scrambles strings but leaves object keys readable, and checks that no
+ * sign text is left in the shipped code (tools/build/obfuscate.ts).
+ */
+export const SIGN_WEIGHT: Record<string, number> = Object.fromEntries([['BIGFOOT IS REAL', 3]]);
 
 /** How often a creature picks from its own list (when it has one), and how many recent signs are not shown again. */
 export const SIGN_RULES = { own: 1 / 3, recent: 30 };
