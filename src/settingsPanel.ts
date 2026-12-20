@@ -31,9 +31,10 @@ export class SettingsPanel {
     return s;
   }
 
-  /** A row of big buttons, one of which is chosen. Returns a function that marks a different one chosen. */
-  choices(parent: HTMLElement, label: string, options: { id: string; label: string }[], current: string, pick: (id: string) => void) {
-    const box = document.createElement('div'); box.className = 'choices'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', label);
+  /** A row of big buttons, one of which is chosen (`even`: all on one line, in equal shares). Returns a function that marks a different one chosen. */
+  choices(parent: HTMLElement, label: string, options: { id: string; label: string }[], current: string, pick: (id: string) => void, even = false) {
+    const box = document.createElement('div'); box.className = 'choices' + (even ? ' even' : ''); box.setAttribute('role', 'group'); box.setAttribute('aria-label', label);
+    if (even) box.style.setProperty('--cols', String(options.length));
     const mark = (id: string) => box.querySelectorAll<HTMLButtonElement>('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === id)));
     for (const o of options) {
       const b = document.createElement('button'); b.type = 'button'; b.className = 'toy choice'; b.dataset.id = o.id; b.textContent = o.label;

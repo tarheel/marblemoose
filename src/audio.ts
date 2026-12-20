@@ -307,6 +307,7 @@ export class Sound {
   private musicBus: GainNode | null = null;  // the music's fader
   /** Marblebot's voice (src/voice.ts), into the main output so Sound off silences it too. */
   private voiceBus: GainNode | null = null;
+  private askBus: GainNode | null = null;
   /** The music's share while Marblebot talks (1 when quiet). */
   private duckF = 1;
   private noise: AudioBuffer | null = null;
@@ -356,6 +357,8 @@ export class Sound {
     this.master = ctx.createGain(); this.master.gain.value = this.sfxVol; this.master.connect(this.out);
     this.musicBus = ctx.createGain(); this.musicBus.gain.value = this.musicVol; this.musicBus.connect(this.out);
     this.voiceBus = ctx.createGain(); this.voiceBus.gain.value = 1.3; this.voiceBus.connect(this.out);
+    // "Read it to me" is asked for out loud, so it is heard even with the sound off: its own way out, round the mute.
+    this.askBus = ctx.createGain(); this.askBus.gain.value = 1.3 * 0.6; this.askBus.connect(ctx.destination);
     this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const d = this.noise.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -383,7 +386,10 @@ export class Sound {
   }
 
   /** Where Marblebot's voice plays (src/voice.ts): the context and its fader; null before the first touch. */
-  voiceOut(): { ctx: BaseAudioContext; bus: AudioNode } | null { return this.ctx && this.voiceBus ? { ctx: this.ctx, bus: this.voiceBus } : null; }
+  voiceOut(asked = false): { ctx: BaseAudioContext; bus: AudioNode } | null {
+    const bus = asked && this.muted ? this.askBus : this.voiceBus;
+    return this.ctx && bus ? { ctx: this.ctx, bus } : null;
+  }
   /** The music dips while Marblebot talks, and comes back after. */
   duck(on: boolean) {
     this.duckF = on ? 0.35 : 1;

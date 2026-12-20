@@ -115,9 +115,11 @@ async function boot() {
   const talker = new Voice(sound); talker.talk = settings.talk;
   talker.onTalk = secs => bot.talk(secs);                           // the 3D Marblebot's mouth moves while it speaks
   guideVoice.speak = t => talker.speak(t); guideVoice.speakAll = t => void talker.speakAll(t); guideVoice.stop = () => talker.stop();
+  // Controls whose name is not worth saying (owner, 2026-12-20: "turning music on and off feels unnecessary to announce").
+  const QUIET = '#music-toggle';
   document.addEventListener('click', e => {
     const b = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('button, [role="button"], [role="tab"]');
-    if (!b || !talker.wants('ui')) return;
+    if (!b || !talker.wants('ui') || b.matches(QUIET)) return;
     const names = controlNames(b), name = names.find(t => talker.has(t)) ?? names[0];
     if (name) talker.speak(name, 'ui');
   }, true);
@@ -501,9 +503,15 @@ async function boot() {
   $('less').addEventListener('click', () => { setCount(count - 1); persist(); });
   $('more').addEventListener('click', () => { setCount(count + 1); persist(); });
   document.querySelectorAll<HTMLElement>('.world').forEach(b => b.addEventListener('click', () => { setWorld(b.dataset.world as WorldName); persist(); }));
-  // Move: arrow buttons that slide the view while held (for anyone who does not know the two-finger drag).
+  // Pan: arrow buttons that slide the view while held (for anyone who does not know the two-finger drag).
   const pad = $('move-pad');
-  $('move-open').addEventListener('click', () => { pad.hidden = !pad.hidden; $('move-open').setAttribute('aria-pressed', String(!pad.hidden)); });
+  const showPad = (on: boolean) => { pad.hidden = !on; $('move-open').setAttribute('aria-pressed', String(on)); };
+  $('move-open').addEventListener('click', () => showPad(pad.hidden !== false));
+  // A touch anywhere else (the run, another button, a sheet) puts the arrows away (owner, 2026-12-20).
+  document.addEventListener('pointerdown', e => {
+    const t = e.target as Node | null;
+    if (!pad.hidden && t && !pad.contains(t) && !$('move-open').contains(t)) showPad(false);
+  }, true);
   let panHeld: [number, number] | null = null;
   const panTick = () => { if (!panHeld) return; view.panScreen(panHeld[0] * 9, panHeld[1] * 9); requestAnimationFrame(panTick); };
   pad.querySelectorAll<HTMLButtonElement>('button').forEach(b => {
@@ -590,7 +598,8 @@ async function boot() {
   panel.choices(sounds, 'Marblebot talks', [{ id: 'all', label: 'Everything' }, { id: 'guide', label: 'Guide only' }, { id: 'off', label: 'Off' }], settings.talk, id => {
     settings.talk = id as Talk; talker.talk = settings.talk; keep();
     if (id === 'off') talker.stop(); else talker.speak(id === 'all' ? 'I will say what you tap, and help you build.' : 'I will help you build.');
-  });
+  }, true);
+  const talkChoices = sounds.querySelector<HTMLElement>('.choices.even')!;
   const tunes = panel.section('music', 'Music');
   // The music follows rules (the scenery's songs while building, the race theme while racing), so there is no
   // tune to choose: only music on or off.
@@ -602,10 +611,12 @@ async function boot() {
   }
   $('music-toggle').setAttribute('aria-pressed', String(settings.music !== 'off'));
   $('music-toggle').addEventListener('click', () => { if (!settings.sound) { say('Sound is off. Turn it on in Settings.'); return; } setMusic(settings.music === 'off'); });
-  /** With the sound off, the music and volume controls are greyed out (they would do nothing). */
+  /** With the sound off, the music, volume and Marblebot talks controls are greyed out (they would do nothing). */
   function soundOff() {
     const off = !settings.sound;
     for (const el of [musicOn, $('music-toggle')]) el.setAttribute('aria-disabled', String(off));
+    talkBox.classList.toggle('off', off); talkChoices.classList.toggle('off', off);
+    talkChoices.querySelectorAll('button').forEach(b => { b.disabled = off; });
     musicOn.disabled = off; musicVol.disabled = off; sfxVol.disabled = off;
     musicVol.closest('.slide')?.classList.toggle('off', off); sfxVol.closest('.slide')?.classList.toggle('off', off);
   }
@@ -635,9 +646,9 @@ async function boot() {
   function ownSharpness() { sharpNext = null; view.setSharpness(settings.graphics === 'auto' ? sharp.ratio : view.sharpest); }
   // Camera: what one finger does (the owner wants to try both ways, 2026-12-18).
   const camSet = panel.section('camera', 'Camera');
-  panel.choices(camSet, 'One finger', [{ id: 'turn', label: 'One finger turns' }, { id: 'move', label: 'One finger moves' }], settings.oneFinger, id => { settings.oneFinger = id as 'turn' | 'move'; keep(); });
+  panel.choices(camSet, 'One finger', [{ id: 'turn', label: 'One finger turns' }, { id: 'move', label: 'One finger pans' }], settings.oneFinger, id => { settings.oneFinger = id as 'turn' | 'move'; keep(); }, true);
   const camNote = document.createElement('p'); camNote.className = 'set-note';
-  camNote.textContent = 'Turns: one finger swings around the run, two fingers move the view, pinch zooms. Moves: one finger slides the view like a map, two fingers swing around it, pinch zooms. Whole run brings the view back; Move shows arrows.';
+  camNote.textContent = 'Turns: one finger swings around the run, two fingers pan the view, pinch zooms. Pans: one finger slides the view like a map, two fingers swing around it, pinch zooms. Whole run brings the view back; Pan shows arrows.';
   camSet.appendChild(camNote);
   const gfx = panel.section('graphics', 'Graphics');
   panel.choices(gfx, 'Graphics', [{ id: 'auto', label: 'Auto' }, { id: 'simple', label: 'Simple' }, { id: 'nice', label: 'Nice' }, { id: 'best', label: 'Best' }], settings.graphics, id => {
@@ -947,6 +958,10 @@ async function boot() {
   let acc = 0, last = 0, hidden = 0, sinceLook = 0, handsOff = 10;
   const shown = { home: -1, total: -1 };
   let wasGoing = false, sinceVeil = 0;
+  /** Set when no marble is moving: they all shrink away and the race ends (see the frame loop). */
+  let stillEnd = false;
+  /** Seconds every marble left must have sat still for the race to end. */
+  const STILL_END = 2;
   const cost = new FrameCost();
   function tick(now: number) {
     const tStart = performance.now();
@@ -1075,7 +1090,7 @@ async function boot() {
       // A marble in water floats and drifts (so it never sits still): it is out of the race as one on the ground is. A splash as it lands.
       if (afloat && l.wet === undefined && v.y < -1.5 * Math.sqrt(sim.g / G0)) sound.splash(Math.min(1, (-v.y * slow) / 8));
       l.wet = afloat ? (l.wet ?? 0) + dt : undefined;
-      if (!busy && ((m.home && m.homeFor > 2.5 * slow) || (stray && (m.rest > 3 || (l.wet ?? 0) > 3)) || m.rest > 12 || m.age > 400 * slow || p.y < floor - 10 || !(p.x === p.x))) l.shrink -= dt * 3.5;
+      if (!busy && (stillEnd || (m.home && m.homeFor > 2.5 * slow) || (stray && (m.rest > 3 || (l.wet ?? 0) > 3)) || m.rest > 12 || m.age > 400 * slow || p.y < floor - 10 || !(p.x === p.x))) l.shrink -= dt * 3.5;
       if (l.shrink <= 0) { if (!m.home && m.racer >= 0) board.out(m.racer); view.removeMarble(l.mesh); looks.delete(m); sim.remove(m); continue; }
       l.mesh.position.set(p.x, p.y, p.z); l.mesh.quaternion.set(r.x, r.y, r.z, r.w);
       if (l.shrink < 1) l.mesh.scale.setScalar(l.shrink);
@@ -1084,6 +1099,11 @@ async function boot() {
       if (m.racer >= 0) board.progress(m.racer, far);
       if (!m.home && m.at < 0 && p.y > Math.max(floor, sim.water) + 0.6) inside ??= m;           // in a mechanism (or in the air), not on the track
     }
+    // Nothing moving any more (owner, 2026-12-20: "race should end when no marbles are moving"): every marble left is home
+    // or has sat still a while, none is held by a mechanism that will move it on, and none is waiting to drop. Then the
+    // race ends now, instead of waiting out each marble's own time limit (up to 12 seconds on the track).
+    stillEnd = !paused && !queue.length && sim.marbles.length > 0 && sim.marbles.some(m => !m.home)
+      && sim.marbles.every(m => m.home || (!m.held && !m.riding && m.rest > STILL_END * slow));
     // In a challenge level, a race is over when every marble is home or out; then it is judged.
     if (ch?.level && !sim.marbles.length && !queue.length) ch.raceOver(sim.home);
     ch?.frameTick(dt);
