@@ -107,6 +107,34 @@ const fur = (len: number, seed: number, smooth?: (p: THREE.Vector3) => number) =
   const clump = 0.5 + 0.5 * wob(p.x * 3 + seed, p.y * 3, p.z * 3 - seed, 2.4), strand = hash(p.x + seed, p.y, p.z);
   return len * k * (0.55 * clump + 0.45 * strand) * (0.7 + 0.3 * Math.max(0, -n.y + 0.3));
 };
+/**
+ * Shaggy strands: thin tapering locks sprouting from a furred piece (already colored and placed), leaning out and
+ * down, so its outline is tufted instead of smooth. `every`: about one lock per this many of its vertices; `len`: lock
+ * length. Locks take the color under them, lighter at the tip.
+ */
+function locks(g: THREE.BufferGeometry, every: number, len: number, seed: number, tip = 0xffffff, droop = 1.6): THREE.BufferGeometry | null {
+  const pos = g.getAttribute('position'), nor = g.getAttribute('normal'), col = g.getAttribute('color');
+  const out: THREE.BufferGeometry[] = [], p = V(), n = V(), d = V(), up = V(0, 1, 0), c = new THREE.Color(), t = new THREE.Color(tip);
+  const q = new THREE.Quaternion();
+  for (let i = 0; i < pos.count; i++) {
+    p.fromBufferAttribute(pos, i);
+    if (hash(p.x * 7.3 + seed, p.y * 5.1, p.z * 6.7) > 1 / every) continue;
+    n.fromBufferAttribute(nor, i);
+    const k = 0.6 + 0.8 * hash(p.z + seed, p.x, p.y), L = len * k;
+    d.copy(n).addScaledVector(up, -droop).normalize();
+    const lock = new THREE.ConeGeometry(L * 0.14, L, 3, 1, true);
+    lock.translate(0, L / 2, 0);
+    q.setFromUnitVectors(up, d);
+    lock.applyQuaternion(q).translate(p.x - n.x * L * 0.15, p.y - n.y * L * 0.15, p.z - n.z * L * 0.15);
+    c.setRGB(col.getX(i), col.getY(i), col.getZ(i));
+    const base = c.getHex(), tipC = c.clone().lerp(t, 0.18).getHex();
+    out.push(bit(lock, (v) => ((v.y - (p.y - n.y * L * 0.15)) * d.y + (v.x - p.x) * d.x + (v.z - p.z) * d.z > L * 0.4 ? tipC : base)));
+  }
+  return join(out);
+}
+/** A furred piece with its locks. */
+const shaggy = (g: THREE.BufferGeometry, every: number, len: number, seed: number, tip?: number) => join([g, locks(g, every, len, seed, tip)]);
+
 /** A fur color: base, shaded darker in the clumps' roots and lighter on the tips, with specks. */
 const furPaint = (base: number, tip: number, seed: number) => {
   const a = new THREE.Color(base), b = new THREE.Color(tip), c = new THREE.Color();
@@ -313,41 +341,44 @@ function ape(id: 'bigfoot' | 'yeti'): Creature {
   const H = yeti ? 2.65 : 2.75;
   const b: Build = yeti
     ? { thigh: 0.58, shin: 0.54, ankle: 0.1, hipW: 0.22, belly: 0.38, chest: 0.52, shoulderW: 0.44, shoulderZ: -0.02, neck: 0.04, uarm: 0.56, farm: 0.52, hand: 0.3, foot: 0.44, h: H, chin: 0.03 }
-    : { thigh: 0.64, shin: 0.6, ankle: 0.1, hipW: 0.2, belly: 0.36, chest: 0.52, shoulderW: 0.42, shoulderZ: -0.04, neck: 0.03, uarm: 0.6, farm: 0.56, hand: 0.3, foot: 0.46, h: H, chin: 0.03 };
-  const furA = yeti ? 0xdfe6ee : 0x4b3121, furB = yeti ? 0xffffff : 0x7a5536, skin = yeti ? 0x7d93ad : 0x3b2a22, skinHi = yeti ? 0x9fb4cc : 0x5a4134;
+    : { thigh: 0.64, shin: 0.6, ankle: 0.1, hipW: 0.2, belly: 0.36, chest: 0.52, shoulderW: 0.44, shoulderZ: -0.04, neck: 0.03, uarm: 0.64, farm: 0.6, hand: 0.3, foot: 0.46, h: H, chin: 0.03 };
+  const furA = yeti ? 0xdfe6ee : 0x33200f, furB = yeti ? 0xffffff : 0x6e4428, skin = yeti ? 0x7d93ad : 0x4a3c33, skinHi = yeti ? 0x9fb4cc : 0x66554a;
   const paint = furPaint(furA, furB, yeti ? 2 : 5), shag = yeti ? 0.09 : 0.07;
   const F = (seed: number, smooth?: (p: THREE.Vector3) => number) => fur(shag, seed, smooth);
-  const nail = yeti ? 0x2c3440 : 0x1b1612;
+  const nail = yeti ? 0x2c3440 : 0x1b1612, tip = yeti ? 0xffffff : 0x9a6a45;
   // Torso: a barrel chest over a pot belly, shoulders humped; fur longer on the shoulders and forearms.
   const chest = push(orb(0.47, 0.42, 0.36, 40, 30), F(1));
   const traps = push(orb(0.36, 0.2, 0.26, 28, 16), F(2));
-  const belly = push(orb(0.4, 0.36, 0.33, 36, 26), F(3, p => (p.z > 0.2 ? 0.5 : 1)));
+  const belly = push(orb(0.4, 0.36, yeti ? 0.33 : 0.29, 36, 26), F(3, p => (p.z > 0.2 ? 0.5 : 1)));
   const pelvis = push(orb(0.36, 0.25, 0.3, 32, 20), F(4));
   // Head: a domed skull with a crest (Bigfoot) or round and shaggy (Yeti), a muzzle and brow, the face bare.
   const headR = 0.25, face = (p: THREE.Vector3) => (p.z > 0.12 && p.y < 0.16 && Math.abs(p.x) < 0.2 ? 0.05 : 1);
   const skull = push(orb(headR, headR * (yeti ? 1.05 : 1.15), headR * 1.02, 32, 24).translate(0, yeti ? 0.02 : 0.04, -0.02), F(5, face));
   const crest = yeti ? null : bit(push(orb(0.09, 0.14, 0.2, 12, 10), F(6)), paint, [0, 0.27, -0.06]);
   const faceSkin = bit(orb(0.17, 0.16, 0.08, 18, 12), (p) => mixHex(skin, skinHi, 0.5 + 0.5 * wob(p.x * 9, p.y * 9, 0, 1)), [0, -0.02, 0.19]);
-  const brow = bit(orb(0.16, 0.04, 0.07, 16, 8), skin, [0, 0.082, 0.245]);
+  const brow = bit(orb(yeti ? 0.165 : 0.15, yeti ? 0.04 : 0.045, yeti ? 0.075 : 0.06, 16, 8), skin, [0, yeti ? 0.082 : 0.08, yeti ? 0.245 : 0.24]);
   const muzzle = bit(orb(0.11, 0.075, 0.08, 16, 10), skinHi, [0, -0.07, 0.25]);
-  const nose = bit(orb(0.045, 0.03, 0.035, 10, 6), yeti ? 0x3f4f63 : 0x241812, [0, -0.025, 0.31]);
+  const nose = bit(yeti ? orb(0.045, 0.03, 0.035, 10, 6) : orb(0.06, 0.032, 0.04, 12, 8), yeti ? 0x3f4f63 : 0x221812, [0, -0.025, 0.31]);
+  // (Bigfoot: a wide flat nose with nostrils, cheekbones.)
+  const nostrils = yeti ? [] : [1, -1].map(s => bit(orb(0.016, 0.012, 0.01, 8, 6), 0x0d0805, [s * 0.028, -0.04, 0.345]));
+  const cheeks = yeti ? [] : [1, -1].map(s => bit(orb(0.06, 0.04, 0.04, 12, 8), skinHi, [s * 0.1, -0.03, 0.24]));
   const ears = [1, -1].map(s => bit(orb(0.045, 0.06, 0.03, 10, 6), skin, [s * 0.22, 0.02, 0.02], [0, s * 0.4, 0]));
-  const headEyes = eyes({ x: 0.068, y: 0.03, z: 0.262, r: 0.034, white: 0xf2efe6, iris: yeti ? 0x4f8fd8 : 0x6b3e1c, pupil: 0x101010 });
+  const headEyes = eyes({ x: 0.068, y: 0.03, z: 0.262, r: yeti ? 0.034 : 0.03, white: yeti ? 0xf2efe6 : 0xe8dcc6, iris: yeti ? 0x4f8fd8 : 0x8a4f16, pupil: 0x101010 });
   // The jaw: lower lip and chin; the mouth's dark inside and teeth show when it opens.
   const jaw = [bit(orb(0.1, 0.045, 0.07, 14, 8), skinHi, [0, -0.13, 0.22]), bit(orb(0.085, 0.03, 0.04, 12, 6), 0x3a1518, [0, -0.11, 0.24])];
   const teeth = [-1, 1].map(s => bit(cone(0.012, 0.03, 6), 0xfbf6e8, [s * 0.045, -0.105, 0.27], [0, 0, 0]));
   return {
     id, build: b, rough: 0.92,
     bones: {
-      pelvis: { matte: join([bit(pelvis, paint, [0, 0.05, 0])]) },
-      belly: { matte: join([bit(belly, paint, [0, 0.2, 0.03])]) },
-      chest: { matte: join([bit(chest, paint, [0, 0.24, 0]), bit(traps, paint, [0, b.chest - 0.1, -0.08])]) },
-      head: { matte: up(join([bit(skull, paint), crest, faceSkin, brow, muzzle, ...ears]), 0.19, 0.07), gloss: up(join([nose, ...headEyes]), 0.19, 0.07) },
+      pelvis: { matte: shaggy(bit(pelvis, paint, [0, 0.05, 0]), 3, 0.098, 1, tip) },
+      belly: { matte: shaggy(bit(belly, paint, [0, 0.2, 0.03]), 3, 0.083, 2, tip) },
+      chest: { matte: join([shaggy(bit(chest, paint, [0, 0.24, 0]), 3, 0.098, 3, tip), shaggy(bit(traps, paint, [0, b.chest - 0.1, -0.08]), 2, 0.112, 4, tip)]) },
+      head: { matte: up(join([shaggy(bit(skull, paint), 2, 0.068, 5, tip), crest, faceSkin, brow, muzzle, ...cheeks, ...ears]), 0.19, 0.07), gloss: up(join([nose, ...nostrils, ...headEyes]), 0.19, 0.07) },
       jaw: { matte: up(join([jaw[0]]), 0.19, 0.07), gloss: up(join([jaw[1], ...teeth]), 0.19, 0.07) },
-      uarmL: { matte: bit(push(limb(0.15, 0.12, b.uarm, 1, 22, 8), F(7)), paint) }, uarmR: { matte: bit(push(limb(0.15, 0.12, b.uarm, 1, 22, 8), F(8)), paint) },
-      farmL: { matte: bit(push(limb(0.13, 0.1, b.farm, 1, 22, 8), F(9)), paint) }, farmR: { matte: bit(push(limb(0.13, 0.1, b.farm, 1, 22, 8), F(10)), paint) },
-      thighL: { matte: bit(push(limb(0.19, 0.14, b.thigh, 1, 22, 8), F(11)), paint) }, thighR: { matte: bit(push(limb(0.19, 0.14, b.thigh, 1, 22, 8), F(12)), paint) },
-      shinL: { matte: bit(push(limb(0.14, 0.11, b.shin, 1, 22, 8), F(13)), paint) }, shinR: { matte: bit(push(limb(0.14, 0.11, b.shin, 1, 22, 8), F(14)), paint) },
+      uarmL: { matte: shaggy(bit(push(limb(0.15, 0.12, b.uarm, 1, 22, 8), F(7)), paint), 2, 0.098, 7, tip) }, uarmR: { matte: shaggy(bit(push(limb(0.15, 0.12, b.uarm, 1, 22, 8), F(8)), paint), 2, 0.098, 8, tip) },
+      farmL: { matte: shaggy(bit(push(limb(0.13, 0.1, b.farm, 1, 22, 8), F(9)), paint), 2, 0.105, 9, tip) }, farmR: { matte: shaggy(bit(push(limb(0.13, 0.1, b.farm, 1, 22, 8), F(10)), paint), 2, 0.105, 10, tip) },
+      thighL: { matte: shaggy(bit(push(limb(0.19, 0.14, b.thigh, 1, 22, 8), F(11)), paint), 2, 0.098, 11, tip) }, thighR: { matte: shaggy(bit(push(limb(0.19, 0.14, b.thigh, 1, 22, 8), F(12)), paint), 2, 0.098, 12, tip) },
+      shinL: { matte: shaggy(bit(push(limb(0.14, 0.11, b.shin, 1, 22, 8), F(13)), paint), 2, 0.098, 13, tip) }, shinR: { matte: shaggy(bit(push(limb(0.14, 0.11, b.shin, 1, 22, 8), F(14)), paint), 2, 0.098, 14, tip) },
       footL: { matte: apeFoot(b, skin, paint), gloss: apeToes(b, nail) }, footR: { matte: apeFoot(b, skin, paint), gloss: apeToes(b, nail) },
     },
     hands: side => handSet(side, { palm: [0.2, 0.17, 0.07], finger: 0.032, flen: 0.15, color: skin, nail }),
