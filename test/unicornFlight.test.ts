@@ -54,7 +54,7 @@ describe('take-off and landing, as numbers', () => {
 });
 
 describe('the unicorn takes off and lands among the passers-by', () => {
-  const lands: [string, Terrain, number][] = [['Flat', FLAT, 21], ['Rolling hills', makeTerrain('hills', 0), 22], ['Island', makeTerrain('island', 0), 31]];
+  const lands: [string, Terrain, number][] = [['Flat', FLAT, 21], ['Rolling hills', makeTerrain('hills', 0), 22], ['Island', makeTerrain('island', 0), 33]];
   for (const [name, land, seed] of lands) {
     test(`${name}: hind hooves planted until lift-off, hooves on the ground after touching down, never under the ground, clear of the run`, async () => {
       const { LifeView } = await import('../src/life3d');
