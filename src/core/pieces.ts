@@ -243,7 +243,7 @@ function dish(cx: number, cy: number, cz: number, r: number, tilt: number, side 
  * line and slopes down to the open front end, with walls on the other three sides.
  */
 /** A V-bottomed catch tray from x0 to x1, falling from y0 to y1, with a mouth half a unit either side of zc at its far end. `back` false leaves its near end open. */
-function tray(x0: number, x1: number, zc: number, halfW: number, y0: number, y1: number, color: number, back = true, taper = 0, wallH = 0.55): MeshData {
+function tray(x0: number, x1: number, zc: number, halfW: number, y0: number, y1: number, color: number, back = true, taper = 0, wallH = 0.55, mouth = 0.5): MeshData {
   // With `taper`, the last stretch that long narrows to the trough's width, so a marble rolling along the side is led
   // into the track instead of meeting the edge of its mouth.
   if (taper) return taperedTray(x0, x1, zc, halfW, y0, y1, color, back, taper, wallH);
@@ -266,8 +266,8 @@ function tray(x0: number, x1: number, zc: number, halfW: number, y0: number, y1:
     verts.push(x0, y0 + h, zc - halfW, x0, y0 + h, zc + halfW, x0, y0 - 0.05, zc - halfW, x0, y0 - 0.05, zc + halfW);
     idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
   }
-  wall(x1, zc - halfW, zc - 0.5, y1);                          // front, either side of the mouth
-  wall(x1, zc + 0.5, zc + halfW, y1);
+  wall(x1, zc - halfW, zc - mouth, y1);                        // front, either side of the mouth
+  wall(x1, zc + mouth, zc + halfW, y1);
   return { verts, idx, color };
 }
 
@@ -2167,7 +2167,10 @@ export function pieceGeom(id: string): PieceGeom {
       geom.extras.push(...feederShell(E, 0, 1, floorY));
       geom.blobs.push({ x: E.x, y: floorY + 0.5, z: wait.z - FEED.dropAt, r: 0.8 });
       // The tray at the top, beside and partly under the buckets, leading into the track again.
-      geom.extras.push(tray(c.x - 1.1, X.x, c.z - WHEEL_ASIDE, 0.95, top - 1.5, X.y - R, 0xfdfdfd));
+      // Its mouth is a little narrower than the clear tube it leads into, so the front walls cover the tube's thin open
+      // end: with the mouth as wide as the tube, a marble at the side of the mouth caught the tube's rim and went down
+      // outside it (about one race in ten at Jupiter's gravity, tools/chaos 2026-12-20).
+      geom.extras.push(tray(c.x - 1.1, X.x, c.z - WHEEL_ASIDE, 0.95, top - 1.5, X.y - R, 0xfdfdfd, true, 0, 0.55, 0.36));
       geom.machine = { kind: 'wheel', look: def.id === 'hamster' ? 'hamster' : 'ferris', c, radius: WHEEL_R, seats: WHEEL_SEATS, wait, wall, floorY, out };
       // Keep other track out of the buckets' way, but let it pass close beside the wheel.
       for (let k = 0; k < 44; k++) { const a = (k / 44) * Math.PI * 2; geom.blobs.push({ x: c.x + Math.cos(a) * WHEEL_R, y: c.y + Math.sin(a) * WHEEL_R, z: c.z, r: 0.45 }); }

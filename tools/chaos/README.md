@@ -24,6 +24,10 @@ Output: a line per seed in `/tmp/chaos/physics.txt`, the details (pieces, terrai
 `/tmp/chaos/physics-<seed>.json`. To see why a dead end is one:
 `SEEDS=5011,5012 npx vitest run --config tools/chaos/vitest.config.ts why --silent=false`.
 
+To replay given runs (for example Watch-mode runs that lost marbles) and see where each lost or stuck marble left the
+track, with its speed and path: `REPLAY=/path/runs.json REPEAT=6 npx vitest run --config tools/chaos/vitest.config.ts
+replay --silent=false` (format at the top of `replay.chaos.ts`; output `/tmp/chaos/replay.txt` and `replay-<i>.json`).
+
 ## 2. Browser monkey (`monkey.cjs`)
 
 Plays the real game in headless Chromium, tapping like a child: tabs and piece cards (including greyed ones), Delete,
