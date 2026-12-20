@@ -1714,7 +1714,9 @@ export const PIECES: PieceDef[] = [
   { id: 'wave', name: 'Bumps', cat: 'thrills', icon: 'side', draw: t => {
       t.run(0.6).run(1.4, STD_SLOPE, 0.45).run(1.4, 0.45, 0.02).run(1.4, 0.02, 0.45).run(1.4, 0.45, 0.02).run(1.4, 0.02, 0.45).run(1.4, 0.45, STD_SLOPE).run(0.6);
     } },
-  { id: 'loop', name: 'Loop', cat: 'thrills', icon: 'side', ds: 0.08, draw: t => { t.run(0.6).loop(0.75, 1.3).run(1.2); } },
+  // A clear tube just after the loop: at Jupiter's gravity a marble still swinging sideways out of the loop now and then
+  // climbed the open trough there or at the start of the next piece (about 1 race in 60, tools/chaos 2026-12-20; 0 in 720 after).
+  { id: 'loop', name: 'Loop', cat: 'thrills', icon: 'side', ds: 0.08, draw: t => { t.run(0.6).loop(0.75, 1.3); t.tube = true; t.run(1.0); t.tube = false; t.run(0.2); } },
   // In a clear tube: a marble that comes in fast floats off the top, and a pack knocks marbles about at this speed.
   { id: 'drop', name: 'Big drop', cat: 'thrills', icon: 'side', draw: t => { t.run(0.6); t.tube = true; t.run(2.4, STD_SLOPE, 1.5).run(1.6, 1.5, 1.5).run(3.0, 1.5, STD_SLOPE); t.tube = false; t.run(1.0); } },
   { id: 'camelback', name: 'Wave slide', cat: 'thrills', icon: 'side',

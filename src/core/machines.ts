@@ -582,7 +582,11 @@ export class Volcano implements Machine {
           const top = Volcano.TOP * rate, side = Volcano.SIDE * rate, vo = v.x * ox + v.z * oz;
           // Steam pushes every marble alike, so it speeds a heavy one up less.
           const up = Math.max(0, Math.min((Volcano.UP * sim.g * dt) / m.heft, top - v.y)), out = Math.max(0, Math.min((Volcano.OUT * sim.g * dt) / m.heft, side - vo));
-          m.body.setLinvel({ x: v.x + ox * out, y: v.y + up, z: v.z + oz * out }, true);
+          // No faster sideways than the steam throws, either: in a crowded crater one marble knocked by others below it was
+          // flying out at half as fast again and landed beyond the moat (Jupiter's gravity, tools/chaos 2026-12-20).
+          let nx = v.x + ox * out, nz = v.z + oz * out; const hs = Math.hypot(nx, nz);
+          if (hs > side) { nx *= side / hs; nz *= side / hs; }
+          m.body.setLinvel({ x: nx, y: v.y + up, z: nz }, true);
         }
         if (this.clock > Volcano.BLOW) { this.phase = 'rest'; this.clock = 0; }
         break;

@@ -1,7 +1,7 @@
 // Replays given runs many times and says where marbles get left behind or stuck, and in what state.
 //   REPLAY=/path/runs.json REPEAT=6 npx vitest run --config tools/chaos/vitest.config.ts replay --silent=false
 // runs.json: [{ "tag": "...", "ids": [...], "map": { "id": "hills", "seed": 0 }, "start": 18, "skin": "meadow" }]
-// Writes /tmp/chaos/replay.txt and /tmp/chaos/replay.json.
+// Writes replay.txt and replay-<i>.json to OUT (default /tmp/chaos).
 import { test } from 'vitest';
 import fs from 'node:fs';
 import RAPIER from '@dimforge/rapier3d-compat';
@@ -15,14 +15,15 @@ import { demoGravity } from '../../src/core/demo';
 interface Spec { tag: string; ids: string[]; map: { id: string; seed?: number }; start: number; skin: string }
 const SPECS: Spec[] = process.env.REPLAY ? JSON.parse(fs.readFileSync(process.env.REPLAY, 'utf8')) : [];
 const REPEAT = Number(process.env.REPEAT ?? 6);
-fs.mkdirSync('/tmp/chaos', { recursive: true });
+const OUT = process.env.OUT ?? '/tmp/chaos';
+fs.mkdirSync(OUT, { recursive: true });
 function mulberry(seed: number) { let s = seed >>> 0 || 1; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
 test.each(SPECS.map((s, i) => [i, s.tag] as const))('replay %i %s', async i => {
   await RAPIER.init();
   const s = SPECS[i], terrain = makeTerrain(s.map.id as never, s.map.seed), run = new Run(s.ids, s.start, [], terrain);
   const lines: string[] = [];
-  if (run.ids.length !== s.ids.length) { lines.push(`${s.tag}: builds only ${run.ids.length} of ${s.ids.length} (${run.ids.join(' ')}): ${JSON.stringify(run.check(s.ids[run.ids.length]))}`); fs.appendFileSync('/tmp/chaos/replay.txt', lines.join('\n') + '\n'); return; }
+  if (run.ids.length !== s.ids.length) { lines.push(`${s.tag}: builds only ${run.ids.length} of ${s.ids.length} (${run.ids.join(' ')}): ${JSON.stringify(run.check(s.ids[run.ids.length]))}`); fs.appendFileSync(`${OUT}/replay.txt`, lines.join('\n') + '\n'); return; }
   const g = demoGravity(s.skin as never), tn = tunnelsOf(run), rnd = mulberry((s as Spec & { rseed?: number }).rseed ?? 1000 + i);
   const all: unknown[] = [];
   for (let r = 0; r < REPEAT; r++) {
@@ -61,6 +62,6 @@ test.each(SPECS.map((s, i) => [i, s.tag] as const))('replay %i %s', async i => {
     all.push({ tag: s.tag, race: r + 1, home: sim.home, secs: +t.toFixed(1), why, left, machines: sim.machines.map(m => ({ kind: m.kind, piece: m.piece, ...(Object.fromEntries(Object.entries(m).filter(([, v]) => typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean').slice(0, 12))) })) });
     void pieceTime;
   }
-  fs.appendFileSync('/tmp/chaos/replay.txt', lines.join('\n') + '\n');
-  fs.writeFileSync(`/tmp/chaos/replay-${i}.json`, JSON.stringify(all, null, 1));
+  fs.appendFileSync(`${OUT}/replay.txt`, lines.join('\n') + '\n');
+  fs.writeFileSync(`${OUT}/replay-${i}.json`, JSON.stringify(all, null, 1));
 });
