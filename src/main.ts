@@ -39,6 +39,8 @@ import { GAME_VERSION } from './cloud/config';
 import type { Graphics } from './settings';
 import { Challenges, openChallengeLevel } from './challengePanel';
 import { Splash } from './splash';
+import { Demo } from './demo';
+import type { DemoRun } from './core/demo';
 import { BotView } from './bot3d';
 import { Voice, controlNames, type Talk } from './voice';
 import { voice as guideVoice } from './guide';
@@ -154,8 +156,12 @@ async function boot() {
   board.mine = myMarble;
   /** Challenge mode (challengePanel.ts): null until it is set up near the end of boot. While a level is played, its run is kept with the level's progress, not saved as the player's own. */
   let ch: Challenges | null = null;
+  /** Watch mode (demo.ts): null until it is set up near the end of boot. While watching, the run shown is never saved. */
+  let demo: Demo | null = null;
+  /** The scenery a demo is shown in, while watching (the player's own choice is left as it is). */
+  let demoSkin: SkinId | null = null;
   const persist = () => {
-    if (testing) return;
+    if (testing || demo?.on) return;
     if (ch?.level) { ch.update(); return; }
     saveCurrent({ ids: run.ids, colors: run.colors, world, count, map: mapOf(terrain), start: run.startHeight });
   };
@@ -901,7 +907,7 @@ async function boot() {
       const ix = view.pick(e.clientX, e.clientY);
       if (ix >= 0 && breakable(run, sim.broken).includes(ix)) launchDisaster(aiming, ix);
       else say(ix >= 0 ? 'That one cannot break. Tap another piece.' : 'Tap a piece of the track.');
-    } else if (tap && tap.moved < 10 && performance.now() - tap.t < 450) {
+    } else if (tap && tap.moved < 10 && performance.now() - tap.t < 450 && !demo?.on) {
       const ix = view.pick(e.clientX, e.clientY);
       if (ix !== sel || mode !== 'add') select(ix);
       // Move the camera to a newly chosen piece (and stop following a marble, which would pull it away again).
@@ -1081,6 +1087,7 @@ async function boot() {
     // In a challenge level, a race is over when every marble is home or out; then it is judged.
     if (ch?.level && !sim.marbles.length && !queue.length) ch.raceOver(sim.home);
     ch?.frameTick(dt);
+    if (!paused) demo?.tick(dt);
     lead ??= inside;                                                // with nothing left on the track, watch the mechanisms finish
     // The picked marble, if it is racing and not home yet, is the one the camera follows.
     if (myMarble >= 0) { const m = sim.marbles.find(x => x.racer === myMarble && !x.home); if (m) lead = m; }
@@ -1128,7 +1135,7 @@ async function boot() {
     for (const m of sim.machines) if (m instanceof Coaster) roar = Math.max(roar, ears.update(m, sim.clock, 1 / slow, sound));
     sound.roar(paused ? 0 : roar);
     // The Ferris wheel has its own tune, which plays while marbles ride it and a little after.
-    sound.setLand(settings.skin, terrain.id);
+    sound.setLand(demoSkin ?? settings.skin, terrain.id);
     sound.music(!paused && sim.machines.some(m => m instanceof Wheel && m.busy && m.spec.look !== 'hamster'), dt, 1 / slow, !paused && (sim.marbles.length > 0 || queue.length > 0));
     // A busy hamster squeaks now and then.
     if (!paused && sim.machines.some(m => m instanceof Wheel && m.busy && m.spec.look === 'hamster') && Math.random() < dt / 2.5) sound.squeak();
@@ -1221,11 +1228,50 @@ async function boot() {
   });
   $('challenges-open').addEventListener('click', () => ch!.openMap());
 
+  /* Watch mode (demo.ts): runs from the library, a quick tour of each, then a race of ten; the player's run comes back after. */
+  let kept: { ids: string[]; colors: (number | null)[]; world: WorldName; count: number; terrain: Terrain; start: number; past: typeof past; ride: boolean } | null = null;
+  demo = new Demo({
+    show(d: DemoRun) {
+      if (!kept) kept = { ids: run.ids.slice(), colors: run.colors.slice(), world, count, terrain, start: run.startHeight, past: past.splice(0), ride };
+      resetRace(); endDisaster(); hint.hidden = true; select(-1);
+      demoSkin = d.skin; view.setSkin(d.skin);
+      load(d.ids, world, 10, [], terrainOf(d.map), d.start);
+      applyGravity(d.skin);
+      past.length = 0; showUndo();
+      ride = true; $('ride').setAttribute('aria-pressed', 'true');          // ride along on a coaster or through a tunnel
+      return run;
+    },
+    restore() {
+      const b = kept; kept = null; demoSkin = null;
+      resetRace(); view.scenery.restore(); view.setSkin(settings.skin);
+      if (b) {
+        load(b.ids, b.world, b.count, b.colors, b.terrain, b.start);
+        past.length = 0; past.push(...b.past); showUndo();
+        ride = b.ride; $('ride').setAttribute('aria-pressed', String(ride));
+      }
+      applyGravity(settings.skin);
+      say('Back to your own run.');
+    },
+    go: () => $('go').click(),
+    racing: () => sim.marbles.length > 0 || queue.length > 0,
+    follow: on => setFollow(on),
+    say, view,
+  });
+  demo.onChange = on => { document.body.classList.toggle('watching', on); $('demo-bar').hidden = !on; };
+  const watch = () => {
+    if (ch?.level) { say('Leave this level first, then tap Watch.'); return; }
+    panel.close(); sheet.hidden = true; pick.hidden = true;
+    demo!.start();
+  };
+  $('watch-open').addEventListener('click', watch);
+  $('demo-next').addEventListener('click', () => demo!.next());
+  $('demo-stop').addEventListener('click', () => demo!.stop());
+
   load(run.ids, world, count, run.colors, terrain, run.startHeight);
   if (!touched) say('Press GO! To build your own, tap My runs, then New run.', 0);
   else if (run.ids.length < 2) say('Add a piece.', 0);
   // "Show me how" opens challenge mode's first level, which Marblebot guides step by step.
-  splash.ready({ play: () => {}, tutorial: () => openChallengeLevel(1) });
+  splash.ready({ play: () => {}, tutorial: () => openChallengeLevel(1), watch });
   $('help-open').addEventListener('click', () => splash.show());
   requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
 }

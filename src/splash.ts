@@ -2,7 +2,8 @@ import './splash.css';
 import { logoSvg, marbleSvg } from './brand';
 
 /**
- * The splash screen: the logo over the game, three lines on how to play, Play and "Show me how" (challenge mode's first level, which Marblebot guides).
+ * The splash screen: the logo over the game, three lines on how to play, Play, "Show me how" (challenge mode's first level, which Marblebot guides)
+ * and Watch (Watch mode, demo.ts: races to sit back and watch).
  * It shows each time the game opens, before the game has finished loading, so the buttons wait until it has. Its
  * first tap also lets the browser play sound (main.ts unlocks sound on any touch). The "?" button brings it back.
  */
@@ -10,7 +11,8 @@ export class Splash {
   readonly el: HTMLElement;
   private play: HTMLButtonElement;
   private how: HTMLButtonElement;
-  private acts: { play(): void; tutorial(): void } | null = null;
+  private watch: HTMLButtonElement;
+  private acts: { play(): void; tutorial(): void; watch(): void } | null = null;
 
   constructor() {
     const el = this.el = document.createElement('div');
@@ -24,10 +26,13 @@ export class Splash {
       </ol>
       <div class="splash-buttons">
         <button type="button" class="toy splash-how-btn" disabled>Show me how</button>
+        <button type="button" class="toy splash-watch-btn" disabled>Watch</button>
         <button type="button" class="splash-play" disabled>Loading…</button>
       </div>
     </div>`;
     this.how = el.querySelector('.splash-how-btn')!;
+    this.watch = el.querySelector('.splash-watch-btn')!;
+    this.watch.addEventListener('click', () => { if (this.acts) { this.hide(); this.acts.watch(); } });
     this.play = el.querySelector('.splash-play')!;
     this.play.addEventListener('click', () => { if (this.acts) { this.hide(); this.acts.play(); } });
     this.how.addEventListener('click', () => { if (this.acts) { this.hide(); this.acts.tutorial(); } });
@@ -35,9 +40,9 @@ export class Splash {
   }
 
   /** The game has loaded: the buttons work now. */
-  ready(acts: { play(): void; tutorial(): void }) {
+  ready(acts: { play(): void; tutorial(): void; watch(): void }) {
     this.acts = acts;
-    this.play.disabled = this.how.disabled = false;
+    this.play.disabled = this.how.disabled = this.watch.disabled = false;
     this.play.textContent = 'Play';
   }
   get shown() { return !this.el.hidden; }

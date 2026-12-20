@@ -18,6 +18,7 @@
     <button class="toy" id="back" title="Undo the last change" aria-disabled="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 3 11l6 6M3.5 11H14a6 6 0 0 1 0 12h-3"/></svg>Undo</button>
     <button class="toy" id="saves-open">My runs</button>
     <button class="toy" id="challenges-open">Challenges</button>
+    <button class="toy round" id="watch-open" aria-label="Watch" title="Sit back and watch races"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="13" rx="2.5"/><path d="M10 9v5l4.5-2.5z" fill="currentColor"/><path d="M8 21h8"/></svg></button>
     <button class="toy round" id="music-toggle" aria-pressed="true" aria-label="Music" title="Music on or off"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="note" d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/><path class="cross" d="M3 3l18 18"/></svg></button>
     <button class="toy gear" id="settings-open" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 2h3.4l.5 2.6 1.9.8 2.2-1.5 2.4 2.4-1.5 2.2.8 1.9 2.6.5v3.4l-2.6.5-.8 1.9 1.5 2.2-2.4 2.4-2.2-1.5-1.9.8-.5 2.6h-3.4l-.5-2.6-1.9-.8-2.2 1.5-2.4-2.4 1.5-2.2-.8-1.9L2 13.7v-3.4l2.6-.5.8-1.9-1.5-2.2 2.4-2.4 2.2 1.5 1.9-.8z"/><circle cx="12" cy="12" r="3.4"/></svg></button>
     <button class="toy" id="help-open" aria-label="How to play" title="How to play">?</button>
@@ -35,6 +36,11 @@
 </div>
 
 <p class="toy hint" id="hint" role="status" hidden></p>
+<div class="toy demo-bar" id="demo-bar" role="toolbar" aria-label="Watching" hidden>
+  <span class="demo-label">Watching</span>
+  <button class="toy" id="demo-next" type="button">Next run</button>
+  <button class="toy" id="demo-stop" type="button">Stop watching</button>
+</div>
 <div class="toy aim-bar" id="aim-bar" role="dialog" aria-label="Aim the disaster" hidden>
   <span id="aim-text">Tap a piece to hit</span>
   <button class="toy" id="aim-random" type="button">🎲 Anywhere</button>
