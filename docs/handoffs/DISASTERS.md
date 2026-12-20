@@ -89,7 +89,7 @@ Drawing only: core/disasters.ts, the physics and the sounds are unchanged. No ne
 - Pictures: `node tools/dev/shots/disaster_shot.cjs '<jobs>'` (dev server on 5199): starts a disaster with a fixed seed and steps it by hand, a picture at each time asked. Before/after sheets are in the project files (disasters/realistic).
 - Not measured: frame rate on an iPad. Largest cost is overdraw from big puffs (storm clouds, tornado cloud base); puffs are capped at 34 m across (fire 14 m).
 
-### Round 4 (2026-12-18, a child's play test, package E of the beta-test doc)
+### Round 4 (2026-12-18, role-played beta test, package E of the beta-test doc)
 - Flood is no longer offered (owner: "not fun"). `DISASTERS` drops it; the `Flood` class and its test stay. Where each disaster is offered is now one function, `offered(id, terrain, skin)`.
 - Aiming: each disaster but Hailstorm (`aims` in `DISASTERS`) takes the piece the player taps. Picking one opens a bar ("Tap a piece for the meteor to hit", 🎲 Anywhere, Cancel); a tap on a breakable piece starts it there, Anywhere starts it as before. Core: `startDisaster(kind, run, seed, broken, aim)` and `choose()`; the random number is drawn either way, so an unaimed disaster is the same as before for a seed. Earthquake puts the aimed piece in its first wave and its fault through it; Beavers send the first beaver to it. Test: "an aimed disaster hits the piece the player tapped".
 - Camera: `Disaster.shot` gives a good view (distance, height, and for some a place to look toward); the game moves there when one starts. Meteor looks toward where the rock comes from, Tsunami toward the sea, Eruption toward the volcano.
