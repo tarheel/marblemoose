@@ -5,8 +5,8 @@
 
 import { WALTZ, SONGS, DRUM_SOUNDS, isInstPart, readPart, type Song, type Voice, type Inst, type DrumSound, type Note } from './music';
 export { WALTZ, readPart } from './music';
-import { STUDIO_SONGS, LAND_SONG, CAROUSEL, jackSong, landPlaylist, raceThemes } from './studio/songs';
-import { StudioPlayer, bufferJobs } from './studio/engine';
+import { STUDIO_SONGS, LAND_SONG, CAROUSELS, jackSong, landPlaylist, landStyle, raceThemes } from './studio/songs';
+import { StudioPlayer, bufferJobs, recLoads } from './studio/engine';
 import { SfxBank, type PlayOpts } from './sfx';
 
 /** How loud a tune plays, before the player's music volume: the ambient tunes sit under the sound effects; the Ferris wheel's waltz is a feature. */
@@ -360,7 +360,7 @@ export class Sound {
     const d = this.noise.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     this.rig = { ctx, noise: this.noise, vib: null, busy: [], dropped: 0, most: 0 };
-    for (const job of bufferJobs(ctx, jackSong())) job();     // the music box's notes, ready before the first jack plays
+    this.readyJack();
     // A rumble that runs all the time and is turned up and down with how fast marbles are rolling.
     const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
     this.rollTone = ctx.createBiquadFilter(); this.rollTone.type = 'lowpass'; this.rollTone.frequency.value = 300;
@@ -398,6 +398,7 @@ export class Sound {
   private landKey = '';
   private landIx = Math.floor(Math.random() * 64);
   private raceList: string[] = [];
+  private style = 'meadow';                    // the land's style: the Ferris wheel and the jack-in-the-box play in it
   private raceIx = 0;                         // races take the themes in turn
   private race: StudioPlayer | null = null;   // the race theme, while marbles race
   private calmFor = 99;                       // seconds since the last race
@@ -405,6 +406,7 @@ export class Sound {
   setLand(skin: string, map: string) {
     const key = skin + '/' + map; if (key === this.landKey) return;
     this.landKey = key; this.landList = landPlaylist(skin, map); this.landIx = 0; this.raceList = raceThemes(skin, map);
+    this.style = landStyle(skin, map); this.readyJack();
   }
 
   /** level 0..1: how much rolling is going on. */
@@ -760,10 +762,18 @@ export class Sound {
     for (let k = 0; k < n; k++) { this.tone('square', 1300, 950, 0.05, 0.02, (k * secs) / n); this.tone('triangle', 520, 420, 0.06, 0.03, (k * secs) / n); }
   }
 
+  /** The jack-in-the-box tune for this land, ready before the first jack plays (so "Pop!" lands on time). */
+  private readyJack() {
+    const ctx = this.ctx; if (!ctx) return;
+    const song = jackSong(1, this.style);
+    for (const job of bufferJobs(ctx, song)) job();
+    void recLoads(ctx, song).catch(() => undefined);
+  }
+
   /** The jack-in-the-box's music box: "Pop Goes the Weasel" once, `pace` times as fast as on Earth (machines run faster on heavier worlds). */
   jingle(pace = 1) {
     const ctx = this.ctx; if (!ctx || !this.master) return;
-    const p = new StudioPlayer(jackSong(pace), ctx, this.master); p.once = true;
+    const p = new StudioPlayer(jackSong(pace, this.style), ctx, this.master); p.once = true;
     p.update(1, 0.005);
     this.boxes.push(p);
   }
@@ -1158,8 +1168,9 @@ export class Sound {
     this.race?.update(raceOn ? RACE_LEVEL : 0, raceOn ? 0.3 : 0.8);
     // The waltz keeps time with the wheel (it turns faster on heavier worlds): a new pace starts it afresh.
     const wp = Math.round(Math.max(0.75, Math.min(1.3, pace)) * 20) / 20;
-    if (wheel && this.waltz && wp !== this.waltzPace) { this.leaving.push(this.waltz); this.waltz = null; }
-    if (!this.waltz) { this.waltzPace = wp; this.waltz = new StudioPlayer({ ...CAROUSEL, bpm: CAROUSEL.bpm * wp }, ctx, this.musicBus); }
+    const waltz = CAROUSELS[this.style] ?? CAROUSELS.meadow;
+    if (this.waltz && ((wheel && wp !== this.waltzPace) || this.waltz.song.id !== waltz.id)) { this.leaving.push(this.waltz); this.waltz = null; }
+    if (!this.waltz) { this.waltzPace = wp; this.waltz = new StudioPlayer({ ...waltz, bpm: waltz.bpm * wp }, ctx, this.musicBus); }
     this.waltz.update(wheel ? WALTZ_LEVEL : 0, wheel ? 0.15 : 0.5);
     for (const b of this.boxes) b.update(1, 0.005);
     this.boxes = this.boxes.filter(b => { if (!b.ended) return true; b.stop(); return false; });

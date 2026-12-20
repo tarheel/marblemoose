@@ -19,7 +19,7 @@ import { SNOW } from './snow';
 import { SNOWDAY } from './snowday';
 import { STARFIELD } from './starfield';
 import { RACE_SONGS } from './race';
-import { CAROUSEL } from './carousel';
+import { CAROUSEL, CAROUSELS } from './carousel';
 import { JUPITER } from './jupiter';
 import { DRIFT } from './drift';
 import { GYMNOPEDIE } from './gymnopedie';
@@ -40,15 +40,15 @@ import { RACE_TURCA } from './raceturca';
 import { RACE_CHASE } from './racechase';
 import { RACE_LIQUID, SLIPSTREAM } from './raceliquid';
 import { RACE_IDEAS } from './raceideas';
-import { jackSong } from './jack';
-export { CAROUSEL, jackSong };
+import { jackSong, JACK_STYLES } from './jack';
+export { CAROUSEL, CAROUSELS, jackSong };
 
 /** Short pieces for the machines (rendered by the dev tools, never in a playlist). */
-export const FX_SONGS: StudioSong[] = [jackSong()];
+export const FX_SONGS: StudioSong[] = JACK_STYLES.map(k => jackSong(1, k));
 
 export const STUDIO_SONGS: StudioSong[] = [
   PSYCH, STARFIELD, DESERT, SOUTHERN, REGGAE, SURF, YACHT, BOSSA, SKA, DANCE, SYNTHPOP, SNOW, SNOWDAY,
-  LOFI, FUNK, GFUNK, GRUNGE, MOUNTAIN_KING, RACE_MOUNTAIN_KING, ...RACE_SONGS, CAROUSEL, JUPITER, DRIFT, GYMNOPEDIE, WINTER, CLAIR, SNOWFALL, LUNAR, MIRAGE, ENTERTAINER, REDSPOT, IO, LAGOON, FIREFLIES, CAMPFIRE, GUMDROPS, SLACKKEY, RACE_TURCA, RACE_CHASE, RACE_LIQUID, SLIPSTREAM, ...RACE_IDEAS,
+  LOFI, FUNK, GFUNK, GRUNGE, MOUNTAIN_KING, RACE_MOUNTAIN_KING, ...RACE_SONGS, ...Object.values(CAROUSELS), JUPITER, DRIFT, GYMNOPEDIE, WINTER, CLAIR, SNOWFALL, LUNAR, MIRAGE, ENTERTAINER, REDSPOT, IO, LAGOON, FIREFLIES, CAMPFIRE, GUMDROPS, SLACKKEY, RACE_TURCA, RACE_CHASE, RACE_LIQUID, SLIPSTREAM, ...RACE_IDEAS,
 ];
 
 /** The music choice that plays the land's playlist. */
@@ -76,6 +76,10 @@ export const RACE_THEMES: Record<string, string[]> = Object.fromEntries(RACE_STY
 export function landPlaylist(skin: string, map: string): string[] {
   const core = PLAYLISTS[skin] ?? PLAYLISTS.meadow;
   return map === 'island' ? [...ISLAND_SONGS, ...core] : core;
+}
+/** The race style key (scenery skin, or island on the Island terrain): the Ferris wheel and the jack-in-the-box play in it too. */
+export function landStyle(skin: string, map: string): string {
+  return map === 'island' ? 'island' : RACE_STYLES.includes(skin) ? skin : 'meadow';
 }
 /** The race themes for a scenery skin on a terrain, in the order races play them. */
 export function raceThemes(skin: string, map: string): string[] {
