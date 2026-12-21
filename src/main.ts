@@ -15,7 +15,8 @@ import { View } from './view';
 import { loadLineup, lineup, setLineup, saveLineup, withPrize, racerName, prizes } from './core/marbles';
 import { unlock } from './unlocks';
 import { MarblePicker } from './marblePicker';
-import { blocked, pickVantage, eyeAt } from './core/vantage';
+import { blocked, pickVantage, followVantage, eyeAt, FOLLOW } from './core/vantage';
+import { Hole, beamSolid } from './core/hole';
 import { loadCurrent, saveCurrent, listSlots, addSlot, removeSlot } from './save';
 import { Sound } from './audio';
 import { SONGS } from './music';
@@ -23,7 +24,7 @@ import { STUDIO_SONGS, LAND_SONG } from './studio/songs';
 import { loadSettings, saveSettings } from './settings';
 import { TIMES_OF_DAY, type TimeOfDay } from './daylight';
 import { SettingsPanel } from './settingsPanel';
-import { CoasterSounds, rideEye, rideEyeBuf } from './coasterRide';
+import { CoasterSounds, rideEye, rideEyeBuf, type PhotoSpot } from './coasterRide';
 import { tunnelsOf } from './core/tunnels';
 import { tunnelEye, lineDeep } from './tunnels3d';
 import { DISASTERS, Disaster, DisasterKind, METEOR, SKY_PHI, TornadoStorm, breakable, offered, startDisaster } from './core/disasters';
@@ -110,13 +111,12 @@ async function boot() {
   view.water.onSplash = s => sound.splash(s);
   // Toys with secrets (secrets3d.ts): hidden things the pieces do now and then, and the Secrets book of the ones found.
   const secretLog = new SecretLog(), book = new SecretsBook(secretLog);
-  let secretShot: { id: string; at: THREE.Vector3 } | null = null;
   const secretSounds = new SecretSounds(sound);
   const secretFound = (id: string) => { if (secretLog.find(id)) { book.found(id, sim.marbles.length > 0); sound.botBeep('wow'); } };
   const secrets = new SecretsView({
     sound: secretSounds, log: secretLog, now: () => new Date(), skin: () => view.skinId,
     found: secretFound,
-    photo: (id, at) => { secretShot = { id, at }; },
+    ridePhoto: spots => ridePhoto(spots),
     design: racer => lineup()[racer]?.design ?? '',
     bot: moves => moves.forEach((m, k) => setTimeout(() => bot.play(m as Parameters<typeof bot.play>[0]), k * 1600)),
   });
@@ -697,7 +697,9 @@ async function boot() {
   });
   // The camera's reset: the whole run in view, from the usual angle (and no longer following a marble).
   $('view-all').addEventListener('click', () => { setFollow(false); view.frame(run, true); });
-  function setFollow(on: boolean) { follow = on; $('follow').setAttribute('aria-pressed', String(on)); }
+  /** Set when Follow is turned on: the next frame with a marble to follow sends the camera to its starting place. */
+  let toVantage = false;
+  function setFollow(on: boolean) { follow = toVantage = on; $('follow').setAttribute('aria-pressed', String(on)); }
   $('follow').addEventListener('click', () => setFollow(!follow));
   // Ride along: while the camera follows, it rides behind the front car of a coaster and through a tunnel. `ride` (Watch
   // mode) and Settings "Follow from behind" also ride behind the marble itself everywhere else.
@@ -1004,7 +1006,7 @@ async function boot() {
     if (!sim.marbles.length) {
       // A fresh race: clear the finishing order, follow the leader, close in.
       clearParked(); sim.home = 0; sim.finished = []; total = 0; results.length = 0; showResults(); board.clear(); forgetReplay(); dramaReset(); secrets.newRace();
-      setFollow(true); view.zoomTo(Math.min(view.cam.radius, 13));
+      setFollow(true);
     }
     const field = gate.race(sim, n, Gate.randomSpots(gate.spec.spots.length));
     for (const m of field) looks.set(m, { mesh: view.addMarble(m.racer), shrink: 1, vx: 0, vy: 0, vz: 0 });
@@ -1211,6 +1213,8 @@ async function boot() {
   let stillEnd = false;
   /** Seconds every marble left must have sat still for the race to end. */
   const STILL_END = 2;
+  /** Seconds a marble may roll about on the ground before it is out: on the Moon it would go on for minutes (owner, 2026-12-21). */
+  const DOWN_END = 3;
   const cost = new FrameCost();
 
   /** What race drama (core/drama.ts) found this frame: flash, crowd, the photo. */
@@ -1225,15 +1229,24 @@ async function boot() {
     }
   }
 
-  /** A ride photo (toys' secrets): a 4:3 crop of what was just drawn, around `at`, with a flash; null if it is off the picture. */
-  function ridePhoto(at: THREE.Vector3): HTMLCanvasElement | null {
-    const c = view.renderer.domElement, p = at.clone().project(view.camera);
-    if (Math.abs(p.x) > 0.95 || Math.abs(p.y) > 0.95 || p.z > 1) return null;
-    const h = Math.max(60, c.height * 0.4), w = Math.min(c.width, h * 4 / 3), x = Math.max(0, Math.min(c.width - w, (p.x + 1) / 2 * c.width - w / 2)), y = Math.max(0, Math.min(c.height - h, (1 - p.y) / 2 * c.height - h / 2));
-    const out = document.createElement('canvas'); out.width = 320; out.height = 240;
-    try { out.getContext('2d')?.drawImage(c, x, y, w, h, 0, 0, 320, 240); } catch { return null; }
+  /**
+   * The coaster's ride photo (toys' secrets), from the first of `spots` that sees the riders with nothing in the way, with a
+   * flash; false if none does (or the train is in a tunnel). Taken just before the frame is drawn, which draws over it.
+   */
+  function ridePhoto(spots: PhotoSpot[]): boolean {
+    const bores = tunnelsOf(run), land = bores ? bores.drawn(run.terrain) : run.terrain;
+    const spot = spots.find(({ eye: [ex, ey, ez], look: [lx, ly, lz] }) => {
+      const e = { x: ex, y: ey, z: ez }, l = { x: lx, y: ly, z: lz };
+      if (ey < Math.max(land.height(ex, ez), sim.water) + 0.4 || (bores && lineDeep(bores, lx, ly, lz) > 0)) return false;
+      // The pieces' rough shapes, but for those the train itself is in.
+      const solid = run.occluders.filter(b => Math.hypot(b.x - lx, b.y - ly, b.z - lz) > b.r + 1.5);
+      return !blocked(run.swept, solid, e, l, -100, land) && !inTheWay(view.scenery.props(), e, l).length;
+    });
+    const shot = spot && view.snapshot(spot.eye, spot.look, 640, 480);
+    if (!shot) return false;
+    book.photo(shot);
     const flash = document.createElement('div'); flash.className = 'ride-flash'; document.body.appendChild(flash); window.setTimeout(() => flash.remove(), 400);
-    return out;
+    return true;
   }
   /** The finish-line picture: a crop of what was just drawn, around the winner (photoFinish.ts). */
   const snapAt = new THREE.Vector3();
@@ -1345,7 +1358,9 @@ async function boot() {
       else if (e.type === 'jackpot') sound.jackpot();
       else if (e.type === 'rumble') sound.rumble(Volcano.RUMBLE * Math.sqrt(G0 / sim.g));
       else if (e.type === 'erupt') sound.erupt();
-      else if (e.type === 'warp') sound.warp();
+      else if (e.type === 'beamout') sound.beamOut(Hole.OUT * Math.sqrt(G0 / sim.g));
+      else if (e.type === 'beamin') sound.beamIn(Hole.IN * Math.sqrt(G0 / sim.g));
+      else if (e.type === 'warp') { /* put down in the white hole: beamin was its sound */ }
       else if (e.type === 'fling') sound.fling(Trebuchet.swing() * Math.sqrt(G0 / sim.g));
       else if (e.type === 'wind') sound.winch(Trebuchet.WIND * Math.sqrt(G0 / sim.g));
       else if (e.type === 'countdown') sound.beep(false);
@@ -1397,9 +1412,12 @@ async function boot() {
         l.mesh.position.set(p.x, p.y, p.z); l.mesh.quaternion.set(r.x, r.y, r.z, r.w); l.mesh.scale.setScalar(1);
         sim.park(m); continue;
       }
-      if (!busy && (stillEnd || (stray && (m.rest > 3 || (l.wet ?? 0) > 3)) || m.rest > 12 || m.age > 400 * slow || p.y < floor - 10 || !(p.x === p.x))) l.shrink -= dt * 3.5;
+      if (!busy && (stillEnd || (stray && (m.rest > 3 || (l.wet ?? 0) > 3 || m.down > DOWN_END)) || m.rest > 12 || m.age > 400 * slow || p.y < floor - 10 || !(p.x === p.x))) l.shrink -= dt * 3.5;
       if (l.shrink <= 0) { if (!m.home && m.racer >= 0) board.out(m.racer); view.removeMarble(l.mesh); looks.delete(m); sim.remove(m); continue; }
-      l.mesh.position.set(p.x, p.y, p.z); l.mesh.quaternion.set(r.x, r.y, r.z, r.w);
+      // Going through a black hole: drawn in the beam at one end or the other (or not at all, while it is only light).
+      const q = m.beam ?? p;
+      l.mesh.position.set(q.x, q.y, q.z); l.mesh.quaternion.set(r.x, r.y, r.z, r.w);
+      l.mesh.visible = !m.beam || beamSolid(m.beam);
       if (l.shrink < 1) l.mesh.scale.setScalar(l.shrink);
       const far = along(m, run.terrain, sim.water, sim.tunnels);                                         // riders count as ahead of those still waiting (see along)
       if (far > leadFar) { leadFar = far; lead = m; }
@@ -1423,7 +1441,15 @@ async function boot() {
     lead ??= inside;                                                // with nothing left on the track, watch the mechanisms finish
     // The picked marble, if it is racing and not home yet, is the one the camera follows.
     if (myMarble >= 0) { const m = sim.marbles.find(x => x.racer === myMarble && !x.home); if (m) lead = m; }
-    if (follow && lead) { const p = lead.body.translation(); view.focus.set(p.x, p.y, p.z); }
+    if (follow && lead) { const p = lead.beam ?? lead.body.translation(); view.focus.set(p.x, p.y, p.z); }
+    // Follow has just been turned on (or a race has begun): go to its one best place (vantage.ts), wherever the camera was.
+    if (follow && lead && toVantage) {
+      toVantage = false;
+      const near = lead.at >= 0 ? lead.at : Math.max(0, lead.reach), bored = tunnelsOf(run), a = followVantage(run.swept, run.occluders, lead.body.translation(), near, bored ? bored.drawn(run.terrain) : run.terrain);
+      const turn = a.theta - view.cam.theta;
+      view.goal = { theta: view.cam.theta + Math.atan2(Math.sin(turn), Math.cos(turn)), phi: a.phi };    // the short way round
+      view.zoomTo(FOLLOW.radius);
+    }
     const watch = disaster?.focus;                                  // while a disaster is happening, watch it
     if (watch) view.focus.set(watch.x, watch.y, watch.z);
     tracking = !!(watch || (follow && lead));
@@ -1492,7 +1518,6 @@ async function boot() {
     secrets.update(paused ? 0 : dt, sim);
     view.render(dt, sim.clock);
     if (snapOf) snapWinner(snapOf);
-    if (secretShot) { const { id, at } = secretShot, shot = ridePhoto(at); secretShot = null; if (shot) { book.photo(shot); secretFound(id); } }
     const tEnd = performance.now(), drawMs = tEnd - tDraw;
     // Once a second while a test plays: how long the graphics chip takes over this picture (see TestScenes.gpu).
     if (tests.active && tests.gpuDue) { const gl = view.renderer.getContext(), t = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, onePixel); tests.gpu(performance.now() - t); }

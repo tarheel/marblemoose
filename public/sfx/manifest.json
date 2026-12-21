@@ -948,5 +948,25 @@
   "source": [
    173932
   ]
+ },
+ "beamOut": {
+  "files": [
+   "beamOut.mp3"
+  ],
+  "gain": 0.3996,
+  "secs": 1.6,
+  "source": [
+   453390
+  ]
+ },
+ "beamIn": {
+  "files": [
+   "beamIn.mp3"
+  ],
+  "gain": 0.4751,
+  "secs": 1.2,
+  "source": [
+   735062
+  ]
  }
 }

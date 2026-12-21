@@ -74,6 +74,31 @@ export function pickVantage(sw: Swept, blobs: Blob[], at: Vec, near: number, now
   return best;
 }
 
+/** Follow's distance from the marble, and how high it looks from when nothing is in the way. */
+export const FOLLOW = { radius: 13, phi: 1.15 };
+/**
+ * Where Follow starts from (owner, 2026-12-21: always one best place, whatever the camera was doing before): beside the
+ * marble and a little behind it, so the track ahead runs across the picture, on whichever side and from whichever height
+ * the marble and the track it is about to roll down show best. Depends only on the run and the place `near` on it.
+ */
+export function followVantage(sw: Swept, blobs: Blob[], at: Vec, near: number, terrain: Terrain = FLAT, radius = FOLLOW.radius): Angles {
+  const last = sw.n - 1, i0 = Math.max(0, Math.min(last, near)), on = (i: number): Vec => ({ x: sw.P[3 * i], y: sw.P[3 * i + 1], z: sw.P[3 * i + 2] });
+  // The way it is heading, taken over the next few units.
+  let hx = 0, hz = 0;
+  for (let i = i0; i <= Math.min(last, i0 + 25); i++) { hx += sw.T[3 * i]; hz += sw.T[3 * i + 2]; }
+  const hl = Math.hypot(hx, hz) || 1; hx /= hl; hz /= hl;
+  const heading = Math.atan2(hx, hz), ahead = [12, 24, 36, 48, 60].map(d => Math.min(last, i0 + d));
+  let best: Angles = { theta: heading + 1.9, phi: FOLLOW.phi }, bestCost = Infinity;
+  for (const phi of [FOLLOW.phi, 0.95, 0.75, 0.5]) for (let k = 0; k <= 7; k++) for (const side of [1, -1]) {
+    const off = 0.8 + k * 0.3, a = { theta: heading + side * off, phi }, eye = eyeAt(at, a, radius, terrain);
+    let cost = Math.abs(off - 1.9) * 1.2 + (FOLLOW.phi - phi) * 2 + (side < 0 ? 0.05 : 0);
+    if (blocked(sw, blobs, eye, at, i0, terrain)) cost += 6;
+    for (const i of ahead) if (blocked(sw, blobs, eye, on(i), i, terrain)) cost += 0.7;
+    if (cost < bestCost) { bestCost = cost; best = a; }
+  }
+  return best;
+}
+
 /**
  * Where a ray from `eye` along `dir` first meets the ground (or water), within `far`; null if it reaches the sky.
  * Marches in steps of a unit and then halves the last step a few times.

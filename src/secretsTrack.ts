@@ -8,6 +8,7 @@ import { DESIGNS } from './core/marbles';
 import type { MachineView } from './machines3d';
 import { type Act, ease, mat, sphere, box, free, popSign, glowTexture } from './secretKit';
 import type { SecretHost } from './secrets3d';
+import { photoMoment } from './coasterRide';
 
 /*
  * Secrets of the track, the thrills, the air lift and the coaster, and the ones that need two pieces together or the
@@ -40,7 +41,7 @@ function stars(): THREE.Group {
   return g;
 }
 
-interface TrackState { done?: boolean; until?: number; count?: number; was?: number | string | boolean; prop?: THREE.Object3D | null; times?: number[] }
+interface TrackState { done?: boolean; lucky?: boolean; until?: number; count?: number; was?: number | string | boolean; prop?: THREE.Object3D | null; times?: number[] }
 
 export class TrackSecrets {
   readonly group = new THREE.Group();
@@ -215,9 +216,17 @@ export class TrackSecrets {
   // ---- Coaster: a ride photo on the steepest drop; a cheer for a full train through the loop.
   private coaster(c: Coaster, sim: Sim) {
     const s = this.of(c), riding = sim.marbles.filter(m => m.riding);
-    if (!riding.length) { s.done = false; s.was = false; return; }
-    const fast = riding.find(m => m.body.linvel().y < -5.5);
-    if (fast && !s.done) { s.done = true; if (oneIn(4, this.rnd)) { this.s.shutter(); const p = fast.body.translation(); this.host.photo('coaster-photo', new THREE.Vector3(p.x, p.y, p.z)); } }
+    if (!riding.length) { s.done = false; s.was = false; s.lucky = undefined; return; }
+    // Only when there is a good picture to be had: the riders' faces, screaming, on a tall drop, with nothing in front of
+    // them (owner, 2026-12-21). Until then it goes on looking; one ride in four has its photo taken.
+    if (!s.done) {
+      const spots = photoMoment(c);
+      if (spots) {
+        s.lucky ??= oneIn(4, this.rnd);
+        if (!s.lucky) s.done = true;
+        else if (this.host.ridePhoto(spots)) { s.done = true; this.s.shutter(); this.host.found('coaster-photo'); }
+      }
+    }
     // In the loop: a rider upside down (well above the coaster's lowest point, and going back the way the line came).
     const loop = this.run!.ids.indexOf('cst-loop');
     if (loop >= 0 && !s.was && c.riders >= 4) {
