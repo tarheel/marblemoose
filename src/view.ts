@@ -5,7 +5,7 @@ import { troughMesh, coverMesh, Swept } from './core/sweep';
 import { R, WALL, MR, WorldName, RACERS, type Racer } from './core/constants';
 import { marbleTexture, hasPicture } from './marbleTexture';
 import type { Angles } from './core/vantage';
-import { Coaster, type Machine } from './core/machines';
+import { Coaster, Trains, type Machine } from './core/machines';
 import { buildMachineView, MachineView } from './machines3d';
 import { fixedLook } from './fixed3d';
 import { WaterEffects } from './water3d';
@@ -719,7 +719,7 @@ export class View {
     this.machineGroup.clear();
     // Coaster cars take the station's paint if it has one, and a strong blue if not (the rainbow's white or yellow looks washed out on them).
     const land = this.tunnels ? this.tunnels.drawn(run.terrain) : run.terrain, ground = (x: number, z: number) => land.height(x, z);
-    this.machineViews = machines.map(m => buildMachineView(m, m instanceof Coaster ? run.colors[m.piece] ?? COASTER_PAINT.cars : run.colorOf(m.piece), ground));
+    this.machineViews = machines.map(m => buildMachineView(m, m instanceof Coaster ? run.colors[m.piece] ?? COASTER_PAINT.cars : m instanceof Trains ? run.colors[m.piece] ?? -1 : run.colorOf(m.piece), ground));
     for (const v of this.machineViews) this.machineGroup.add(v.group);
     this.vehicles = this.machineViews.flatMap(v => v.vehicles ?? []);
   }

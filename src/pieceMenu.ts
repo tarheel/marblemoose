@@ -3,6 +3,9 @@ import { PIECES, CATEGORIES, Cat, catOf } from './core/pieces';
 /** The tab each line's pieces are under, and the sentence for a tab that is locked while that line is unfinished. */
 const LINE_TAB: Record<'rail' | 'coaster', Cat> = { rail: 'trains', coaster: 'coaster' };
 const LOCKED: Record<'rail' | 'coaster', string> = { rail: 'Finish the train first.', coaster: 'Finish the coaster first.' };
+/** The Ideas tab: a few pieces that fit now, from every kind (assist.ts ideaPieces). Not a category of its own. */
+export type Tab = Cat | 'ideas';
+const IDEAS_GLYPH = '<path class="line" d="M20 40c-6-4-9-10-9-16a17 17 0 0 1 34 0c0 6-3 12-9 16v6H20zM21 51h14"/><circle class="dot" cx="28" cy="24" r="5"/>';
 
 /**
  * The piece menu: a row of category tabs over the strip of piece cards. Only the chosen tab's cards show.
@@ -14,13 +17,15 @@ const LOCKED: Record<'rail' | 'coaster', string> = { rail: 'Finish the train fir
 export class PieceMenu {
   readonly cards = new Map<string, HTMLButtonElement>();
   /** The chosen tab. */
-  tab: Cat = 'track';
-  private tabs = new Map<Cat, HTMLButtonElement>();
-  private counts = new Map<Cat, HTMLElement>();
+  tab: Tab = 'track';
+  private tabs = new Map<Tab, HTMLButtonElement>();
+  /** The pieces the Ideas tab shows, or null when it is hidden (on a line, in Swap or Add after, in a level, finished). */
+  private ideas: string[] | null = null;
+  private counts = new Map<Tab, HTMLElement>();
   private line: 'rail' | 'coaster' | null = null;
   /** The tab open before the line started, and the one open before Swap or Add after. */
-  private before: Cat = 'track';
-  private adding: Cat = 'track';
+  private before: Tab = 'track';
+  private adding: Tab = 'track';
   /** In Swap or Add after: the pieces that may go there. Null while adding to the end. */
   private choices: Set<string> | null = null;
   /** In a challenge level: the only pieces on the strip (tabs without any are hidden). Null shows them all. */
@@ -30,7 +35,7 @@ export class PieceMenu {
   constructor(private strip: HTMLElement, private bar: HTMLElement, icon: (id: string) => string,
     private o: { pick(id: string, b: HTMLButtonElement): void; say(text: string): void; shake(b: HTMLElement): void; refresh(): void }) {
     bar.setAttribute('role', 'tablist');
-    for (const c of CATEGORIES) {
+    for (const c of [{ id: 'ideas' as Tab, name: 'Ideas', glyph: IDEAS_GLYPH }, ...CATEGORIES]) {
       const t = document.createElement('button');
       t.type = 'button'; t.className = 'tab'; t.dataset.cat = c.id; t.setAttribute('role', 'tab'); t.setAttribute('aria-controls', strip.id);
       t.innerHTML = `<svg viewBox="0 0 56 56" aria-hidden="true">${c.glyph}</svg><span>${c.name}</span><i class="lock" aria-hidden="true"></i>`;
@@ -49,11 +54,12 @@ export class PieceMenu {
     this.draw();
   }
 
-  private tap(cat: Cat, t: HTMLElement) {
+  private tap(cat: Tab, t: HTMLElement) {
     if (this.choices) {
       if (!this.has(cat)) { this.o.say('None of these fit there.'); this.o.shake(t); return; }
     } else if (this.line && cat !== LINE_TAB[this.line]) { this.o.say(LOCKED[this.line]); this.o.shake(t); return; }
     if (cat === this.tab) return;
+    if (cat === 'ideas' && !this.ideas?.length) { this.o.say('Nothing fits here.'); this.o.shake(t); return; }
     this.tab = cat;
     this.strip.scrollLeft = 0;
     this.o.refresh();
@@ -64,7 +70,7 @@ export class PieceMenu {
   point(id: string): boolean {
     const b = this.cards.get(id);
     if (!b || this.line || this.choices || (this.allow && !this.allow.has(id))) return false;
-    const cat = b.dataset.cat as Cat;
+    const cat = this.tab === 'ideas' && this.ideas?.includes(id) ? 'ideas' : b.dataset.cat as Cat;
     if (cat !== this.tab) { this.tab = cat; this.strip.scrollLeft = 0; this.o.refresh(); }
     b.classList.remove('cure'); void b.offsetWidth; b.classList.add('cure');
     b.scrollIntoView?.({ block: 'nearest', inline: 'center', behavior: 'smooth' });
@@ -73,7 +79,14 @@ export class PieceMenu {
   }
 
   /** Does a tab hold any of the Swap or Add after choices? */
-  private has(cat: Cat): boolean { return [...this.choices ?? []].some(id => this.cards.get(id)?.dataset.cat === cat); }
+  private has(cat: Tab): boolean { return [...this.choices ?? []].some(id => this.cards.get(id)?.dataset.cat === cat); }
+
+  /** What the Ideas tab shows (null hides it; the Track tab opens instead if it was open). Call before toEnd. */
+  setIdeas(ids: string[] | null) {
+    this.ideas = ids;
+    if (!ids && this.tab === 'ideas') this.tab = 'track';
+    if (!ids && this.before === 'ideas') this.before = 'track';
+  }
 
   /** Adding to the end: `line` is the run's unfinished line, if any. Chooses and locks tabs to match. */
   toEnd(line: 'rail' | 'coaster' | null) {
@@ -107,7 +120,7 @@ export class PieceMenu {
     this.strip.scrollLeft = 0;
     this.draw();
   }
-  private any(cat: Cat): boolean { return !this.allow || [...this.allow].some(id => this.cards.get(id)?.dataset.cat === cat); }
+  private any(cat: Tab): boolean { if (cat === 'ideas') return !!this.ideas && !this.allow && !this.line && !this.choices; return !this.allow || [...this.allow].some(id => this.cards.get(id)?.dataset.cat === cat); }
 
   /** Small counts on the tabs in Swap or Add after: how many choices fit, once they are known. Null hides them. */
   setCounts(fit: ((id: string) => boolean | undefined) | null) {
@@ -127,6 +140,7 @@ export class PieceMenu {
   /** Is this card in the chosen tab (and, in Swap or Add after, one of the choices)? On a line, its station is not. */
   shows(id: string): boolean {
     const b = this.cards.get(id);
+    if (this.tab === 'ideas') return !this.choices && !this.line && !!this.ideas?.includes(id);
     if (!b || b.dataset.cat !== this.tab || (this.allow && !this.allow.has(id))) return false;
     return this.choices ? this.choices.has(id) : !this.line || b.dataset.role === 'rail';
   }
