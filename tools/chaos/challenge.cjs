@@ -73,7 +73,7 @@ async function main() {
   await advance(5);
 
   async function open(id) {
-    await page.click('#challenges-open'); await advance(2);
+    await page.click('#menu-open'); await advance(1); await page.click('#challenges-open'); await advance(2);
     await page.click(`#ch-map .ch-level:has(b:text-is("${id}"))`); await advance(4);
     await page.click('#ch-card .done'); await advance(4);
   }

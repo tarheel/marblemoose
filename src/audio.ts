@@ -407,6 +407,15 @@ export class Sound {
     this.master!.gain.setTargetAtTime(this.sfxVol, this.ctx.currentTime, 0.05);
   }
 
+  /**
+   * For the toys' secrets (src/secretSounds.ts): the context, the effects fader, a recording by name (false if not loaded)
+   * and a quick tone, all through the effects fader. Null before the first touch.
+   */
+  fx(): { ctx: BaseAudioContext; out: AudioNode; noise: AudioBuffer | null; style: string; rec: (name: string, o?: PlayOpts) => boolean; tone: (type: OscillatorType, from: number, to: number, peak: number, decay: number, delay?: number) => void } | null {
+    if (!this.ctx || !this.master) return null;
+    return { ctx: this.ctx, out: this.master, noise: this.noise, style: this.style, rec: (n, o) => this.rec(n, o), tone: (...a) => this.tone(...a) };
+  }
+
   /** Where Marblebot's voice plays (src/voice.ts): the context and its fader; null before the first touch. */
   voiceOut(asked = false): { ctx: BaseAudioContext; bus: AudioNode } | null {
     const bus = asked && this.muted ? this.askBus : this.voiceBus;

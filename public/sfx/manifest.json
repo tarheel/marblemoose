@@ -728,5 +728,55 @@
   "source": [
    72571
   ]
+ },
+ "secret-moo": {
+  "files": [
+   "secret-moo.mp3"
+  ],
+  "gain": 0.3243,
+  "secs": 1.653,
+  "source": [
+   275154
+  ]
+ },
+ "secret-applause": {
+  "files": [
+   "secret-applause.mp3"
+  ],
+  "gain": 0.2189,
+  "secs": 3.2,
+  "source": [
+   32260
+  ]
+ },
+ "secret-shutter": {
+  "files": [
+   "secret-shutter.mp3"
+  ],
+  "gain": 0.3001,
+  "secs": 1.28,
+  "source": [
+   232130
+  ]
+ },
+ "secret-troll": {
+  "files": [
+   "secret-troll.mp3"
+  ],
+  "gain": 0.2038,
+  "secs": 0.231,
+  "source": [
+   343981
+  ]
+ },
+ "secret-buzz": {
+  "files": [
+   "secret-buzz.mp3"
+  ],
+  "gain": 0.0388,
+  "secs": 2.4,
+  "source": [
+   481647
+  ]
  }
 }

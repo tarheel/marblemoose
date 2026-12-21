@@ -7,6 +7,8 @@
      Keep --strip a plain number equal to the other two added up (view.ts reads it to center the 3D view above it). */
   --cards:112px; --tabs:66px;
   --strip:178px;
+  /* The Undo and Paint buttons at the left end of the tab row (the tabs start right of them). */
+  --tools:236px;
   color-scheme:light;
 }
 *{box-sizing:border-box}
@@ -33,9 +35,18 @@ button.toy{min-height:52px;padding:0 16px;display:inline-flex;align-items:center
 button.toy:active{transform:translateY(4px);box-shadow:0 1px 0 var(--ink)}
 button.toy[aria-pressed="true"]{background:var(--sun)}
 
-#back svg{width:24px;height:24px;fill:none;stroke:var(--ink);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+#back svg,#menu-open svg{width:24px;height:24px;fill:none;stroke:var(--ink);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
 #back[aria-disabled="true"]{opacity:.45}
 .hud.launch[hidden]{display:none}
+/* A chosen piece's Swap or Add after where it cannot be used: greyed, and a tap says why. */
+button.toy.off{opacity:.45}
+/* The Menu: everything that is not building or racing, one big button each. */
+.menu-panel{width:min(380px,100%)}
+.menu-list{display:grid;gap:10px;margin-bottom:14px}
+.menu-list button.toy{width:100%;min-height:58px;font-size:21px;justify-content:flex-start;gap:14px;padding:0 18px}
+.menu-list svg{width:28px;height:28px;flex:none;fill:none;stroke:var(--ink);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.menu-list svg [fill]{stroke-width:1.5}
+#menu #help-open{width:100%;font-family:var(--body);font-size:21px;padding:0 18px;justify-content:flex-start}
 
 /* The bar for a chosen piece. It takes the place of GO and its friends while a piece is chosen. Big targets. */
 .editbar{bottom:calc(var(--strip) + 14px + env(safe-area-inset-bottom));justify-content:center;
@@ -92,11 +103,11 @@ button.toy[aria-pressed="true"]{background:var(--sun)}
   letter-spacing:.02em;box-shadow:0 7px 0 var(--ink);transition:transform .06s,box-shadow .06s}
 #go:active{transform:translateY(6px);box-shadow:0 1px 0 var(--ink)}
 
-/* Paint pots down the left edge. The chosen pot colors new pieces, and any piece that is tapped. */
-.paints-wrap{position:fixed;left:max(14px,env(safe-area-inset-left));top:86px;bottom:calc(var(--strip) + 16px + env(safe-area-inset-bottom));
-  display:flex;flex-direction:column;align-items:flex-start;gap:8px;pointer-events:none}
+/* Paint pots up the left edge, standing on the Paint button. The chosen pot colors new pieces, and any piece that is tapped. */
+.paints-wrap{position:fixed;left:max(14px,env(safe-area-inset-left));top:86px;bottom:calc(var(--strip) + 12px + env(safe-area-inset-bottom));
+  display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:8px;pointer-events:none}
 .paints-wrap h2{margin:0;font-size:15px;font-weight:700;background:var(--ink);color:var(--paper);padding:2px 10px;border-radius:10px}
-.paints{display:flex;flex-direction:column;flex-wrap:wrap;gap:8px;min-height:0;flex:1;align-content:flex-start;pointer-events:none}
+.paints{display:flex;flex-direction:column-reverse;flex-wrap:wrap;gap:8px;min-height:0;max-height:100%;align-content:flex-start;pointer-events:none}
 .pot{width:42px;height:42px;border-radius:50%;border:3px solid var(--ink);padding:0;pointer-events:auto;box-shadow:0 3px 0 var(--ink);transition:transform .1s}
 .pot.rainbow{background:conic-gradient(#ff4a3d,#ff8a1f,#ffd23f,#3ddc84,#2ec4ff,#9a6bff,#ff4f9a,#ff4a3d)}
 .pot[aria-pressed="true"]{transform:scale(1.2);box-shadow:0 0 0 4px var(--sun),0 3px 0 var(--ink)}
@@ -127,11 +138,23 @@ button.toy[aria-pressed="true"]{background:var(--sun)}
 
 /* The piece menu's tabs, a row of big friendly buttons on top of the strip. The chosen one is sunny and joins the strip;
    while a line is unfinished the others are locked (grayed, with a padlock). A narrow screen scrolls the row sideways. */
-.tabs{position:fixed;left:0;right:0;bottom:calc(var(--cards) + env(safe-area-inset-bottom));height:var(--tabs);display:flex;gap:8px;align-items:flex-end;
-  padding:8px max(14px,env(safe-area-inset-right)) 0 max(14px,env(safe-area-inset-left));
+.tabs{position:fixed;left:var(--tools);right:0;bottom:calc(var(--cards) + env(safe-area-inset-bottom));height:var(--tabs);display:flex;gap:8px;align-items:flex-end;
+  padding:8px max(14px,env(safe-area-inset-right)) 0 4px;
   overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:none;
   background:rgba(27,34,56,.86);border-top:3px solid var(--ink)}
 .tabs::-webkit-scrollbar{display:none}
+/* Undo and Paint, with the pieces (owner, 2026-12-21): at the left end of the tab row, in its band. */
+.piece-tools{position:fixed;left:0;width:var(--tools);bottom:calc(var(--cards) + env(safe-area-inset-bottom));height:var(--tabs);
+  display:flex;gap:8px;align-items:center;padding:6px 6px 0 max(14px,env(safe-area-inset-left));
+  background:rgba(27,34,56,.86);border-top:3px solid var(--ink);z-index:1}
+.piece-tools button.toy{min-height:46px;padding:0 12px;font-size:17px;border-width:3px;box-shadow:0 4px 0 #000;white-space:nowrap}
+.piece-tools button.toy:active{box-shadow:0 1px 0 #000}
+/* Surprise piece and Finish it, the Ideas tab's first cards: sunny, so they read as helpers rather than pieces. */
+.piece.helper{background:#fff3b0}
+.piece.helper svg .flag{fill:var(--paper);stroke:var(--ink);stroke-width:3;stroke-linejoin:round}
+.piece.helper svg .chk{fill:var(--ink)}
+.piece.helper svg .tub{fill:var(--go)}
+.piece.helper + .piece:not(.helper){margin-left:10px}
 .tab{position:relative;flex:1 0 auto;min-width:96px;height:54px;display:flex;align-items:center;justify-content:center;gap:4px;padding:0 8px 0 6px;
   border:3px solid var(--ink);border-bottom:0;border-radius:16px 16px 0 0;background:#dfe6f5;color:var(--ink);
   font-family:var(--display);font-size:21px;letter-spacing:.01em;transition:transform .06s}
@@ -235,7 +258,9 @@ button.done{min-width:120px;justify-content:center;background:var(--sun)}
   .stepper button{width:38px;height:38px}.stepper output{font-size:30px}
   .piece{width:74px;height:80px;font-size:12px}.piece svg{width:46px;height:46px}
   .hint{top:124px;font-size:18px}
-  .paints-wrap{top:118px}.pot{width:34px;height:34px}
+  .pot{width:34px;height:34px}
+  :root{--tools:116px}.piece-tools{gap:6px;padding-left:max(10px,env(safe-area-inset-left))}
+  .piece-tools button.toy{min-height:40px;padding:0 10px}.piece-tools span{display:none}
   .gear{width:46px}.slide{grid-template-columns:110px 1fr}
   .bar .what{font-size:20px}.bar button.toy{min-height:54px;padding:0 12px;font-size:17px}
 }
@@ -253,19 +278,11 @@ button.done{min-width:120px;justify-content:center;background:var(--sun)}
 
 /* Race screen (2026-12-18, owner and play-test): while a race runs almost every control steps aside so it can be watched,
    and Pause and Stop take GO's place. The live race order stands at the top right. Paint pots come out only when wanted. */
-body.racing .hud.top .group,body.racing .paints-wrap,body.racing .tabs,body.racing .palette,body.racing .stepper,body.racing #go{display:none}
+body.racing .hud.top .group,body.racing .paints-wrap,body.racing .piece-tools,body.racing .tabs,body.racing .palette,body.racing .stepper,body.racing #go{display:none}
 body.racing #pause,body.racing #reset{min-height:72px;padding:0 26px;font-size:24px}
 body.racing #reset{background:var(--go);color:#fff}
 .set .row[hidden],.set-note[hidden]{display:none}
 .round{width:52px;padding:0!important;justify-content:center}
-#music-toggle svg{width:26px;height:26px;fill:none;stroke:var(--ink);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
-#watch-open svg{width:26px;height:26px;fill:none;stroke:var(--ink);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
-#watch-open svg path[fill]{stroke-width:1.5}
-#music-toggle .cross{display:none}
-#music-toggle[aria-pressed="false"]{background:var(--paper)}
-#music-toggle[aria-pressed="false"] .cross{display:inline}
-#music-toggle[aria-pressed="false"] .note,#music-toggle[aria-pressed="false"] circle{opacity:.45}
-#music-toggle[aria-pressed="true"]{background:var(--paper)}
 .board{margin:0;padding:6px 10px;list-style:none;display:flex;flex-direction:column;gap:3px;min-width:150px}
 .board[hidden]{display:none}
 .board li{display:grid;grid-template-columns:2.4em 22px 1fr;align-items:center;gap:6px;font-weight:700;font-size:16px;line-height:1.15}
@@ -289,7 +306,7 @@ body.racing #reset{background:var(--go);color:#fff}
 .photo-finish figcaption b{font-family:var(--display);font-weight:400;font-size:19px}
 .photo-finish figcaption i{width:18px;height:18px;border-radius:50%;border:2px solid var(--ink);display:inline-block}
 .photo-finish small{font-size:15px;color:var(--mute);font-weight:700}
-.paint-toggle{pointer-events:auto;min-height:44px!important;padding:0 12px!important;font-size:16px}
+.paint-toggle{pointer-events:auto}
 .paint-toggle .swatch{width:24px;height:24px;border-radius:50%;border:3px solid var(--ink);display:inline-block}
 .paint-toggle .swatch.rainbow{background:conic-gradient(#ff4a3d,#ff8a1f,#ffd23f,#3ddc84,#2ec4ff,#9a6bff,#ff4f9a,#ff4a3d)}
 .paint-toggle[aria-expanded="true"]{background:var(--sun)}
@@ -299,9 +316,9 @@ body.racing #reset{background:var(--go);color:#fff}
 .piece.cure{animation:cure .6s ease-in-out 6;box-shadow:0 0 0 5px var(--sun),0 4px 0 #000}
 @keyframes cure{50%{transform:translateY(-6px) scale(1.08)}}
 /* Sound off: the music and volume controls grey out. */
-#music-toggle[aria-disabled="true"],.switch[aria-disabled="true"]{opacity:.4}
+.switch[aria-disabled="true"]{opacity:.4}
 .slide.off,.set-label.off,.choices.off{opacity:.4}
-/* The camera's buttons in one labeled group: Whole run (the reset), Follow, Ride. */
+/* The camera's buttons in one labeled group: Whole run (the reset), Pan, Follow. */
 .cam-group{display:flex;align-items:center;gap:6px;padding:4px 6px 4px 10px;background:rgba(255,253,245,.85)}
 .cam-group .cam-label{font-weight:700;font-size:13px;color:var(--mute);writing-mode:vertical-rl;transform:rotate(180deg);letter-spacing:.04em}
 .cam-group button.toy{min-height:44px;padding:0 12px;border-width:2px;box-shadow:0 3px 0 var(--ink)}
@@ -314,14 +331,37 @@ body.racing #reset{background:var(--go);color:#fff}
 .move-pad .up{grid-area:1/2}.move-pad .left{grid-area:2/1}.move-pad .right{grid-area:2/3}.move-pad .down{grid-area:3/2}
 body.racing .move-pad{bottom:calc(120px + env(safe-area-inset-bottom))}
 /* Watch mode (demo.ts): only the race order and the Watching bar; nothing to build with. */
-body.watching .hud.top .group,body.watching .paints-wrap,body.watching .tabs,body.watching .palette,body.watching .hud.launch,body.watching .hud.editbar,body.watching .move-pad{display:none}
+body.watching .hud.top .group,body.watching .paints-wrap,body.watching .piece-tools,body.watching .tabs,body.watching .palette,body.watching .hud.launch,body.watching .hud.editbar,body.watching .move-pad{display:none}
 .demo-bar{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:10px 12px 10px 20px;z-index:5;font-weight:700;max-width:calc(100% - 24px)}
 .demo-bar[hidden]{display:none}
 .demo-bar button{min-height:60px;padding:0 22px;font-size:20px;white-space:nowrap}
 .demo-bar #demo-stop{background:var(--go);color:#fff}
 .demo-label{font-size:18px}
 @media (max-width:520px){.demo-label{display:none}.demo-bar button{font-size:17px;padding:0 14px}}
-/* Help me build (core/assist.ts): Surprise me and Finish it, free play only. */
-.helpers{display:flex;flex-direction:column;gap:6px;padding:6px;margin-right:auto}
-.helpers .toy{padding:4px 12px;font-size:16px;white-space:nowrap}
-body.racing .helpers,body.challenge .helpers{display:none}
+
+
+/* Toys with secrets (src/secretsBook.ts): the book's button, the book, the "Secret found!" note and the ride photo. */
+.secrets-open svg{width:26px;height:26px;fill:none;stroke:var(--ink);stroke-width:2;stroke-linejoin:round}
+.secrets-open svg .star{fill:#ffd23f;stroke-width:1}
+.secrets-open.sparkle{animation:sb-sparkle .5s ease-in-out 4 alternate}
+@keyframes sb-sparkle{from{transform:scale(1)}to{transform:scale(1.18) rotate(-6deg);background:#fff3b0}}
+.secrets-book .sb-count{margin:-4px 0 10px;font-weight:700}
+.secrets-book .sb-list{display:grid;gap:12px;margin-bottom:12px}
+.secrets-book h3{margin:0 0 6px;font-family:var(--display);font-weight:400;font-size:21px}
+.secrets-book section{display:grid;gap:6px}
+.sb-card{display:grid;gap:2px;padding:8px 10px;border:2px dashed #9aa0b4;border-radius:12px;color:#6b7085}
+.sb-card b{letter-spacing:2px}
+.sb-card span{font-style:italic;font-size:15px}
+.sb-card.found{border:2px solid var(--ink);background:#fff8d6;color:var(--ink)}
+.sb-card.found b{letter-spacing:0}
+.sb-card.found span{font-style:normal}
+.secret-note{position:fixed;left:50%;top:86px;transform:translateX(-50%);padding:8px 16px;display:flex;flex-direction:column;align-items:center;cursor:pointer;
+  background:#fff3b0;animation:sn-in .35s cubic-bezier(.2,1.6,.4,1) both;z-index:30}
+.secret-note b{font-family:var(--display);font-weight:400;font-size:24px}
+.secret-note span{font-weight:700}
+@keyframes sn-in{from{transform:translateX(-50%) scale(.6);opacity:0}}
+.ride-photo{position:fixed;left:max(16px,env(safe-area-inset-left));top:150px;transform:rotate(-3deg);margin:0;padding:10px 10px 14px;background:#fffdf6;z-index:25;cursor:pointer}
+.ride-photo .rp-head{margin:0 0 6px;font-family:var(--display);font-size:24px;text-align:center}
+.ride-photo .rp-shot{width:min(260px,60vw);height:auto;display:block;border:3px solid var(--ink);border-radius:4px}
+.ride-flash{position:fixed;inset:0;background:#fff;pointer-events:none;animation:rf .4s ease-out forwards;z-index:40}
+@keyframes rf{from{opacity:.85}to{opacity:0}}

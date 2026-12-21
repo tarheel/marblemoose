@@ -21,7 +21,8 @@ import { chrome, paint, paint as kitPaint, plastic, rubber, steel, wood, clear, 
 
 /** The moving and decorative parts of a mechanism. The fixed solid parts marbles touch are drawn with the track. */
 /** `vehicles`: a line's trains or cars, for their ghosts in a tunnel (tunnels3d.ts). */
-export interface MachineView { group: THREE.Group; update(clock: number): void; vehicles?: VehicleGhost[] }
+/** `parts`: moving parts other code may decorate (the toys' secrets swap the jack-in-the-box's head). */
+export interface MachineView { group: THREE.Group; update(clock: number): void; vehicles?: VehicleGhost[]; parts?: Record<string, THREE.Object3D> }
 
 const INK = 0x1b2238;
 const UP = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
@@ -702,6 +703,7 @@ function jackView(j: Jack, color: number, ground: Ground): MachineView {
   const neck = new THREE.Vector3(), base = new THREE.Vector3(0.1, y0 + 0.02, 0);
   return {
     group,
+    parts: { head },
     update(clock) {
       // The clown bounces on its spring (drawn only), the head wobbles side to side and the lid shudders as it slams open.
       const up = j.rise + (j.phase === 'bob' ? Jack.bounce(j.clock) : 0);
