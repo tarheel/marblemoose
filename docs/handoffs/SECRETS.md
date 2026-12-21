@@ -42,7 +42,7 @@ midnight ghost train (12:00 to 12:15 AM, the player's clock).
 ## Built (batch 2)
 
 Duckling every 25th rider and the duck's nightcap (9 PM to 6 AM); claw SO CLOSE and its coin jingle (tap); gumball
-button and real gumball bubble (every 50th coin); royal flush (poop marble), plunger (five plops in 4 s), toilet lid at
+real gumball bubble (every 50th coin); royal flush (poop marble), plunger (five plops in 4 s), toilet lid at
 night between races; drum solo (four hits in 1.5 s) and the last marble's rimshot; frog chorus at night and its burp;
 low Moon boings; volcano KABOOM (three in the crater), Candy sprinkles, night marshmallow, smoke ring (tap); well echo
 (tap); stretched marble, lost sock, wormhole between two black holes; Lazy Susan dinner bell (tap, empty); pile-up JAM

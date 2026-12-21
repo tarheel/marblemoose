@@ -23,9 +23,9 @@ export class SecretsBook {
 
   constructor(private log: SecretLog) {
     this.button = document.createElement('button');
-    this.button.className = 'toy round secrets-open'; this.button.id = 'secrets-open';
+    this.button.className = 'toy secrets-open'; this.button.id = 'secrets-open';
     this.button.setAttribute('aria-label', 'Secrets book'); this.button.title = 'Secrets you have found';
-    this.button.innerHTML = BOOK_ICON;
+    this.button.innerHTML = BOOK_ICON + 'Secrets';
     this.button.hidden = log.count === 0;
     const watch = document.getElementById('watch-open');
     if (watch?.parentElement) watch.parentElement.insertBefore(this.button, watch.nextSibling); else document.body.appendChild(this.button);
