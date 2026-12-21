@@ -319,7 +319,27 @@ export class Sim {
     this.world.removeRigidBody(m.body);
   }
 
-  clearMarbles() { while (this.marbles.length) this.remove(this.marbles[0]); this.home = 0; this.finished = []; }
+  /**
+   * Marbles that got home and came to rest in the Finish's tub. They stay there to be seen (owner, 2026-12-21: marbles
+   * should not vanish once home) but are out of the race: fixed in place, so they cost the physics nothing while later
+   * marbles still land on them, and not in `marbles`, so a race still ends when the last marble is home or out.
+   */
+  parked: Marble[] = [];
+
+  /** Leaves a marble that is home where it lies in the Finish (see `parked`). */
+  park(m: Marble) {
+    const i = this.marbles.indexOf(m);
+    if (i < 0) return;
+    this.marbles.splice(i, 1);
+    m.body.setLinvel({ x: 0, y: 0, z: 0 }, false); m.body.setAngvel({ x: 0, y: 0, z: 0 }, false);
+    m.body.setBodyType(this.RAPIER.RigidBodyType.Fixed, false);
+    this.parked.push(m);
+  }
+
+  /** Takes away the marbles left in the Finish. */
+  clearParked() { for (const m of this.parked) this.world.removeRigidBody(m.body); this.parked = []; }
+
+  clearMarbles() { while (this.marbles.length) this.remove(this.marbles[0]); this.clearParked(); this.home = 0; this.finished = []; }
 
   /** Finds the track sample nearest a marble: close to where it was last, or anywhere if it got away. */
   private locate(m: Marble, p: { x: number; y: number; z: number }) {

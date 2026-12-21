@@ -200,6 +200,18 @@ export function dayLook(kind: DayKind, sunEl: number, moonLit: number, base: Day
   return out;
 }
 
+/**
+ * How strong shadows are (0 to 1) for the sun's and moon's heights (degrees) and how much of the moon is lit. By day,
+ * full. At night they come from the moon, so they fade as it sets or thins: with no moon to be seen, nothing casts a
+ * shadow (owner, 2026-12-21). On the Moon the Earth is always up, and its earthshine keeps them.
+ */
+export function shadowStrength(kind: DayKind, sunEl: number, moonEl: number, moonLit: number): number {
+  if (kind === 'moon') return 1;
+  const byMoon = 1 - smooth(-7, -2, sunEl);                     // the moon's light taking over from the sun's (as moonK)
+  const moon = smooth(-2, 8, moonEl) * smooth(0.08, 0.4, moonLit);
+  return 1 - byMoon * (1 - moon);
+}
+
 /** The palette a skin uses. */
 export function dayKind(skin: string, world: string): DayKind {
   if (skin === 'moon' || world === 'moon') return 'moon';

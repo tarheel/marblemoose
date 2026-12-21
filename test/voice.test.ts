@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import { voiceKey, voiceHash } from '../src/voiceKey';
 import { Voice, clipsFor } from '../src/voice';
 import { allRacerNames } from '../src/core/marbles';
-import { allLines } from '../src/commentary';
 import { WHY } from '../src/core/run';
 import { RACERS } from '../src/core/constants';
 import { DEFAULT_SETTINGS } from '../src/settings';
@@ -37,7 +36,7 @@ describe("Marblebot's voice", () => {
     const clips = JSON.parse(fs.readFileSync('public/voice/manifest.json', 'utf8')) as Record<string, number>;
     expect(clipsFor(voiceKey('Red wins!'), clips)).toHaveLength(1);                     // recorded whole
     expect(clipsFor(voiceKey("Black Cat's eye wins!"), clips)).toEqual([voiceHash("black cats eye"), voiceHash('wins')]);
-    for (const n of allRacerNames()) for (const t of [`${n} wins!`, `${n} made it home!`, `${n} came 2nd. So close!`, `${n} wins! Your marble won!`, ...allLines([n]).flatMap(l => l.split(/(?<=[.!?])\s+/))])
+    for (const n of allRacerNames()) for (const t of [`${n} wins!`, `${n} made it home!`, `${n} came 2nd. So close!`, `${n} wins! Your marble won!`])
       expect(clipsFor(voiceKey(t), clips), t).not.toBeNull();
   });
 

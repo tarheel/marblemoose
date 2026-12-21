@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import * as THREE from 'three';
 import { sunAt, moonAt, sunDay, placeOf, starAt } from '../src/core/sunclock';
-import { DayClock, dayLook, dayKind, lightFrom, MIN_LIGHT_UP, type DayBase, type SkyTime } from '../src/daylight';
+import { DayClock, dayLook, dayKind, lightFrom, shadowStrength, MIN_LIGHT_UP, type DayBase, type SkyTime } from '../src/daylight';
 
 const RAD = Math.PI / 180;
 /** "HH:MM" local time of `t` in a zone `off` hours from UTC. */
@@ -109,5 +109,15 @@ describe('time of day', () => {
     expect(dayKind('candy', 'earth')).toBe('candy');
     expect(dayKind('moon', 'moon')).toBe('moon');
     expect(dayKind('meadow', 'jupiter')).toBe('jupiter');
+  });
+});
+
+describe('shadows at night', () => {
+  test('full by day; at night only with a moon up and lit; always on the Moon', () => {
+    expect(shadowStrength('earth', 30, -40, 0.1)).toBe(1);
+    expect(shadowStrength('earth', -20, -10, 1)).toBe(0);           // no moon in the sky
+    expect(shadowStrength('earth', -20, 40, 0.02)).toBe(0);         // a new moon
+    expect(shadowStrength('earth', -20, 40, 1)).toBe(1);            // a full moon high up
+    expect(shadowStrength('moon', -20, -10, 0)).toBe(1);
   });
 });

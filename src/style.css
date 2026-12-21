@@ -268,10 +268,14 @@ body.racing #reset{background:var(--go);color:#fff}
 #music-toggle[aria-pressed="true"]{background:var(--paper)}
 .board{margin:0;padding:6px 10px;list-style:none;display:flex;flex-direction:column;gap:3px;min-width:150px}
 .board[hidden]{display:none}
-.board li{display:grid;grid-template-columns:2.4em 22px 1fr;align-items:center;gap:6px;font-weight:700;font-size:16px;line-height:1.15}
+.board li{display:grid;grid-template-columns:2.4em 22px 1fr 1.3em;align-items:center;gap:6px;font-weight:700;font-size:16px;line-height:1.15}
 .board li b{font-family:var(--display);font-weight:400;font-size:18px;text-align:right;font-variant-numeric:tabular-nums}
 .board li i{width:20px;height:20px;border-radius:50%;border:2px solid var(--ink);display:inline-block}
-.board li.home{color:#0d6b2f}
+.board li.home{color:#0d6b2f;background:#dff5e3;border-radius:10px;margin:0 -6px;padding:0 6px}
+.board li.home::after{content:"🏁";font-size:15px;text-align:right}
+.board li.split{margin-top:4px;padding-top:5px;border-top:2px dashed rgba(0,0,0,.28)}
+.board li.running i{animation:roll 0.9s linear infinite;background-image:linear-gradient(90deg,transparent 42%,rgba(255,255,255,.75) 42% 58%,transparent 58%)!important}
+@keyframes roll{to{transform:rotate(360deg)}}
 .board li.first{background:var(--sun);border-radius:10px;margin:0 -6px;padding:0 6px}
 .board li.out{opacity:.4}
 .board li.flash{animation:leadflash 1s ease-out;border-radius:10px}

@@ -27,7 +27,7 @@ import { SettingsPanel } from './settingsPanel';
 import { CoasterSounds, rideEye, rideEyeBuf } from './coasterRide';
 import { tunnelsOf } from './core/tunnels';
 import { tunnelEye, lineDeep } from './tunnels3d';
-import { DISASTERS, Disaster, DisasterKind, METEOR, TornadoStorm, breakable, offered, startDisaster } from './core/disasters';
+import { DISASTERS, Disaster, DisasterKind, METEOR, SKY_PHI, TornadoStorm, breakable, offered, startDisaster } from './core/disasters';
 import { DisasterView } from './disasters3d';
 import { startCloud, Cloud } from './cloud';
 import { parentCorner } from './parent/corner';
@@ -40,7 +40,6 @@ import { FrameMeter, FrameCost, FpsReadout, AutoGraphics, Sharpness, type Qualit
 import { TestScenes } from './testScenes';
 import { RaceBoard } from './raceBoard';
 import { RaceDrama, trackLeft, type Runner, type DramaEvent } from './core/drama';
-import { Commentary, YOURS, type Moment as RaceMoment } from './commentary';
 import { PhotoFinish } from './photoFinish';
 import { inTheWay } from './sightline';
 import { marbleEye } from './marbleEye';
@@ -203,7 +202,7 @@ async function boot() {
   // Controls whose name is not worth saying (owner, 2026-12-20: "turning music on and off feels unnecessary to announce",
   // then all of the suggested list): on/off switches and the rest of Settings (but not the terrain and scenery names), the
   // pan arrows (held, so they repeat), the marble count's + and -, GO, Pause and Stop, closing buttons, and Read it to me.
-  const QUIET = '#music-toggle, #settings button:not(.land button, .scenery button), #move-pad button, #less, #more, #go, #pause, #reset';
+  const QUIET = '#music-toggle, #settings button:not(.land button, .scenery button), #move-pad button, #less, #more, #go, #pause, #demo-pause, #reset';
   const QUIET_NAMES = new Set(['Close', 'Done', 'Cancel', 'OK', 'Back', '🔊 Read it to me', 'Read it to me']);
   document.addEventListener('click', e => {
     const b = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('button, [role="button"], [role="tab"]');
@@ -255,31 +254,24 @@ async function boot() {
     if (!playing) return;
     for (const m of playing.meshes.values()) view.removeMarble(m);
     playing = null;
+    showParked(true);
   }
+  /** The marbles resting in the Finish step aside while the replay shows them coming home. */
+  function showParked(on: boolean) { for (const m of sim.parked) { const l = looks.get(m); if (l) l.mesh.visible = on; } }
   function forgetReplay() { stopReplay(); replay.clear(); }
   /** The racer the player picked to cheer for (the camera follows it, and it gets its own cheer home), or -1. */
   let myMarble = Number(localStorage.getItem('marblemoose.mine') ?? -1);
   if (!Number.isInteger(myMarble) || myMarble < -1 || myMarble >= RACERS.length) myMarble = -1;
   board.mine = myMarble;
   /** Race drama (core/drama.ts): lead changes, a photo finish's slow motion and photo, and Marblebot calling the race. */
-  const drama = new RaceDrama(), caller = new Commentary(), photo = new PhotoFinish();
+  const drama = new RaceDrama(), photo = new PhotoFinish();
   /** Track left to the finish from each sample of the run's path (made again when the run changes). */
   let trackLeftOf: { sw: unknown; left: Float32Array } = { sw: null, left: new Float32Array(0) };
   /** The winner, when the finish is close: its picture is taken straight after this frame is drawn. */
   let snapOf: Marble | null = null;
   /** The soonest any racer will reach the finish, in seconds, as of the last frame. */
   let soonest = Infinity;
-  function dramaReset() { drama.reset(); caller.reset(); photo.hide(); photo.drop(); snapOf = null; }
-  /** Marblebot calls a race moment, if it has something to say (commentary.ts): shown in the hint, said a sentence at a time. */
-  function call(m: RaceMoment, name = '', piece = ''): boolean {
-    caller.on = settings.commentary && !ch?.level && !testing;
-    const parts = caller.line(m, performance.now() / 1000, name, piece);
-    if (!parts) return false;
-    hint.textContent = parts.join(' '); hint.hidden = false;
-    for (const t of parts) talker.speak(t);
-    clearTimeout(hintTimer); hintTimer = window.setTimeout(() => { hint.hidden = true; }, 3000);
-    return true;
-  }
+  function dramaReset() { drama.reset(); photo.hide(); photo.drop(); snapOf = null; }
   /** Challenge mode (challengePanel.ts): null until it is set up near the end of boot. While a level is played, its run is kept with the level's progress, not saved as the player's own. */
   let ch: Challenges | null = null;
   /** Settings "One finger pans" swaps what one and two fingers do; the gesture pictures follow it (onboard.ts). */
@@ -576,6 +568,7 @@ async function boot() {
     endDisaster();                                                  // laying the track again mends anything a disaster broke
     sharp.hold(3);                                                  // a run just built is slow for a moment; not the sharpness's doing
     forgetReplay();                                                 // a replay of another run would not match the track
+    clearParked();                                                  // the Finish may have moved
     view.setRun(run);
     botFollows(fresh);
     sim.setTrack(run.swept, run.extras, run.finish, run.machines, fresh);
@@ -642,6 +635,11 @@ async function boot() {
     if (!unlock(id)) return;
     const x = prizes().find(p => p.id === id);
     if (x) say(`You found a secret marble: ${x.name}! It's in Select marbles now.`, 5000);
+  }
+  /** Takes away the marbles left resting in the Finish from earlier races (sim.parked). */
+  function clearParked() {
+    for (const m of sim.parked) { const l = looks.get(m); if (l) view.removeMarble(l.mesh); looks.delete(m); }
+    sim.clearParked();
   }
   function dropAllMarbles() {
     for (const [, l] of looks) view.removeMarble(l.mesh);
@@ -733,6 +731,7 @@ async function boot() {
   let aiming: DisasterKind | null = null;
   function launchDisaster(id: DisasterKind, aim = -1) {
     aiming = null; $('aim-bar').hidden = true;
+    clearParked();                                                  // a disaster may throw the Finish about
     disaster = startDisaster(id, run, undefined, sim.broken, aim);
     bot.disaster(); botSays('disaster', 'uhoh');
     $('rebuild').hidden = false;
@@ -743,7 +742,7 @@ async function boot() {
       if (shot.toward) view.goal = { theta: Math.atan2(f.x - shot.toward.x, f.z - shot.toward.z), phi: shot.phi };
       else view.goal = { theta: view.cam.theta, phi: shot.phi };
       view.zoomTo(shot.radius);
-    }
+    } else if (shot.phi >= SKY_PHI) view.goal = { theta: view.cam.theta, phi: Math.max(view.cam.phi, shot.phi) };   // hail: wherever the player looks, the sky shows
   }
   $('aim-random').addEventListener('click', () => { if (aiming) launchDisaster(aiming); });
   $('aim-cancel').addEventListener('click', () => { aiming = null; $('aim-bar').hidden = true; });
@@ -774,7 +773,6 @@ async function boot() {
     if (id === 'off') talker.stop(); else talker.speak(id === 'all' ? 'I will say what you tap, and help you build.' : 'I will help you build.');
   }, true);
   const talkChoices = sounds.querySelector<HTMLElement>('.choices.even')!;
-  panel.toggle(sounds, 'commentary', 'Race commentary', settings.commentary, on => { settings.commentary = on; keep(); });
   const tunes = panel.section('music', 'Music');
   // The music follows rules (the scenery's songs while building, the race theme while racing), so there is no
   // tune to choose: only music on or off.
@@ -898,7 +896,7 @@ async function boot() {
     race(n) {
       const gate = sim.machines.find(m => m instanceof Gate) as Gate | undefined;
       if (!gate) return;
-      sim.home = 0; sim.finished = []; total = 0; results.length = 0; showResults();
+      clearParked(); sim.home = 0; sim.finished = []; total = 0; results.length = 0; showResults();
       for (const m of gate.race(sim, n)) looks.set(m, { mesh: view.addMarble(m.racer), shrink: 1, vx: 0, vy: 0, vz: 0 });
       total += n;
     },
@@ -945,7 +943,10 @@ async function boot() {
   chipButton.addEventListener('click', () => startTests(false, false, false, true));
   // Pause stops time: the physics, the marbles waiting to drop, and the sounds of rolling. Reset takes every marble off, ready for GO.
   let paused = false;
-  function setPaused(on: boolean) { paused = on; $('pause').setAttribute('aria-pressed', String(on)); $('pause').textContent = on ? 'Resume' : 'Pause'; }
+  function setPaused(on: boolean) {
+    paused = on;
+    for (const b of [$('pause'), $('demo-pause')]) { b.setAttribute('aria-pressed', String(on)); b.textContent = on ? 'Resume' : 'Pause'; }
+  }
   $('pause').addEventListener('click', () => setPaused(!paused));
   function resetRace() { ch?.cancelRace(); dropAllMarbles(); sim.home = 0; sim.finished = []; results.length = 0; showResults(); setPaused(false); }
   $('reset').addEventListener('click', () => { if (playing) stopReplay(); else resetRace(); });
@@ -953,6 +954,7 @@ async function boot() {
     if (!replay.ready || playing || sim.marbles.length) return;
     setFollow(false); view.zoomTo(5);
     playing = { t: replay.start, meshes: new Map() };
+    showParked(false);
   });
   // GO lines the racers up in the start's pen; the light counts them down and the gate lets them go together.
   $('go').addEventListener('click', () => {
@@ -967,7 +969,7 @@ async function boot() {
     if (n <= 0) { say('Wait for some marbles to finish.'); return; }
     if (!sim.marbles.length) {
       // A fresh race: clear the finishing order, follow the leader, close in.
-      sim.home = 0; sim.finished = []; total = 0; results.length = 0; showResults(); board.clear(); forgetReplay(); dramaReset(); secrets.newRace();
+      clearParked(); sim.home = 0; sim.finished = []; total = 0; results.length = 0; showResults(); board.clear(); forgetReplay(); dramaReset(); secrets.newRace();
       setFollow(true); view.zoomTo(Math.min(view.cam.radius, 13));
     }
     const field = gate.race(sim, n, Gate.randomSpots(gate.spec.spots.length));
@@ -1176,21 +1178,15 @@ async function boot() {
   const STILL_END = 2;
   const cost = new FrameCost();
 
-  /** What race drama (core/drama.ts) found this frame: flash, crowd, Marblebot's calls, the photo. */
+  /** What race drama (core/drama.ts) found this frame: flash, crowd, the photo. */
   function onDrama(e: DramaEvent) {
     if (e.type === 'lead') {
       board.flash(e.racer); sound.ooh();
-      const m = sim.marbles.find(x => x.racer === e.racer), at = m && m.at >= 0 ? m.at : -1;
-      call('lead', RACERS[e.racer].name, at >= 0 ? run.ids[run.swept.piece[at]] ?? '' : '');
-    } else if (e.type === 'close') call('close');
-    else if (e.type === 'won') {
+    } else if (e.type === 'won') {
+      // Marblebot no longer calls the race (owner, 2026-12-21); it says who won, and a close finish shows its photo.
       const name = RACERS[e.racer].name, mine = e.racer === myMarble;
-      if (e.photo) {
-        photo.show(e.racer, e.second, e.gap);
-        if (!call('photo', name)) say(mine ? `${name} wins! Your marble won!` : `${name} wins!`, 3500);
-        else if (mine) talker.speak(YOURS);
-      } else say(mine ? `${name} wins! Your marble won!` : `${name} wins!`, mine ? 3500 : 3000);
-      if (e.comeback) call('comeback', name);
+      if (e.photo) photo.show(e.racer, e.second, e.gap);
+      say(mine ? `${name} wins! Your marble won!` : `${name} wins!`, mine || e.photo ? 3500 : 3000);
     }
   }
 
@@ -1230,9 +1226,9 @@ async function boot() {
     if (wasGoing && !going && !paused && !testing && !ch?.level && sim.home === 0 && !run.ids.includes('finish')) say('No one got home. Add a Finish at the end so the marbles can get home!', 4500);
     wasGoing = going;
     board.draw(real);
-    // A photo finish coming: time slows down until it is decided (race drama).
-    const pace = drama.ease(paused ? 0 : real);
-    if (!paused) { clock += dt * pace; acc += dt * pace; }
+    // No slow motion during the race (owner, 2026-12-21: it looked like the marbles got stuck); a close finish is seen
+    // again slowly with Replay finish afterwards.
+    if (!paused) { clock += dt; acc += dt; }
     while (queue.length && queue[0] <= clock) {
       const m = sim.spawn();
       if (!m) { if (sim.marbles.length) break; queue.shift(); total = Math.max(0, total - 1); continue; }     // the top is still occupied: wait for room
@@ -1298,7 +1294,7 @@ async function boot() {
     if (tests.active) for (const e of sim.events) tests.notes.event(e.type);
     for (const e of sim.events) botHears(e.type, e.piece, e.which);
     for (const e of sim.events) {
-      if (e.type === 'start') { ch?.gateOpened(sim.clock); if (!drama.over && sim.home === 0) { drama.start(); call('start'); } }
+      if (e.type === 'start') { ch?.gateOpened(sim.clock); if (!drama.over && sim.home === 0) drama.start(); }
       if (e.type === 'drum') sound.drum(e.which ?? 0, e.strength);
       else if (e.type === 'boing') sound.boing(e.which ?? 0, e.strength);
       else if (e.type === 'coin') sound.coin();
@@ -1361,7 +1357,12 @@ async function boot() {
       // A marble in water floats and drifts (so it never sits still): it is out of the race as one on the ground is. A splash as it lands.
       if (afloat && l.wet === undefined && v.y < -1.5 * Math.sqrt(sim.g / G0)) sound.splash(Math.min(1, (-v.y * slow) / 8));
       l.wet = afloat ? (l.wet ?? 0) + dt : undefined;
-      if (!busy && (stillEnd || (m.home && m.homeFor > 2.5 * slow) || (stray && (m.rest > 3 || (l.wet ?? 0) > 3)) || m.rest > 12 || m.age > 400 * slow || p.y < floor - 10 || !(p.x === p.x))) l.shrink -= dt * 3.5;
+      // Home and settled in the Finish: it stays there, out of the race, until the next race (sim.park).
+      if (m.home && ((m.homeFor > 1.5 * slow && m.rest > 0.25) || m.homeFor > 6 * slow || stillEnd)) {
+        l.mesh.position.set(p.x, p.y, p.z); l.mesh.quaternion.set(r.x, r.y, r.z, r.w); l.mesh.scale.setScalar(1);
+        sim.park(m); continue;
+      }
+      if (!busy && (stillEnd || (stray && (m.rest > 3 || (l.wet ?? 0) > 3)) || m.rest > 12 || m.age > 400 * slow || p.y < floor - 10 || !(p.x === p.x))) l.shrink -= dt * 3.5;
       if (l.shrink <= 0) { if (!m.home && m.racer >= 0) board.out(m.racer); view.removeMarble(l.mesh); looks.delete(m); sim.remove(m); continue; }
       l.mesh.position.set(p.x, p.y, p.z); l.mesh.quaternion.set(r.x, r.y, r.z, r.w);
       if (l.shrink < 1) l.mesh.scale.setScalar(l.shrink);
@@ -1575,8 +1576,10 @@ async function boot() {
     demo!.start();
   };
   $('watch-open').addEventListener('click', watch);
-  $('demo-next').addEventListener('click', () => demo!.next());
-  $('demo-stop').addEventListener('click', () => demo!.stop());
+  // Pause holds the whole show: the race, and the camera tour (demo.tick waits while paused).
+  $('demo-pause').addEventListener('click', () => setPaused(!paused));
+  $('demo-next').addEventListener('click', () => { setPaused(false); demo!.next(); });
+  $('demo-stop').addEventListener('click', () => { setPaused(false); demo!.stop(); });
 
   load(run.ids, world, count, run.colors, terrain, run.startHeight);
   if (!newcomer && run.ids.length < 2) say('Add a piece.', 0);
