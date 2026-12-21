@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import { voiceKey, voiceHash } from '../src/voiceKey';
 import { Voice, clipsFor } from '../src/voice';
 import { allRacerNames } from '../src/core/marbles';
-import { allLines } from '../src/commentary';
 import { WHY } from '../src/core/run';
 import { RACERS } from '../src/core/constants';
 import { DEFAULT_SETTINGS } from '../src/settings';
@@ -37,8 +36,8 @@ describe("Marblebot's voice", () => {
     const clips = JSON.parse(fs.readFileSync('public/voice/manifest.json', 'utf8')) as Record<string, number>;
     expect(clipsFor('Red wins!', clips)).toEqual([[voiceHash('red wins')]]);                     // recorded whole
     expect(clipsFor("Black Cat's eye wins! Your marble won!", clips)).toEqual([[voiceHash('black cats eye wins')], [voiceHash('your marble won')]]);
-    expect(clipsFor('Now Orange Cat is winning!', clips)).toEqual([[voiceHash('now'), voiceHash('orange cat'), voiceHash('is winning')]]);
-    for (const n of allRacerNames()) for (const t of [`${n} wins!`, `${n} made it home!`, `${n} came 2nd. So close!`, `${n} wins! Your marble won!`, ...allLines([n]).flatMap(l => l.split(/(?<=[.!?])\s+/))])
+    expect(clipsFor('Go, Orange Cat! The camera follows Orange Cat.', clips)).toEqual([[voiceHash('go'), voiceHash('orange cat')], [voiceHash('the camera follows'), voiceHash('orange cat')]]);
+    for (const n of allRacerNames()) for (const t of [`${n} wins!`, `${n} made it home!`, `${n} came 2nd. So close!`, `${n} wins! Your marble won!`])
       expect(clipsFor(t, clips), t).not.toBeNull();
   });
 

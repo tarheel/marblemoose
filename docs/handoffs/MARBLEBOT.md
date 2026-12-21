@@ -6,6 +6,9 @@ doc, 2026-12-20): Marblebot in the scene following the player, with tap reaction
 read-aloud, also say what is on screen. Personality, lines and timing follow the character bible (draft, 2026-12-21):
 https://claude.ai/artifact/TuinLaJe3xjzYDE1V54Hie
 
+**2026-12-21:** it rides a scissor lift up to the height of the piece it stands beside (bot3d.ts `LIFT`); race
+commentary is gone. See docs/handoffs/RACE-FIXES.md.
+
 ## Files
 
 - `src/bot3d.ts`: the 3D robot. `place` (beside the start, a new run), `goTo` (rolls beside the piece that changed, pops

@@ -15,8 +15,14 @@ belong to the music stream and were left alone.
   `Sound.recorded = false` forces the made-up sounds.
 - Loudness: `manifest.json` holds a gain per sound that makes it as loud as the made-up sound was (both weighed
   roughly as the ear hears them), so the mix stays as it was. Adjust a sound by its `vol` in audio.ts.
-- Still made up, by the owner's choice: marble rolling, coaster roar, harness puff, train whistle; not offered:
-  start beeps, pinball lanes and jackpot, fanfare, prize.
+- Second round (2026-12-21, owner: "another round of replacing generated sounds"): marble knocks (the glass, steel and
+  bubble recordings from round one had been built but never wired into `clack`), knocks for the newer materials (wood
+  and cheese, stone, ice, slime and mud; diamond uses glass; map `CLACKS` in audio.ts), marble rolling and the coaster's
+  roar (loops kept running and turned up and down by `loopRec`, pitch following speed), harness puff, steam whistle
+  (pitch per engine), level crossing bell, start beeps (red and green cut from one countdown recording), pinball lanes
+  and jackpot. First picks by Claude; the owner can swap any on the second picker page (project files sfx/picker2).
+- Still made up on purpose: Marblebot's beeps (a robot's voice), and the tunes (fanfare, prize, jack-in-the-box,
+  Ferris wheel), which belong to the music stream.
 
 ## Rebuilding
 

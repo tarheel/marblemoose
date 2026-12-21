@@ -34,6 +34,22 @@ SAY_AS = {'GO': 'go', 'GO!': 'go!', 'Marblebot': 'Marble-bot', 'OK': 'okay'}
 def spoken(text):
     return re.sub(r"[A-Za-z][\w!'-]*", lambda m: SAY_AS.get(m.group(0), m.group(0)), text)
 
+# Words no respelling fixes, by their sounds: the voice's reading (espeak, British) and what it should say. Owner,
+# 2026-12-21: gondola was said gon-DOLE-ah; it is GON-duh-luh. A line with one of these words is spoken from its sounds.
+# After adding one, re-record its lines: python3 tools/voice/build.py --redo gondola
+SOUND_AS = {'gondola': ('ɡəndˈəʊlə', 'ɡˈɒndələ')}
+
+def sounds_fixed(k, text):
+    """The line's sounds with SOUND_AS applied, or None if it has none of those words."""
+    words = [w for w in SOUND_AS if re.search(r'\b' + w + r'\b', text, re.I)]
+    if not words: return None
+    ph = k.tokenizer.phonemize(spoken(text), LANG)
+    for w in words:
+        bad, good = SOUND_AS[w]
+        if bad not in ph: raise SystemExit(f'SOUND_AS: no {bad!r} for {w!r} in {ph!r} ({text!r})')
+        ph = ph.replace(bad, good)
+    return ph
+
 def comb(x, sr, ms, g):
     d = int(sr * ms / 1000)
     return signal.lfilter([1], [1] + [0] * (d - 1) + [-g], x)
@@ -102,7 +118,8 @@ def deblip(a, sr, text):
     return a
 
 def phrase(k, text, speed, semis):
-    a, sr = k.create(spoken(text), voice=VOICE, speed=speed, lang=LANG)
+    ph = sounds_fixed(k, text)
+    a, sr = k.create(ph, voice=VOICE, speed=speed, lang=LANG, is_phonemes=True) if ph else k.create(spoken(text), voice=VOICE, speed=speed, lang=LANG)
     a = deblip(a, sr, text)
     pad = np.zeros(int(0.15 * sr))
     y = trim(little_robot(np.concatenate([pad, a, pad]), sr, semis), sr, 0.02)
@@ -134,6 +151,11 @@ def main():
     lines = json.load(open(os.path.join(HERE, 'lines.json')))
     man_path = os.path.join(OUT, 'manifest.json')
     old = {} if '--all' in sys.argv or not os.path.exists(man_path) else json.load(open(man_path))
+    # --redo WORD: record again every line with that word (after a SOUND_AS or SAY_AS change).
+    if '--redo' in sys.argv:
+        w = sys.argv[sys.argv.index('--redo') + 1]
+        for t in json.load(open(os.path.join(HERE, 'lines.json'))):
+            if re.search(r'\b' + re.escape(w) + r'\b', t, re.I): old.pop(fnv(key(t)), None)
     man, todo = {}, []
     for t in lines:
         h = fnv(key(t))

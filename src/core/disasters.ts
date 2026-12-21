@@ -272,6 +272,12 @@ export abstract class Disaster {
  */
 export const METEOR = { fall: 2, high: 26, slant: 16, blast: 3, push: 5.5, shove: 9, after: 2 };
 
+/**
+ * The camera's tilt (from straight down) for a disaster that comes from the sky: low enough that the sky shows above
+ * what it hits (owner, 2026-12-21: keep the sky in view while it happens).
+ */
+export const SKY_PHI = 1.38;
+
 export class Meteor extends Disaster {
   readonly kind = 'meteor';
   readonly target: number;
@@ -290,7 +296,7 @@ export class Meteor extends Disaster {
     this.events.push({ type: 'fall', ...this.from });
   }
   get focus(): P3 | null { return this.done ? null : this.at; }
-  get shot() { return { radius: 36, phi: 1.15, toward: this.from }; }
+  get shot() { return { radius: 36, phi: SKY_PHI, toward: this.from }; }
   /** Where the rock is now (it speeds up as it falls). */
   get rock(): P3 {
     const k = Math.min(1, this.t / METEOR.fall), e = k * (0.4 + 0.6 * k);
@@ -342,7 +348,7 @@ export class Lightning extends Disaster {
     this.events.push({ type: 'dark', secs: LIGHTNING.dark });
   }
   get focus(): P3 | null { return this.done ? null : this.at; }
-  get shot() { return { radius: 30, phi: 1.2 }; }
+  get shot() { return { radius: 30, phi: SKY_PHI }; }
   step(sim: Sim, dt: number) {
     this.t += dt;
     if (!this.far && this.t >= LIGHTNING.far) { this.far = true; this.events.push({ type: 'far' }); }
@@ -629,6 +635,7 @@ export interface Hailstone { body: RAPIER_NS.RigidBody; r: number; age: number; 
 
 export class Hail extends Disaster {
   readonly kind = 'hail';
+  get shot() { return { radius: 32, phi: SKY_PHI }; }
   stones: Hailstone[] = [];
   private spots: P3[];
   private top: number;
@@ -836,7 +843,7 @@ export class Eruption extends Disaster {
   /** The camera looks between the volcano and the run (two thirds of the way to the first bomb's target), toward the volcano. */
   private look: P3 = { x: 0, y: 0, z: 0 };
   get focus(): P3 | null { return this.done ? null : this.look; }
-  get shot() { return { radius: 70, phi: 1.24, toward: this.vent }; }
+  get shot() { return { radius: 70, phi: 1.3, toward: this.vent }; }
   /** Where a bomb is now: flying in a high arc from the vent, or null before its launch. */
   bombAt(b: LavaBomb): P3 | null {
     const k = (this.t - b.launch) / ERUPTION.flight;

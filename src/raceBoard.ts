@@ -1,7 +1,8 @@
 /**
  * The live race order: one row per racer, a place number, the racer's color and name. While the race runs the rows
  * follow how far along the run each marble is; a marble home keeps its finishing place, and one that falls out drops
- * to the bottom, faded. After the race the final order stays up until the next GO, a Stop or a change to the run.
+ * to the bottom, faded. Racers home are marked plainly (a green row and a checkered flag), set apart from those still
+ * running by a line (owner, 2026-12-21). After the race the final order stays up until the next GO, a Stop or a change to the run.
  */
 import { RACERS } from './core/constants';
 
@@ -73,7 +74,9 @@ export class RaceBoard {
     this.drawnKey = key;
     order.forEach((e, i) => {
       const li = this.rows.get(e.racer)!;
-      li.className = (e.place ? 'home' + (e.place === 1 ? ' first' : '') : e.out ? 'out' : '') + (e.racer === this.mine ? ' mine' : '') + (e.flash > 0 ? ' flash' : '');
+      // The first row still running, under rows already home, gets the line between them.
+      const split = !e.place && i > 0 && !!order[i - 1].place;
+      li.className = (e.place ? 'home' + (e.place === 1 ? ' first' : '') : e.out ? 'out' : 'running') + (split ? ' split' : '') + (e.racer === this.mine ? ' mine' : '') + (e.flash > 0 ? ' flash' : '');
       (li.firstChild as HTMLElement).textContent = e.out ? '–' : e.place ? ORD(e.place) : String(i + 1);
     });
     this.box.replaceChildren(...order.map(e => this.rows.get(e.racer)!));

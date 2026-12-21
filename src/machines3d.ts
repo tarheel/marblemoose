@@ -21,7 +21,8 @@ import { chrome, paint, paint as kitPaint, plastic, rubber, steel, wood, clear, 
 
 /** The moving and decorative parts of a mechanism. The fixed solid parts marbles touch are drawn with the track. */
 /** `vehicles`: a line's trains or cars, for their ghosts in a tunnel (tunnels3d.ts). */
-export interface MachineView { group: THREE.Group; update(clock: number): void; vehicles?: VehicleGhost[] }
+/** `parts`: moving parts other code may decorate (the toys' secrets swap the jack-in-the-box's head). */
+export interface MachineView { group: THREE.Group; update(clock: number): void; vehicles?: VehicleGhost[]; parts?: Record<string, THREE.Object3D> }
 
 const INK = 0x1b2238;
 const UP = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
@@ -702,6 +703,7 @@ function jackView(j: Jack, color: number, ground: Ground): MachineView {
   const neck = new THREE.Vector3(), base = new THREE.Vector3(0.1, y0 + 0.02, 0);
   return {
     group,
+    parts: { head },
     update(clock) {
       // The clown bounces on its spring (drawn only), the head wobbles side to side and the lid shudders as it slams open.
       const up = j.rise + (j.phase === 'bob' ? Jack.bounce(j.clock) : 0);
@@ -941,8 +943,10 @@ function frogView(f: Frog): MachineView {
   bakeInto(frog, frog.children.filter(o => o !== sac && o !== jaw && !legs.includes(o as THREE.Group)));
   for (const l of legs) bakeInto(l, [...l.children]);
   bakeInto(jaw, [...jaw.children]);
+  frog.userData.crown = new THREE.Vector3(-0.62, 1.74, 0);      // where a crown sits, between the eyes (the toys' secrets)
   return {
     group,
+    parts: { head: frog },
     update(clock) {
       frog.position.set(s.c.x, s.c.y + f.lift, s.c.z); frog.rotation.y = -s.yaw + f.turn;
       jaw.rotation.z = f.jaw;
@@ -1275,8 +1279,11 @@ function wheelView(w: Wheel, color: number, ground: Ground): MachineView {
   const feed = feederView(w.feed, s.floorY, color);
   group.add(frame, feed.group);
   let lastAngle = w.angle, stride = 0;
+  // The toys' secrets (src/secretsToys.ts): the hamster waves while `wave.userData.until` (seconds, performance.now) is ahead.
+  const wave = new THREE.Object3D(); wave.userData.until = 0;
   return {
     group,
+    parts: hamster ? { torso, wave, frame } : { frame },
     update(clock) {
       feed.update(clock);
       spinner.rotation.z = w.angle;
@@ -1286,6 +1293,7 @@ function wheelView(w: Wheel, color: number, ground: Ground): MachineView {
         if (moving) stride = clock * 30;
         legs.forEach((l, i) => { l.rotation.z = Math.sin(stride + (i % 2 ? Math.PI : 0)) * 1.0; });
         arms.forEach((l, i) => { l.rotation.z = Math.sin(stride + Math.PI * 0.5 + (i % 2 ? Math.PI : 0)) * 1.1; });
+        if (wave.userData.until > performance.now() / 1000) arms[0].rotation.z = 2.5 + 0.45 * Math.sin(performance.now() / 1000 * 14);
         const bob = Math.abs(Math.sin(stride * 0.5));
         torso.position.y = bob * 0.07; torso.rotation.z = -0.2 + Math.sin(stride) * 0.04;       // leaning into the run, shaking
         ears.forEach((e, i) => { e.rotation.z = -0.5 + Math.sin(stride * 0.5 + i) * 0.45; });
@@ -1386,6 +1394,7 @@ function rocketView(r: Rocket, color: number): MachineView {
   let last = 0, wasPhase = r.phase;
   return {
     group,
+    parts: { ship },
     update(clock: number) {
       feed.update(clock);
       const dt = Math.min(0.1, Math.max(0, clock - last)); last = clock;
@@ -1906,6 +1915,7 @@ function duckView(d: Duck, color: number): MachineView {
   const qy = new THREE.Quaternion().setFromAxisAngle(UP, -s.yaw), qx = new THREE.Quaternion();
   return {
     group,
+    parts: { duck },
     update(clock) {
       feed.update(clock);
       const p = d.pivot();

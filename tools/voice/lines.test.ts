@@ -14,7 +14,6 @@ import { PIECES, CATEGORIES } from '../../src/core/pieces';
 import { WHY, WOULD, WHY_COASTER_SLOW } from '../../src/core/run';
 import { RACERS } from '../../src/core/constants';
 import { allRacerNames, prizes } from '../../src/core/marbles';
-import { allLines } from '../../src/commentary';
 import { DISASTERS } from '../../src/core/disasters';
 import { LEVELS, CHAPTERS, goalText, missFor, missReason, tipLines, isRaceGoal, ghostWords, GHOST_TIP } from '../../src/core/challenge';
 import { LANDS } from '../../src/planetMap';
@@ -58,13 +57,12 @@ test('collect lines', () => {
     add(`${r.name} wins!`); add(r.name); add(`${r.name} wins! Your marble won!`); add(`${r.name} made it home!`);
     for (const o of ['2nd', '3rd']) add(`${r.name} came ${o}. So close!`);
   }
-  for (const l of allLines(RACERS.map(r => r.name))) add(l);        // race commentary (src/commentary.ts)
   // Any racer the player makes (src/core/marbles.ts): its name on its own, and the words that go before and after a name,
   // each sentence split at the name (src/voice.ts clipsFor puts them together).
   const N = 'Qqname';
   // "Orange Cat wins!" is said often enough to have its own recording for every name; other lines put the name in.
   for (const n of allRacerNames()) { add(n); add(`${n} wins!`); }
-  const named = [`${N} wins!`, `${N} wins! Your marble won!`, `${N} made it home!`, `${N} came 2nd. So close!`, `${N} came 3rd. So close!`, `Go, ${N}! The camera follows ${N}.`, ...allLines([N])];
+  const named = [`${N} wins!`, `${N} wins! Your marble won!`, `${N} made it home!`, `${N} came 2nd. So close!`, `${N} came 3rd. So close!`, `Go, ${N}! The camera follows ${N}.`];
   for (const l of named) for (const sentence of [l, ...l.split(/(?<=[.!?])\s+/)]) {
     if (!sentence.includes(N)) { add(sentence); continue; }
     for (const piece of sentence.split(N)) add(piece.trim());

@@ -36,7 +36,7 @@ https://claude.ai/artifact/XG9MnuZcixL2srX8bGNyPF.
 - Prizes from secrets still unwired: Slime ("get really, really stuck") and Mud ("lose a race to a storm") need a
   hook for a stuck marble and for a disaster race lost. Chapters 3 to 8 prizes come with those chapters.
 - Comet trail and sparkles (prize effects beyond glow, metal and see-through).
-- Own clack recordings for wood, stone, slime and mud. A wide race check per new material before they matter in
+- Own clack recordings: done 2026-12-21 (CLACKS in src/audio.ts). A wide race check per new material before they matter in
   challenges (weights are inside the range the pieces were checked for).
 
 ## Step 4 (2026-12-21)

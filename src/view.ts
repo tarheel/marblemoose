@@ -22,7 +22,7 @@ import { RareView } from './rare3d';
 import type { Quality } from './perf';
 import { setLooksLevel, setLooksEnv, relook, plastic, lathe, ball, merged, kept, type Piece } from './looks';
 import { RealLook } from './real3d';
-import { DayClock, dayLook, dayKind, lightFrom, newDayLook, sunDrawnAt, sceneDir, type DayBase, type DayKind, type SkyTime } from './daylight';
+import { DayClock, dayLook, dayKind, lightFrom, shadowStrength, newDayLook, sunDrawnAt, sceneDir, type DayBase, type DayKind, type SkyTime } from './daylight';
 import { NightSky, NIGHT_GLOW, glowAtNight } from './night3d';
 import { MoonSky } from './moonSky3d';
 import { TOWER, planSupports, towerBeams, type Plan, type Support, type V3 } from './towers';
@@ -113,6 +113,8 @@ export class View {
   private runGround: Terrain = FLAT;
   /** The scenery skin (a look: palette and props, see core/scenery.ts), the world look it goes with, its props, and the run they make way for. */
   private skin: SkinId = DEFAULT_SKIN;
+  /** The scenery skin showing. */
+  get skinId(): SkinId { return this.skin; }
   private world: WorldName = 'earth';
   readonly scenery = new SceneryView();
   /** The sky: a gradient dome, the sun, and far things in it per skin (sky3d.ts). `sky.setStorm(0..1)` grays it; nothing calls that today. */
@@ -356,6 +358,7 @@ export class View {
     const D = dayLook(this.dayKind, S.sun.el * 180 / Math.PI, S.moon.lit, this.dayBase, this.day), south = this.clock.place.lat < 0;
     const design = this.sky.sunAt;
     lightFrom(S, design, D.sunLit, south, this.lightAt, this.dayKind === 'moon' ? MoonSky.EARTH_AT : undefined);
+    this.sun.shadow.intensity = shadowStrength(this.dayKind, S.sun.el * 180 / Math.PI, S.moon.el * 180 / Math.PI, S.moon.lit);
     sunDrawnAt(S, design, SKY_LOOKS[this.skin]?.sunUp ?? 0.16, south, this.sunDrawn);
     (this.scene.fog as THREE.Fog).color.copy(D.fog);
     this.hemi.color.copy(D.hemi); this.hemi.groundColor.copy(D.bounce); this.sun.color.copy(D.sunColor);
@@ -737,9 +740,15 @@ export class View {
     // Coaster cars take the station's paint if it has one, and a strong blue if not (the rainbow's white or yellow looks washed out on them).
     const land = this.tunnels ? this.tunnels.drawn(run.terrain) : run.terrain, ground = (x: number, z: number) => land.height(x, z);
     this.machineViews = machines.map(m => buildMachineView(m, m instanceof Coaster ? run.colors[m.piece] ?? COASTER_PAINT.cars : m instanceof Trains ? run.colors[m.piece] ?? -1 : run.colorOf(m.piece), ground));
-    for (const v of this.machineViews) this.machineGroup.add(v.group);
+    this.machineViews.forEach((v, i) => { v.group.userData.piece = machines[i].piece; this.machineGroup.add(v.group); });
     this.vehicles = this.machineViews.flatMap(v => v.vehicles ?? []);
+    this.onMachines?.(machines, run);
   }
+  /** Told each time the mechanisms are drawn again (the toys' secrets decorate them). */
+  onMachines: ((machines: Machine[], run: Run) => void) | null = null;
+
+  /** The mechanisms' drawings, in the order of the machines given to setMachines (the toys' secrets decorate them). */
+  get machineViewList(): readonly MachineView[] { return this.machineViews; }
 
   /** Which piece is under this point on the screen? -1 if none. */
   pick(clientX: number, clientY: number): number {
@@ -755,7 +764,11 @@ export class View {
       if (t <= 0 || t >= rd) continue;
       if (v.addScaledVector(dir, -t).lengthSq() < 1.6 * 1.6) { rd = t; rail = h.piece; }
     }
+    // A mechanism's own drawing (a gumball machine's base, the jack's box, a wheel's frame) is its piece too: the track
+    // inside it alone was a small target (owner, 2026-12-21: tapping the gumball machine's base did nothing).
+    const toy = this.machineHit();
     const near = Math.min(hit?.distance ?? Infinity, lid?.distance ?? Infinity);
+    if (toy && toy.distance < Math.min(near, rail >= 0 ? rd : Infinity)) return toy.piece;
     if (rail >= 0 && rd < near) return rail;
     if (hit && (!lid || hit.distance <= lid.distance)) return this.glass.find(g => g.mesh === hit.object)?.piece ?? -1;
     if (!lid || !this.sw) return -1;
@@ -766,6 +779,17 @@ export class View {
       if (d < bd) { bd = d; best = i; }
     }
     return best < 0 ? -1 : this.sw.piece[best];
+  }
+
+  /** The nearest mechanism drawing the pick ray meets (visible solid meshes only), and its piece. */
+  private machineHit(): { distance: number; piece: number } | null {
+    for (const h of this.ray.intersectObject(this.machineGroup, true)) {
+      if (!(h.object as THREE.Mesh).isMesh) continue;
+      let o: THREE.Object3D | null = h.object, shown = true, piece: unknown;
+      while (o && o !== this.machineGroup) { if (!o.visible) shown = false; if (o.parent === this.machineGroup) piece = o.userData.piece; o = o.parent; }
+      if (shown && typeof piece === 'number') return { distance: h.distance, piece };
+    }
+    return null;
   }
 
   /**
@@ -817,7 +841,20 @@ export class View {
    * (src/core/marbles.ts) borrow the nearest of those until their own drawings come: wood, stone, cheese and mud are
    * matte, diamond, ice and slime clear.
    */
-  private marbleMat(r: Racer): THREE.MeshStandardMaterial { return this.prizeLook(r, this.plainMat(r)); }
+  private marbleMat(r: Racer): THREE.MeshStandardMaterial {
+    const m = this.prizeLook(r, this.plainMat(r));
+    m.userData.envI = m.envMapIntensity;          // its daytime shine; dimmed with the daylight (see shineByDay)
+    return m;
+  }
+
+  /**
+   * A marble's own reflection (its envMap) is a daytime picture, which the scene's environment intensity does not reach.
+   * So it is dimmed with the daylight as the scene's is: at night a steel marble stopped shining like a daytime mirror and
+   * looked clear, its color lost (owner, 2026-12-21).
+   */
+  private shineByDay(k: number) {
+    for (const m of this.marbleMats) { const want = (m.userData.envI ?? 1) * k; if (Math.abs(m.envMapIntensity - want) > 0.005) m.envMapIntensity = want; }
+  }
 
   /** What a prize design does on top of its picture: glow (in tunnels too), shine like metal, or let the light through. */
   private prizeLook(r: Racer, m: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
@@ -839,10 +876,11 @@ export class View {
       const rough = ({ wood: 0.6, stone: 0.85, cheese: 0.7, mud: 0.95, ice: 0.25 } as Record<string, number>)[kind] ?? 0.2;
       return new THREE.MeshStandardMaterial({ map, color, roughness: rough, metalness: 0.05, transparent: clear !== undefined, opacity: clear ?? 1, envMap: clear !== undefined ? env : null, envMapIntensity: kind === 'diamond' ? 2 : 1 });
     }
-    if (kind === 'steel') return new THREE.MeshStandardMaterial({ color: new THREE.Color(color).lerp(new THREE.Color(0xc9d0d8), 0.55), roughness: 0.16, metalness: 1, envMap: env, envMapIntensity: 1.3 });
+    // Steel: the racer's color over the metal, strong enough to name it (Black and Blue once both read as silver).
+    if (kind === 'steel') return new THREE.MeshStandardMaterial({ color: new THREE.Color(color).lerp(new THREE.Color(0xc9d0d8), color === 0xffffff ? 0.55 : 0.22), roughness: 0.16, metalness: 1, envMap: env, envMapIntensity: 1.3 });
     if (kind === 'bubble' || kind === 'diamond' || kind === 'ice' || kind === 'slime') {
-      const clear = { bubble: 0.62, diamond: 0.75, ice: 0.8, slime: 0.85 }[kind];
-      return new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.18, roughness: kind === 'ice' ? 0.25 : 0.03, metalness: 0, transparent: true, opacity: clear, envMap: env, envMapIntensity: kind === 'diamond' ? 2 : 1.2 });
+      const clear = { bubble: 0.7, diamond: 0.75, ice: 0.8, slime: 0.85 }[kind];
+      return new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: kind === 'bubble' ? 0.3 : 0.18, roughness: kind === 'ice' ? 0.25 : 0.03, metalness: 0, transparent: true, opacity: clear, envMap: env, envMapIntensity: kind === 'diamond' ? 2 : 1.2 });
     }
     const matte = { wood: 0.6, stone: 0.85, cheese: 0.7, mud: 0.95 }[kind as 'wood'];
     if (matte !== undefined) return new THREE.MeshStandardMaterial({ color, roughness: matte, metalness: 0 });
@@ -887,7 +925,8 @@ export class View {
     const cy = (Math.max(ground, y0 - 4) + y1) / 2, wide = Math.hypot(x1 - x0, z1 - z0), tall = y1 - Math.max(ground, y0 - 4);
     const radius = clamp(Math.max(wide, tall * 1.5) * 1.25 + 8, 16, 150);
     this.focus.set((x0 + x1) / 2, cy, (z0 + z1) / 2);
-    if (smooth) { this.zoomTo(radius); this.goal = { theta: this.cam.theta, phi: 1.2 }; }
+    // Low enough to show the sky over the run, not only the ground under it (owner, 2026-12-21).
+    if (smooth) { this.zoomTo(radius); this.goal = { theta: this.cam.theta, phi: 1.32 }; }
     else { this.target.copy(this.focus); this.cam.radius = radius; }
   }
 
@@ -1001,6 +1040,7 @@ export class View {
     this.hemi.intensity = L.hemi * D.hemiK * (1 - 0.65 * this.dark) + 3 * this.flash;
     this.sun.intensity = L.sun * D.sunK * (1 - 0.8 * this.dark) + 2 * this.flash;
     if (L.env) this.scene.environmentIntensity = L.env * D.envK * (1 - 0.65 * this.dark) + 0.3 * this.flash;
+    this.shineByDay(Math.max(0.12, D.envK * D.envK * (1 - 0.65 * this.dark)));
     // At Nice and Best (tone mapped), the eye adapts to the dark: a night is shown a little brighter, so it stays easy to build in.
     this.renderer.toneMappingExposure = this.quality === 'simple' ? 1 : 1 + 0.6 * D.night;
     if (this.shake > 0) { const k = this.shake; this.camera.position.x += (Math.random() - 0.5) * k; this.camera.position.y += (Math.random() - 0.5) * k; this.camera.position.z += (Math.random() - 0.5) * k; }

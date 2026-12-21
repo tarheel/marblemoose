@@ -9,7 +9,7 @@
  * mark at most; never "wrong", "fail", "lose", "lost", "bad", "easy" or "stupid".
  *
  * Every line here is recorded in Marblebot's voice (tools/voice: the lines test picks up quoted text in src/).
- * Race lines (GO, lead changes, the winner, a photo finish, a marble falling off) belong to race commentary, not here.
+ * Marblebot does not call races (owner dropped race commentary, 2026-12-21); the winner's line is in main.ts.
  * Edit freely: the owner has not reviewed the bible yet.
  */
 

@@ -26,12 +26,12 @@ export interface Settings {
   graphics: Graphics;
   /** How much Marblebot says aloud (src/voice.ts): 'all' (also names buttons and pieces as they are tapped), 'guide' (its lines and messages only), 'off'. */
   talk: Talk;
-  /** Marblebot calls the race at its big moments (src/commentary.ts). */
-  commentary: boolean;
   /** A small frame rate readout in a corner, for a grown-up checking how well the game runs. */
   showFps: boolean;
   /** What one finger dragging does to the camera: turn round the run (the first way) or move it, as a map does. */
   oneFinger: 'turn' | 'move';
+  /** How Follow watches the leading marble: from the side (riding along only on a coaster or through a tunnel), or from behind it all the way. */
+  followCam: 'side' | 'behind';
   /** The sky's time (daylight.ts): 'real' follows the clock where the player is; the others hold a time of today. */
   timeOfDay: TimeOfDay;
 }
@@ -44,7 +44,7 @@ export const SETTINGS_KEY = 'marblemoose.settings';
 /** Before there were settings, the sound switch was kept on its own under this key ('on' or 'off'). */
 const OLD_SOUND_KEY = 'marblemoose.sound';
 
-export const DEFAULT_SETTINGS: Settings = { v: 1, sound: true, music: LAND_SONG, musicVol: 0.5, sfxVol: 1, skin: DEFAULT_SKIN, graphics: 'auto', talk: 'all', commentary: true, showFps: false, oneFinger: 'turn', timeOfDay: 'real' };
+export const DEFAULT_SETTINGS: Settings = { v: 1, sound: true, music: LAND_SONG, musicVol: 0.5, sfxVol: 1, skin: DEFAULT_SKIN, graphics: 'auto', talk: 'all', showFps: false, oneFinger: 'turn', followCam: 'side', timeOfDay: 'real' };
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 const storage = (): Store | null => { try { return globalThis.localStorage ?? null; } catch { return null; } };
@@ -64,9 +64,9 @@ export function loadSettings(store: Store | null = storage()): Settings {
       if (isSkinId(raw.skin)) s.skin = raw.skin;
       if (isGraphics(raw.graphics)) s.graphics = raw.graphics;
       if (TALKS.includes(raw.talk)) s.talk = raw.talk;
-      if (typeof raw.commentary === 'boolean') s.commentary = raw.commentary;
       if (typeof raw.showFps === 'boolean') s.showFps = raw.showFps;
       if (raw.oneFinger === 'turn' || raw.oneFinger === 'move') s.oneFinger = raw.oneFinger;
+      if (raw.followCam === 'side' || raw.followCam === 'behind') s.followCam = raw.followCam;
       if (isTimeOfDay(raw.timeOfDay)) s.timeOfDay = raw.timeOfDay;
     }
   } catch { /* storage may be blocked or hold junk; the defaults do */ }
