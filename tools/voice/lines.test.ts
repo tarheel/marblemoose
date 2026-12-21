@@ -13,6 +13,7 @@ import path from 'node:path';
 import { PIECES, CATEGORIES } from '../../src/core/pieces';
 import { WHY, WOULD, WHY_COASTER_SLOW } from '../../src/core/run';
 import { RACERS } from '../../src/core/constants';
+import { allLines } from '../../src/commentary';
 import { DISASTERS } from '../../src/core/disasters';
 import { LEVELS, CHAPTERS, goalText, missFor, missReason, tipLines, isRaceGoal } from '../../src/core/challenge';
 import { voiceKey } from '../../src/voiceKey';
@@ -33,7 +34,7 @@ function quoted(src: string): string[] {
 
 test('collect lines', () => {
   const lines = new Set<string>();
-  const add = (s: string | undefined) => { if (s && voiceKey(s) && !/&|[a-z]\.[a-z]/i.test(s)) lines.add(s.trim()); };
+  const add = (s: string | undefined) => { if (s && voiceKey(s) && !/&|[a-z]\.[a-z]|\{|^[A-Z]\w+\/[A-Z]/i.test(s)) lines.add(s.trim()); };
   const files = ['src', 'src/core'].flatMap(d => fs.readdirSync(path.join(root, d)).filter(f => f.endsWith('.ts')).map(f => path.join(d, f)));
   for (const f of files) if (!SKIP.test(f)) for (const s of quoted(fs.readFileSync(path.join(root, f), 'utf8'))) if (wordy(s)) add(s);
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
@@ -50,7 +51,11 @@ test('collect lines', () => {
   for (const c of CATEGORIES) add(c.name);
   for (const w of Object.values(WHY)) add(w);
   add(WHY_COASTER_SLOW);
-  for (const r of RACERS) { add(`${r.name} wins!`); add(r.name); }
+  for (const r of RACERS) {
+    add(`${r.name} wins!`); add(r.name); add(`${r.name} wins! Your marble won!`); add(`${r.name} made it home!`);
+    for (const o of ['2nd', '3rd']) add(`${r.name} came ${o}. So close!`);
+  }
+  for (const l of allLines(RACERS.map(r => r.name))) add(l);        // race commentary (src/commentary.ts)
   for (const d of DISASTERS) { add(d.name); add(`Tap a piece for the ${d.name.toLowerCase()} to hit`); }
   for (const c of CHAPTERS) { add(c.name); add(c.blurb); }
   for (const l of LEVELS) {

@@ -53,6 +53,7 @@ SOUNDS = {
     'chuff':        ('hits', 0.6, [623817]),
     'chain':        ('hits', 0.35, [867944]),
     'scream':       ('one', 3.5, [19346]),
+    'ooh':          ('whole', 2.6, [870650]),   # race drama: a crowd's "ooh" when the lead changes (no made-up sound before it; level set in levels.json)
     'hiss':         ('one', 1.5, [504865]),
     'ratchet':      ('hits', 0.3, [94133]),
     'clunk':        ('one', 0.6, [96137]),

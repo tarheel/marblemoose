@@ -274,6 +274,21 @@ body.racing #reset{background:var(--go);color:#fff}
 .board li.home{color:#0d6b2f}
 .board li.first{background:var(--sun);border-radius:10px;margin:0 -6px;padding:0 6px}
 .board li.out{opacity:.4}
+.board li.flash{animation:leadflash 1s ease-out;border-radius:10px}
+@keyframes leadflash{0%{background:var(--sun);transform:scale(1.12)}25%{background:#fff3b0;transform:scale(1)}50%{background:var(--sun)}100%{background:transparent}}
+/* The finish-line photo (src/photoFinish.ts): a print from a photo-finish camera, tilted a little. */
+.photo-finish{position:fixed;right:max(16px,env(safe-area-inset-right));top:150px;transform:rotate(2deg);margin:0;padding:10px 10px 8px;
+  background:var(--paper);display:flex;flex-direction:column;align-items:center;gap:6px;z-index:20;animation:pfin .35s ease-out;cursor:pointer}
+@keyframes pfin{0%{transform:translateY(-30px) rotate(10deg) scale(.6);opacity:0}100%{transform:rotate(2deg);opacity:1}}
+.photo-finish .pf-head{margin:0;font-family:var(--display);font-size:26px;letter-spacing:.5px}
+.photo-finish .pf-frame{position:relative;border:3px solid var(--ink);border-radius:6px;overflow:hidden;line-height:0}
+.photo-finish .pf-shot{width:min(300px,70vw);height:auto;display:block}
+.photo-finish .pf-line{position:absolute;top:0;bottom:0;left:50%;width:0;border-left:3px dashed #ff3b30;opacity:.85}
+.photo-finish figcaption{display:flex;gap:14px;align-items:center;flex-wrap:wrap;justify-content:center;font-weight:700;font-size:17px}
+.photo-finish figcaption span{display:inline-flex;align-items:center;gap:5px}
+.photo-finish figcaption b{font-family:var(--display);font-weight:400;font-size:19px}
+.photo-finish figcaption i{width:18px;height:18px;border-radius:50%;border:2px solid var(--ink);display:inline-block}
+.photo-finish small{font-size:15px;color:var(--mute);font-weight:700}
 .paint-toggle{pointer-events:auto;min-height:44px!important;padding:0 12px!important;font-size:16px}
 .paint-toggle .swatch{width:24px;height:24px;border-radius:50%;border:3px solid var(--ink);display:inline-block}
 .paint-toggle .swatch.rainbow{background:conic-gradient(#ff4a3d,#ff8a1f,#ffd23f,#3ddc84,#2ec4ff,#9a6bff,#ff4f9a,#ff4a3d)}

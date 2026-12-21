@@ -193,8 +193,8 @@ describe('settings', () => {
 
   test('settings round-trip, and do not touch the saved runs', () => {
     const store = memory({ 'marblemoose.v2': '{"v":2}' });
-    saveSettings({ v: 1, sound: false, music: 'off', musicVol: 0.25, sfxVol: 0.7, skin: 'desert', graphics: 'best', talk: 'guide', showFps: true, oneFinger: 'move', timeOfDay: 'night' }, store);
-    expect(loadSettings(store)).toEqual({ v: 1, sound: false, music: 'off', musicVol: 0.25, sfxVol: 0.7, skin: 'desert', graphics: 'best', talk: 'guide', showFps: true, oneFinger: 'move', timeOfDay: 'night' });
+    saveSettings({ v: 1, sound: false, music: 'off', musicVol: 0.25, sfxVol: 0.7, skin: 'desert', graphics: 'best', talk: 'guide', commentary: false, showFps: true, oneFinger: 'move', timeOfDay: 'night' }, store);
+    expect(loadSettings(store)).toEqual({ v: 1, sound: false, music: 'off', musicVol: 0.25, sfxVol: 0.7, skin: 'desert', graphics: 'best', talk: 'guide', commentary: false, showFps: true, oneFinger: 'move', timeOfDay: 'night' });
     expect(store.m.get('marblemoose.v2')).toBe('{"v":2}');
     expect([...store.m.keys()].sort()).toEqual(['marblemoose.v2', SETTINGS_KEY].sort());
   });
@@ -213,7 +213,7 @@ describe('settings', () => {
     expect(DEFAULT_SETTINGS.graphics).toBe('auto');
     expect(DEFAULT_SETTINGS.showFps).toBe(false);
     const old = loadSettings(memory({ [SETTINGS_KEY]: '{"v":1,"sound":false,"music":"parade","musicVol":0.25,"sfxVol":0.7,"skin":"snow"}' }));
-    expect(old).toEqual({ v: 1, sound: false, music: 'land', musicVol: 0.25, sfxVol: 0.7, skin: 'snow', graphics: 'auto', talk: 'all', showFps: false, oneFinger: 'turn', timeOfDay: 'real' });
+    expect(old).toEqual({ v: 1, sound: false, music: 'land', musicVol: 0.25, sfxVol: 0.7, skin: 'snow', graphics: 'auto', talk: 'all', commentary: true, showFps: false, oneFinger: 'turn', timeOfDay: 'real' });
     for (const g of ['simple', 'nice', 'best', 'auto'] as const) expect(loadSettings(memory({ [SETTINGS_KEY]: JSON.stringify({ graphics: g }) })).graphics).toBe(g);
     expect(loadSettings(memory({ [SETTINGS_KEY]: '{"graphics":"ultra","showFps":"yes"}' }))).toEqual(DEFAULT_SETTINGS);
     expect(loadSettings(memory({ [SETTINGS_KEY]: '{"graphics":2,"showFps":1}' }))).toEqual(DEFAULT_SETTINGS);

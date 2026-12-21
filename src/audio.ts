@@ -835,6 +835,9 @@ export class Sound {
     [523, 659, 784, 1047].forEach((f, i) => { this.tone('triangle', f, f, 0.3, i === 3 ? 0.7 : 0.16, i * 0.13); this.tone('square', f * 2, f * 2, 0.05, i === 3 ? 0.6 : 0.12, i * 0.13); });
   }
 
+  /** The lead changes hands (race drama): a crowd's "ooh". Until the recording loads, a soft falling two-note sigh. */
+  ooh() { if (this.rec('ooh')) return; this.tone('sine', 520, 440, 0.06, 0.5); this.tone('sine', 660, 560, 0.04, 0.5, 0.05); }
+
   private chuffs = 0;
   /**
    * One beat of a steam engine: a soft whoosh of exhaust steam with a low thump under it. `speed`
