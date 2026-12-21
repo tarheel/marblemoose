@@ -1007,6 +1007,29 @@ export class View {
     for (let t = 0; t < secs; t += step) { this.sky.update(step, this.camera.position, this.skyLook); this.life.tick(step, this.target); this.rare.tick(step, this.camera); }
   }
 
+  /**
+   * A picture of the scene from somewhere else (the coaster's ride photo), `w` by `h`; null if it cannot be made. Draws over
+   * the game's own picture, so call it just before `render`, which draws that again.
+   */
+  snapshot(eye: readonly number[], look: readonly number[], w: number, h: number, fov = 42): HTMLCanvasElement | null {
+    const cam = this.photoCam ??= new THREE.PerspectiveCamera(), c = this.renderer.domElement;
+    Object.assign(cam, { fov, aspect: c.width / c.height, near: 0.1, far: this.camera.far });
+    cam.position.set(eye[0], eye[1], eye[2]); cam.up.set(0, 1, 0); cam.lookAt(look[0], look[1], look[2]);
+    cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    const mark = this.marker.visible, auto = this.sun.shadow.autoUpdate;
+    this.marker.visible = false;
+    this.sun.shadow.autoUpdate = false;
+    const out = document.createElement('canvas'); out.width = w; out.height = h;
+    try {
+      this.scenery.cull(cam, this.snapD);
+      this.renderer.render(this.scene, cam);
+      const ch = Math.min(c.height, c.width * h / w), cw = ch * w / h;
+      out.getContext('2d')?.drawImage(c, (c.width - cw) / 2, (c.height - ch) / 2, cw, ch, 0, 0, w, h);
+      return out;
+    } catch { return null; } finally { this.marker.visible = mark; this.sun.shadow.autoUpdate = auto; }
+  }
+  private photoCam: THREE.PerspectiveCamera | null = null;
+
   render(dt: number, simClock = 0) {
     this.time += dt;
     for (const v of this.machineViews) v.update(simClock);

@@ -8,7 +8,7 @@ import { describe, expect, test } from 'vitest';
 import { Run } from '../src/core/run';
 import { coasterTrack, PITCH, COASTER, type CoasterTrack } from '../src/core/coaster';
 import type { Coaster } from '../src/core/machines';
-import { railFrame, frame, RideNotes, CoasterSounds, rideEye, rideEyeBuf, RIDE, type CoasterVoice } from '../src/coasterRide';
+import { railFrame, frame, RideNotes, CoasterSounds, rideEye, rideEyeBuf, RIDE, photoMoment, PHOTO, carS, type CoasterVoice } from '../src/coasterRide';
 import { Coaster as CoasterMachine } from '../src/core/machines';
 import { FLAG_LOOP } from '../src/core/coaster';
 
@@ -146,3 +146,19 @@ describe('coaster looks', () => {
   });
 });
 
+
+test('the ride photo is taken only on a tall drop, from in front of the riders', () => {
+  const tr = line(LOOP), notes = RideNotes.of(tr), at = (s: number, phase = 'out') => photoMoment({ phase, ride: tr, s: () => s } as unknown as Coaster);
+  let seen = 0;
+  for (let s = tr.s0; s < tr.s1; s += 0.2) {
+    const spots = at(s); if (!spots) continue;
+    seen++;
+    const z = notes.thrills[notes.thrill(carS(s, 0))];
+    expect(z.loop).toBe(false); expect(z.size).toBeGreaterThanOrEqual(PHOTO.tall);
+    const f = railFrame(tr, carS(s, 0), frame());
+    expect(f.fy).toBeLessThan(-0.4);
+    for (const { eye, look } of spots) expect((eye[0] - look[0]) * f.fx + (eye[1] - look[1]) * f.fy + (eye[2] - look[2]) * f.fz).toBeGreaterThan(2);
+    expect(at(s, 'back')).toBeNull();
+  }
+  expect(seen).toBeGreaterThan(0);
+});

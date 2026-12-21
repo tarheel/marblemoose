@@ -741,7 +741,7 @@ function volcano(geom: PieceGeom, samples: RawPt[]): number {
  * and rolls off down a tray into the track. `ahead`: from the funnel's outer edge to the white hole; `deep`: how far under the
  * hole the chamber's floor is; `below`: from the funnel's edge down to the white hole's tray; `fall`: how far the tray falls.
  */
-export const HOLE = { r: 1.9, rim: 2.45, hole: 0.5, k: 0.7, gap: 0.6, wall: 0.55, high: 1.3, lip: 0.3, deep: 0.85, ahead: 2.0, below: 0.25, back: 0.6, run: 1.8, fall: 0.45, halfWide: 0.6 };
+export const HOLE = { r: 1.9, rim: 2.45, hole: 0.5, k: 0.7, gap: 0.6, wall: 0.55, high: 1.3, lip: 0.3, deep: 0.85, ahead: 6.0, below: 0.25, back: 0.6, run: 1.8, fall: 0.45, halfWide: 0.6 };
 /** Where the track starts again, from the end of the track in: along, down, and across. */
 const holeJump = () => { const H = HOLE; return { x: 0.15 + H.rim + H.ahead + H.run, y: -(H.gap + H.below + H.fall), z: H.r }; };
 
