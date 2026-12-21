@@ -687,6 +687,9 @@ export class LifeView {
   /** A floating marble is here (a shark may come and circle it, at a distance). */
   notice(x: number, z: number) { this.wander.notice(x, z); }
 
+  /** Something loud or exciting happened here: walkers nearby stop and look (see Wander.gawk). */
+  gawk(x: number, z: number, reach?: number, secs?: number) { this.wander.gawk(x, z, reach, secs); }
+
   private build(skin: SkinId) {
     for (const k of this.kinds) k.meshes.forEach((m, i) => { this.group.remove(m); k.own[i].geo.dispose(); k.own[i].mat.dispose(); m.dispose(); });
     this.kinds = []; this.byId = {};

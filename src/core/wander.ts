@@ -259,6 +259,24 @@ export class Wander {
     }
   }
 
+  /**
+   * Something loud or exciting happened at (x, z) (a race starting, a volcano, a rocket, the winner coming home): walkers
+   * on land within `reach` stop, turn and look at it for `secs`, then walk on (owner, 2026-12-20: passers-by react to the
+   * run, kept small). Not those already stopped, leaving, flying or swimming; at most `most` parties.
+   */
+  gawk(x: number, z: number, reach = 30, secs = 4, most = 3) {
+    let n = 0;
+    for (const p of this.parties) {
+      if (n >= most) break;
+      if (!p.active || p.spec.medium !== 'land' || p.state !== 'walk' || p.hold > 0 || p.loopFrom >= 0) continue;
+      const here = this.at(p, p.s, this.scratch);
+      if (Math.hypot(here.x - x, here.z - z) > reach) continue;
+      p.state = 'pause'; p.pauseKind = 'look'; p.timer = secs * (0.8 + this.rnd() * 0.4); p.lookX = x; p.lookZ = z;
+      n++;
+    }
+    return n;
+  }
+
   /** How many figures are out now (growing, walking or leaving). */
   get walkers() { let n = 0; for (const p of this.parties) if (p.active) n += p.members; return n; }
 
@@ -402,7 +420,7 @@ export class Wander {
       if (p.speed < 0.12 * S.speed) p.hold = Math.min(1, p.hold + dt / MOTION.hold);
       if (p.hold >= 1) {
         p.timer -= dt;
-        if (p.timer <= 0) { p.state = 'walk'; p.timer = this.pick(S.pause!.every); }
+        if (p.timer <= 0) { p.state = 'walk'; p.timer = S.pause ? this.pick(S.pause.every) : 0; }   // (a look from gawk, for one that never pauses by itself)
       }
     } else if (p.hold > 0) {
       // Out of the pose (and turned back) before it sets off.

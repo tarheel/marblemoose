@@ -45,8 +45,11 @@ import { Splash } from './splash';
 import { Demo } from './demo';
 import type { DemoRun } from './core/demo';
 import { BotView } from './bot3d';
+import { BotMind } from './core/botMind';
+import { BotBubble } from './botBubble';
+import { LOOPS, BIG_TOYS, type Moment } from './botLines';
 import { Voice, controlNames, type Talk } from './voice';
-import { voice as guideVoice } from './guide';
+import { voice as guideVoice, readAloud } from './guide';
 import { levelTerrain, spent, price } from './core/challenge';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -85,10 +88,11 @@ async function boot() {
   let terrain: Terrain = terrainOf(saved?.map);
   const view = new View(canvas), sim = new Sim(RAPIER, terrain), sound = new Sound();
   sightSound.bell = () => sound.crossingBell();                  // the railway crossings' bells (railSights3d.ts)
-  // Marblebot 3000 stands near the start (bot3d.ts); the scenery right where it stands is hidden.
+  // Marblebot 3000 stands beside the run (bot3d.ts) and rolls to where the player builds; the scenery where it stands is left out.
   const bot = new BotView();
   view.scene.add(bot.group);
-  const standBot = () => { const b = bot.place(run, run.terrain); for (const p of view.scenery.props()) if (Math.hypot(p.x - b.x, p.z - b.z) < b.r + p.r) view.scenery.hide(p.id); };
+  const clearFor = (b: { x: number; z: number; r: number } | null) => { if (b) view.scenery.standAside(view.scenery.props().filter(p => Math.hypot(p.x - b.x, p.z - b.z) < b.r + p.r).map(p => p.id)); };
+  const standBot = () => clearFor(bot.place(run, run.terrain));
   view.water.onSplash = s => sound.splash(s);
   // Disasters (core/disasters.ts): the one happening now, if any, and its drawing. Rebuild shows while anything is broken.
   const fx = new DisasterView(view);
@@ -119,6 +123,54 @@ async function boot() {
   const talker = new Voice(sound); talker.talk = settings.talk;
   talker.onTalk = secs => bot.talk(secs);                           // the 3D Marblebot's mouth moves while it speaks
   guideVoice.speak = t => talker.speak(t); guideVoice.speakAll = t => void talker.speakAll(t); guideVoice.stop = () => talker.stop();
+  // Marblebot in the scene: what it says and when (core/botMind.ts: rarely, never the same line twice, quiet while the
+  // player is busy), a bubble over its head with its words (tap it to hear them again), and its beeps when it only acts.
+  const mind = new BotMind();
+  const bubble = new BotBubble(t => readAloud([t]));
+  const secs = () => performance.now() / 1000;
+  let lastTouch = secs(), botIdle = false, botIds: string[] = [], botLead: unknown = null, botLeadAt = 0;
+  const botWhen: Record<string, number> = {};
+  window.addEventListener('pointerdown', () => { mind.touched(secs()); lastTouch = secs(); if (botIdle) { botIdle = false; bot.setIdle(false); } }, { capture: true, passive: true });
+  /** Moment `m` happened: maybe a line (with the bubble), else maybe a beep. */
+  function botSays(m: Moment, beep?: 'boop' | 'laugh' | 'uhoh' | 'wow') {
+    const line = mind.line(m, secs(), talker.speaking || document.body.classList.contains('guided'));
+    if (line) { bubble.show(line); talker.speak(line, 'chat'); } else if (beep) sound.botBeep(beep);
+  }
+  /** A reaction to something in the run, at most every `gap` seconds of its kind (a stream of marbles flushing is one moment). */
+  function botReacts(kind: string, gap = 8) { if (secs() - (botWhen[kind] ?? -Infinity) < gap) return false; botWhen[kind] = secs(); return true; }
+  /** The run changed: Marblebot goes beside the piece that changed and, now and then, says something about it. */
+  function botFollows(fresh: boolean) {
+    const before = botIds; botIds = run.ids.slice();
+    if (fresh || before.length <= 1) { standBot(); if (fresh) return; }
+    let i = 0; while (i < run.ids.length && run.ids[i] === before[i]) i++;
+    if (i >= run.ids.length) return;                                // a piece taken off the end: it stays where it is
+    clearFor(bot.goTo(run, run.terrain, i, view.camera.position));
+    if (run.ids.length !== before.length + 1 || i !== run.ids.length - 1) return;
+    const id = run.ids[i];
+    const m: Moment | null = i === 1 ? 'first' : i === 10 ? 'ten' : i === 20 ? 'twenty' : i === 30 ? 'thirty' : LOOPS.has(id) ? 'loop' : pieceDef(id)?.role === 'finish' ? 'finish' : BIG_TOYS.has(id) ? 'big' : null;
+    if (m) botSays(m);
+  }
+  /** A tap on Marblebot: one of its moves, a beep, and now and then a line. */
+  const ray = new THREE.Raycaster();
+  function botTapped(x: number, y: number): boolean {
+    const r = canvas.getBoundingClientRect();
+    ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), view.camera);
+    if (!bot.hit(ray)) return false;
+    const t = mind.tap(secs(), talker.speaking);
+    bot.play(t.id);
+    sound.botBeep(t.id === 'laugh' || t.id === 'joke' ? 'laugh' : t.id === 'dizzy' || t.id === 'juggle' ? 'uhoh' : t.id === 'spin' || t.id === 'magnify' ? 'wow' : 'boop');
+    if (t.say) { bubble.show(t.say); talker.speak(t.say, 'chat'); }
+    return true;
+  }
+  const botTop = new THREE.Vector3();
+  /** What the run's mechanisms just did, as Marblebot (and the passers-by) see it. */
+  function botHears(type: string, piece: number, which?: number) {
+    const at = run.placements[piece]?.at;
+    if (type === 'beep' || type === 'start') { bot.countdown(type === 'start' ? 2 : which ?? 0); if (type === 'start' && at) view.life.gawk(at.x, at.z); }
+    else if (type === 'warp' && botReacts('warp')) { bot.play('peek'); botSays('hole', 'uhoh'); }
+    else if (type === 'flush' && botReacts('flush')) { bot.play('chest'); botSays('toilet', 'wow'); }
+    else if ((type === 'erupt' || type === 'launch' || type === 'jackpot') && at && botReacts('loud', 4)) { view.life.gawk(at.x, at.z); bot.look(at.x, at.y, at.z, 3); }
+  }
   // Controls whose name is not worth saying (owner, 2026-12-20: "turning music on and off feels unnecessary to announce",
   // then all of the suggested list): on/off switches and the rest of Settings (but not the terrain and scenery names), the
   // pan arrows (held, so they repeat), the marble count's + and -, GO, Pause and Stop, closing buttons, and Read it to me.
@@ -153,7 +205,8 @@ async function boot() {
 
   function say(text: string, hold = 2400) {
     hint.textContent = text; hint.hidden = false;
-    if (text) talker.speak(text);
+    // Spoken; and if the player has asked for read-aloud, spoken even with Marblebot's talking off or the sound off.
+    if (text) { if (guideVoice.readAloud && !talker.wants('guide')) readAloud([text]); else talker.speak(text); }
     clearTimeout(hintTimer);
     if (hold) hintTimer = window.setTimeout(() => { hint.hidden = true; }, hold);
   }
@@ -212,7 +265,7 @@ async function boot() {
   /** A line's piece off a line: the rules call it unknown; the menu shows it, waiting for its station. */
   const early = (id: string, why: string) => why === 'unknown' && pieceDef(id)?.role === 'rail' && !run.onLine;
   const STATION_FIRST: Record<string, string> = { rail: 'Start with a station.', coaster: 'Start with a coaster station.' };
-  const shake = (b: HTMLElement) => { b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); };
+  const shake = (b: HTMLElement) => { b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); bot.play('ask'); };   // (a refusal: Marblebot tilts its head, then has an idea)
   function tag(b: HTMLElement, text: string) {
     b.querySelector('.why')?.remove();
     if (text) { const t = document.createElement('i'); t.className = 'why'; t.textContent = text; b.appendChild(t); }
@@ -433,7 +486,7 @@ async function boot() {
     endDisaster();                                                  // laying the track again mends anything a disaster broke
     sharp.hold(3);                                                  // a run just built is slow for a moment; not the sharpness's doing
     view.setRun(run);
-    standBot();
+    botFollows(fresh);
     sim.setTrack(run.swept, run.extras, run.finish, run.machines, fresh);
     sim.setTunnels(tunnelsOf(run));                                 // the trench and lids under the run's tunnels and cuttings, if any
     view.setMachines(sim.machines, run);
@@ -570,6 +623,7 @@ async function boot() {
   function launchDisaster(id: DisasterKind, aim = -1) {
     aiming = null; $('aim-bar').hidden = true;
     disaster = startDisaster(id, run, undefined, sim.broken, aim);
+    bot.disaster(); botSays('disaster', 'uhoh');
     $('rebuild').hidden = false;
     // Move the camera to a good view of it: its own distance and height, and for some, looking toward where it comes from.
     const f = disaster.focus, shot = disaster.shot;
@@ -939,6 +993,8 @@ async function boot() {
   });
   const lift = (e: PointerEvent) => { touches.delete(e.pointerId); g0 = null; };
   canvas.addEventListener('pointerup', e => {
+    // A quick touch on Marblebot makes it react (it is not a piece).
+    if (tap && tap.moved < 10 && performance.now() - tap.t < 450 && !aiming && botTapped(e.clientX, e.clientY)) { tap = null; return; }
     // A quick touch that did not drag chooses the piece under it; on empty ground it lets go of the chosen one.
     if (tap && tap.moved < 10 && performance.now() - tap.t < 450 && aiming) {
       // Aiming a disaster: a tap on a piece it can hit starts it there.
@@ -1019,7 +1075,7 @@ async function boot() {
       for (const e of disaster.events) {
         fx.handle(e, run, disaster);
         if (e.type === 'fall') sound.whoosh(METEOR.fall);
-        else if (e.type === 'impact') sound.boom();
+        else if (e.type === 'impact') { sound.boom(); bot.impact(e.x, e.z, e.r); view.life.gawk(e.x, e.z, 40); }
         else if (e.type === 'strike') sound.thunder();
         else if (e.type === 'far') sound.thunderFar();
         else if (e.type === 'quake') sound.rumble(e.secs, 0.3, 2);           // heard from the first jolt
@@ -1048,7 +1104,7 @@ async function boot() {
     // The finishing order, as the physics saw them get home.
     for (const m of sim.finished) if (m.racer >= 0 && !results.includes(m.racer)) {
       results.push(m.racer); showResults(); board.home(m.racer);
-      if (results.length === 1) { bot.cheer(); sound.fanfare(); ch?.firstHome(sim.clock); }
+      if (results.length === 1) { bot.cheer(RACERS[m.racer % RACERS.length].color); sound.fanfare(); ch?.firstHome(sim.clock); const p = m.body.translation(); view.life.gawk(p.x, p.z); }
       // The cheer: the winner, or how the picked marble did.
       const name = RACERS[m.racer].name, place = results.length;
       if (m.racer === myMarble) say(place === 1 ? `${name} wins! Your marble won!` : place <= 3 ? `${name} came ${ORD[place - 1]}. So close!` : `${name} made it home!`, 3500);
@@ -1056,6 +1112,7 @@ async function boot() {
     }
     // Sounds for what the mechanisms just did.
     if (tests.active) for (const e of sim.events) tests.notes.event(e.type);
+    for (const e of sim.events) botHears(e.type, e.piece, e.which);
     for (const e of sim.events) {
       if (e.type === 'start') ch?.gateOpened(sim.clock);
       if (e.type === 'drum') sound.drum(e.which ?? 0, e.strength);
@@ -1193,7 +1250,16 @@ async function boot() {
     // A device that had to give up sharpness also draws its shadows every other picture (the first thing given up
     // costs the least to look at). Never under a measurement at a fixed level or one that leaves things out.
     if (!tests.costing) view.lean = settings.graphics === 'auto' && sharp.stepped;
+    // Marblebot: in a race its head follows the leader (a hop when the lead changes); away a while, it sits and polishes a marble.
+    bot.racing = sim.marbles.length > 0 && !results.length;
+    if (bot.racing && lead) {
+      const p = lead.body.translation(); bot.watch(p.x, p.y, p.z);
+      if (lead !== botLead) { if (botLead && secs() - botLeadAt > 5) { bot.play('surprise'); botLeadAt = secs(); } botLead = lead; }
+    } else botLead = null;
+    const away = secs() - lastTouch > 60 && !sim.marbles.length && !demo?.on;
+    if (away && !botIdle) { botIdle = true; bot.setIdle(true); botSays((['idle', 'idle', 'joke', 'chip'] as const)[Math.floor(Math.random() * 4)]); }
     bot.update(paused ? 0 : dt, view.camera.position);
+    bubble.update(view.camera, botTop.copy(bot.group.position).setY(bot.group.position.y + 5.2));
     view.render(dt, sim.clock);
     const tEnd = performance.now(), drawMs = tEnd - tDraw;
     // Once a second while a test plays: how long the graphics chip takes over this picture (see TestScenes.gpu).

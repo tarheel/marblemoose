@@ -1,6 +1,6 @@
 import { stepDone, missHelp, type GuideStep, type GuideState, type Level, type Point } from './core/challenge';
 import type { Cat } from './core/pieces';
-import { botFaceSvg } from './brand';
+import { botFaceHtml } from './botFace';
 
 /** What the guide needs from the game. */
 export interface GuideGame {
@@ -16,7 +16,7 @@ export interface GuideGame {
 
 /** Marblebot's face: a robot whose head is a big glass marble. Drawn small in the speech bubble. */
 /** Marblebot's face, the Earth marble head (drawn in brand.ts with the logo). A new copy each call, so its ids stay apart. */
-export const botFace = botFaceSvg;
+export const botFace = botFaceHtml;
 
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
 
@@ -24,7 +24,14 @@ const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
  * Every line Marblebot says goes through here. main.ts plugs in the voice (src/voice.ts); until then, and in tests, it does nothing.
  * `speakAll` says lines one after another; `stop` stops talking.
  */
-export const voice: { speak: (text: string) => void; speakAll: (texts: string[]) => void; stop: () => void } = { speak: () => {}, speakAll: () => {}, stop: () => {} };
+export const voice: { speak: (text: string) => void; speakAll: (texts: string[]) => void; stop: () => void; readAloud: boolean } = { speak: () => {}, speakAll: () => {}, stop: () => {}, readAloud: false };
+
+/**
+ * The player asked to hear words on screen (Read it to me, or a tap on a bubble or message): from then on, this visit,
+ * Marblebot also reads out what comes up on screen (level cards, results, messages), even with its talking set to Off
+ * or the sound off (owner, 2026-12-20: "when a player asks for read-aloud, say what is on screen too", for weaker readers).
+ */
+export function readAloud(texts: string[]) { voice.readAloud = true; voice.speakAll(texts.filter(t => t.trim())); }
 
 /**
  * Marblebot talks the player through a level: a speech bubble at the top, and a bouncing hand with a glowing ring
@@ -49,6 +56,7 @@ export class Guide {
     b.className = 'toy guide-bubble'; b.hidden = true; b.setAttribute('role', 'status'); b.setAttribute('aria-live', 'polite');
     b.innerHTML = `${botFace()}<div class="words"><p></p><div class="btns"></div></div>`;
     this.text = b.querySelector('p')!;
+    this.text.addEventListener('click', () => readAloud([this.text.textContent ?? '']));   // tap the words to hear them
     this.buttons = b.querySelector('.btns')!;
     const h = this.hand = document.createElement('div');
     h.className = 'guide-hand'; h.hidden = true; h.setAttribute('aria-hidden', 'true');

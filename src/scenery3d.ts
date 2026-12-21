@@ -313,6 +313,8 @@ export class SceneryView {
   private gone = new Set<number>();
   /** Props left out for now because they stand between the camera and the marble it follows (see veil). */
   private veiled = new Set<number>();
+  /** Props left out where Marblebot stands (see `aside`). */
+  private aside = new Set<number>();
   private meshes: Entry[] = [];
   /**
    * Patch culling (2026-12-18): each kind's shown props are kept in patch order (a coarse grid, PATCH wide) with a
@@ -386,6 +388,15 @@ export class SceneryView {
   veil(ids: readonly number[]) {
     if (ids.length === this.veiled.size && ids.every(i => this.veiled.has(i))) return;
     this.veiled = new Set(ids); this.draw();
+  }
+
+  /**
+   * Leaves out these props where Marblebot stands (bot3d.ts), and shows again any it left out before and not listed:
+   * it rolls about, so the props it stood on come back once it moves on. Like `veil`, not a disaster's hook.
+   */
+  standAside(ids: readonly number[]) {
+    if (ids.length === this.aside.size && ids.every(i => this.aside.has(i))) return;
+    this.aside = new Set(ids); this.draw();
   }
 
   /** Draws realistic models (`real`) or today's (null) from now on: the same props, places and what is hidden or taken. */
@@ -463,7 +474,7 @@ export class SceneryView {
       const bs = g.boundingSphere!, reach = Math.max(bs.radius + Math.hypot(bs.center.x, bs.center.z), sg ? sg.boundingSphere!.radius + sg.boundingSphere!.center.length() : 0);
       let n = 0, k = 0, key = NaN;
       for (const i of list) {
-        if (hidden[i] || this.gone.has(i) || this.veiled.has(i)) continue;
+        if (hidden[i] || this.gone.has(i) || this.veiled.has(i) || this.aside.has(i)) continue;
         const p = this.placed[i];
         m.compose(v.set(0, 0, 0), q.setFromAxisAngle(up, p.turn), s.setScalar(p.size));
         // A prop that lies along the ground is sheared onto its slope (uprights stay upright), then moved into place.
@@ -555,7 +566,7 @@ export class SceneryView {
 
   private clear() {
     this.dropMeshes();
-    this.placed = []; this.hidden = new Uint8Array(0); this.gone.clear(); this.veiled.clear();
+    this.placed = []; this.hidden = new Uint8Array(0); this.gone.clear(); this.veiled.clear(); this.aside.clear();
   }
 }
 

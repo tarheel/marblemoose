@@ -2,21 +2,45 @@ import * as THREE from 'three';
 import { roundedBox } from './looks';
 import type { Run } from './core/run';
 import { surface, type Terrain } from './core/terrain';
+import { FaceScreen, type Mood } from './botFace';
+import type { TapId } from './botLines';
 
 /**
- * Marblebot 3000 in the world: a toy robot standing on the ground near the start, the game's guide and namesake (see
- * brand.ts for its drawing). Its head is a glass marble with the Earth inside (NASA's Blue Marble, public domain,
- * public/bot/earth.jpg), see-through, turning slowly, its face light glowing from inside the globe (eye bars, grille dots). Metallic orange and steel body on rubber tracks, jointed arms with grippers. It turns to face the camera, sways, waves now and then, and cheers (arms up, a hop) when a race is won.
+ * Marblebot 3000 in the world: a toy robot on the ground beside the run, the game's guide and namesake (see brand.ts for
+ * its drawing). Its head is a glass marble with the Earth inside (NASA's Blue Marble, public domain,
+ * public/bot/earth.jpg), see-through, turning slowly, its face a glowing screen inside (botFace.ts). Metallic orange and
+ * steel body on rubber tracks, jointed arms with grippers.
  *
- * Drawing only: no physics. It stands beside the start, on the side with the most room from the track, and the
- * scenery's props right there are hidden. Its own materials (not the looks kit's shared ones), so a change of graphics
- * level leaves it alone.
+ * In the scene (owner, 2026-12-20, with the character bible's scene table, 2026-12-21): it rolls on its treads to a spot
+ * beside the newest piece and nods at it; tilts its head with a question mark when a piece will not fit; counts down with
+ * the start lights; follows the leader with its head during a race (staying put until the winner is home); hops at a lead
+ * change; covers its face and peeks when a marble goes into the black hole; puts a hand on its chest at the toilet's
+ * flush; ducks in a disaster and falls over if a meteor lands close; holds up a trophy in the winner's color; sits and
+ * polishes a marble when the player has been away a while; and answers a tap with one of about ten moves, or rarely a
+ * magnifying glass. It stays out of the way: never between the camera and the run where it can help it.
+ *
+ * Drawing only: no physics. Its own materials (not the looks kit's shared ones), so a change of graphics level leaves it alone.
  */
 /** Height of the head's middle (the globe sits low in its collar). */
 const HEAD_Y = 2.82;
+/** Rolling speed, and beyond what distance it pops over instead of rolling. */
+const SPEED = 6, POP_FROM = 28;
+
+/** What it is doing now: a move with its own time. */
+type Act = TapId | 'cheer' | 'nod' | 'bounce' | 'ask' | 'peek' | 'chest' | 'duck' | 'fall' | 'surprise' | 'lean';
+const LENGTH: Record<Act, number> = {
+  wave: 1.8, spin: 1.8, salute: 1.8, laugh: 1.6, juggle: 3.2, hop: 1.4, nod: 1.1, heart: 2.2, flex: 1.8, count: 2.2, joke: 2.4,
+  magnify: 3.4, dizzy: 2.6, cheer: 3.2, bounce: 0.5, ask: 2.2, peek: 3, chest: 3, duck: 3.5, fall: 2.4, surprise: 0.9, lean: 2.2,
+};
+
+/** One pose: the shoulders (out to the side z, forward x), the elbows, and the body. Blended toward each frame. */
+interface Pose { lz: number; lx: number; rz: number; rx: number; flz: number; frz: number; flx: number; frx: number; lean: number; nod: number; tilt: number; sink: number }
+const REST: Pose = { lz: -0.12, lx: 0, rz: 0.12, rx: 0, flz: 0.15, frz: -0.15, flx: 0, frx: 0, lean: 0, nod: 0, tilt: 0, sink: 0 };
 
 export class BotView {
   readonly group = new THREE.Group();
+  /** Everything that tips over (a meteor) and spins (a tap): the robot itself, inside `group`. */
+  private rig = new THREE.Group();
   private head = new THREE.Group();
   private earth: THREE.Mesh;
   private eyes: THREE.MeshBasicMaterial;
@@ -25,12 +49,33 @@ export class BotView {
   private armR = new THREE.Group();
   private foreL = new THREE.Group();
   private foreR = new THREE.Group();
+  private glass: THREE.Group;
+  private trophy: THREE.Group;
+  private balls: THREE.Mesh[] = [];
+  private confetti: THREE.Points;
+  private bits: Float32Array;
   private t = 0;
-  private cheerT = -1;
+  private nextWave = 8;
   private waveT = 0;
-  private nextWave = 4;
   private blink = 3;
   private ground = 0;
+  private terrain: Terrain | null = null;
+  private pose: Pose = { ...REST };
+  private act: Act | null = null;
+  private actT = 0;
+  private digit = 0;
+  private countT = 0;
+  private winner = '';
+  /** Where it is going, and whether it pops there (too far to roll). */
+  private goal = new THREE.Vector2();
+  private popT = -1;
+  /** What it looks at: the newest piece while building, the leader in a race. */
+  private lookAt: THREE.Vector3 | null = null;
+  private lookFor = 0;
+  /** The player has been away a while: it sits and polishes a marble. */
+  private idle = false;
+  /** While a race is on it stays put (the bible: until the winner is home, only its head turns, and it hops in place). */
+  racing = false;
 
   constructor() {
     const orange = new THREE.MeshPhysicalMaterial({ color: 0xff7a1a, metalness: 0.85, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.12 });
@@ -38,49 +83,71 @@ export class BotView {
     const chrome = new THREE.MeshStandardMaterial({ color: 0xeef1f5, metalness: 1, roughness: 0.1 });
     const gun = new THREE.MeshStandardMaterial({ color: 0x3a4050, metalness: 0.9, roughness: 0.42 });
     const rubber = new THREE.MeshStandardMaterial({ color: 0x1f2228, roughness: 0.9 });
+    const gold = new THREE.MeshStandardMaterial({ color: 0xffc83a, metalness: 1, roughness: 0.22 });
     this.face = new FaceScreen();
     this.eyes = new THREE.MeshBasicMaterial({ map: this.face.texture, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
     const mesh = (g: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) => {
       const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = true; return o;
     };
+    const R = this.rig;
 
     // Tracks: two rubber treads on steel wheels, a gunmetal chassis between. The robot faces +z.
     for (const x of [-0.55, 0.55]) {
       const tread = mesh(new THREE.CapsuleGeometry(0.24, 0.62, 6, 16), rubber, x, 0.26, 0);
-      tread.rotation.x = Math.PI / 2; tread.scale.set(1.1, 1, 1); this.group.add(tread);
-      for (const z of [-0.36, 0, 0.36]) { const w = mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.3, 18), steel, x, 0.26, z); w.rotation.z = Math.PI / 2; this.group.add(w); }
+      tread.rotation.x = Math.PI / 2; tread.scale.set(1.1, 1, 1); R.add(tread);
+      for (const z of [-0.36, 0, 0.36]) { const w = mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.3, 18), steel, x, 0.26, z); w.rotation.z = Math.PI / 2; R.add(w); }
     }
-    this.group.add(mesh(roundedBox(0.9, 0.3, 0.8, 0.1), gun, 0, 0.42, 0));
+    R.add(mesh(roundedBox(0.9, 0.3, 0.8, 0.1), gun, 0, 0.42, 0));
 
+    // The upper body bends at the waist (sitting, ducking, leaning in): everything above the chassis is in `upper`.
+    const upper = this.upper;
+    upper.position.y = 0.6; R.add(upper);
+    const U = (o: THREE.Object3D) => { o.position.y -= 0.6; upper.add(o); return o; };
     // Torso: metallic orange, wider at the shoulders, with a steel waist and a plain steel chest plate.
-    this.group.add(mesh(new THREE.CylinderGeometry(0.36, 0.42, 0.3, 24), steel, 0, 0.66, 0));
-    const torso = mesh(roundedBox(1.5, 1.15, 0.95, 0.24), orange, 0, 1.34, 0);
-    this.group.add(torso);
-    this.group.add(mesh(roundedBox(0.9, 0.55, 0.08, 0.06), steel, 0, 1.42, 0.47));
+    U(mesh(new THREE.CylinderGeometry(0.36, 0.42, 0.3, 24), steel, 0, 0.66, 0));
+    U(mesh(roundedBox(1.5, 1.15, 0.95, 0.24), orange, 0, 1.34, 0));
+    U(mesh(roundedBox(0.9, 0.55, 0.08, 0.06), steel, 0, 1.42, 0.47));
     for (const [x, c] of [[-0.25, 0x3dff8a], [0, 0xffd23f], [0.25, 0xff4d2e]] as const) {
-      this.group.add(mesh(new THREE.SphereGeometry(0.045, 10, 8), new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.8 }), x, 1.28, 0.52));
+      U(mesh(new THREE.SphereGeometry(0.045, 10, 8), new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.8 }), x, 1.28, 0.52));
     }
     // A short neck: a steel collar the head sits in.
-    this.group.add(mesh(new THREE.CylinderGeometry(0.3, 0.36, 0.14, 24), chrome, 0, 1.96, 0));
-    this.group.add(mesh(new THREE.TorusGeometry(0.4, 0.07, 12, 32), steel, 0, 2.03, 0).rotateX(Math.PI / 2));
+    U(mesh(new THREE.CylinderGeometry(0.3, 0.36, 0.14, 24), chrome, 0, 1.96, 0));
+    U(mesh(new THREE.TorusGeometry(0.4, 0.07, 12, 32), steel, 0, 2.03, 0).rotateX(Math.PI / 2));
 
     // Arms: a big shoulder ball, an orange upper arm, an elbow, a steel forearm and a two-finger gripper.
     const arm = (g: THREE.Group, fore: THREE.Group, side: number) => {
       g.position.set(side * 0.9, 1.72, 0);
       g.add(mesh(new THREE.SphereGeometry(0.24, 20, 14), steel));
-      const upper = mesh(new THREE.CapsuleGeometry(0.15, 0.42, 6, 14), orange, 0, -0.38, 0); g.add(upper);
+      g.add(mesh(new THREE.CapsuleGeometry(0.15, 0.42, 6, 14), orange, 0, -0.38, 0));
       fore.position.set(0, -0.68, 0);
       fore.add(mesh(new THREE.SphereGeometry(0.16, 16, 12), gun));
       fore.add(mesh(new THREE.CapsuleGeometry(0.12, 0.38, 6, 14), steel, 0, -0.3, 0));
       for (const f of [-1, 1]) { const finger = mesh(roundedBox(0.07, 0.24, 0.14, 0.03), gun, f * 0.08, -0.66, 0); finger.rotation.z = f * 0.25; fore.add(finger); }
       g.add(fore);
-      this.group.add(g);
+      U(g);
     };
     arm(this.armL, this.foreL, -1); arm(this.armR, this.foreR, 1);
 
-    // Head: the whole marble is the Earth, see-through, with a soft light inside. The face is light shining through it
-    // from within: two eye bars and a row of grille dots that glow on the inside of the globe (no mask, nothing on top).
-    this.head.position.y = HEAD_Y;
+    // In its right hand, when needed: a magnifying glass (the rare tap) and a trophy (the winner).
+    this.glass = new THREE.Group();
+    const rim = mesh(new THREE.TorusGeometry(0.26, 0.04, 10, 28), gold, 0, -0.98, 0.1); this.glass.add(rim);
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.25, 24), new THREE.MeshPhysicalMaterial({ color: 0xd8f4ff, transparent: true, opacity: 0.35, roughness: 0, metalness: 0, side: THREE.DoubleSide }));
+    lens.position.copy(rim.position); this.glass.add(lens);
+    this.glass.add(mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.32, 10), gun, 0, -0.62, 0.05));
+    this.glass.visible = false; this.foreR.add(this.glass);
+    this.trophy = new THREE.Group();
+    const cup = new THREE.LatheGeometry([[0.02, 0], [0.18, 0], [0.18, 0.05], [0.06, 0.1], [0.05, 0.28], [0.26, 0.42], [0.3, 0.7], [0.27, 0.7], [0.23, 0.45]].map(([x, y]) => new THREE.Vector2(x, y)), 24);
+    const c = mesh(cup, gold, 0, -0.62, 0); c.rotation.x = Math.PI; this.trophy.add(c);
+    for (const s of [-1, 1]) { const h = mesh(new THREE.TorusGeometry(0.11, 0.025, 8, 16, Math.PI), gold, s * 0.3, -1.05, 0); h.rotation.z = s * Math.PI / 2; this.trophy.add(h); }
+    this.trophy.visible = false; this.foreR.add(this.trophy);
+    // Two marbles: juggled (a tap), or one polished while it sits.
+    for (const col of [0x3d9bff, 0xff5a7a]) {
+      const b = new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 12), new THREE.MeshPhysicalMaterial({ color: col, roughness: 0.05, clearcoat: 1, transmission: 0.3 }));
+      b.castShadow = true; b.visible = false; upper.add(b); this.balls.push(b);
+    }
+
+    // Head: the whole marble is the Earth, see-through, with a soft light inside. The face is a screen glowing from within.
+    this.head.position.y = HEAD_Y - 0.6;
     const map = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}bot/earth.jpg`);
     map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4;
     this.earth = new THREE.Mesh(new THREE.SphereGeometry(0.9, 56, 40), new THREE.MeshPhysicalMaterial({
@@ -94,33 +161,46 @@ export class BotView {
     back.renderOrder = 1; this.earth.add(back);                     // the globe's far side, seen through the near one
     const core = new THREE.Mesh(new THREE.SphereGeometry(0.42, 24, 16), new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.25, depthWrite: false, blending: THREE.AdditiveBlending }));
     core.renderOrder = 2; this.head.add(core);
-    // A patch of a sphere of radius r: across `w` and down `h` (radians), centered `up` above the front's middle.
-    const patch = (r: number, w: number, h: number, x: number, up: number) => {
-      const g = new THREE.SphereGeometry(r, 12, 6, Math.PI / 2 - w / 2, w, Math.PI / 2 - up - h / 2, h);
-      const m = new THREE.Mesh(g, this.eyes); m.rotation.y = -x; m.renderOrder = 4; return m;
-    };
-    this.head.add(patch(0.86, 1.5, 0.95, 0, 0));                  // the face screen: drawn on a canvas, see FaceScreen
+    // The face screen: a patch of a sphere just inside the globe, across `w` and down `h` radians.
+    const g = new THREE.SphereGeometry(0.86, 12, 6, Math.PI / 2 - 0.75, 1.5, Math.PI / 2 - 0.475, 0.95);
+    const screen = new THREE.Mesh(g, this.eyes); screen.renderOrder = 4; this.head.add(screen);
     for (const side of [-1, 1]) {
       const ear = mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.12, 24), steel, side * 0.9, 0, 0); ear.rotation.z = Math.PI / 2; this.head.add(ear);
       const cap = mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.14, 20), orange, side * 0.96, 0, 0); cap.rotation.z = Math.PI / 2; this.head.add(cap);
     }
     const mast = mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.4, 8), chrome, 0.55, 0.85, 0); mast.rotation.z = -0.5; this.head.add(mast);
     this.head.add(mesh(new THREE.SphereGeometry(0.06, 12, 8), new THREE.MeshStandardMaterial({ color: 0xff3b2e, emissive: 0xff3b2e, emissiveIntensity: 1.2 }), 0.66, 1.03, 0));
-    this.group.add(this.head);
+    upper.add(this.head);
+
+    // Confetti for the winner: a burst of colored bits over its head.
+    this.bits = new Float32Array(90 * 6);
+    const cg = new THREE.BufferGeometry();
+    cg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(90 * 3), 3));
+    const cols = new Float32Array(90 * 3), col = new THREE.Color();
+    for (let i = 0; i < 90; i++) { col.setHSL(i / 90, 0.9, 0.6); cols.set([col.r, col.g, col.b], i * 3); }
+    cg.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    this.confetti = new THREE.Points(cg, new THREE.PointsMaterial({ size: 0.13, vertexColors: true }));
+    this.confetti.visible = false; this.confetti.frustumCulled = false;
+    R.add(this.confetti);
+
+    this.group.add(R);
     this.group.scale.setScalar(1.15);
   }
+  private upper = new THREE.Group();
+  /** 0 to 1: how far it has ducked out of the camera's way. */
+  private away = 0;
 
   /**
-   * Stands the robot beside the run's start, on the side with the most room from the track.
-   * Returns where it stands and how wide it is, so the scenery there can be cleared.
+   * Where to stand beside a point of the run (`at`, the way forward `yaw`): the spot round it with the most room from
+   * low track, preferring spots no nearer the camera (`eye`) than the point, so it never stands in front of the run.
    */
-  place(run: Run, terrain: Terrain): { x: number; z: number; r: number } {
-    const at = run.placements[0]?.at ?? { x: 0, y: 10, z: 0, yaw: 0 };
+  private spot(run: Run, terrain: Terrain, at: { x: number; z: number; yaw: number }, eye?: THREE.Vector3): { x: number; z: number } {
     const fx = Math.cos(at.yaw), fz = Math.sin(at.yaw);             // the run's way forward (a piece's +x)
     const pts: number[] = [];
     for (let i = 0; i < run.ids.length; i++) for (const line of run.centerOf(i)) for (let k = 0; k < line.length; k += 9) pts.push(line[k], line[k + 1], line[k + 2]);
-    let best = { x: at.x - fz * 4, z: at.z + fx * 4 }, room = -1;
-    for (const [side, back] of [[1, 1.5], [-1, 1.5], [1, -1], [-1, -1], [1, 4], [-1, 4], [0, 5]]) {
+    let best = { x: at.x - fz * 4, z: at.z + fx * 4 }, score = -Infinity;
+    const eyeTo = eye ? Math.hypot(eye.x - at.x, eye.z - at.z) : 0;
+    for (const [side, back] of [[1, 1.5], [-1, 1.5], [1, -1], [-1, -1], [1, 4], [-1, 4], [0, 5], [1, -3], [-1, -3]]) {
       const x = at.x + side * fz * 4 - fx * back, z = at.z - side * fx * 4 - fz * back;
       const g = surface(terrain, x, z);
       let near = Infinity;
@@ -128,100 +208,244 @@ export class BotView {
         if (pts[k + 1] - g > 6) continue;                              // track high overhead is no trouble
         near = Math.min(near, Math.hypot(pts[k] - x, pts[k + 2] - z));
       }
-      if (near > room) { room = near; best = { x, z }; }
+      // Room counts up to 4 (more is no better); in front of the run (nearer the camera than it) counts against.
+      let s = Math.min(near, 4);
+      if (eye && Math.hypot(eye.x - x, eye.z - z) < eyeTo - 1.5) s -= 2.5;
+      if (s > score) { score = s; best = { x, z }; }
     }
-    this.ground = surface(terrain, best.x, best.z);
-    this.group.position.set(best.x, this.ground, best.z);
-    return { x: best.x, z: best.z, r: 2 };
+    return best;
   }
 
+  /**
+   * Stands the robot beside the run's start at once (a new run, a load). Returns where it stands and how wide it is,
+   * so the scenery there can be cleared.
+   */
+  place(run: Run, terrain: Terrain): { x: number; z: number; r: number } {
+    this.terrain = terrain;
+    const at = run.placements[0]?.at ?? { x: 0, y: 10, z: 0, yaw: 0 };
+    const s = this.spot(run, terrain, at);
+    this.goal.set(s.x, s.z); this.popT = -1;
+    this.ground = surface(terrain, s.x, s.z);
+    this.group.position.set(s.x, this.ground, s.z);
+    return { x: s.x, z: s.z, r: 2 };
+  }
+
+  /**
+   * The player built at piece `i`: it rolls over beside it (or pops over, if far) and looks at it. Returns where it
+   * will stand, so the scenery there can be cleared. Not while a race is on: it stays put.
+   */
+  goTo(run: Run, terrain: Terrain, i: number, eye: THREE.Vector3): { x: number; z: number; r: number } | null {
+    this.terrain = terrain;
+    const p = run.placements[Math.max(0, Math.min(i, run.placements.length - 1))]?.at;
+    if (!p) return null;
+    this.look(p.x, p.y, p.z, 4);
+    if (this.racing) return null;
+    const s = this.spot(run, terrain, p, eye);
+    const d = Math.hypot(s.x - this.group.position.x, s.z - this.group.position.z);
+    if (d < 1.5) { this.play('bounce'); return null; }
+    this.goal.set(s.x, s.z);
+    if (d > POP_FROM) this.popT = 0;
+    this.idle = false;
+    return { x: s.x, z: s.z, r: 2 };
+  }
+
+  /** Looks at a point for `secs` (its head turns, and its body if it must). */
+  look(x: number, y: number, z: number, secs = 1) { (this.lookAt ??= new THREE.Vector3()).set(x, y, z); this.lookFor = secs; }
+
+  /** During a race: the leading marble, which its head follows. */
+  watch(x: number, y: number, z: number) { this.look(x, y, z, 0.5); }
+
   private talkT = 0;
-  /** Marblebot is speaking for `secs` seconds: its mouth moves. (The voice can call this per line.) */
+  /** Marblebot is speaking for `secs` seconds: its mouth moves. (The voice calls this per line.) */
   talk(secs: number) { this.talkT = Math.max(this.talkT, secs); }
 
-  /** A race was won: arms up and a hop. */
-  cheer() { this.cheerT = 0; }
+  /** Starts a move (a tap's, or a reaction's). A tap interrupts anything but a fall. */
+  play(a: Act) {
+    if (this.act === 'fall' && this.actT < LENGTH.fall) return;
+    if (this.act === 'cheer' && a === 'bounce') return;
+    this.act = a; this.actT = 0; this.idle = false;
+    if (a === 'cheer') this.burst();
+  }
 
-  /** `eye`: where the camera is. Marblebot turns, slowly, to face it. */
+  /** A race was won (by a marble of this color, if given): arms up with a trophy, confetti, the winner's color on its face. */
+  cheer(color?: number) { this.winner = color === undefined ? '' : '#' + color.toString(16).padStart(6, '0'); this.play('cheer'); }
+
+  /** The start light: each beep shows the next digit (2, then 1); the green light, a happy face. */
+  countdown(which: number) { this.digit = which === 0 ? 2 : which === 1 ? 1 : 0; this.countT = which >= 2 ? 0 : 1.2; if (which === 0) this.play('lean'); }
+
+  /** A disaster began; a meteor landed at (x, z) with this reach: if close, it falls over and pops back up. */
+  disaster() { this.play('duck'); }
+  impact(x: number, z: number, r: number) {
+    if (Math.hypot(x - this.group.position.x, z - this.group.position.z) < r + 4) { this.act = null; this.play('fall'); }
+  }
+
+  /** The player is away (true) or back (false): it sits and polishes a marble, sleepy-eyed. */
+  setIdle(on: boolean) { if (on !== this.idle) { this.idle = on; if (on) this.act = null; } }
+
+  /** Did a tap at these normalized screen coordinates hit it? */
+  hit(ray: THREE.Raycaster): boolean {
+    if (!this.group.visible) return false;
+    // Its height and width as a box round it: easier to hit than the shapes themselves (kids' fingers).
+    const P = this.group.position, k = this.group.scale.x;
+    const box = new THREE.Box3(new THREE.Vector3(P.x - 1.6 * k, P.y, P.z - 1.6 * k), new THREE.Vector3(P.x + 1.6 * k, P.y + 4 * k, P.z + 1.6 * k));
+    return ray.ray.intersectsBox(box);
+  }
+
+  private burst() {
+    const b = this.bits;
+    for (let i = 0; i < 90; i++) {
+      const a = Math.random() * Math.PI * 2, s = 1 + Math.random() * 2.5;
+      b.set([0, 4, 0, Math.cos(a) * s, 4 + Math.random() * 4, Math.sin(a) * s], i * 6);
+    }
+  }
+
+  /** `eye`: where the camera is. Marblebot turns, slowly, to face it (or what it watches), rolls where it is going, and moves. */
   update(dt: number, eye: THREE.Vector3) {
     this.t += dt;
-    const want = Math.atan2(eye.x - this.group.position.x, eye.z - this.group.position.z);
-    let d = want - this.group.rotation.y;
-    d = Math.atan2(Math.sin(d), Math.cos(d));
-    this.group.rotation.y += d * Math.min(1, dt * 2.5);
-    this.earth.rotation.y += dt * 0.25;
-    let hop = 0, up = 0;
-    if (this.cheerT >= 0) {
-      this.cheerT += dt;
-      const c = this.cheerT;
-      up = Math.min(1, c * 6) * (c > 1.8 ? Math.max(0, 1 - (c - 1.8) * 4) : 1);
-      hop = Math.max(0, Math.sin(c * 9)) * 0.35 * (c < 1.6 ? 1 : 0);
-      if (c > 2.1) this.cheerT = -1;
+    const G = this.group, P = G.position;
+    // Rolling or popping over to its goal.
+    let moving = false, scale = 1.15;
+    const dx = this.goal.x - P.x, dz = this.goal.y - P.z, d = Math.hypot(dx, dz);
+    if (this.popT >= 0) {
+      this.popT += dt;
+      if (this.popT < 0.25) scale *= 1 - this.popT / 0.25;
+      else { if (d > 0.01) P.x = this.goal.x, P.z = this.goal.y; scale *= Math.min(1, (this.popT - 0.25) / 0.25); if (this.popT > 0.5) this.popT = -1; }
+    } else if (d > 0.05) {
+      const step = Math.min(d, SPEED * dt * Math.min(1, d / 1.5 + 0.3));
+      P.x += (dx / d) * step; P.z += (dz / d) * step; moving = true;
+      if (d - step < 0.06) this.play('nod');
     }
-    // Now and then, a wave of the right arm.
-    this.nextWave -= dt;
-    if (this.nextWave <= 0 && this.cheerT < 0) { this.waveT = 1.6; this.nextWave = 6 + Math.random() * 6; }
-    let wave = 0;
-    if (this.waveT > 0) { this.waveT -= dt; wave = Math.sin((1.6 - this.waveT) * 10) * 0.35; }
-    const raise = this.waveT > 0 ? 1 : 0, idle = Math.sin(this.t * 1.7) * 0.05;
-    // Shoulders swing out to the side (z); elbows bend. Cheering: both arms straight up. Waving: right arm up, forearm wags.
-    this.armR.rotation.z = up * 2.7 + raise * 2.3 + (1 - Math.max(up, raise)) * (0.12 + idle);
-    this.foreR.rotation.z = raise * (0.5 + wave) - (1 - Math.max(up, raise)) * 0.15;
-    this.armL.rotation.z = -up * 2.7 - 0.12 - idle;
-    this.foreL.rotation.z = 0.15 * (1 - up);
-    this.group.position.y = this.ground + hop;
-    this.head.rotation.z = Math.sin(this.t * 1.1) * 0.05;
-    this.head.rotation.y = Math.sin(this.t * 0.5) * 0.12;
-    this.head.position.y = HEAD_Y + Math.sin(this.t * 2.2) * 0.02;
-    // The face screen: blinks now and then, happy while cheering, mouth moving while talking.
+    // In a race, never between the camera and the marble it watches: if it is, it ducks out of sight until it is not.
+    const W = this.racing && this.lookFor > 0 ? this.lookAt : null;
+    let inWay = false;
+    if (W) {
+      const ex = W.x - eye.x, ey = W.y - eye.y, ez = W.z - eye.z, len2 = ex * ex + ey * ey + ez * ez;
+      const u = ((P.x - eye.x) * ex + (P.y + 2.5 - eye.y) * ey + (P.z - eye.z) * ez) / Math.max(1e-6, len2);
+      if (u > 0 && u < 0.95) inWay = Math.hypot(eye.x + ex * u - P.x, eye.y + ey * u - P.y - 2.5, eye.z + ez * u - P.z) < 3;
+    }
+    this.away += ((inWay ? 1 : 0) - this.away) * Math.min(1, dt * 6);
+    scale *= 1 - this.away;
+    G.visible = scale > 0.01;
+    G.scale.setScalar(Math.max(0.001, scale));
+    if (this.terrain) this.ground = surface(this.terrain, P.x, P.z);
+
+    // Facing: the way it rolls; else the camera, unless what it looks at is well behind it.
+    const toCam = Math.atan2(eye.x - P.x, eye.z - P.z);
+    let want = moving ? Math.atan2(dx, dz) : toCam;
+    this.lookFor -= dt;
+    const L = this.lookFor > 0 ? this.lookAt : null;
+    let headYaw = Math.sin(this.t * 0.5) * 0.12;
+    if (L && !moving) {
+      const toL = Math.atan2(L.x - P.x, L.z - P.z);
+      let rel = toL - toCam; rel = Math.atan2(Math.sin(rel), Math.cos(rel));
+      // The head turns up to 1.1 either way; beyond that the body turns too.
+      if (Math.abs(rel) > 1.1) want = toL - Math.sign(rel) * 1.1;
+      let h = toL - G.rotation.y; h = Math.atan2(Math.sin(h), Math.cos(h));
+      headYaw = Math.max(-1.2, Math.min(1.2, h));
+    }
+    let turn = want - G.rotation.y; turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+    G.rotation.y += turn * Math.min(1, dt * (moving ? 6 : 2.5));
+    this.earth.rotation.y += dt * 0.25;
+
+    // The move it is making, as a target pose and a face.
+    const goal: Pose = { ...REST };
+    let mood: Mood = 'plain', hop = 0, spin = 0, tip = 0, shake = 0;
+    const idle = Math.sin(this.t * 1.7) * 0.05;
+    goal.rz += idle; goal.lz -= idle;
+    if (moving) { goal.lean = 0.12; goal.rx = goal.lx = Math.sin(this.t * 8) * 0.25; }
+    const a = this.act, t = this.actT;
+    this.glass.visible = a === 'magnify'; this.trophy.visible = a === 'cheer' && !!this.winner;
+    let balls = 0;
+    if (a) {
+      this.actT += dt;
+      const k = Math.min(1, t * 5) * Math.min(1, Math.max(0, (LENGTH[a] - t) * 4));   // in and out
+      switch (a) {
+        case 'wave': goal.rz = 2.3 * k + goal.rz * (1 - k); goal.frz = (0.5 + Math.sin(t * 10) * 0.35) * k; mood = 'happy'; break;
+        case 'spin': spin = ease(Math.min(1, t / 1.2)) * Math.PI * 4; mood = t > 1.1 ? 'dizzy' : 'happy'; goal.rz = 1.2 * k; goal.lz = -1.2 * k; break;
+        case 'salute': goal.rz = 2.1 * k; goal.frz = 1.9 * k; goal.rx = -0.4 * k; mood = 'grin'; break;
+        case 'laugh': case 'joke': shake = Math.sin(t * 30) * 0.06 * k; goal.nod = Math.sin(t * 15) * 0.1 * k; goal.lx = goal.rx = -0.6 * k; goal.flz = 0.8 * k; goal.frz = -0.8 * k; mood = a === 'joke' && t < 1 ? 'grin' : 'happy'; break;
+        case 'juggle': {
+          goal.rx = goal.lx = -1.5 * k; goal.frx = goal.flx = (-0.9 + Math.sin(t * 9) * 0.3) * k; goal.nod = -0.25 * k;
+          balls = t < 2.4 ? 2 : 1; mood = t < 2.4 ? 'wow' : 'ohno';
+          this.juggle(t); break;
+        }
+        case 'hop': hop = Math.max(0, Math.sin(t * Math.PI * 2.2)) * 0.45; goal.rz = 0.6 * k; goal.lz = -0.6 * k; mood = 'happy'; break;
+        case 'nod': goal.nod = Math.sin(t * 9) * 0.22 * k; mood = 'happy'; break;
+        case 'bounce': hop = Math.sin(Math.min(1, t / 0.5) * Math.PI) * 0.18; mood = 'wow'; break;
+        case 'heart': goal.rx = goal.lx = -0.9 * k; goal.rz = -0.35 * k; goal.lz = 0.35 * k; goal.frz = -1.1 * k; goal.flz = 1.1 * k; mood = 'heart'; break;
+        case 'chest': goal.rx = -0.9 * k; goal.rz = -0.35 * k; goal.frz = -1.2 * k; goal.nod = 0.15 * k; mood = t < 1.6 ? 'tear' : 'heart'; break;
+        case 'flex': goal.rz = 1.5 * k; goal.lz = -1.5 * k; goal.frz = 1.7 * k; goal.flz = -1.7 * k; shake = Math.sin(t * 20) * 0.02 * k; mood = 'grin'; break;
+        case 'count': goal.rz = 1.9 * k; goal.frz = 0.3 * k; this.digit = Math.min(7, 1 + Math.floor(t * 4.5)); mood = t > 1.6 ? 'happy' : 'count'; break;
+        case 'magnify': goal.rx = -2.1 * k; goal.rz = -0.45 * k; goal.frx = -0.5 * k; goal.lean = 0.3 * k; goal.nod = 0.25 * k; mood = t > 2.4 ? 'ohno' : 'look'; break;
+        case 'dizzy': spin = ease(Math.min(1, t / 0.9)) * Math.PI * 6; tip = Math.sin(t * 7) * 0.12 * Math.min(1, Math.max(0, t - 0.9)); goal.tilt = Math.sin(t * 5) * 0.25 * k; mood = 'dizzy'; break;
+        case 'cheer': goal.rz = 2.7 * k; goal.lz = -2.7 * k; goal.frz = goal.flz = 0; hop = t < 1.6 ? Math.max(0, Math.sin(t * 9)) * 0.35 : 0; mood = this.winner ? 'color' : 'happy'; break;
+        case 'ask': goal.tilt = 0.35 * k; goal.rz = 1.6 * k; goal.frz = 1.4 * k; mood = t < 1.1 ? 'ask' : 'idea'; break;
+        case 'peek': { const gap = Math.max(0, Math.sin(t * 2.2)) * 0.3; goal.rx = goal.lx = -2.35 * k; goal.rz = (-0.5 + gap) * k; goal.lz = (0.5 - gap) * k; goal.frx = goal.flx = -0.2 * k; mood = 'peek'; break; }
+        case 'duck': goal.rz = 2.4 * k; goal.lz = -2.4 * k; goal.frz = 1.5 * k; goal.flz = -1.5 * k; goal.lean = 0.35 * k; goal.sink = 0.2 * k; mood = t < 2.2 ? 'ohno' : 'grin'; break;
+        case 'fall': { const f = t < 0.3 ? t / 0.3 : t < 1.6 ? 1 : Math.max(0, 1 - (t - 1.6) / 0.4); tip = -1.45 * ease(f); goal.rz = 1.4 * f; goal.lz = -1.4 * f; mood = t < 1.6 ? 'dizzy' : 'grin'; if (t > 1.6 && t < 2) hop = Math.sin(((t - 1.6) / 0.4) * Math.PI) * 0.3; break; }
+        case 'surprise': hop = Math.sin(Math.min(1, t / 0.5) * Math.PI) * 0.3; mood = 'wow'; break;
+        case 'lean': goal.lean = 0.25 * k; mood = 'wow'; break;
+      }
+      if (this.actT >= LENGTH[a]) this.act = null;
+    } else if (this.idle) {
+      // Sitting (leaning low) and polishing a marble in its left hand with its right, sleepy-eyed.
+      goal.sink = 0.3; goal.lean = 0.35; goal.nod = 0.3;
+      goal.lx = -1.1; goal.flz = 0.9; goal.flx = -0.4;
+      goal.rx = -1.0 + Math.sin(this.t * 4) * 0.12; goal.rz = -0.2 + Math.cos(this.t * 4) * 0.12; goal.frz = -0.9;
+      balls = 1; mood = 'sleepy';
+      const ball = this.balls[0]; ball.position.set(-0.05, 0.6, 1.0);
+    } else {
+      // Now and then, a wave of the right arm (not while racing, rolling or watching closely).
+      this.nextWave -= dt;
+      if (this.nextWave <= 0 && !moving && !this.racing) { this.waveT = 1.6; this.nextWave = 10 + Math.random() * 10; }
+      if (this.waveT > 0) { this.waveT -= dt; goal.rz = 2.3; goal.frz = 0.5 + Math.sin((1.6 - this.waveT) * 10) * 0.35; mood = 'happy'; }
+    }
+    this.balls.forEach((b, i) => { b.visible = i < balls; });
+    if (this.countT > 0) { this.countT -= dt; mood = this.digit ? 'count' : 'happy'; }
+
+    // Blend toward the pose (quick, so taps feel snappy, but never a jump).
+    const q = Math.min(1, dt * 12), p = this.pose;
+    for (const key of Object.keys(p) as (keyof Pose)[]) p[key] += (goal[key] - p[key]) * q;
+    this.armR.rotation.set(p.rx, 0, p.rz); this.armL.rotation.set(p.lx, 0, p.lz);
+    this.foreR.rotation.set(p.frx, 0, p.frz); this.foreL.rotation.set(p.flx, 0, p.flz);
+    this.upper.rotation.x = p.lean; this.upper.position.y = 0.6 - p.sink;
+    this.rig.rotation.set(tip, spin + shake, 0);
+    P.y = this.ground + hop;
+    this.head.rotation.set(p.nod, headYaw, Math.sin(this.t * 1.1) * 0.05 + p.tilt);
+    this.head.position.y = HEAD_Y - 0.6 + Math.sin(this.t * 2.2) * 0.02;
+    // Confetti falls for a few seconds after a win.
+    const C = this.confetti;
+    C.visible = a === 'cheer' && t < 3;
+    if (C.visible) {
+      const pos = C.geometry.getAttribute('position') as THREE.BufferAttribute, b = this.bits;
+      for (let i = 0; i < 90; i++) {
+        const o = i * 6; b[o + 4] -= 6 * dt; b[o + 3] *= 0.98; b[o + 5] *= 0.98;
+        b[o] += b[o + 3] * dt; b[o + 1] = Math.max(0.05, b[o + 1] + b[o + 4] * dt); b[o + 2] += b[o + 5] * dt;
+        pos.setXYZ(i, b[o], b[o + 1], b[o + 2]);
+      }
+      pos.needsUpdate = true;
+    }
+    // The face screen: blinks now and then, mouth moving while talking.
     this.blink -= dt;
     if (this.blink < -0.12) this.blink = 2.5 + Math.random() * 3;
     this.talkT = Math.max(0, this.talkT - dt);
-    this.face.draw({ blink: this.blink < 0, happy: up > 0.3, talk: this.talkT > 0 ? Math.abs(Math.sin(this.t * 14) * Math.sin(this.t * 5.3 + 1)) : -1, look: Math.sin(this.t * 0.4) * 0.5 });
-  }
-}
-
-/**
- * Marblebot's face: a glowing screen inside its globe, drawn on a small canvas like a robot's display. Two rounded eye
- * shapes and a mouth line. Blinking squashes the eyes; happy turns them into arcs and the mouth into a wide grin; talking
- * opens and closes the mouth (`talk` from 0 shut to 1 open). Redrawn only when what it shows changes.
- */
-class FaceScreen {
-  readonly texture: THREE.CanvasTexture;
-  private c = document.createElement('canvas');
-  private x: CanvasRenderingContext2D;
-  private last = '';
-
-  constructor() {
-    this.c.width = 256; this.c.height = 160;
-    this.x = this.c.getContext('2d')!;
-    this.texture = new THREE.CanvasTexture(this.c);
-    this.texture.colorSpace = THREE.SRGBColorSpace;
-    this.draw({ blink: false, happy: false, talk: -1, look: 0 });
+    const lookX = L && !moving ? Math.max(-1, Math.min(1, -headYaw * 0.6)) : Math.sin(this.t * 0.4) * 0.5;
+    this.face.draw({
+      mood, blink: this.blink < 0, look: lookX, digit: this.digit, color: this.winner || undefined, phase: (this.t * 1.5) % 1,
+      talk: this.talkT > 0 ? Math.abs(Math.sin(this.t * 14) * Math.sin(this.t * 5.3 + 1)) : -1,
+    });
   }
 
-  draw(f: { blink: boolean; happy: boolean; talk: number; look: number }) {
-    const talk = f.talk < 0 ? -1 : Math.round(f.talk * 4) / 4, look = Math.round(f.look * 6) / 6;
-    const key = `${f.blink}${f.happy}${talk}${look}`;
-    if (key === this.last) return;
-    this.last = key;
-    const x = this.x, W = 256, H = 160, cx = W / 2 + look * 10;
-    x.clearRect(0, 0, W, H);
-    x.strokeStyle = x.fillStyle = '#a8fbff';
-    x.shadowColor = '#5ff2ff'; x.shadowBlur = 14;
-    x.lineCap = 'round'; x.lineJoin = 'round';
-    for (const side of [-1, 1]) {
-      const ex = cx + side * 42, ey = 62;
-      if (f.happy) { x.lineWidth = 9; x.beginPath(); x.arc(ex, ey + 8, 16, Math.PI * 1.15, Math.PI * 1.85); x.stroke(); }
-      else if (f.blink) { x.lineWidth = 7; x.beginPath(); x.moveTo(ex - 15, ey); x.lineTo(ex + 15, ey); x.stroke(); }
-      else { x.beginPath(); x.roundRect(ex - 13, ey - 20, 26, 40, 12); x.fill(); }
+  /** Two marbles arcing from hand to hand above its head; the last second, one drops (it is still practicing). */
+  private juggle(t: number) {
+    for (let i = 0; i < 2; i++) {
+      const b = this.balls[i];
+      const ph = (t * 1.6 + i * 0.5) % 1, side = Math.floor(t * 1.6 + i * 0.5) % 2 ? 1 : -1;
+      let x = side * (0.6 - ph * 1.2), y = 1.9 + Math.sin(ph * Math.PI) * 1.3;
+      if (t > 2.4 && i === 1) { const f = t - 2.4; x = 0.7 + f * 0.4; y = Math.max(-0.45, 1.9 - f * f * 8); }
+      b.position.set(x, y, 0.9);
     }
-    x.lineWidth = 7;
-    const my = 112;
-    x.beginPath();
-    if (f.happy) { x.moveTo(cx - 34, my - 8); x.quadraticCurveTo(cx, my + 26, cx + 34, my - 8); x.closePath(); x.fill(); }
-    else if (talk >= 0) { const h = 4 + talk * 20; x.roundRect(cx - 22, my - h / 2, 44, h, Math.min(10, h / 2)); x.fill(); }
-    else { x.moveTo(cx - 22, my); x.quadraticCurveTo(cx, my + 9, cx + 22, my); x.stroke(); }
-    this.texture.needsUpdate = true;
   }
 }
+
+const ease = (x: number) => x * x * (3 - 2 * x);

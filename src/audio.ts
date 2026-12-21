@@ -817,6 +817,17 @@ export class Sound {
   squeak() { if (this.rec('squeak')) return; this.tone('sine', 2600, 3400, 0.12, 0.07); this.tone('sine', 2900, 3600, 0.1, 0.06, 0.1); }
 
   /** The start light: a beep for each red, a higher, longer one for green. */
+  /**
+   * Marblebot's beeps (bot3d.ts): a quick robot chirp for a tap or a reaction it does not say out loud. `mood`: 'boop'
+   * (two notes, up), 'laugh' (four quick ones), 'uhoh' (down), 'wow' (a rising whistle).
+   */
+  botBeep(mood: 'boop' | 'laugh' | 'uhoh' | 'wow' = 'boop') {
+    const n = (f: number, d: number, at: number, to = f) => this.tone('sine', f, to, 0.07, d, at);
+    if (mood === 'laugh') [1180, 1320, 1180, 1480].forEach((f, i) => n(f, 0.07, i * 0.085));
+    else if (mood === 'uhoh') { n(990, 0.12, 0); n(700, 0.2, 0.14, 560); }
+    else if (mood === 'wow') n(700, 0.32, 0, 1700);
+    else { n(880, 0.08, 0); n(1320, 0.1, 0.1); }
+  }
   beep(go: boolean) { this.tone('square', go ? 1320 : 880, go ? 1320 : 880, 0.16, go ? 0.6 : 0.18); }
 
   /** The winner: a quick rising fanfare. */

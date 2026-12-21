@@ -13,7 +13,8 @@ import { voiceKey, voiceHash } from './voiceKey';
  */
 export type Talk = 'all' | 'guide' | 'off';
 export const TALKS: Talk[] = ['all', 'guide', 'off'];
-export type LineKind = 'guide' | 'ui';
+/** 'chat': Marblebot's own remarks in the scene (botMind.ts): said only when nothing else is, never waiting. */
+export type LineKind = 'guide' | 'ui' | 'chat';
 
 /** What the voice needs from Sound (src/audio.ts). */
 export interface VoiceOut {
@@ -80,6 +81,7 @@ export class Voice {
   speak(text: string, kind: LineKind = 'guide') {
     if (!this.wants(kind)) return;
     const key = voiceKey(text); if (!key) return;
+    if (kind === 'chat') { if (this.cur || this.queue.length) return; this.last = { key, at: performance.now() }; this.start({ text, kind: 'guide', at: performance.now() }); return; }
     const now = performance.now();
     if (key === this.last.key && now - this.last.at < REPEAT_MS) return;
     this.last = { key, at: now };

@@ -3,7 +3,7 @@ import type { Run } from './core/run';
 import type { Cat } from './core/pieces';
 import { CHAPTERS, LEVELS, goalText, missText, isRaceGoal, met, places, price, refuse, spent, stars, unlocked, type Goal, type Level, type Point, type Progress, type RaceResult } from './core/challenge';
 import { ChallengeView } from './challenge3d';
-import { Guide, botFace, voice } from './guide';
+import { Guide, botFace, voice, readAloud } from './guide';
 
 /** What challenge mode needs from the game (main.ts gives it these). */
 export interface ChallengeGame {
@@ -180,11 +180,12 @@ export class Challenges {
     }));
     p.appendChild(row);
     this.card.box.hidden = false;
+    if (voice.readAloud) this.read(l);                              // the player asked for read-aloud: each card is read out
   }
 
   private read(l: Level) {
     const words = [`${l.name}.`, l.blurb, 'To pass:', ...l.goals.map(g => goalText(l, g) + '.'), ...(l.bonus.length ? ['For more stars:', ...l.bonus.map(g => goalText(l, g) + '.')] : []), `You have ${l.coins} coins.`];
-    voice.speakAll(words);
+    readAloud(words);
   }
 
   private hint() {
@@ -269,7 +270,8 @@ export class Challenges {
     const head = el('div', 'ch-head');
     head.innerHTML = botFace();
     const words = el('div');
-    words.append(el('h2', '', got === 3 ? 'Amazing!' : got ? 'You did it!' : 'So close!'), el('p', 'ch-blurb', got ? `Level ${l.id} passed.` : 'Change your run and try again.'));
+    const title = got === 3 ? 'Amazing!' : got ? 'You did it!' : 'So close!', blurb = got ? `Level ${l.id} passed.` : 'Change your run and try again.';
+    words.append(el('h2', '', title), el('p', 'ch-blurb', blurb));
     head.appendChild(words); p.appendChild(head);
     const starRow = el('div', 'ch-bigstars');
     starRow.innerHTML = [0, 1, 2].map(k => `<i class="star${k < got ? ' on' : ''}" style="animation-delay:${0.25 + k * 0.35}s">★</i>`).join('');
@@ -285,11 +287,14 @@ export class Challenges {
     }
     p.appendChild(ul);
     const row = el('div', 'row end'), ix = LEVELS.indexOf(l), next = LEVELS[ix + 1];
+    const said = [title, blurb, ...[...l.goals, ...l.bonus].map(g => goalText(l, g) + (met(l, g, run, r) ? '. Done.' : '. Not yet.'))];
+    row.appendChild(button('🔊 Read it to me', '', () => readAloud(said)));
     row.appendChild(button('Levels', '', () => { this.result.box.hidden = true; this.openMap(); }));
     row.appendChild(button(got ? 'Keep building' : 'Try again', '', () => { this.result.box.hidden = true; this.g.resetRace(); }));
     if (got && next) row.appendChild(button('Next level', 'done', () => { this.result.box.hidden = true; this.openLevel(next); }));
     p.appendChild(row);
     this.result.box.hidden = false;
+    if (voice.readAloud) readAloud(said);
   }
 
   /** Each frame: the rings' glow and the circle's bobbing arrow. */
