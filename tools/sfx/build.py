@@ -97,6 +97,9 @@ SOUNDS = {
     'crossingBell': ('loop', 4.0, [457125]),
     'beep':         ('span', (0.0, 0.5), [385928]),      # a countdown: three short beeps, then a long tone for "go"
     'beepGo':       ('span', (3.0, 4.0), [385928]),
+    # Third round (2026-12-21): the black hole's transporter beam ("a Star Trek-like teleporter sound"), and its arrival.
+    'beamOut':      ('span', (0.0, 1.6), [453390]),
+    'beamIn':       ('span', (0.0, 1.2), [735062]),
     'lane':         ('hits', 0.6, [72571]),
     'jackpot':      ('whole', 3.0, [72571]),
 }

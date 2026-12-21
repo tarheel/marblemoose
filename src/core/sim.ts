@@ -1,3 +1,4 @@
+import type { Beam } from './hole';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import { Swept, colliderMesh } from './sweep';
 import { MeshData, FinishZone } from './pieces';
@@ -29,6 +30,8 @@ export interface Marble {
   homeFor: number;
   energy: number;    // inside a loop: the marble's rolling energy on the way in (as q + 10/7 * height), else NaN
   held: boolean;     // waiting in a mechanism on purpose (so it is not tidied away for sitting still)
+  down: number;      // seconds since it came down on the ground, off the track (rolling or not); 0 while in play
+  beam: Beam | null; // going through a black hole: where it is drawn meanwhile (set by the machine each step)
   /**
    * Riding in a closed vehicle that moves fast (the coaster's cars), set by the machine each step. Such a marble's
    * continuous collision detection is off while it rides: with it on, the engine held a marble resting against a fast
@@ -50,14 +53,14 @@ export interface Marble {
 /**
  * How far along the run a marble is, for the camera to follow the leader: its place on the track,
  * or, off the track in a mechanism (riding a train, in a bucket, in the air), just past the furthest
- * it got, so it ranks ahead of marbles still waiting to go in. -Infinity for marbles home, on the ground or afloat.
+ * it got (a little further again for one being beamed through a black hole), so it ranks ahead of marbles still waiting to go in. -Infinity for marbles home, on the ground or afloat.
  * `water` is the water line (the Sim's `water`, which a flood may raise).
  */
 export function along(m: Marble, terrain: Terrain = FLAT, water = terrain.water, tunnels: Tunnels | null = null): number {
   if (m.home) return -Infinity;
   if (m.at >= 0) return m.at;
   const p = m.body.translation();
-  return m.reach >= 0 && p.y > Math.max(tunnels ? tunnels.floorAt(terrain, p.x, p.y, p.z) : terrain.height(p.x, p.z), water) + 0.6 ? m.reach + 0.5 : -Infinity;
+  return m.reach >= 0 && p.y > Math.max(tunnels ? tunnels.floorAt(terrain, p.x, p.y, p.z) : terrain.height(p.x, p.z), water) + 0.6 ? m.reach + (m.beam ? (m.beam.way > 0 ? 0.7 : 0.6) : 0.5) : -Infinity;
 }
 
 /**
@@ -308,7 +311,7 @@ export class Sim {
       .setCcdEnabled(true).setCanSleep(false);
     const body = this.world.createRigidBody(desc);
     this.world.createCollider(RAPIER.ColliderDesc.ball(MR).setDensity(2.5 * heft).setFriction(MARBLE_FRICTION).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply).setRestitution(0.3).setCollisionGroups(MARBLES), body);
-    const m: Marble = { body, at: on, reach: on, lost: 0, rest: 0, age: 0, home: false, homeFor: 0, energy: NaN, held: false, riding: false, tag: 0, racer: -1, heft };
+    const m: Marble = { body, at: on, reach: on, lost: 0, rest: 0, age: 0, home: false, homeFor: 0, energy: NaN, held: false, down: 0, beam: null, riding: false, tag: 0, racer: -1, heft };
     this.marbles.push(m);
     return m;
   }
@@ -373,7 +376,7 @@ export class Sim {
     this.world.step();
     this.clock += STEP;
     const sw = this.swept, f = this.finish;
-    for (const m of this.marbles) { m.held = false; m.riding = false; }
+    for (const m of this.marbles) { m.held = false; m.riding = false; m.beam = null; }
     for (const machine of this.machines) machine.step(this, STEP);
     for (const m of this.marbles) if (m.body.isCcdEnabled() === m.riding) m.body.enableCcd(!m.riding);
     for (const m of this.marbles) {
@@ -423,6 +426,9 @@ export class Sim {
         if (dx * dx + dz * dz < f.r * f.r && p.y < f.rim + 0.1 && p.y > f.y - 0.5) { m.home = true; this.home++; this.finished.push(m); }
       }
       if (m.home) m.homeFor += STEP;
+      // Down on the ground, off the track: out of the race, however long it goes on rolling (or bouncing).
+      if (m.at >= 0 || m.home || m.held || m.riding) m.down = 0;
+      else if (m.down > 0 || p.y < this.floor(p.x, p.z) + 0.4) m.down += STEP;
       m.rest = !m.held && v.x * v.x + v.y * v.y + v.z * v.z < 0.02 ? m.rest + STEP : 0;
     }
   }

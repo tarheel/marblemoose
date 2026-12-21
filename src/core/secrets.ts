@@ -86,7 +86,8 @@ export const SECRETS: Secret[] = [
   S('lift-sock', ['lift'], 'chance', 'Sucked up', 'A leaf or sock gets sucked up too.', 'The air lift sucks up more than marbles.', true),
   S('lift-hiccup', ['lift'], 'crowd', 'Hiccup', 'A crowd makes the air lift hiccup.', 'Send lots of marbles up at once.', true),
   // Track and thrills
-  S('drop-photo', ['drop'], 'chance', 'Ride photo', 'A camera flashes on the Big drop. Look for the photo.', 'Smile on the way down.', true),
+  // Not built any more: a marble has no face to pull, so its picture showed nothing (owner, 2026-12-21).
+  S('drop-photo', ['drop'], 'chance', 'Ride photo', 'A camera flashes on the Big drop. Look for the photo.', 'Smile on the way down.'),
   S('loop-wheee', ['loop'], 'crowd', 'Wheee', 'Three in the loop at once shout "wheee".', 'Fill the loop.', true),
   S('spin-dizzy', ['corkscrew', 'helix-l', 'helix-r', 'spiral-l', 'spiral-r'], 'marble', 'Dizzy', 'Face marbles come out dizzy.', 'All that spinning...', true),
   S('lanes-five', ['lanes'], 'crowd', 'High five', 'Side by side down the lanes: high five.', 'Race two marbles side by side.', true),

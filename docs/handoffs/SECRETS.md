@@ -36,7 +36,7 @@ drawing, the ride photo after drawing, the book's note and photo when a race end
 ## Built (batch 1)
 
 Duck's quacking song (three aboard), claw's lucky toy, the Twister's cow, the jack's surprise heads, domino words,
-frog's fly, trampoline judges, pinball EXTRA BALL and high score, Big drop ride photo, troll under the bridge, the
+frog's fly, trampoline judges, pinball EXTRA BALL and high score, Big drop ride photo (dropped 2026-12-21: a marble has no face to pull), troll under the bridge, the
 midnight ghost train (12:00 to 12:15 AM, the player's clock).
 
 ## Built (batch 2)
@@ -62,7 +62,7 @@ from their physics bodies, so a wobble would mean touching the physics).
 `src/secretsTrack.ts` (`TrackSecrets`): air lift sock or leaf and its hiccup (four inside); WHEEE in the loop (three);
 dizzy stars on face marbles out of a corkscrew, helix or spiral; HIGH FIVE side by side on the lanes; a gnome every
 50th marble over the cobbles; "ooh" over the bumps; the chute's falling whistle; a bugle before some races; DEAD HEAT;
-the coaster's ride photo (steepest drop) and loop cheer (four aboard); a duckie with a duck right after a toilet; the
+the coaster's ride photo (riders' faces on a tall drop, see RACE-END.md) and loop cheer (four aboard); a duckie with a duck right after a toilet; the
 frog prince's crown (frog next to the well; `parts.head` with `userData.crown` on the frog's view); fire Twister after
 a volcano; star trail for a rocket after a black hole; every toy in one run makes Marblebot dance (`SecretHost.bot`);
 toasted pizza marble; the duck's panic at a cat marble; a wolf on a real full moon at night; the Ferris wheel's noon

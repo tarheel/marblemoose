@@ -717,7 +717,20 @@ export class Sound {
     this.burst('lowpass', 900, 0.3, 0.5, 0.7);
   }
 
-  /** A marble through the black hole and out of the white one: a falling whoosh in, then a twinkle of rising bells out. */
+  /** A marble beamed away at the black hole: a shimmering transporter hum. `secs` is how long it takes to fade. */
+  beamOut(secs: number) {
+    if (this.rec('beamOut', { exact: true, dur: secs + 0.25, fadeOut: 0.35 })) return;
+    [660, 988, 1319, 1976].forEach((f, k) => this.tone('sine', f, f * 1.25, 0.09, secs, k * 0.03));
+    this.burst('bandpass', 2600, 0.12, secs, 2);
+  }
+  /** And arriving at the white hole: a swell with a bright ring at the top, as it turns solid. */
+  beamIn(secs: number) {
+    if (this.rec('beamIn', { exact: true, dur: secs + 0.4, fadeOut: 0.3 })) return;
+    this.tone('sine', 330, 1319, 0.12, secs);
+    [1319, 1760, 2637].forEach((f, k) => this.tone('sine', f, f, 0.14, 0.35, secs * 0.7 + k * 0.06));
+  }
+
+  /** The old one-piece black hole sound: a falling whoosh in, then a twinkle of rising bells out (a lost sock still uses its recording). */
   warp() {
     if (this.rec('warp')) return;
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;

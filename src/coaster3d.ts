@@ -333,12 +333,13 @@ export function coasterView(m: Coaster, color: number): { group: THREE.Group; up
   const cars = [0, 1].map(k => {
     const body = new THREE.Mesh(carBody(color, k === 0), bodyMat); body.castShadow = true; body.receiveShadow = true;
     const r = riders(k), seat = new THREE.Group(); seat.position.set(SEAT.x, SEAT.y, 0); body.add(seat);
-    const folk = new THREE.Mesh(r.body, people), arms = new THREE.Mesh(r.arms, people), hair = new THREE.Mesh(r.hair, people);
+    const folk = new THREE.Mesh(r.body, people), arms = new THREE.Mesh(r.arms, people), hair = new THREE.Mesh(r.hair, people), scream = new THREE.Mesh(r.scream, people);
+    scream.visible = false; seat.add(scream);
     arms.position.y = ARMS.y; hair.position.set(HAIR.x, HAIR.y, 0);
     for (const o of [folk, arms, hair]) { o.castShadow = true; seat.add(o); }
     const frameMesh = new THREE.Object3D(), wheels = [new THREE.Object3D(), new THREE.Object3D()], links = [new THREE.Object3D(), new THREE.Object3D()];
     group.add(body);
-    return { body, seat, arms, hair, frameMesh, wheels, links, cheer: 0, lean: 0 };
+    return { body, seat, arms, hair, scream, frameMesh, wheels, links, cheer: 0, lean: 0 };
   });
   // The harness on each car: two flaps, dressed as padded lap bars, clear so the marbles under them show.
   const fl = flap(color), bars = [0, 1, 2, 3].map(() => new THREE.Object3D());
@@ -386,6 +387,7 @@ export function coasterView(m: Coaster, color: number): { group: THREE.Group; up
       car.cheer += (cheer - car.cheer) * k1; car.lean += (lean - car.lean) * k1;
       const up = car.cheer * car.cheer * (3 - 2 * car.cheer);
       car.arms.rotation.z = ARMS.down + (ARMS.up - ARMS.down) * up + Math.sin(clock * 9 + k * 1.7) * 0.1 * up;
+      car.scream.visible = car.cheer > 0.35;
       car.seat.rotation.x = car.lean;
       const blow = Math.min(1, speed / 9);
       car.hair.rotation.z = HAIR.rest + (HAIR.blown - HAIR.rest) * blow + Math.sin(clock * 21 + k) * 0.15 * blow;

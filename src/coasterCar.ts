@@ -229,8 +229,8 @@ const LOOKS = [
  */
 export const ARMS = { y: 0.43, down: -2.6, up: 0.12 };
 export const HAIR = { x: -0.11, y: 0.66, rest: 1.25, blown: 0.15 };
-export function riders(car: number): { body: THREE.BufferGeometry; arms: THREE.BufferGeometry; hair: THREE.BufferGeometry } {
-  const body = new Parts(), arms = new Parts(), hair = new Parts();
+export function riders(car: number): { body: THREE.BufferGeometry; arms: THREE.BufferGeometry; hair: THREE.BufferGeometry; scream: THREE.BufferGeometry } {
+  const body = new Parts(), arms = new Parts(), hair = new Parts(), scream = new Parts();
   SEAT.z.forEach((z, j) => {
     const L = LOOKS[(2 * car + j) % LOOKS.length];
     body.add(new THREE.CapsuleGeometry(0.13, 0.2, 3, 10), L.shirt, at(0, 0.23, z));
@@ -241,6 +241,9 @@ export function riders(car: number): { body: THREE.BufferGeometry; arms: THREE.B
       body.add(new THREE.SphereGeometry(0.026, 6, 4), 0xf08a8a, at(0.14, 0.6, z + e * 1.7, 0, 0, 0, 0.5, 1, 1));
     }
     body.add(new THREE.TorusGeometry(0.05, 0.012, 4, 8, Math.PI), 0x7a2a2a, at(0.162, 0.6, z, 0, Math.PI / 2, Math.PI, 1, 1, 1, 'YXZ'));
+    // The mouth wide open, shown over the smile on drops and in loops (coaster3d.ts).
+    scream.add(new THREE.SphereGeometry(0.05, 12, 8), 0x5a1620, at(0.148, 0.565, z, 0, 0, 0, 0.55, 1.15, 0.95));
+    scream.add(new THREE.SphereGeometry(0.03, 8, 6), 0xe8707a, at(0.162, 0.54, z, 0, 0, 0, 0.55, 0.6, 0.9));
     if (L.cap) {
       body.add(new THREE.SphereGeometry(0.158, 14, 5, 0, Math.PI * 2, 0, Math.PI * 0.48), L.shirt, at(0.01, 0.635, z));
       body.add(new THREE.CylinderGeometry(0.2, 0.2, 0.02, 10, 1, false, 0, Math.PI), L.shirt, at(0.02, 0.69, z, 0, 0, -0.12));   // the cap's peak
@@ -255,7 +258,7 @@ export function riders(car: number): { body: THREE.BufferGeometry; arms: THREE.B
       arms.add(new THREE.SphereGeometry(0.058, 8, 5), L.skin, at(0, Math.cos(lean) * 0.42, zs + Math.sin(lean) * 0.42));
     }
   });
-  return { body: body.geometry(), arms: arms.geometry(), hair: hair.geometry() };
+  return { body: body.geometry(), arms: arms.geometry(), hair: hair.geometry(), scream: scream.geometry() };
 }
 
 /** One harness flap, dressed as a padded lap bar: a clear plate (so the marbles under it show) and the padded frame around it. Its frame as in `Coaster.barPoses`: hinge on the x axis, reaching along -z. */
