@@ -45,7 +45,7 @@ test('collect lines', () => {
 
   const name = (id: string) => (PIECES.find(p => p.id === id)?.name ?? id).toLowerCase();
   for (const p of PIECES) {
-    add(p.name);
+    add(p.name); add(`Surprise! ${p.name}!`);
     // Refusals that can happen to any piece (rails, coaster, short and unknown are about lines and stations: rare, and left to the device's voice).
     for (const [why, w] of Object.entries(WOULD)) if (!RARE.has(why)) { add(`That ${name(p.id)} ${w} here.`); add(`The ${name(p.id)} after it ${w}.`); }
     add(`The ${name(p.id)} would be too high.`); add(`The ${name(p.id)} would be too low.`);
