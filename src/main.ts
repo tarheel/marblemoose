@@ -393,7 +393,7 @@ async function boot() {
       let v = (slid ?? run.check(id)) as { ok: boolean; why?: string };
       // In a challenge level: enough coins left, and clear of the level's trees (tried by adding it and taking it off).
       if (v.ok && level && price(id) > left) v = { ok: false, why: 'coins' };
-      else if (slid?.ok && level) { const no = ch!.refusal(slid.run, run.ids); if (no) v = { ok: false, why: no.tag }; }
+      else if (slid?.ok && ch?.level) { const no = ch!.refusal(slid.run, run.ids); if (no) v = { ok: false, why: no.tag }; }
       else if (v.ok && level?.zones?.length) {
         const before = run.ids.slice();
         if (run.append(id).ok) { const no = ch!.refusal(run, before); run.undo(); if (no) v = { ok: false, why: no.tag }; }
