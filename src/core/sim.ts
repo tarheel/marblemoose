@@ -53,14 +53,14 @@ export interface Marble {
 /**
  * How far along the run a marble is, for the camera to follow the leader: its place on the track,
  * or, off the track in a mechanism (riding a train, in a bucket, in the air), just past the furthest
- * it got, so it ranks ahead of marbles still waiting to go in. -Infinity for marbles home, on the ground or afloat.
+ * it got (a little further again for one being beamed through a black hole), so it ranks ahead of marbles still waiting to go in. -Infinity for marbles home, on the ground or afloat.
  * `water` is the water line (the Sim's `water`, which a flood may raise).
  */
 export function along(m: Marble, terrain: Terrain = FLAT, water = terrain.water, tunnels: Tunnels | null = null): number {
   if (m.home) return -Infinity;
   if (m.at >= 0) return m.at;
   const p = m.body.translation();
-  return m.reach >= 0 && p.y > Math.max(tunnels ? tunnels.floorAt(terrain, p.x, p.y, p.z) : terrain.height(p.x, p.z), water) + 0.6 ? m.reach + 0.5 : -Infinity;
+  return m.reach >= 0 && p.y > Math.max(tunnels ? tunnels.floorAt(terrain, p.x, p.y, p.z) : terrain.height(p.x, p.z), water) + 0.6 ? m.reach + (m.beam ? (m.beam.way > 0 ? 0.7 : 0.6) : 0.5) : -Infinity;
 }
 
 /**

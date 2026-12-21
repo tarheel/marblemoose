@@ -79,9 +79,10 @@ export const FOLLOW = { radius: 13, phi: 1.15 };
 /**
  * Where Follow starts from (owner, 2026-12-21: always one best place, whatever the camera was doing before): beside the
  * marble and a little behind it, so the track ahead runs across the picture, on whichever side and from whichever height
- * the marble and the track it is about to roll down show best. Depends only on the run and the place `near` on it.
+ * the marble and the track it is about to roll down show best. Depends only on the run, the place `near` on it
+ * and `avoid` (Marblebot, who should not stand large in front of the picture).
  */
-export function followVantage(sw: Swept, blobs: Blob[], at: Vec, near: number, terrain: Terrain = FLAT, radius = FOLLOW.radius): Angles {
+export function followVantage(sw: Swept, blobs: Blob[], at: Vec, near: number, terrain: Terrain = FLAT, avoid: Blob | null = null, radius = FOLLOW.radius): Angles {
   const last = sw.n - 1, i0 = Math.max(0, Math.min(last, near)), on = (i: number): Vec => ({ x: sw.P[3 * i], y: sw.P[3 * i + 1], z: sw.P[3 * i + 2] });
   // The way it is heading, taken over the next few units.
   let hx = 0, hz = 0;
@@ -94,6 +95,9 @@ export function followVantage(sw: Swept, blobs: Blob[], at: Vec, near: number, t
     let cost = Math.abs(off - 1.9) * 1.2 + (FOLLOW.phi - phi) * 2 + (side < 0 ? 0.05 : 0);
     if (blocked(sw, blobs, eye, at, i0, terrain)) cost += 6;
     for (const i of ahead) if (blocked(sw, blobs, eye, on(i), i, terrain)) cost += 0.7;
+    if (avoid) for (const p of [at, ...ahead.slice(0, 3).map(on)]) if (hits(eye, p, avoid.x, avoid.y, avoid.z, avoid.r)) cost += 1.5;
+    // In the foreground, nearer than the marble: the nearer, the larger it stands.
+    if (avoid) cost += 0.4 * Math.max(0, radius + 1 - Math.hypot(eye.x - avoid.x, eye.y - avoid.y, eye.z - avoid.z));
     if (cost < bestCost) { bestCost = cost; best = a; }
   }
   return best;

@@ -6,18 +6,18 @@ import { MR } from './constants';
 type HoleSpec = Extract<PlacedMachine, { kind: 'hole' }>;
 
 /**
- * Where a marble going through is drawn (its body waits in the chamber meanwhile): standing in a column of light on the
- * black hole's mouth while it fades away (`way` -1), then in the white hole while it fades in (`way` 1). `u` is how far
+ * Where a marble going through is drawn (its body waits in the chamber meanwhile): rising from the black hole's
+ * mouth in a column of light, clear of the funnel's rim, and fading away (`way` -1), then in the white hole while it fades in (`way` 1). `u` is how far
  * along that is, 0 to 1. Drawing and the camera only: the physics never reads it.
  */
 export interface Beam { x: number; y: number; z: number; way: -1 | 1; u: number }
 /** Is the marble itself to be seen at this point of its beam? In between, it is only light. */
-export const beamSolid = (b: Beam) => (b.way < 0 ? b.u < 0.45 : b.u > 0.6);
+export const beamSolid = (b: Beam) => (b.way < 0 ? b.u < 0.74 : b.u > 0.6);
 
 /**
  * The black hole and white hole. Marbles spiral down the black hole's funnel by themselves and drop into a closed chamber
- * under it. This takes them from the chamber one at a time, lowest first: each is beamed out (it fades in a column of light
- * on the black hole's mouth), beamed in at the white hole some way off, and only then put down there, rolling gently on
+ * under it. This takes them from the chamber one at a time, lowest first: each is beamed out (it rises in a column of light
+ * over the black hole's mouth and fades), beamed in at the white hole some way off, and only then put down there, rolling gently on
  * toward the track (owner, 2026-12-21: it was not clear what happened when a marble jumped).
  * The owner agreed that this piece, and only this one, may move a marble (2026-12-16).
  * One may be fading out while the one before it fades in; marbles in the chamber wait, marked `held`.
@@ -26,8 +26,10 @@ export class Hole implements Machine {
   readonly kind = 'hole';
   readonly piece: number;
   /** Seconds a marble takes to fade out and to fade in, on Earth (scaled by the square root of gravity, as every mechanism's timing is). */
-  static readonly OUT = 0.8;
+  static readonly OUT = 1.1;
   static readonly IN = 0.8;
+  /** How high over the mouth a marble rises to fade: over the funnel's wall, so it shows from the side too. */
+  static readonly RISE = 2.8;
   /** Seconds after one marble rolls off before the next starts to fade in. */
   static readonly GAP = 0.3;
   /** How fast a marble leaves the white hole, on Earth. */
@@ -53,7 +55,8 @@ export class Hole implements Machine {
   step(sim: Sim, dt: number) {
     const s = this.spec, e = s.exit, rate = sim.scale, waiting = this.inside(sim);
     this.since += dt * rate;
-    for (const m of waiting) m.held = true;
+    // Having got to the hole, all are equally far along: just short of the track out (so the camera keeps to the one going through).
+    for (const m of waiting) { m.held = true; m.reach = Math.max(m.reach, s.out - 1); }
     // Marbles piled over the hole, waiting to drop in, are queueing too.
     for (const m of sim.marbles) { const p = m.body.translation(); if (Math.hypot(p.x - s.c.x, p.z - s.c.z) < 0.9 && p.y < s.c.y + 0.6 && p.y >= s.c.y - MR) m.held = true; }
     // One taken away meanwhile (Stop, a disaster) is forgotten.
@@ -78,7 +81,10 @@ export class Hole implements Machine {
       if (m) { this.out = { m, t: 0 }; sim.emit({ type: 'beamout', piece: this.piece }); }
     }
     this.sent = null;
-    if (this.out) this.out.m.beam = { x: s.c.x, y: s.c.y + MR + 0.1, z: s.c.z, way: -1, u: this.out.t / Hole.OUT };
+    if (this.out) {
+      const u = this.out.t / Hole.OUT, k = Math.min(1, u / 0.5), up = k * k * (3 - 2 * k);
+      this.out.m.beam = { x: s.c.x, y: s.c.y + MR + Hole.RISE * up, z: s.c.z, way: -1, u };
+    }
     if (this.in) this.in.m.beam = { x: e.x, y: e.y, z: e.z, way: 1, u: this.in.t / Hole.IN };
   }
   /** The marble put down in this very step (`waiting` was made before it moved). */

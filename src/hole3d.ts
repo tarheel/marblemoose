@@ -56,7 +56,7 @@ export function holeView(h: Hole): MachineView {
     const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.05), sparkMat); m.visible = false; ring.add(m);
     const a = (k / 16) * Math.PI * 2 + k * 0.7; return { m, vx: Math.cos(a) * (0.9 + (k % 4) * 0.25), vy: Math.sin(a) * (0.9 + (k % 4) * 0.25), vz: 0.4 + (k % 3) * 0.3 };
   });
-  const away = new BeamColumn({ x: c.x, y: c.y + MR + 0.1, z: c.z }), here = new BeamColumn(e); group.add(away.group, here.group);
+  const away = new BeamColumn({ x: c.x, y: c.y + MR, z: c.z }, Hole.RISE + 2.4), here = new BeamColumn(e, 3.4); group.add(away.group, here.group);
   let last = 0, spin = 0, wasCount = h.count, flash = 0, gulp = 0;
   return {
     group,
@@ -64,7 +64,7 @@ export function holeView(h: Hole): MachineView {
       const dt = Math.min(0.1, Math.max(0, clock - last)); last = clock;
       if (h.count !== wasCount) { wasCount = h.count; flash = 1; }
       if (h.out) gulp = Math.max(gulp, 1 - h.out.t / Hole.OUT);
-      away.draw(-1, h.out ? h.out.t / Hole.OUT : null, clock); here.draw(1, h.in ? h.in.t / Hole.IN : null, clock);
+      away.draw(-1, h.out ? h.out.t / Hole.OUT : null, clock, h.out?.m.beam ? h.out.m.beam.y - c.y - MR : 0); here.draw(1, h.in ? h.in.t / Hole.IN : null, clock);
       flash = Math.max(0, flash - dt * 2.2); gulp = Math.max(0, gulp - dt * 1.5);
       spin += dt;
       for (const b of bands) b.o.rotation.y = -spin * b.w * (1 + 2 * gulp) * 0.6;

@@ -129,7 +129,7 @@ export const carS = (s: number, k: number) => s + (k === 0 ? PITCH / 2 : -PITCH 
 /** Where the ride photo is taken from, and what it looks at. */
 export interface PhotoSpot { eye: [number, number, number]; look: [number, number, number] }
 /** The ride photo: the drop must be this tall (`tall`) and this steep where the front car is (`steep`); the camera hangs in front of the train, off to one side and above. */
-export const PHOTO = { tall: 3, steep: 0.45, front: 2.7, aside: 1.2, above: 1.7, since: 1.6 };
+export const PHOTO = { tall: 3, steep: 0.45, front: 2.7, aside: 1.2, above: 2.3, since: 1.6 };
 const PF = frame();
 /**
  * Is this the moment for a ride photo? Only while the train is falling down a tall drop (not a loop) and the front car

@@ -1445,7 +1445,7 @@ async function boot() {
     // Follow has just been turned on (or a race has begun): go to its one best place (vantage.ts), wherever the camera was.
     if (follow && lead && toVantage) {
       toVantage = false;
-      const near = lead.at >= 0 ? lead.at : Math.max(0, lead.reach), bored = tunnelsOf(run), a = followVantage(run.swept, run.occluders, lead.body.translation(), near, bored ? bored.drawn(run.terrain) : run.terrain);
+      const near = lead.at >= 0 ? lead.at : Math.max(0, lead.reach), bored = tunnelsOf(run), b = bot.group.position, a = followVantage(run.swept, run.occluders, lead.body.translation(), near, bored ? bored.drawn(run.terrain) : run.terrain, { x: b.x, y: b.y + 1.8, z: b.z, r: 2.2 });
       const turn = a.theta - view.cam.theta;
       view.goal = { theta: view.cam.theta + Math.atan2(Math.sin(turn), Math.cos(turn)), phi: a.phi };    // the short way round
       view.zoomTo(FOLLOW.radius);
