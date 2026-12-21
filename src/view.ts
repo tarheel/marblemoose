@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Run } from './core/run';
 import { troughMesh, coverMesh, Swept } from './core/sweep';
-import { R, WALL, MR, WorldName, RACERS } from './core/constants';
+import { R, WALL, MR, WorldName, RACERS, type Racer } from './core/constants';
+import { marbleTexture, hasPicture } from './marbleTexture';
 import type { Angles } from './core/vantage';
 import { Coaster, type Machine } from './core/machines';
 import { buildMachineView, MachineView } from './machines3d';
@@ -68,6 +69,7 @@ export class View {
   private marker: THREE.Mesh;
   private marbleGeo = new THREE.SphereGeometry(MR, 28, 20);
   private marbleMats: THREE.MeshStandardMaterial[];
+  private swirl!: THREE.Texture;
   /** The graphics level being drawn (see setQuality), the built-in room the shiny marbles reflect, and the environment in use. */
   private quality: Quality = 'best';
   private room: THREE.Texture;
@@ -222,11 +224,8 @@ export class View {
     const pmrem = new THREE.PMREMGenerator(this.renderer), room = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     pmrem.dispose();
     this.room = this.env = room;
-    this.marbleMats = RACERS.map(({ color, kind }) => kind === 'steel'
-      ? new THREE.MeshStandardMaterial({ color: new THREE.Color(color).lerp(new THREE.Color(0xc9d0d8), 0.55), roughness: 0.16, metalness: 1, envMap: room, envMapIntensity: 1.3 })
-      : kind === 'bubble'
-        ? new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.18, roughness: 0.03, metalness: 0, transparent: true, opacity: 0.62, envMap: room, envMapIntensity: 1.2 })
-        : new THREE.MeshStandardMaterial({ color, map: swirl, roughness: 0.2, metalness: 0.05 }));
+    this.swirl = swirl;
+    this.marbleMats = RACERS.map(r => this.marbleMat(r));
 
     this.marker = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.9, 20), new THREE.MeshStandardMaterial({ color: INK, roughness: 0.5 }));
     this.selArrow = new THREE.Group();
@@ -809,6 +808,35 @@ export class View {
     }
     if (kind === 'warn') this.warnUntil = this.time + 2.2;
   }
+
+  /**
+   * A racer's material. Each looks like what it is made of: steel shines like a ball bearing (it reflects a soft room, its
+   * color a tint over the metal), glass has the swirl, bubble glass is clear, its color only a tint. The newer materials
+   * (src/core/marbles.ts) borrow the nearest of those until their own drawings come: wood, stone, cheese and mud are
+   * matte, diamond, ice and slime clear.
+   */
+  private marbleMat(r: Racer): THREE.MeshStandardMaterial {
+    const { kind } = r, env = this.quality === 'simple' || !this.env ? this.room : this.env;
+    // A design (a face, a cat, a pattern) is a picture wrapped round the ball, its color already in it (marbleTexture.ts).
+    const map = hasPicture(r) ? marbleTexture(r) : null, color = map ? 0xffffff : r.color;
+    if (map) {
+      if (kind === 'steel') return new THREE.MeshStandardMaterial({ map, color: 0xd8dde3, roughness: 0.2, metalness: 0.75, envMap: env, envMapIntensity: 1.2 });
+      const clear = ({ bubble: 0.72, diamond: 0.85, ice: 0.85, slime: 0.9 } as Record<string, number>)[kind];
+      const rough = ({ wood: 0.6, stone: 0.85, cheese: 0.7, mud: 0.95, ice: 0.25 } as Record<string, number>)[kind] ?? 0.2;
+      return new THREE.MeshStandardMaterial({ map, color, roughness: rough, metalness: 0.05, transparent: clear !== undefined, opacity: clear ?? 1, envMap: clear !== undefined ? env : null, envMapIntensity: kind === 'diamond' ? 2 : 1 });
+    }
+    if (kind === 'steel') return new THREE.MeshStandardMaterial({ color: new THREE.Color(color).lerp(new THREE.Color(0xc9d0d8), 0.55), roughness: 0.16, metalness: 1, envMap: env, envMapIntensity: 1.3 });
+    if (kind === 'bubble' || kind === 'diamond' || kind === 'ice' || kind === 'slime') {
+      const clear = { bubble: 0.62, diamond: 0.75, ice: 0.8, slime: 0.85 }[kind];
+      return new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.18, roughness: kind === 'ice' ? 0.25 : 0.03, metalness: 0, transparent: true, opacity: clear, envMap: env, envMapIntensity: kind === 'diamond' ? 2 : 1.2 });
+    }
+    const matte = { wood: 0.6, stone: 0.85, cheese: 0.7, mud: 0.95 }[kind as 'wood'];
+    if (matte !== undefined) return new THREE.MeshStandardMaterial({ color, roughness: matte, metalness: 0 });
+    return new THREE.MeshStandardMaterial({ color, map: this.swirl, roughness: 0.2, metalness: 0.05 });
+  }
+
+  /** Redraws the racers after the lineup changed (src/core/marbles.ts setLineup). Marbles already on the track keep their look. */
+  racersChanged() { this.marbleMats = RACERS.map(r => this.marbleMat(r)); }
 
   /** A marble to draw: racer k's color, or any color. */
   private marbleMeshes = new Set<THREE.Mesh>();
