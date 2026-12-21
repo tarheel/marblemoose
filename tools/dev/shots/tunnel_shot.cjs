@@ -73,7 +73,7 @@ const jobs = JSON.parse(process.argv[2]);
       await pg.evaluate((p) => {
         window.__r = marblemoose.view.render.bind(marblemoose.view); window.__t = performance.now(); marblemoose.view.render = () => {};
         if (p.follow || p.ride) document.getElementById('follow').click();
-        if (p.ride) document.getElementById('ride').click();
+        // (Follow rides through tunnels by itself since 2026-12-21; p.ride needs nothing more.)
         document.getElementById('go').click();
       }, j.play);
       let t = 0, shift = 0;

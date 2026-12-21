@@ -204,7 +204,7 @@ async function boot() {
   // Controls whose name is not worth saying (owner, 2026-12-20: "turning music on and off feels unnecessary to announce",
   // then all of the suggested list): on/off switches and the rest of Settings (but not the terrain and scenery names), the
   // pan arrows (held, so they repeat), the marble count's + and -, GO, Pause and Stop, closing buttons, and Read it to me.
-  const QUIET = '#music-toggle, #settings button:not(.land button, .scenery button), #move-pad button, #less, #more, #go, #pause, #reset';
+  const QUIET = '#settings button:not(.land button, .scenery button), #move-pad button, #less, #more, #go, #pause, #reset';
   const QUIET_NAMES = new Set(['Close', 'Done', 'Cancel', 'OK', 'Back', '🔊 Read it to me', 'Read it to me']);
   document.addEventListener('click', e => {
     const b = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('button, [role="button"], [role="tab"]');
@@ -298,7 +298,7 @@ async function boot() {
 
   /* The piece menu: category tabs over the strip (src/pieceMenu.ts) */
   const palette = $('palette');
-  const menu = new PieceMenu(palette, $('tabs'), icon, { pick: addPiece, say, shake: b => shake(b), refresh: () => refreshPalette() }), cards = menu.cards;
+  const menu = new PieceMenu(palette, $('tabs'), icon, { pick: addPiece, say, shake: b => shake(b), refresh: () => refreshPalette(), surprise: () => surprise(), finish: () => finishIt() }), cards = menu.cards;
   function addPiece(id: string, b: HTMLButtonElement) {
     if (mode !== 'add' && sel >= 0) { tryEdit(id, b); return; }
     const ids = run.ids.slice(), colors = run.colors.slice();
@@ -338,17 +338,17 @@ async function boot() {
     commit(run, { ids: before, colors, look: true });
     return true;
   }
-  $('surprise').addEventListener('click', () => {
+  function surprise() {
     const id = surprisePiece(run);
     if (!id) { say(run.ended ? 'Your run is finished. Press GO!' : 'Nothing fits here. Try Undo.'); bot.play('ask'); return; }
     addMany([id]); say(`Surprise! ${pieceDef(id)?.name ?? id}!`, 2500);
-  });
-  $('finish-it').addEventListener('click', () => {
+  }
+  function finishIt() {
     if (run.ended) { say('Your run is finished. Press GO!'); return; }
     const ids = finishPieces(run);
     if (!ids) { say('I could not find a way to finish from here. Try Undo.'); bot.play('ask'); return; }
     addMany(ids); say(ids.length === 1 ? 'There! A Finish. Press GO!' : 'There! I added a few pieces and a Finish. Press GO!', 3500);
-  });
+  }
   /** Whether a piece would go on the end now (tried and taken off again). */
   function fits(id: string): boolean { if (!run.append(id).ok) return false; run.undo(); return true; }
   /** A line's piece off a line: the rules call it unknown; the menu shows it, waiting for its station. */
@@ -519,14 +519,26 @@ async function boot() {
       // The start moves up or down; everything after it moves with it.
       // In a challenge the start stays put: the rings and the circle are placed from it.
       if (sel === 0 && !inLevel) items.push(button('ed-higher', '▲ Higher', () => moveStart(START_STEP)), button('ed-lower', '▼ Lower', () => moveStart(-START_STEP)));
-      if (run.swapChoices(sel).length) items.push(button('ed-swap', 'Swap', () => setMode('swap')));
-      if (run.insertChoices(sel).length) items.push(button('ed-add', 'Add after', () => setMode('insert')));
+      // Swap and Add after are always there (owner, 2026-12-21: unclear why some pieces had Swap and others not); where
+      // they cannot be used they are greyed, and a tap says why.
+      const noSwap = swapRefusal(sel), noAdd = run.insertChoices(sel).length ? null : sel === run.ids.length - 1 ? 'To add after the last piece, tap a piece below.' : 'Nothing can go in here.';
+      items.push(button('ed-swap', 'Swap', () => noSwap ? (say(noSwap, 3500), shake($('ed-swap'))) : setMode('swap'), noSwap ? 'off' : ''));
+      items.push(button('ed-add', 'Add after', () => noAdd ? (say(noAdd, 3500), shake($('ed-add'))) : setMode('insert'), noAdd ? 'off' : ''));
       const pb = button('ed-paint', 'Paint', () => paintPiece(sel, paint)), sw = document.createElement('i');
       sw.className = 'swatch' + (paint === null ? ' rainbow' : ''); if (paint !== null) sw.style.background = hex(paint);
       pb.prepend(sw); items.push(pb);
       items.push(button('ed-done', 'Done', () => select(-1), 'done'));
     }
     bar.replaceChildren(...items);
+  }
+  /** Why the chosen piece cannot be swapped, in a sentence, or null when it can. */
+  function swapRefusal(ix: number): string | null {
+    if (run.swapChoices(ix).length) return null;
+    const def = pieceDef(run.ids[ix]), line = def?.line === 'coaster' ? 'coaster' : 'railway';
+    if (ix === 0) return inLevel ? 'The start stays where it is.' : 'The start stays. Use Higher or Lower to move it.';
+    if (def?.role === 'station') return `A station cannot be swapped. Delete it to take the whole ${line} away.`;
+    if (def?.ends) return `The end of the ${line} cannot be swapped. Delete it, then finish the ${line} another way.`;
+    return 'Nothing can go in its place.';
   }
   /** Moves the start (and so the whole run) up or down, if every piece still fits there. */
   function moveStart(by: number) {
@@ -699,13 +711,16 @@ async function boot() {
   $('view-all').addEventListener('click', () => { setFollow(false); view.frame(run, true); });
   function setFollow(on: boolean) { follow = on; $('follow').setAttribute('aria-pressed', String(on)); }
   $('follow').addEventListener('click', () => setFollow(!follow));
-  // Ride: while marbles ride a coaster and the camera follows them, it rides along behind the front car. Off at first.
+  // Ride along: while the camera follows, it rides behind the front car of a coaster and through a tunnel. `ride` (Watch
+  // mode) and Settings "Follow from behind" also ride behind the marble itself everywhere else.
   let ride = false;
-  $('ride').addEventListener('click', () => { ride = !ride; $('ride').setAttribute('aria-pressed', String(ride)); if (ride) setFollow(true); });
+  // (Owner, 2026-12-21: a Ride button beside Follow confused. Follow now rides along by itself where watching from
+  // outside shows little, on a coaster and through a tunnel; Settings "Follow from behind" rides behind the marble everywhere.)
+  const behind = () => ride || settings.followCam === 'behind';
   const eye = rideEyeBuf(), rideAt = { eye: new THREE.Vector3(), look: new THREE.Vector3(), up: new THREE.Vector3(), deep: 0 };
   /** The coaster the followed marble is riding, if the ride view can be used now. */
   function riddenCoaster(lead: Marble | null): Coaster | null {
-    if (!ride || !follow || !lead || !lead.riding) return null;
+    if (!follow || !lead || !lead.riding) return null;
     const p = lead.body.translation();
     let best: Coaster | null = null, bd = 4;
     for (const m of sim.machines) {
@@ -780,17 +795,15 @@ async function boot() {
   // The music follows rules (the scenery's songs while building, the race theme while racing), so there is no
   // tune to choose: only music on or off.
   const musicOn = panel.toggle(tunes, 'music-on', 'Music', settings.music !== 'off', on => setMusic(on));
-  /** Music on or off, from Settings or the note button beside it (each shows the other's change). */
+  /** Music on or off (Settings only: the note button on the top bar went, owner 2026-12-21). */
   function setMusic(on: boolean) {
     settings.music = on ? LAND_SONG : 'off'; sound.setSong(settings.music); keep();
-    musicOn.setAttribute('aria-pressed', String(on)); $('music-toggle').setAttribute('aria-pressed', String(on));
+    musicOn.setAttribute('aria-pressed', String(on));
   }
-  $('music-toggle').setAttribute('aria-pressed', String(settings.music !== 'off'));
-  $('music-toggle').addEventListener('click', () => { if (!settings.sound) { say('Sound is off. Turn it on in Settings.'); return; } setMusic(settings.music === 'off'); });
   /** With the sound off, the music, volume and Marblebot talks controls are greyed out (they would do nothing). */
   function soundOff() {
     const off = !settings.sound;
-    for (const el of [musicOn, $('music-toggle')]) el.setAttribute('aria-disabled', String(off));
+    musicOn.setAttribute('aria-disabled', String(off));
     talkBox.classList.toggle('off', off); talkChoices.classList.toggle('off', off);
     talkChoices.querySelectorAll('button').forEach(b => { b.disabled = off; });
     musicOn.disabled = off; musicVol.disabled = off; sfxVol.disabled = off;
@@ -832,8 +845,9 @@ async function boot() {
   // Camera: what one finger does (the owner wants to try both ways, 2026-12-18).
   const camSet = panel.section('camera', 'Camera');
   panel.choices(camSet, 'One finger', [{ id: 'turn', label: 'One finger turns' }, { id: 'move', label: 'One finger pans' }], settings.oneFinger, id => { settings.oneFinger = id as 'turn' | 'move'; keep(); }, true);
+  panel.choices(camSet, 'Follow', [{ id: 'side', label: 'Follow from the side' }, { id: 'behind', label: 'Follow from behind' }], settings.followCam, id => { settings.followCam = id as 'side' | 'behind'; keep(); }, true);
   const camNote = document.createElement('p'); camNote.className = 'set-note';
-  camNote.textContent = 'Turns: one finger swings around the run, two fingers pan the view, pinch zooms. Pans: one finger slides the view like a map, two fingers swing around it, pinch zooms. Whole run brings the view back; Pan shows arrows.';
+  camNote.textContent = 'Turns: one finger swings around the run, two fingers pan the view, pinch zooms. Pans: one finger slides the view like a map, two fingers swing around it, pinch zooms. Whole run brings the view back; Pan shows arrows. Follow rides along on a coaster and through a tunnel; Follow from behind rides behind the leading marble all the way.';
   camSet.appendChild(camNote);
   const gfx = panel.section('graphics', 'Graphics');
   panel.choices(gfx, 'Graphics', [{ id: 'auto', label: 'Auto' }, { id: 'simple', label: 'Simple' }, { id: 'nice', label: 'Nice' }, { id: 'best', label: 'Best' }], settings.graphics, id => {
@@ -1397,8 +1411,8 @@ async function boot() {
     const riding = riddenCoaster(lead);
     const bores = tunnelsOf(run);
     if (riding && rideEye(riding, eye)) { rideAt.eye.fromArray(eye.eye); rideAt.look.fromArray(eye.look); rideAt.up.fromArray(eye.up); rideAt.deep = bores ? lineDeep(bores, eye.eye[0], eye.eye[1], eye.eye[2]) : 0; view.ride = rideAt; }
-    else if (ride && follow && lead && bores && tunnelEye(bores, run.swept, lead.at, lead.body.translation(), rideAt)) view.ride = rideAt;   // through a tunnel
-    else if (ride && follow && lead && !lead.home && marbleEye(run.swept, lead.at, lead.body.translation(), lead.body.linvel(), rideAt)) view.ride = rideAt;   // behind the marble itself
+    else if (follow && lead && bores && tunnelEye(bores, run.swept, lead.at, lead.body.translation(), rideAt)) view.ride = rideAt;   // through a tunnel
+    else if (behind() && follow && lead && !lead.home && marbleEye(run.swept, lead.at, lead.body.translation(), lead.body.linvel(), rideAt)) view.ride = rideAt;   // behind the marble itself
     else view.ride = null;
 
     // If built pieces stand between the camera and the marble it is following, swing round to a clear view.
@@ -1541,6 +1555,13 @@ async function boot() {
   });
   $('challenges-open').addEventListener('click', () => ch!.openMap());
 
+  /* The Menu (owner, 2026-12-21: too many buttons on top): My runs, Challenges, Watch races, Settings and How to play.
+     Each closes the menu and opens its own screen (their own listeners do that part). */
+  const menuSheet = $('menu');
+  $('menu-open').addEventListener('click', () => { menuSheet.hidden = false; });
+  $('menu-close').addEventListener('click', () => { menuSheet.hidden = true; });
+  menuSheet.addEventListener('click', e => { if (e.target === menuSheet || (e.target as HTMLElement).closest('.menu-list button')) menuSheet.hidden = true; });
+
   /* Watch mode (demo.ts): runs from the library, a quick tour of each, then a race of ten; the player's run comes back after. */
   let kept: { ids: string[]; colors: (number | null)[]; world: WorldName; count: number; terrain: Terrain; start: number; past: typeof past; ride: boolean } | null = null;
   demo = new Demo({
@@ -1551,7 +1572,7 @@ async function boot() {
       load(d.ids, world, 10, [], terrainOf(d.map), d.start);
       applyGravity(d.skin);
       past.length = 0; showUndo();
-      ride = true; $('ride').setAttribute('aria-pressed', 'true');          // ride along on a coaster or through a tunnel
+      ride = true;          // ride along behind the marble too
       return run;
     },
     restore() {
@@ -1560,7 +1581,7 @@ async function boot() {
       if (b) {
         load(b.ids, b.world, b.count, b.colors, b.terrain, b.start);
         past.length = 0; past.push(...b.past); showUndo();
-        ride = b.ride; $('ride').setAttribute('aria-pressed', String(ride));
+        ride = b.ride;
       }
       applyGravity(settings.skin);
       say('Back to your own run.');

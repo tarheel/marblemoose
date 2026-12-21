@@ -234,7 +234,7 @@ async function answerAsk() {
 const ACTIONS = [
   [30, 'add', () => addPiece(chance(0.8))],
   [11, 'undo', () => click('#back')],
-  [2, 'new run', async () => { await click('#saves-open'); await click('#clear'); await answerAsk(); if (await page.$eval('#saves', e => !e.hidden)) await click('#saves-close'); }],
+  [2, 'new run', async () => { await click('#menu-open'); await click('#saves-open'); await click('#clear'); await answerAsk(); if (await page.$eval('#saves', e => !e.hidden)) await click('#saves-close'); }],
   [12, 'tap piece', tapPiece],
   [14, 'edit bar', async () => {
     if (!(await page.$eval('#edit', e => !e.hidden))) { const p = await tapPiece(); if (p == null || p < 0) return 'nothing to tap'; }
@@ -245,7 +245,7 @@ const ACTIONS = [
   [10, 'go', async () => { await click('#go'); await advance(30); }],
   [16, 'play on', () => advance(40 + Math.floor(rnd() * 200))],
   [3, 'marbles', () => clickIn('#less, #more')],
-  [3, 'pause/stop/follow/ride/music', () => clickIn('#pause, #reset, #follow, #ride, #music-toggle')],
+  [3, 'pause/stop/follow', () => clickIn('#pause, #reset, #follow')],
   [6, 'disaster', async () => {
     if (!(await click('#disasters'))) return 'no button';
     const d = await clickIn('#disaster-list button:not([hidden])');
@@ -255,7 +255,7 @@ const ACTIONS = [
   }],
   [3, 'rebuild', async () => { await click('#rebuild'); await click('#rebuild'); }],
   [5, 'settings', async () => {
-    await click('#settings-open');
+    await click('#menu-open'); await click('#settings-open');
     // Not the test scenes (each takes minutes) or signing in (a Google window).
     await page.$$eval('#settings-body button', bs => bs.forEach(b => { if (/test|costs|parts|sign|google|account/i.test(b.id + ' ' + b.textContent)) b.dataset.chaosSkip = '1'; }));
     const out = [];
@@ -270,7 +270,7 @@ const ACTIONS = [
     return out.join(', ');
   }],
   [3, 'saves', async () => {
-    await click('#saves-open');
+    await click('#menu-open'); await click('#saves-open');
     const l = await clickIn('#saves button');
     await answerAsk();
     if (await page.$eval('#saves', e => !e.hidden)) await click('#saves-close');
