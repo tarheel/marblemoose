@@ -122,16 +122,12 @@ export class Challenges {
     const exit = button('Exit', 'ch-exit', () => this.exit()); exit.id = 'ch-exit';
     bar.append(title, this.coins, this.chips, hint, exit);
     document.body.appendChild(bar);
-    // The bar starts just right of the Paint button and its pots (two columns of them on a short screen), whatever
-    // their real width, so the two never overlap (owner, 2026-12-20: the Paint button and the level overlapped).
-    const toggle = document.getElementById('paint-toggle'), pots = document.getElementById('paints');
-    if (toggle && pots && typeof ResizeObserver !== 'undefined') {
-      const place = () => {
-        let right = toggle.getBoundingClientRect().right;
-        for (const p of pots.children) { const r = p.getBoundingClientRect(); if (r.width && r.top < bar.getBoundingClientRect().bottom + 8) right = Math.max(right, r.right); }
-        bar.style.left = Math.ceil(right + 24) + 'px';
-      };
-      const watch = new ResizeObserver(place); watch.observe(toggle); watch.observe(pots); watch.observe(bar);
+    // The bar stands on the top row just right of the Menu button, whatever its real width (Paint, which it once had to
+    // keep clear of, moved down beside the piece tabs on 2026-12-21).
+    const menu = document.getElementById('menu-open');
+    if (menu && typeof ResizeObserver !== 'undefined') {
+      const place = () => { const r = menu.getBoundingClientRect(); if (r.width) bar.style.left = Math.ceil(r.right + 16) + 'px'; };
+      const watch = new ResizeObserver(place); watch.observe(menu);
       window.addEventListener('resize', place);
     }
     for (const s of [this.map, this.card, this.result]) s.box.addEventListener('click', e => { if (e.target === s.box) s.box.hidden = true; });

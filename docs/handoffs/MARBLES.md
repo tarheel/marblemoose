@@ -38,7 +38,7 @@ https://claude.ai/artifact/XG9MnuZcixL2srX8bGNyPF.
 - Account copy of unlocks (and of challenge stars and the lineup, which are not in the account either): needs a
   profile field and mutation on the server, then a deploy. Not built.
 - Comet trail and sparkles (prize effects beyond glow, metal and see-through).
-- Own clack recordings for wood, stone, slime and mud. A wide race check per new material before they matter in
+- Own clack recordings: done 2026-12-21 (CLACKS in src/audio.ts). A wide race check per new material before they matter in
   challenges (weights are inside the range the pieces were checked for).
 
 ## Step 4 (2026-12-21)
