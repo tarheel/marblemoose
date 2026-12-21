@@ -6,6 +6,9 @@ import { ChallengeView } from './challenge3d';
 import { Guide, botFace, voice, readAloud } from './guide';
 import { LANDS, planetSvg } from './planetMap';
 import { seen, markSeen } from './onboard';
+import { earnedPrizes, prizes, prizeSpec } from './core/marbles';
+import { unlock } from './unlocks';
+import { ballFor } from './marbleBall';
 
 /** What challenge mode needs from the game (main.ts gives it these). */
 export interface ChallengeGame {
@@ -33,6 +36,8 @@ export interface ChallengeGame {
   scene: THREE.Scene;
   /** Shows the ghost hand for a camera gesture (onboard.ts), when a camera step has waited a while. */
   ghost(look: Look): void;
+  /** Puts a prize just won (a design, color or material id) on the player's racer and makes that racer theirs. */
+  raceWith(id: string): void;
 }
 
 const KEY = 'marblemoose.challenge';
@@ -102,6 +107,8 @@ export class Challenges {
 
   constructor(private g: ChallengeGame) {
     current = this;
+    // Prizes already earned before prizes existed (or on another visit) are given quietly.
+    for (const id of earnedPrizes(this.progress.stars, LEVELS)) unlock(id);
     this.view = new ChallengeView(g.scene);
     this.guide = new Guide({
       level: () => this.level, state: () => ({ run: g.run(), racing: g.racing(), home: g.home(), looked: g.looked() }), tab: g.tab, card: g.card, tabEl: g.tabEl,
@@ -338,10 +345,11 @@ export class Challenges {
     const got = stars(l, run, r), best = Math.max(got, this.progress.stars[l.id] ?? 0);
     if (!got) this.fails++;
     this.progress.stars[l.id] = best; this.save();
-    this.showResult(l, run, r, got);
+    const won = earnedPrizes(this.progress.stars, LEVELS).filter(id => unlock(id));
+    this.showResult(l, run, r, got, won);
   }
 
-  private showResult(l: Level, run: Run, r: RaceResult, got: number) {
+  private showResult(l: Level, run: Run, r: RaceResult, got: number, won: string[] = []) {
     const p = this.result.panel;
     p.replaceChildren();
     const head = el('div', 'ch-head');
@@ -366,9 +374,18 @@ export class Challenges {
     }
     p.appendChild(ul);
     if (got && got < 3 && l.style?.length && !styled(l, run, r)) p.appendChild(el('p', 'ch-blurb', '✨ One more star for style: ' + l.style.map(g => goalText(l, g).toLowerCase()).join(', or ') + '.'));
+    const news = prizes().filter(x => won.includes(x.id));
+    for (const x of news) {
+      const box = el('div', 'ch-prize'), ball = ballFor(prizeSpec(x.id));
+      ball.classList.add('ch-prize-ball');
+      const words = el('div');
+      words.append(el('strong', '', `New marble: ${x.name}!`), el('span', '', x.what === 'design' ? ' A prize design.' : x.what === 'color' ? ' A prize color.' : ' A prize material.'));
+      const go = button('Race with it', 'done', () => { this.g.raceWith(x.id); go.disabled = true; go.textContent = 'Yours!'; });
+      box.append(ball, words, go); p.appendChild(box);
+    }
     if (!got && this.fails >= 2 && ghostHint(l, run)) p.appendChild(el('p', 'ch-blurb ch-stuck', 'Stuck? Tap Hint and Marblebot will show you a piece.'));
     const row = el('div', 'row end'), ix = LEVELS.indexOf(l), next = LEVELS[ix + 1];
-    const said = [title, blurb, ...[...l.goals, ...l.bonus, ...(l.style ?? [])].map(g => goalText(l, g) + (met(l, g, run, r) ? '. Done.' : '. Not yet.'))];
+    const said = [title, blurb, ...news.map(x => `New marble: ${x.name}!`), ...[...l.goals, ...l.bonus, ...(l.style ?? [])].map(g => goalText(l, g) + (met(l, g, run, r) ? '. Done.' : '. Not yet.'))];
     row.appendChild(button('🔊 Read it to me', '', () => readAloud(said)));
     row.appendChild(button('Levels', '', () => { this.result.box.hidden = true; this.openMap(); }));
     row.appendChild(button(got ? 'Keep building' : 'Try again', '', () => { this.result.box.hidden = true; this.g.resetRace(); }));

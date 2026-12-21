@@ -1926,7 +1926,7 @@ export function buildMachineView(m: Machine, color: number, ground: Ground = () 
   if (m instanceof Toilet) return toiletView(m, color);
   if (m instanceof Drums) return drumsView(m, color, ground);
   if (m instanceof Trampoline) return trampolineView(m, color, ground);
-  if (m instanceof Trains) return trainsView(m);
+  if (m instanceof Trains) return trainsView(m, color);   // -1: not painted, traditional liveries
   if (m instanceof Coaster) return coasterView(m, color);
   if (m instanceof Gumball) return gumballView(m, color);
   if (m instanceof Tornado) return tornadoView(m);

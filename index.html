@@ -60,13 +60,14 @@
     <button class="toy" id="surprise" title="Add a surprise piece">🎲 Surprise me</button>
     <button class="toy" id="finish-it" title="Marblebot adds pieces to reach a finish">🤖 Finish it</button>
   </div>
+  <button class="toy" id="replay" hidden title="Watch the finish again, slowly">Replay finish</button>
   <button class="toy" id="disasters" title="Make a disaster happen">Disasters</button>
   <div class="toy cam-group" role="group" aria-label="Camera">
     <span class="cam-label">Camera</span>
     <button class="toy" id="view-all" title="Show the whole run">Whole run</button>
     <button class="toy" id="move-open" aria-pressed="false" title="Arrows to pan the view">Pan</button>
     <button class="toy" id="follow" aria-pressed="true" title="Follow the leading marble">Follow</button>
-    <button class="toy" id="ride" aria-pressed="false" hidden title="Ride along on the coaster">Ride</button>
+    <button class="toy" id="ride" aria-pressed="false" title="Ride along behind the marble">Ride</button>
   </div>
   <div class="toy stepper">
     <button id="less" aria-label="One less marble">&minus;</button>
@@ -75,6 +76,7 @@
     <span>marbles</span>
     <span class="pick-label">Pick yours</span>
     <div class="pick" id="pick" role="group" aria-label="Pick your marble"></div>
+    <button class="toy pick-open" id="pick-open">Select marbles</button>
   </div>
   <button id="go" aria-label="Go: drop the marbles">GO</button>
 </div>

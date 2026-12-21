@@ -25,12 +25,15 @@ const jobs = JSON.parse(process.argv[2]);
     }
     await pg.evaluate('window.__man=true'); await pg.waitForTimeout(300);
     await pg.evaluate('window.marblemoose.view.warm()');
+    // Render one night frame first and wait, so the star catalog (fetched at the first dusk) is in.
+    await pg.evaluate(t => { const v = window.marblemoose.view; v.clock.time = () => Date.parse(t); v.daySnap(); v.render(0.001, 0); }, j.times[0]);
+    await pg.waitForTimeout(1500);
     for (const [k, t] of j.times.entries()) {
       await pg.evaluate(([t, j]) => {
         const v = window.marblemoose.view, sw = window.marblemoose.run.swept;
         v.clock.place = { lat: 34.1, lon: -118.2 }; v.clock.days = new Map(); v.clock.time = () => Date.parse(t); v.daySnap();
         const f = [sw.P[3 * 20], sw.P[3 * 20 + 1], sw.P[3 * 20 + 2]];
-        v.goal = null; v.radiusGoal = null; v.cam.theta = (j.thetas ? j.thetas[j.k] : j.theta) ?? 0.65; v.cam.phi = j.phi ?? 1.2; v.cam.radius = j.radius ?? 40; v.focus.set(f[0], f[1], f[2]); v.target.copy(v.focus);
+        v.goal = null; v.radiusGoal = null; v.cam.theta = (j.thetas ? j.thetas[j.k] : j.theta) ?? 0.65; if (v.cam.theta === 'moon') { v.render(0.001, 0); const m = v.nightSky.group.children.find(o => o.material && o.material.uniforms && o.material.uniforms.light).position; v.cam.theta = Math.atan2(-m.x, -m.z); } v.cam.phi = j.phi ?? 1.2; v.cam.radius = j.radius ?? 40; v.focus.set(f[0], f[1], f[2]); v.target.copy(v.focus);
         const r0 = v.machineViews; v.machineViews = []; v.render(0.001, 0); v.render(0.001, 0); v.machineViews = r0;
         window.__url = document.querySelector('canvas').toDataURL('image/jpeg', 0.85);
       }, [t, { ...j, k }]);

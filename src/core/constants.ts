@@ -82,15 +82,35 @@ export const PAINTS = [0xffd23f, 0xff4f9a, 0x2ec4ff, 0xfdfdfd, 0x9a6bff, 0xff8a1
  *   mass as well, the trampoline lost marbles of 0.75 and less (they fell short of its tray).
  */
 export const MARBLE_KINDS = {
-  steel: { heft: 1.2, name: 'steel' },
-  glass: { heft: 1, name: 'glass' },
-  bubble: { heft: 0.65, name: 'bubble' },
+  steel: { heft: 1.2, name: 'steel', sound: 'steel' },
+  glass: { heft: 1, name: 'glass', sound: 'glass' },
+  bubble: { heft: 0.65, name: 'bubble', sound: 'bubble' },
+  // The newer materials (src/core/marbles.ts; owner, 2026-12-20). They keep the same grip and bounce, and weights inside
+  // the 0.65 to 1.2 the pieces were checked for, so none of them can strand a marble that glass, steel or bubble would not.
+  // `sound` is the clack they borrow until they have recordings of their own.
+  wood: { heft: 0.8, name: 'wood', sound: 'bubble' },
+  stone: { heft: 1.15, name: 'stone', sound: 'steel' },
+  diamond: { heft: 1.05, name: 'diamond', sound: 'glass' },
+  ice: { heft: 0.95, name: 'ice', sound: 'glass' },
+  cheese: { heft: 0.8, name: 'cheese', sound: 'bubble' },
+  slime: { heft: 0.9, name: 'slime', sound: 'bubble' },
+  mud: { heft: 1.1, name: 'mud', sound: 'bubble' },
 } as const;
 export type MarbleKind = keyof typeof MARBLE_KINDS;
 
-/** The racers: a color, a name and a kind for each marble in a race, in the order they line up (front row first). Kinds are mixed along both rows. */
-export const RACERS: { name: string; color: number; kind: MarbleKind }[] = [
-  { name: 'Red', color: 0xff3b30, kind: 'glass' }, { name: 'Blue', color: 0x1e90ff, kind: 'steel' }, { name: 'Yellow', color: 0xffe14d, kind: 'bubble' }, { name: 'Green', color: 0x2fd36b, kind: 'glass' },
-  { name: 'Pink', color: 0xff7ad9, kind: 'bubble' }, { name: 'Silver', color: 0xffffff, kind: 'steel' }, { name: 'Purple', color: 0x7a4dff, kind: 'glass' }, { name: 'Orange', color: 0xff9f1a, kind: 'glass' },
-  { name: 'Black', color: 0x30343f, kind: 'steel' }, { name: 'Teal', color: 0x14c4c4, kind: 'bubble' },
+/**
+ * One racer: its name (on the race board and in Marblebot's lines), its color, what it is made of, and its look
+ * (`design` and `colorId`, see src/core/marbles.ts; absent means today's swirled marble).
+ */
+export type Racer = { name: string; color: number; kind: MarbleKind; design?: string; colorId?: string };
+
+/**
+ * The racers, in the order they line up (front row first). Always ten, all with different names: a race of n marbles
+ * uses the first n. These ten are the default lineup; the player's own replaces them in place (setLineup in
+ * src/core/marbles.ts), so every module that reads RACERS sees it. Kinds are mixed along both rows.
+ */
+export const RACERS: Racer[] = [
+  { name: 'Red', color: 0xff3b30, kind: 'glass', design: 'swirl', colorId: 'red' }, { name: 'Blue', color: 0x1e90ff, kind: 'steel', design: 'swirl', colorId: 'blue' }, { name: 'Yellow', color: 0xffe14d, kind: 'bubble', design: 'swirl', colorId: 'yellow' }, { name: 'Green', color: 0x2fd36b, kind: 'glass', design: 'swirl', colorId: 'green' },
+  { name: 'Pink', color: 0xff7ad9, kind: 'bubble', design: 'swirl', colorId: 'pink' }, { name: 'Silver', color: 0xffffff, kind: 'steel', design: 'swirl', colorId: 'silver' }, { name: 'Purple', color: 0x7a4dff, kind: 'glass', design: 'swirl', colorId: 'purple' }, { name: 'Orange', color: 0xff9f1a, kind: 'glass', design: 'swirl', colorId: 'orange' },
+  { name: 'Black', color: 0x30343f, kind: 'steel', design: 'swirl', colorId: 'black' }, { name: 'Teal', color: 0x14c4c4, kind: 'bubble', design: 'swirl', colorId: 'teal' },
 ];

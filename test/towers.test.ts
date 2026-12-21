@@ -25,8 +25,17 @@ describe('support towers (drawing only)', () => {
   });
 
   test('neighbors keep their feet apart', () => {
-    const plans = planSupports([at(0, 0, 30), at(2, 0, 30)], flat, free);
-    for (const p of plans) { expect(p.kind).toBe('tower'); if (p.kind === 'tower') expect(p.tower.half * Math.SQRT2).toBeLessThanOrEqual(TOWER.apart * 2 + 1e-9); }
+    const plans = planSupports([at(0, 0, 30), at(8, 0, 30)], flat, free);
+    for (const p of plans) { expect(p.kind).toBe('tower'); if (p.kind === 'tower') expect(p.tower.half * Math.SQRT2).toBeLessThanOrEqual(TOWER.apart * 8 + 1e-9); }
+  });
+
+  test('in a bunch only the tallest is a tower; the rest are thick posts outside its foot', () => {
+    const list = [at(0, 0, 28), at(2, 0, 30), at(4, 1, 29), at(1, 3, 27), at(20, 0, 30)];
+    const plans = planSupports(list, flat, free);
+    expect(plans.map(p => p.kind)).toEqual(['post', 'tower', 'post', 'post', 'tower']);
+    expect(plans[0]).toEqual({ kind: 'post', thick: TOWER.thick });
+    const t = plans[1]; if (t.kind !== 'tower') throw new Error('no tower');
+    for (const k of [0, 2, 3]) expect(Math.max(Math.abs(list[k].x - 2), Math.abs(list[k].z))).toBeGreaterThanOrEqual(t.tower.half + TOWER.air);
   });
 
   test('each foot stands on the ground under it, on a slope too, and rings stay above the highest foot', () => {
@@ -71,7 +80,7 @@ describe('support towers (drawing only)', () => {
       list.push({ x: sw.P[c], z: sw.P[c + 2], top: h, ground: g, ax: sw.T[c] / al, az: sw.T[c + 2] / al }); own.push(i);
     }
     const plans = planSupports(list, (x, z) => terrain.height(x, z), (k, x, z, below) => run.postBlocked(x, z, below, own[k]));
-    expect(plans.filter(p => p.kind === 'tower').length).toBeGreaterThan(5);
+    expect(plans.filter(p => p.kind === 'tower').length).toBeGreaterThanOrEqual(2);
     // Every leg and brace, sampled along its length, keeps clear of the run's other track by the post's own margin.
     plans.forEach((p, k) => {
       if (p.kind !== 'tower') return;

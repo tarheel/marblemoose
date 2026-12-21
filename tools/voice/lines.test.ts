@@ -13,6 +13,7 @@ import path from 'node:path';
 import { PIECES, CATEGORIES } from '../../src/core/pieces';
 import { WHY, WOULD, WHY_COASTER_SLOW } from '../../src/core/run';
 import { RACERS } from '../../src/core/constants';
+import { allRacerNames, prizes } from '../../src/core/marbles';
 import { allLines } from '../../src/commentary';
 import { DISASTERS } from '../../src/core/disasters';
 import { LEVELS, CHAPTERS, goalText, missFor, missReason, tipLines, isRaceGoal, ghostWords, GHOST_TIP } from '../../src/core/challenge';
@@ -58,6 +59,16 @@ test('collect lines', () => {
     for (const o of ['2nd', '3rd']) add(`${r.name} came ${o}. So close!`);
   }
   for (const l of allLines(RACERS.map(r => r.name))) add(l);        // race commentary (src/commentary.ts)
+  // Any racer the player makes (src/core/marbles.ts): its name on its own, and the words that go before and after a name,
+  // each sentence split at the name (src/voice.ts clipsFor puts them together).
+  const N = 'Qqname';
+  for (const n of allRacerNames()) add(n);
+  const named = [`${N} wins!`, `${N} wins! Your marble won!`, `${N} made it home!`, `${N} came 2nd. So close!`, `${N} came 3rd. So close!`, `Go, ${N}! The camera follows ${N}.`, ...allLines([N])];
+  for (const l of named) for (const sentence of [l, ...l.split(/(?<=[.!?])\s+/)]) {
+    if (!sentence.includes(N)) { add(sentence); continue; }
+    for (const piece of sentence.split(N)) add(piece.trim());
+  }
+  for (const x of prizes()) { add(`New marble: ${x.name}!`); if ('secret' in x.prize) add(`You found a secret marble: ${x.name}! It's in Select marbles now.`); }
   for (const d of DISASTERS) { add(d.name); add(`Tap a piece for the ${d.name.toLowerCase()} to hit`); }
   for (const c of CHAPTERS) { add(c.name); add(c.blurb); }
   for (const l of LEVELS) {

@@ -8,6 +8,7 @@ export { WALTZ, readPart } from './music';
 import { STUDIO_SONGS, LAND_SONG, CAROUSELS, jackSong, landPlaylist, landStyle, raceThemes } from './studio/songs';
 import { StudioPlayer, bufferJobs, recLoads } from './studio/engine';
 import { SfxBank, type PlayOpts } from './sfx';
+import { MARBLE_KINDS, type MarbleKind } from './core/constants';
 
 /** How loud a tune plays, before the player's music volume: the ambient tunes sit under the sound effects; the Ferris wheel's waltz is a feature. */
 const AMBIENT_LEVEL = 0.6, WALTZ_LEVEL = 1, OLD_WALTZ_LEVEL = 0.35;
@@ -904,13 +905,14 @@ export class Sound {
    * A marble hitting something. strength 0..1. A steel marble clanks lower and rings a little; a bubble marble gives a
    * light, high tick; a glass one the usual clack.
    */
-  clack(strength: number, kind: 'steel' | 'glass' | 'bubble' = 'glass') {
+  clack(strength: number, kind: MarbleKind = 'glass') {
+    const sound = MARBLE_KINDS[kind]?.sound ?? 'glass';
     const s = Math.max(0.05, Math.min(1, strength));
-    if (kind === 'steel') {
+    if (sound === 'steel') {
       this.burst('bandpass', 1300 + Math.random() * 500, 0.4 * s, 0.04, 2.5);
       this.tone('sine', 1150 + Math.random() * 250, 1080, 0.14 * s, 0.11);
       this.tone('sine', 2870 + Math.random() * 300, 2800, 0.05 * s, 0.08);
-    } else if (kind === 'bubble') {
+    } else if (sound === 'bubble') {
       this.burst('bandpass', 4300 + Math.random() * 1500, 0.22 * s, 0.02, 3);
       this.tone('sine', 3300 + Math.random() * 600, 2900, 0.07 * s, 0.018);
     } else {

@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Run } from './core/run';
 import { troughMesh, coverMesh, Swept } from './core/sweep';
-import { R, WALL, MR, WorldName, RACERS } from './core/constants';
+import { R, WALL, MR, WorldName, RACERS, type Racer } from './core/constants';
+import { marbleTexture, hasPicture } from './marbleTexture';
 import type { Angles } from './core/vantage';
-import { Coaster, type Machine } from './core/machines';
+import { Coaster, Trains, type Machine } from './core/machines';
 import { buildMachineView, MachineView } from './machines3d';
 import { fixedLook } from './fixed3d';
 import { WaterEffects } from './water3d';
@@ -21,7 +22,9 @@ import { RareView } from './rare3d';
 import type { Quality } from './perf';
 import { setLooksLevel, setLooksEnv, relook, plastic, lathe, ball, merged, kept, type Piece } from './looks';
 import { RealLook } from './real3d';
-import { DayClock, dayLook, dayKind, lightFrom, newDayLook, sunDrawnAt, type DayBase, type DayKind, type SkyTime } from './daylight';
+import { DayClock, dayLook, dayKind, lightFrom, newDayLook, sunDrawnAt, sceneDir, type DayBase, type DayKind, type SkyTime } from './daylight';
+import { NightSky, NIGHT_GLOW, glowAtNight } from './night3d';
+import { MoonSky } from './moonSky3d';
 import { TOWER, planSupports, towerBeams, type Plan, type Support, type V3 } from './towers';
 import { tunnelsOf, type Tunnels } from './core/tunnels';
 import { tunnelMeshes, portalPatches, keepOut, ghostBroken, MarbleGhosts, VehicleGhosts, GROUND_ORDER, TUNNEL3D, type VehicleGhost } from './tunnels3d';
@@ -66,6 +69,7 @@ export class View {
   private marker: THREE.Mesh;
   private marbleGeo = new THREE.SphereGeometry(MR, 28, 20);
   private marbleMats: THREE.MeshStandardMaterial[];
+  private swirl!: THREE.Texture;
   /** The graphics level being drawn (see setQuality), the built-in room the shiny marbles reflect, and the environment in use. */
   private quality: Quality = 'best';
   private room: THREE.Texture;
@@ -130,6 +134,9 @@ export class View {
   /** Where the light comes from now (an offset from what it lights) and where the sun is drawn. */
   private lightAt = new THREE.Vector3();
   private sunDrawn = new THREE.Vector3();
+  private sunReal = new THREE.Vector3();
+  /** The real stars and the moon (night3d.ts). */
+  readonly nightSky = new NightSky(f => ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/') + f);
   /** Passers-by: animals and figures that wander past, never touching the run (life3d.ts, core/wander.ts). */
   readonly life = new LifeView();
   /** The rare dancing creature (src/rare3d.ts), 2026-12-20. */
@@ -219,11 +226,8 @@ export class View {
     const pmrem = new THREE.PMREMGenerator(this.renderer), room = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     pmrem.dispose();
     this.room = this.env = room;
-    this.marbleMats = RACERS.map(({ color, kind }) => kind === 'steel'
-      ? new THREE.MeshStandardMaterial({ color: new THREE.Color(color).lerp(new THREE.Color(0xc9d0d8), 0.55), roughness: 0.16, metalness: 1, envMap: room, envMapIntensity: 1.3 })
-      : kind === 'bubble'
-        ? new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.18, roughness: 0.03, metalness: 0, transparent: true, opacity: 0.62, envMap: room, envMapIntensity: 1.2 })
-        : new THREE.MeshStandardMaterial({ color, map: swirl, roughness: 0.2, metalness: 0.05 }));
+    this.swirl = swirl;
+    this.marbleMats = RACERS.map(r => this.marbleMat(r));
 
     this.marker = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.9, 20), new THREE.MeshStandardMaterial({ color: INK, roughness: 0.5 }));
     this.selArrow = new THREE.Group();
@@ -241,7 +245,7 @@ export class View {
     }
     this.scene.add(this.selArrow);
     this.scene.add(this.ghosts.mesh, this.vehicleGhosts.mesh);
-    this.scene.add(this.track, this.machineGroup, this.marker, this.marks.sel, this.marks.warn, this.scenery.group, this.sky.group, this.sky.world, this.life.group, this.rare.group);
+    this.scene.add(this.track, this.machineGroup, this.marker, this.marks.sel, this.marks.warn, this.scenery.group, this.sky.group, this.sky.world, this.nightSky.group, this.life.group, this.rare.group);
     this.real = new RealLook(this.renderer, this.camera, this.scene, () => this.applyReal());
     this.setWorld('earth');
     this.setQuality('simple');
@@ -324,15 +328,25 @@ export class View {
     this.dayKind = dayKind(this.skin, name); this.dayStars = this.stars.visible;
   }
 
+  /**
+   * Whether a point is inside a tunnel (under the shown run's land): for marbles that glow in tunnels (glowAtNight's
+   * `boost`). How dark it is out in the open is `day.night`.
+   */
+  underground(p: THREE.Vector3): boolean {
+    return !!this.tunnels && !!this.land.grid && p.y + MR < this.land.height(p.x, p.z) - 0.05;
+  }
+
   /** Shows the clock's sky at once on the next frame, with no easing (after a test, or for pictures). */
   daySnap() { this.skyShown = null; }
+  /** Whether the sky shown is dark: the sun more than 6 degrees below the horizon. */
+  isNight() { return !!this.skyShown && this.skyShown.sun.el < -6 * Math.PI / 180; }
 
   /**
    * The time of day, each frame: eases the sky shown toward the clock's (`snap` jumps straight there), then sets the
    * lights' colors, the fog, the stars and the sky from it. The lights' strengths are set in render, as parts of these.
    */
   private applyDay(dt: number, snap = false) {
-    const want = this.clock.sky();
+    const now = this.clock.time(), want = this.clock.sky(now);
     let S = this.skyShown;
     if (!S || snap) S = this.skyShown = { sun: { ...want.sun }, moon: { ...want.moon }, noonEl: want.noonEl };
     else {
@@ -343,11 +357,15 @@ export class View {
     }
     const D = dayLook(this.dayKind, S.sun.el * 180 / Math.PI, S.moon.lit, this.dayBase, this.day), south = this.clock.place.lat < 0;
     const design = this.sky.sunAt;
-    lightFrom(S, design, D.sunLit, south, this.lightAt);
+    lightFrom(S, design, D.sunLit, south, this.lightAt, this.dayKind === 'moon' ? MoonSky.EARTH_AT : undefined);
     sunDrawnAt(S, design, SKY_LOOKS[this.skin]?.sunUp ?? 0.16, south, this.sunDrawn);
     (this.scene.fog as THREE.Fog).color.copy(D.fog);
     this.hemi.color.copy(D.hemi); this.hemi.groundColor.copy(D.bounce); this.sun.color.copy(D.sunColor);
-    const starsOn = this.dayStars || (D.stars > 0.01 && this.dayKind !== 'moon'), sm = this.stars.material as THREE.PointsMaterial;
+    sceneDir(S.sun.az, S.sun.el, design, south, this.sunReal);
+    this.nightSky.update(now, this.clock.place, design, this.sunReal, S.moon, D, this.dayKind, this.camera.position, this.renderer.getPixelRatio());
+    NIGHT_GLOW.value = D.night;
+    // The view's own scattered stars: the Moon's (always), and elsewhere at night until the real ones are in.
+    const starsOn = this.dayKind === 'moon' ? this.dayStars : D.stars > 0.01 && !this.nightSky.starsShown, sm = this.stars.material as THREE.PointsMaterial;
     this.stars.visible = starsOn;
     const op = this.dayStars ? 1 : D.stars;
     if (sm.opacity !== op) { sm.opacity = op; sm.transparent = op < 1; }
@@ -478,7 +496,7 @@ export class View {
     whole.setAttribute('position', new THREE.BufferAttribute(t.positions, 3));
     whole.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     whole.setIndex(new THREE.BufferAttribute(t.indices, 1)); whole.computeVertexNormals();
-    const troughMat = () => { const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: LIGHT[this.quality].trough, side: THREE.DoubleSide, transparent: true, opacity: TROUGH_OPACITY, depthWrite: false }); m.userData.trough = true; return m; };
+    const troughMat = () => { const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: LIGHT[this.quality].trough, side: THREE.DoubleSide, transparent: true, opacity: TROUGH_OPACITY, depthWrite: false }); m.userData.trough = true; return glowAtNight(m, 0.35); };
     run.placements.forEach((p, ix) => {
       const from = t.segStart[ix ? p.from - 1 : 0], to = t.segStart[p.to];
       if (to <= from) return;
@@ -720,7 +738,7 @@ export class View {
     this.machineGroup.clear();
     // Coaster cars take the station's paint if it has one, and a strong blue if not (the rainbow's white or yellow looks washed out on them).
     const land = this.tunnels ? this.tunnels.drawn(run.terrain) : run.terrain, ground = (x: number, z: number) => land.height(x, z);
-    this.machineViews = machines.map(m => buildMachineView(m, m instanceof Coaster ? run.colors[m.piece] ?? COASTER_PAINT.cars : run.colorOf(m.piece), ground));
+    this.machineViews = machines.map(m => buildMachineView(m, m instanceof Coaster ? run.colors[m.piece] ?? COASTER_PAINT.cars : m instanceof Trains ? run.colors[m.piece] ?? -1 : run.colorOf(m.piece), ground));
     for (const v of this.machineViews) this.machineGroup.add(v.group);
     this.vehicles = this.machineViews.flatMap(v => v.vehicles ?? []);
     this.onMachines?.(machines, run);
@@ -800,6 +818,47 @@ export class View {
     }
     if (kind === 'warn') this.warnUntil = this.time + 2.2;
   }
+
+  /**
+   * A racer's material. Each looks like what it is made of: steel shines like a ball bearing (it reflects a soft room, its
+   * color a tint over the metal), glass has the swirl, bubble glass is clear, its color only a tint. The newer materials
+   * (src/core/marbles.ts) borrow the nearest of those until their own drawings come: wood, stone, cheese and mud are
+   * matte, diamond, ice and slime clear.
+   */
+  private marbleMat(r: Racer): THREE.MeshStandardMaterial { return this.prizeLook(r, this.plainMat(r)); }
+
+  /** What a prize design does on top of its picture: glow (in tunnels too), shine like metal, or let the light through. */
+  private prizeLook(r: Racer, m: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+    const env = this.quality === 'simple' || !this.env ? this.room : this.env;
+    const glow = ({ glow: 1.1, lava: 0.9, comet: 0.6, hologram: 0.45, galaxy: 0.3 } as Record<string, number>)[r.design ?? ''];
+    if (glow && m.map) { m.emissive.set(0xffffff); m.emissiveMap = m.map; m.emissiveIntensity = glow; }
+    if (r.design === 'gold' || r.design === 'disco') Object.assign(m, { metalness: 0.9, roughness: r.design === 'disco' ? 0.08 : 0.22, envMap: env, envMapIntensity: 1.6 });
+    if (r.design === 'ghost') Object.assign(m, { transparent: true, opacity: Math.min(m.opacity, 0.45), depthWrite: false });
+    return m;
+  }
+
+  private plainMat(r: Racer): THREE.MeshStandardMaterial {
+    const { kind } = r, env = this.quality === 'simple' || !this.env ? this.room : this.env;
+    // A design (a face, a cat, a pattern) is a picture wrapped round the ball, its color already in it (marbleTexture.ts).
+    const map = hasPicture(r) ? marbleTexture(r) : null, color = map ? 0xffffff : r.color;
+    if (map) {
+      if (kind === 'steel') return new THREE.MeshStandardMaterial({ map, color: 0xd8dde3, roughness: 0.2, metalness: 0.75, envMap: env, envMapIntensity: 1.2 });
+      const clear = ({ bubble: 0.72, diamond: 0.85, ice: 0.85, slime: 0.9 } as Record<string, number>)[kind];
+      const rough = ({ wood: 0.6, stone: 0.85, cheese: 0.7, mud: 0.95, ice: 0.25 } as Record<string, number>)[kind] ?? 0.2;
+      return new THREE.MeshStandardMaterial({ map, color, roughness: rough, metalness: 0.05, transparent: clear !== undefined, opacity: clear ?? 1, envMap: clear !== undefined ? env : null, envMapIntensity: kind === 'diamond' ? 2 : 1 });
+    }
+    if (kind === 'steel') return new THREE.MeshStandardMaterial({ color: new THREE.Color(color).lerp(new THREE.Color(0xc9d0d8), 0.55), roughness: 0.16, metalness: 1, envMap: env, envMapIntensity: 1.3 });
+    if (kind === 'bubble' || kind === 'diamond' || kind === 'ice' || kind === 'slime') {
+      const clear = { bubble: 0.62, diamond: 0.75, ice: 0.8, slime: 0.85 }[kind];
+      return new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.18, roughness: kind === 'ice' ? 0.25 : 0.03, metalness: 0, transparent: true, opacity: clear, envMap: env, envMapIntensity: kind === 'diamond' ? 2 : 1.2 });
+    }
+    const matte = { wood: 0.6, stone: 0.85, cheese: 0.7, mud: 0.95 }[kind as 'wood'];
+    if (matte !== undefined) return new THREE.MeshStandardMaterial({ color, roughness: matte, metalness: 0 });
+    return new THREE.MeshStandardMaterial({ color, map: this.swirl, roughness: 0.2, metalness: 0.05 });
+  }
+
+  /** Redraws the racers after the lineup changed (src/core/marbles.ts setLineup). Marbles already on the track keep their look. */
+  racersChanged() { this.marbleMats = RACERS.map(r => this.marbleMat(r)); }
 
   /** A marble to draw: racer k's color, or any color. */
   private marbleMeshes = new Set<THREE.Mesh>();
@@ -950,6 +1009,8 @@ export class View {
     this.hemi.intensity = L.hemi * D.hemiK * (1 - 0.65 * this.dark) + 3 * this.flash;
     this.sun.intensity = L.sun * D.sunK * (1 - 0.8 * this.dark) + 2 * this.flash;
     if (L.env) this.scene.environmentIntensity = L.env * D.envK * (1 - 0.65 * this.dark) + 0.3 * this.flash;
+    // At Nice and Best (tone mapped), the eye adapts to the dark: a night is shown a little brighter, so it stays easy to build in.
+    this.renderer.toneMappingExposure = this.quality === 'simple' ? 1 : 1 + 0.6 * D.night;
     if (this.shake > 0) { const k = this.shake; this.camera.position.x += (Math.random() - 0.5) * k; this.camera.position.y += (Math.random() - 0.5) * k; this.camera.position.z += (Math.random() - 0.5) * k; }
     const shade = this.rideView(dt);
     const sa = this.lightAt;

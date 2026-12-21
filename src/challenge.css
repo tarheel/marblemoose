@@ -108,3 +108,9 @@ body.challenge .hint{top:160px}
 .ch-land{display:inline-block;margin-left:10px;padding:1px 10px;border:2px solid var(--ink);border-radius:12px;background:var(--land);font-size:14px;vertical-align:middle}
 @media (max-width:560px){.ch-planet .planet-map{width:110px;height:110px}}
 @media (prefers-reduced-motion:reduce){.ch-planet .planet-map{animation:none}}
+/* A prize just won, on the result card (marbles step 4). */
+.ch-prize{display:flex;align-items:center;gap:12px;margin:6px 0;padding:6px 12px;border-radius:16px;background:linear-gradient(90deg,#fff6d6,#ffe9a8);box-shadow:0 0 0 2px #f5c518 inset;animation:ch-prize-in .6s ease-out both .9s}
+.ch-prize>div{flex:1;font-size:17px;line-height:1.2}
+.ch-prize-ball{width:44px!important;height:44px!important;flex:none;animation:ch-prize-spin 2.4s ease-in-out infinite 1.5s}
+@keyframes ch-prize-in{from{transform:scale(.6);opacity:0}to{transform:none;opacity:1}}
+@keyframes ch-prize-spin{50%{transform:rotate(-12deg) scale(1.08)}}
