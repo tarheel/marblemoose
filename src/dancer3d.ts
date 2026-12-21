@@ -563,16 +563,18 @@ export function signCanvas(text: string, seed = 1, W = 512, Hh = 384): HTMLCanva
   g.fillStyle = grd; g.fillRect(0, 0, W, Hh);
   // A tape strip at the top.
   g.save(); g.translate(W * 0.5, 8); g.rotate(-0.04); g.fillStyle = 'rgba(235,235,220,0.55)'; g.fillRect(-60, -6, 120, 26); g.restore();
-  // Words, wrapped to fit, as big as they go.
-  const words = text.toUpperCase().split(/\s+/).filter(Boolean);
+  // Words, wrapped to fit, as big as they go, between the hands that hold
+  // the board at either side.
+  // (As written: the list is in capitals already, and equations keep their case.)
+  const words = text.split(/\s+/).filter(Boolean);
   const fam = '"Marker Felt", "Chalkboard SE", "Comic Sans MS", "Bradley Hand", cursive';
   let size = 96, lines: string[] = [];
   for (; size > 24; size -= 4) {
     g.font = `bold ${size}px ${fam}`;
     lines = []; let cur = '';
-    for (const w of words) { const t = cur ? cur + ' ' + w : w; if (g.measureText(t).width > W * 0.86 && cur) { lines.push(cur); cur = w; } else cur = t; }
+    for (const w of words) { const t = cur ? cur + ' ' + w : w; if (g.measureText(t).width > W * 0.72 && cur) { lines.push(cur); cur = w; } else cur = t; }
     if (cur) lines.push(cur);
-    if (lines.length * size * 1.08 <= Hh * 0.8 && lines.every(l => g.measureText(l).width <= W * 0.88)) break;
+    if (lines.length * size * 1.08 <= Hh * 0.8 && lines.every(l => g.measureText(l).width <= W * 0.74)) break;
   }
   g.textBaseline = 'middle'; g.lineJoin = 'round';
   const lh = size * 1.08, top = Hh / 2 - (lines.length - 1) * lh / 2 + size * 0.04;
