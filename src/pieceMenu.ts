@@ -5,6 +5,17 @@ const LINE_TAB: Record<'rail' | 'coaster', Cat> = { rail: 'trains', coaster: 'co
 const LOCKED: Record<'rail' | 'coaster', string> = { rail: 'Finish the train first.', coaster: 'Finish the coaster first.' };
 /** The Ideas tab: a few pieces that fit now, from every kind (assist.ts ideaPieces). Not a category of its own. */
 export type Tab = Cat | 'ideas';
+/**
+ * Help me build (core/assist.ts), the first two cards of the Ideas tab (owner, 2026-12-21: they belong with the pieces,
+ * and say what they do): a surprise piece (a wrapped present), and Marblebot finishing the run (a checkered flag).
+ * The Ideas tab is hidden once the run has its Finish, so these are too.
+ */
+const HELPERS = [
+  { id: 'surprise', name: 'Surprise piece', title: 'Add a surprise piece that fits',
+    glyph: '<rect class="tub" x="10" y="24" width="36" height="24" rx="3"/><rect class="tub" x="7" y="16" width="42" height="10" rx="3"/><path class="line" d="M28 16v32"/><path class="line" d="M28 16c-4-8-14-8-12-1 1 3 8 2 12 1zm0 0c4-8 14-8 12-1-1 3-8 2-12 1z"/>' },
+  { id: 'finish', name: 'Finish it', title: 'Marblebot adds the pieces to reach a Finish',
+    glyph: '<path class="line" d="M14 50V8"/><path class="flag" d="M16 10h30v22H16z"/><path class="chk" d="M16 10h7.5v5.5H16zm15 0h7.5v5.5H31zM23.5 15.5H31V21h-7.5zm15 0H46V21h-7.5zM16 21h7.5v5.5H16zm15 0h7.5v5.5H31zM23.5 26.5H31V32h-7.5zm15 0H46V32h-7.5z"/>' },
+] as const;
 const IDEAS_GLYPH = '<path class="line" d="M20 40c-6-4-9-10-9-16a17 17 0 0 1 34 0c0 6-3 12-9 16v6H20zM21 51h14"/><circle class="dot" cx="28" cy="24" r="5"/>';
 
 /**
@@ -16,6 +27,8 @@ const IDEAS_GLYPH = '<path class="line" d="M20 40c-6-4-9-10-9-16a17 17 0 0 1 34 
  */
 export class PieceMenu {
   readonly cards = new Map<string, HTMLButtonElement>();
+  /** The Ideas tab's Surprise piece and Finish it cards (not pieces). */
+  readonly helpers: HTMLButtonElement[] = [];
   /** The chosen tab. */
   tab: Tab = 'track';
   private tabs = new Map<Tab, HTMLButtonElement>();
@@ -33,7 +46,7 @@ export class PieceMenu {
   private cureTimer = 0;
 
   constructor(private strip: HTMLElement, private bar: HTMLElement, icon: (id: string) => string,
-    private o: { pick(id: string, b: HTMLButtonElement): void; say(text: string): void; shake(b: HTMLElement): void; refresh(): void }) {
+    private o: { pick(id: string, b: HTMLButtonElement): void; say(text: string): void; shake(b: HTMLElement): void; refresh(): void; surprise(): void; finish(): void }) {
     bar.setAttribute('role', 'tablist');
     for (const c of [{ id: 'ideas' as Tab, name: 'Ideas', glyph: IDEAS_GLYPH }, ...CATEGORIES]) {
       const t = document.createElement('button');
@@ -42,6 +55,13 @@ export class PieceMenu {
       const n = document.createElement('b'); n.className = 'count'; n.hidden = true; t.appendChild(n);
       t.addEventListener('click', () => this.tap(c.id, t));
       bar.appendChild(t); this.tabs.set(c.id, t); this.counts.set(c.id, n);
+    }
+    for (const h of HELPERS) {
+      const b = document.createElement('button');
+      b.className = 'piece helper'; b.type = 'button'; b.id = 'help-' + h.id; b.title = h.title;
+      b.innerHTML = `<svg viewBox="0 0 56 56" aria-hidden="true">${h.glyph}</svg><span>${h.name}</span>`;
+      b.addEventListener('click', () => h.id === 'surprise' ? o.surprise() : o.finish());
+      strip.appendChild(b); this.helpers.push(b);
     }
     for (const p of PIECES) {
       if (p.role === 'start') continue;
@@ -59,7 +79,6 @@ export class PieceMenu {
       if (!this.has(cat)) { this.o.say('None of these fit there.'); this.o.shake(t); return; }
     } else if (this.line && cat !== LINE_TAB[this.line]) { this.o.say(LOCKED[this.line]); this.o.shake(t); return; }
     if (cat === this.tab) return;
-    if (cat === 'ideas' && !this.ideas?.length) { this.o.say('Nothing fits here.'); this.o.shake(t); return; }
     this.tab = cat;
     this.strip.scrollLeft = 0;
     this.o.refresh();
@@ -157,6 +176,7 @@ export class PieceMenu {
       if (!this.choices) this.counts.get(cat)!.hidden = true;
     }
     for (const [id, b] of this.cards) b.hidden = !this.shows(id);
+    for (const b of this.helpers) b.hidden = this.tab !== 'ideas' || !!this.choices || !!this.line || !this.ideas;
     // On a narrow screen the row scrolls: keep the chosen tab in sight (a line or Swap may have chosen it).
     if (this.bar.scrollWidth > this.bar.clientWidth) this.tabs.get(this.tab)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
