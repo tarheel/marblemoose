@@ -205,7 +205,7 @@ async function boot() {
   // Controls whose name is not worth saying (owner, 2026-12-20: "turning music on and off feels unnecessary to announce",
   // then all of the suggested list): on/off switches and the rest of Settings (but not the terrain and scenery names), the
   // pan arrows (held, so they repeat), GO, Pause and Stop, closing buttons, and Read it to me.
-  const QUIET = '#settings button:not(.land button, .scenery button), #move-pad button, #go, #demo-pause, #reset, .mp-start';
+  const QUIET = '#sound-toggle, #settings button:not(.land button, .scenery button), #move-pad button, #go, #demo-pause, #reset, .mp-start';
   const QUIET_NAMES = new Set(['Close', 'Done', 'Cancel', 'OK', 'Back', '🔊 Read it to me', 'Read it to me']);
   document.addEventListener('click', e => {
     const b = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('button, [role="button"], [role="tab"]');
@@ -295,6 +295,15 @@ async function boot() {
   const menu = new PieceMenu(palette, $('tabs'), icon, { pick: addPiece, say, shake: b => shake(b), refresh: () => refreshPalette(), surprise: () => surprise(), finish: () => void finishIt() }), cards = menu.cards;
   function addPiece(id: string, b: HTMLButtonElement) {
     if (mode !== 'add' && sel >= 0) { tryEdit(id, b); return; }
+    const slid = beforeFinish(id);
+    if (slid) {
+      const at = run.ids.length - 1, no = slid.ok ? ch?.refusal(slid.run, run.ids) : null;
+      if (!slid.ok) { say(slid.at === at ? WHY[slid.why] : `The ${nameOf(slid.id)} after it ${WOULD[slid.why]}.`, 3200); shake(b); return; }
+      if (no) { say(no.say); shake(b); return; }
+      hint.hidden = true;
+      commit(slid.run); paintable(at);
+      return;
+    }
     const ids = run.ids.slice(), colors = run.colors.slice();
     const v = run.append(id, paint);
     if (!v.ok && stuck) { say(nothingFits(), 0); shake(b); select(run.ids.length - 1); return; }
@@ -317,8 +326,20 @@ async function boot() {
     if (no) { run.undo(); say(no.say); shake(b); return; }
     hint.hidden = true;
     commit(run, { ids, colors, look: true });
-    // A moment to paint the piece just added: the pots come out, and one tapped now paints it.
-    fresh = run.ids.length - 1; clearTimeout(freshTimer); freshTimer = window.setTimeout(() => { fresh = -1; showPots(); }, 5000); showPots();
+    paintable(run.ids.length - 1);
+  }
+  /** A moment to paint the piece just added: the pots come out, and one tapped now paints it. */
+  function paintable(ix: number) {
+    fresh = ix; clearTimeout(freshTimer); freshTimer = window.setTimeout(() => { fresh = -1; showPots(); }, 5000); showPots();
+  }
+  /**
+   * On a finished run a piece goes in just before the Finish, which moves along (owner, 2026-12-21: a run that has its
+   * finish should not stop you adding). Null when that is not the way: the run is unfinished, or the piece is a
+   * station or another Finish (those still say the run has its finish).
+   */
+  function beforeFinish(id: string): EditResult | null {
+    const last = run.ids.length - 1;
+    return run.ended && run.insertChoices(last).includes(id) ? run.insertAfter(last, id, paint) : null;
   }
   /**
    * Help for the smallest builders (core/assist.ts): Random piece adds one that fits; Finish it for me adds the fewest
@@ -368,9 +389,11 @@ async function boot() {
     for (const [id, b] of cards) {
       if (level) b.dataset.price = String(price(id)); else delete b.dataset.price;
       if (b.hidden) continue;
-      let v = run.check(id) as { ok: boolean; why?: string };
+      const slid = beforeFinish(id);
+      let v = (slid ?? run.check(id)) as { ok: boolean; why?: string };
       // In a challenge level: enough coins left, and clear of the level's trees (tried by adding it and taking it off).
       if (v.ok && level && price(id) > left) v = { ok: false, why: 'coins' };
+      else if (slid?.ok && level) { const no = ch!.refusal(slid.run, run.ids); if (no) v = { ok: false, why: no.tag }; }
       else if (v.ok && level?.zones?.length) {
         const before = run.ids.slice();
         if (run.append(id).ok) { const no = ch!.refusal(run, before); run.undo(); if (no) v = { ok: false, why: no.tag }; }
@@ -404,15 +427,17 @@ async function boot() {
     const all = mode === 'swap' ? run.swapChoices(sel) : mode === 'insert' ? run.insertChoices(sel) : [], allow = ch?.allowed();
     return allow ? all.filter(id => allow.has(id)) : all;
   }
+  /** Where in the run a piece picked in Replace or Insert goes. */
+  const spot = () => mode === 'swap' ? sel : run.insertSpot(sel);
   function attempt(id: string, prefix?: Run): EditResult {
     const r = mode === 'swap' ? run.replaceAt(sel, id, prefix) : run.insertAfter(sel, id, paint, prefix);
     const no = r.ok ? ch?.refusal(r.run, run.ids) : null;
-    return no ? { ok: false, why: no.tag as 'blocked', at: mode === 'swap' ? sel : sel + 1, id } : r;
+    return no ? { ok: false, why: no.tag as 'blocked', at: spot(), id } : r;
   }
   /** A verdict's tag: the trouble with the piece itself ("too low"), or with a later piece ("loop too slow"). */
   function verdictTag(r: EditResult): string {
     if (r.ok || !TAG[r.why]) return r.ok ? '' : 'no';
-    const own = r.at === (mode === 'swap' ? sel : sel + 1);
+    const own = r.at === spot();
     return own ? TAG[r.why] : `${nameOf(r.id)} ${TAG[r.why]}`;
   }
   function stripChoices() {
@@ -430,7 +455,7 @@ async function boot() {
   }
   const countFits = () => menu.setCounts(id => { const r = verdicts.get(id); return r && r.ok; });
   function startVerdicts() {
-    const job = ++verdictJob, ids = choices(), at = mode === 'swap' ? sel : sel + 1, prefix = run.prefix(at);
+    const job = ++verdictJob, ids = choices(), at = spot(), prefix = run.prefix(at);
     verdicts = new Map();
     let k = 0, spent = 0, slices = 0;
     const slice = () => {
@@ -467,7 +492,7 @@ async function boot() {
     view.mark('warn', [old]);
   }
   function tryEdit(id: string, b?: HTMLElement) {
-    const r = attempt(id), t: Tried = mode === 'swap' ? { i: sel, del: 1, add: 1 } : { i: sel + 1, del: 0, add: 1 };
+    const r = attempt(id), t: Tried = mode === 'swap' ? { i: sel, del: 1, add: 1 } : { i: spot(), del: 0, add: 1 };
     if (!r.ok) { refuse(r, t, b); return; }
     commit(r.run, { sel: t.i });
   }
@@ -502,7 +527,7 @@ async function boot() {
       what.textContent = `Remove the whole ${def?.line === 'coaster' ? 'coaster' : 'railway'}?`;
       items.push(button('ed-yes', 'Yes, remove', deleteSelected, 'danger'), button('ed-no', 'No', () => select(sel)));
     } else if (mode !== 'add') {
-      what.textContent = mode === 'swap' ? `Replace the ${nameOf(id)} with:` : `Insert after the ${nameOf(id)}:`;
+      what.textContent = mode === 'swap' ? `Replace the ${nameOf(id)} with:` : def?.role === 'finish' ? 'Insert before the finish:' : `Insert after the ${nameOf(id)}:`;
       items.push(button('ed-back', 'Back', () => setMode('add'), 'done'));
     } else {
       what.textContent = def?.name ?? id;
@@ -517,9 +542,10 @@ async function boot() {
       if (sel === 0 && !inLevel) items.push(button('ed-higher', '▲ Higher', () => moveStart(START_STEP)), button('ed-lower', '▼ Lower', () => moveStart(-START_STEP)));
       // Replace and Insert piece after are always there (owner, 2026-12-21: unclear why some pieces had Swap and others not); where
       // they cannot be used they are greyed, and a tap says why.
-      const noSwap = swapRefusal(sel), noAdd = run.insertChoices(sel).length ? null : sel === run.ids.length - 1 ? 'To add after the last piece, tap a piece below.' : 'Nothing can go in here.';
+      const noSwap = swapRefusal(sel), noAdd = run.insertChoices(sel).length ? null : 'Nothing can go in here.';
       items.push(button('ed-swap', 'Replace', () => noSwap ? (say(noSwap, 3500), shake($('ed-swap'))) : setMode('swap'), noSwap ? 'off' : ''));
-      items.push(button('ed-add', 'Insert piece after', () => noAdd ? (say(noAdd, 3500), shake($('ed-add'))) : setMode('insert'), noAdd ? 'off' : ''));
+      // On the Finish the new piece goes in front of it (owner, 2026-12-21: a finished run should not stop you adding).
+      items.push(button('ed-add', def?.role === 'finish' ? 'Insert piece before' : 'Insert piece after', () => noAdd ? (say(noAdd, 3500), shake($('ed-add'))) : setMode('insert'), noAdd ? 'off' : ''));
       const pb = button('ed-paint', 'Paint', () => paintPiece(sel, paint)), sw = document.createElement('i');
       sw.className = 'swatch' + (paint === null ? ' rainbow' : ''); if (paint !== null) sw.style.background = hex(paint);
       pb.prepend(sw); items.push(pb);
@@ -771,7 +797,9 @@ async function boot() {
   /* Settings: things not needed mid-build or mid-race. Add a section for each new kind of setting. */
   const panel = new SettingsPanel(), keep = () => saveSettings(settings);
   const sounds = panel.section('sound', 'Sound');
-  panel.toggle(sounds, 'sound', 'Sound', settings.sound, on => { settings.sound = on; sound.setMuted(!on); keep(); soundOff(); });
+  const soundOn = panel.toggle(sounds, 'sound', 'Sound', settings.sound, on => { settings.sound = on; sound.setMuted(!on); keep(); soundOff(); });
+  // The note button beside Menu is a shortcut for that switch: all sound on or off (owner, 2026-12-21).
+  $('sound-toggle').addEventListener('click', () => soundOn.click());
   const sfxVol = panel.slider(sounds, 'sfx-vol', 'Sound effects', settings.sfxVol, v => { settings.sfxVol = v; sound.setVolumes(settings.musicVol, v); keep(); });
   const talkBox = document.createElement('p'); talkBox.className = 'set-label'; talkBox.textContent = 'Marblebot talks'; sounds.appendChild(talkBox);
   panel.choices(sounds, 'Marblebot talks', [{ id: 'all', label: 'Everything' }, { id: 'guide', label: 'Guide only' }, { id: 'off', label: 'Off' }], settings.talk, id => {
@@ -783,7 +811,7 @@ async function boot() {
   // The music follows rules (the scenery's songs while building, the race theme while racing), so there is no
   // tune to choose: only music on or off.
   const musicOn = panel.toggle(tunes, 'music-on', 'Music', settings.music !== 'off', on => setMusic(on));
-  /** Music on or off (Settings only: the note button on the top bar went, owner 2026-12-21). */
+  /** Music on or off (the note button on the top bar turns all sound off instead). */
   function setMusic(on: boolean) {
     settings.music = on ? LAND_SONG : 'off'; sound.setSong(settings.music); keep();
     musicOn.setAttribute('aria-pressed', String(on));
@@ -791,6 +819,7 @@ async function boot() {
   /** With the sound off, the music, volume and Marblebot talks controls are greyed out (they would do nothing). */
   function soundOff() {
     const off = !settings.sound;
+    $('sound-toggle').setAttribute('aria-pressed', String(!off));
     musicOn.setAttribute('aria-disabled', String(off));
     talkBox.classList.toggle('off', off); talkChoices.classList.toggle('off', off);
     talkChoices.querySelectorAll('button').forEach(b => { b.disabled = off; });
@@ -835,7 +864,7 @@ async function boot() {
   panel.choices(camSet, 'One finger', [{ id: 'turn', label: 'One finger turns' }, { id: 'move', label: 'One finger pans' }], settings.oneFinger, id => { settings.oneFinger = id as 'turn' | 'move'; keep(); }, true);
   panel.choices(camSet, 'Follow', [{ id: 'side', label: 'Follow from the side' }, { id: 'behind', label: 'Follow from behind' }], settings.followCam, id => { settings.followCam = id as 'side' | 'behind'; keep(); }, true);
   const camNote = document.createElement('p'); camNote.className = 'set-note';
-  camNote.textContent = 'Turns: one finger swings around the run, two fingers pan the view, pinch zooms. Pans: one finger slides the view like a map, two fingers swing around it, pinch zooms. Reset brings the whole run back into view; Pan shows arrows. Follow rides along on a coaster and through a tunnel; Follow from behind rides behind the leading marble all the way.';
+  camNote.textContent = 'Turns: one finger swings around the run, two fingers pan the view, pinch zooms. Pans: one finger slides the view like a map, two fingers swing around it, pinch zooms. Reset brings the whole run back into view; Pan shows arrows. Follow during race keeps up with the leader, riding along on a coaster and through a tunnel; Follow from behind rides behind the leading marble all the way.';
   camSet.appendChild(camNote);
   const gfx = panel.section('graphics', 'Graphics');
   panel.choices(gfx, 'Graphics', [{ id: 'auto', label: 'Auto' }, { id: 'simple', label: 'Simple' }, { id: 'nice', label: 'Nice' }, { id: 'best', label: 'Best' }], settings.graphics, id => {

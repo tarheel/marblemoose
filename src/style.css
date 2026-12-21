@@ -286,6 +286,11 @@ body.challenge.racing .hud.top .group,body.racing .paints-wrap,body.racing .piec
 /* Menu stays in free play, for a disaster in the middle of a race; it offers only that and Settings then. */
 body.racing .menu-list button:not(#disasters,#settings-open){display:none!important}
 .set .row[hidden],.set-note[hidden]{display:none}
+#sound-toggle{background:var(--paper)}
+#sound-toggle svg{width:26px;height:26px;fill:none;stroke:var(--ink);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+#sound-toggle .cross{display:none}
+#sound-toggle[aria-pressed="false"] .cross{display:inline}
+#sound-toggle[aria-pressed="false"] .note,#sound-toggle[aria-pressed="false"] circle{opacity:.45}
 .round{width:52px;padding:0!important;justify-content:center}
 .board{margin:0;padding:6px 10px;list-style:none;display:flex;flex-direction:column;gap:3px;min-width:150px}
 .board[hidden]{display:none}

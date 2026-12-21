@@ -302,19 +302,26 @@ export class Run {
   }
 
   /**
-   * The pieces that may go in straight after piece `i` (not the last), before checking whether they fit. Inside a
-   * line, that line's pieces (not its end); elsewhere, ordinary pieces (not stations, not the finish).
+   * Where a piece inserted at piece `i` goes: straight after it, or, for the Finish, in front of it (the Finish then
+   * moves along to stay last).
+   */
+  insertSpot(i: number): number { return this.ended && i === this.ids.length - 1 ? i : i + 1; }
+  /**
+   * The pieces that may be inserted at piece `i` (see insertSpot), before checking whether they fit. Inside a line,
+   * that line's pieces (not its end); elsewhere, ordinary pieces (not stations, not the finish). After the last piece
+   * of an unfinished run it is plain adding, so ends, stations and the finish may go there too.
    */
   insertChoices(i: number): string[] {
-    if (i < 0 || i >= this.ids.length - 1) return [];
-    const line = this.upTo(i + 1).onLine;
+    if (i < 0 || i >= this.ids.length) return [];
+    const at = this.insertSpot(i), line = this.upTo(at).onLine;
+    if (at === this.ids.length) return PIECES.filter(p => line ? p.role === 'rail' && (p.line ?? 'rail') === line : p.role !== 'start' && p.role !== 'rail').map(p => p.id);
     if (line) return PIECES.filter(p => p.role === 'rail' && (p.line ?? 'rail') === line && !p.ends).map(p => p.id);
     return PIECES.filter(p => !p.role).map(p => p.id);
   }
-  /** Puts piece `id` in after piece `i` and re-lays the rest. */
+  /** Puts piece `id` in at piece `i` (see insertSpot) and re-lays the rest. */
   insertAfter(i: number, id: string, color: number | null = null, prefix?: Run): EditResult {
-    if (!this.insertChoices(i).includes(id)) return { ok: false, why: 'unknown', at: i + 1, id };
-    return this.edit(i + 1, 0, [{ id, color }], prefix);
+    if (!this.insertChoices(i).includes(id)) return { ok: false, why: 'unknown', at: this.insertSpot(i), id };
+    return this.edit(this.insertSpot(i), 0, [{ id, color }], prefix);
   }
   /**
    * Whether going from pieces `a` to pieces `b` changes something before the end of either: a swap, a delete or an
