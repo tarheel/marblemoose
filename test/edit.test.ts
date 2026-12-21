@@ -1,3 +1,4 @@
+import { SIGHT_OF } from '../src/core/railSights';
 import { describe, expect, it, test } from 'vitest';
 import { Run, EditResult } from '../src/core/run';
 import { Sim, STEP } from '../src/core/sim';
@@ -89,8 +90,9 @@ describe('lines', () => {
     expect(ok(run.removeAt(2)).ids).toEqual(['start', 'straight', 'straight', 'finish']);
   });
   test('a rail piece swaps only for another piece of its line, and stations not at all', () => {
+    const SIGHTS = Object.keys(SIGHT_OF);      // crossings, signals and the like: straight rails too
     const run = new Run(RAIL);
-    expect(run.swapChoices(4).sort()).toEqual(['rail', 'rail-down', 'rail-long', 'rail-r', 'rail-up']);
+    expect(run.swapChoices(4).sort()).toEqual(['rail', 'rail-down', 'rail-long', 'rail-r', 'rail-up', ...SIGHTS].sort());
     expect(run.swapChoices(2)).toEqual([]);
     expect(run.swapChoices(6)).toEqual([]);
     expect(run.replaceAt(4, 'straight').ok).toBe(false);
@@ -98,7 +100,7 @@ describe('lines', () => {
     const out = ok(run.replaceAt(4, 'rail-r'));
     expect(out.lines[0]).toMatchObject({ kind: 'rail', from: 2, to: 6 });
     same(out);
-    expect(run.insertChoices(3).sort()).toEqual(['rail', 'rail-down', 'rail-l', 'rail-long', 'rail-r', 'rail-up']);
+    expect(run.insertChoices(3).sort()).toEqual(['rail', 'rail-down', 'rail-l', 'rail-long', 'rail-r', 'rail-up', ...SIGHTS].sort());
     expect(run.insertChoices(6)).toContain('straight');
   });
   test('a line keeps at least one piece between its stations', () => {

@@ -1,3 +1,4 @@
+import { sightSound } from './railSights3d';
 import { DANCES, DANCE_IDS } from './core/dances';
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
@@ -82,6 +83,7 @@ async function boot() {
   /** The ground the run is built on (Settings, Land). Saved with the run. */
   let terrain: Terrain = terrainOf(saved?.map);
   const view = new View(canvas), sim = new Sim(RAPIER, terrain), sound = new Sound();
+  sightSound.bell = () => sound.crossingBell();                  // the railway crossings' bells (railSights3d.ts)
   // Marblebot 3000 stands near the start (bot3d.ts); the scenery right where it stands is hidden.
   const bot = new BotView();
   view.scene.add(bot.group);

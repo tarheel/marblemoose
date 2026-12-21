@@ -1053,6 +1053,19 @@ export class Sound {
     for (const d of [0, 0.32]) { this.ping(t + d, 'sine', 1320, 1316, 0.2, 1.0); this.ping(t + d, 'sine', 1320 * 2.76, 1320 * 2.7, 0.05, 0.25); }
   }
 
+  /**
+   * A level crossing's bell as the lights start: a quick ding-ding-ding for a few seconds, a little softer than the station
+   * bell, with a metallic overtone. Only one crossing rings at a time.
+   */
+  private crossingUntil = 0;
+  crossingBell(secs = 3) {
+    if (!this.ctx || !this.master) return;
+    const t = this.now();
+    if (t < this.crossingUntil) return;
+    this.crossingUntil = t + secs;
+    for (let d = 0; d < secs; d += 0.34) { this.ping(t + d, 'sine', 1180, 1176, 0.11, 0.3); this.ping(t + d, 'sine', 1180 * 2.76, 1180 * 2.72, 0.03, 0.12); }
+  }
+
   /** A marble dropping into a bucket. */
   ding() { if (this.rec('ding')) return; this.tone('triangle', 880, 875, 0.2, 0.3); }
 

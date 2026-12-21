@@ -4,6 +4,7 @@ import type { Run } from './core/run';
 import { RAIL, STATION, HOPPER, Track, layTracks } from './core/rails';
 import { Trains, TRAIN, SlideGate, VehiclePose } from './core/machines';
 import { plastic, paint, chrome, steel, wood, roundedBox, post, lathe, ball, merged, kept, part, type Piece } from './looks';
+import { buildSights, animateSights } from './railSights3d';
 
 /*
  * Railways are drawn the traditional way, the same on every piece: steel rails on wooden ties
@@ -147,6 +148,7 @@ export function buildRails(run: Run, postBlocked: (x: number, z: number, below: 
     };
     if (k > 1) stand(true, 0, 1);
     if (line.to >= 0 && k > 1) stand(false, k - 1, k - 2);     // heading from its end back along the line, turned round
+    buildSights(run, line, group, ground);                     // crossings, signals and the like (railSights3d.ts)
   }
   const at = new THREE.Vector3(), turn = new THREE.Quaternion(), size = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
   const instanced = (geo: THREE.BufferGeometry, m: THREE.Material, list: THREE.Matrix4[]) => {
@@ -307,6 +309,8 @@ export function trainsView(tr: Trains): { group: THREE.Group; update(clock?: num
       p.mesh.scale.multiplyScalar(1 + dt * 1.6);
       (p.mesh.material as THREE.MeshStandardMaterial).opacity = 0.85 * (1 - u) * Math.min(1, u * 8);
     }
+    // The line's crossings, signals and the like, from where each train is: the back of its car to the front of its engine.
+    animateSights(tr.piece, Array.from({ length: tr.count }, (_, k) => { const s = tr.carAt(k).s; return { tail: s - TRAIN.car / 2, head: s + TRAIN.car / 2 + TRAIN.gap + TRAIN.engine }; }), tr.loop.length, clock);
     gate.position.set(l.gate.x + ux * 0.05, l.gate.y + tr.gateEdge - SlideGate.G.shut, l.gate.z + uz * 0.05);
     const d = tr.doorOpen * D.slide;
     door.position.set(l.c.x - uz * d, l.c.y - D.below - D.thick / 2, l.c.z + ux * d);

@@ -3,6 +3,7 @@ import { STD_SLOPE, R, MR, WALL, LIFT_RISE, FLOW_RISE, FLOW_SETTLE, FLOW_NONE, F
 import { sweep } from './sweep';
 import { RAIL, HOPPER, STATION, halfWidth } from './rails';
 import { COASTER, CHUTE, PLATFORM, stationLayout, endLayout } from './coaster';
+import { SIGHT_OF, SIGHT_LEN, sightBlobs } from './railSights';
 export { HOPPER };
 
 /** A solid shape. `hidden` shapes are felt but not drawn (the view draws something nicer in their place). `bounce` makes a springy, slippery surface. */
@@ -1452,6 +1453,9 @@ function coasterLift(t: Turtle) {
     L.rise, L.pitch, t);
 }
 /** A railway hill, up (`dir` 1) or down (-1): level, the grade easing in, a straight climb, easing out, level. */
+/** A sight's rail: a plain straight (see railSights.ts). */
+const sightDraw = (id: string) => (t: Turtle) => { t.onRails().run(SIGHT_LEN[SIGHT_OF[id]], 0, 0); };
+
 function railHill(t: Turtle, dir: number) {
   const H = RAIL.hill, g = -dir * H.grade;
   t.onRails().run(H.flat, 0, 0).run(H.ease, 0, g).run(H.straight, g, g).run(H.ease, g, 0).run(H.flat, 0, 0);
@@ -1933,6 +1937,19 @@ export const PIECES: PieceDef[] = [
   // Hills: a gentle climb or descent of RAIL.hill.rise, easing in and out of the grade so marbles riding a car feel no jolt.
   { id: 'rail-up', name: 'Hill up', cat: 'trains', role: 'rail', line: 'rail', icon: 'side', draw: t => { railHill(t, 1); } },
   { id: 'rail-down', name: 'Hill down', cat: 'trains', role: 'rail', line: 'rail', icon: 'side', draw: t => { railHill(t, -1); } },
+  // Sights: a plain straight rail with something beside or over it that reacts to the trains going by (railSights.ts). Drawn only.
+  { id: 'rail-xing', name: 'Crossing', cat: 'trains', role: 'rail', line: 'rail', icon: 'top', draw: sightDraw('rail-xing'),
+    glyph: '<path class="line" d="M4 46h48M4 53h48M12 53V10M6 4l12 12M18 4L6 16M12 32h40"/><circle class="dot" cx="12" cy="24" r="4"/>' },
+  { id: 'rail-gates', name: 'Old gates', cat: 'trains', role: 'rail', line: 'rail', icon: 'top', draw: sightDraw('rail-gates'),
+    glyph: '<path class="line" d="M8 52V12M8 18h42v20H8M8 38l42-20M4 52h48"/><circle class="dot" cx="29" cy="28" r="5"/>' },
+  { id: 'rail-wigwag', name: 'Wigwag', cat: 'trains', role: 'rail', line: 'rail', icon: 'side', draw: sightDraw('rail-wigwag'),
+    glyph: '<path class="line" d="M10 53V8h28M34 8l-6 22M14 44q14 10 28 0M4 53h48"/><circle class="dot" cx="27" cy="34" r="7"/>' },
+  { id: 'rail-signal', name: 'Signal', cat: 'trains', role: 'rail', line: 'rail', icon: 'side', draw: sightDraw('rail-signal'),
+    glyph: '<path class="line" d="M20 53V6M20 16l24-12M12 53h16M26 40h26"/><circle class="dot" cx="20" cy="24" r="4"/>' },
+  { id: 'rail-tower', name: 'Water tank', cat: 'trains', role: 'rail', line: 'rail', icon: 'side', draw: sightDraw('rail-tower'),
+    glyph: '<rect class="line" x="10" y="8" width="24" height="18" rx="3"/><path class="line" d="M13 26l-4 27M31 26l4 27M14 40h16M34 18h10l6 10M4 53h48"/>' },
+  { id: 'rail-bridge', name: 'Bridge', cat: 'trains', role: 'rail', line: 'rail', icon: 'side', draw: sightDraw('rail-bridge'),
+    glyph: '<path class="line" d="M4 44h48M4 44l8-26h32l8 26M12 18l8 26 8-26 8 26 8-26M8 52h40"/>' },
   { id: 'station-end', name: 'Station', cat: 'trains', role: 'rail', line: 'rail', ends: true, icon: 'top',
     glyph: '<path class="line" d="M8 22h40M12 22v22M44 22v22M6 44h44M14 22l14-12 14 12"/><path class="line" d="M22 34h12M30 30l4 4-4 4"/>',
     draw: t => {
@@ -2011,6 +2028,7 @@ export function pieceGeom(id: string): PieceGeom {
     const w = def.role === 'station' ? halfWidth(along, Infinity, false) : def.id === 'station-end' ? halfWidth(left, Infinity, false) : RAIL.apart;
     geom.blobs.push({ x: s.x, y: s.y + RAIL.lift, z: s.z, r: w + 0.7 });
   });
+  if (SIGHT_OF[def.id]) geom.blobs.push(...sightBlobs(SIGHT_OF[def.id]));      // a sight's road, masts or tower
   if (def.role === 'station' && def.line === 'rail') {
     // The chute just beyond the end of the track, over the loop's apex: the coaster station's chute, with its door.
     const E = samples[samples.findIndex(s => s.brk) - 1], H = HOPPER, { cx, rim } = stationChute(geom, E, H);
