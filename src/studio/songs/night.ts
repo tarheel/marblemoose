@@ -27,7 +27,6 @@ export const PORCH_LIGHT: StudioSong = {
   id: 'porchlight', name: 'Porch Light', style: 'Night: fingerpicked guitar', bpm: 68, steps: pl.total,
   reverb: { secs: 2.2, bright: 0.45 }, level: 0.917,
   tracks: [
-    bed('rec:crickets', 0.28, pl.total),
     { name: 'guitar', inst: 'rec:steelgtr', vol: 0.9, pan: -0.2, rev: 0.3, notes: human(plAll(picks(55, [0, 2, 1, 3, 2, 1, 3, 2], 2, 0.42)), 1, 0.08) },
     { name: 'bass', inst: 'rec:upright', vol: 1.1, rev: 0.15, notes: human(pl.part({ a1: roots(36, 0.5, 8), a2: roots(36, 0.5, 8), b1: roots(36, 0.5, 8), a3: roots(36, 0.5, 8), a4: roots(36, 0.5, 8), b2: roots(36, 0.5, 8), a5: roots(36, 0.5, 8), end: roots(36, 0.45) }), 2, 0.05) },
     { name: 'flute', inst: 'rec:vflute', vol: 0.24, pan: 0.15, rev: 0.4, att: 0.05, notes: human(pl.part({ a1: tune(PL_TA), a2: tune(PL_TA2), b1: tune(PL_TB), a5: tune(PL_TA, 0.5) }), 3) },
@@ -65,7 +64,6 @@ export const STARLIT_MESA: StudioSong = {
   id: 'starlitmesa', name: 'Starlit Mesa', style: 'Night: lonely trumpet', bpm: 60, steps: sm.total,
   reverb: { secs: 3.4, bright: 0.4 }, delay: { steps: 6, fb: 0.35 }, level: 1.691,
   tracks: [
-    bed('rec:crickets', 0.2, sm.total),
     { name: 'guitar', inst: 'rec:nylon', vol: 0.4, pan: -0.25, rev: 0.35, notes: human(smAll(p => comp(p, 'x.......x.......x.......x.......', n => voicing(n, 57, 5, true), 0.4).map(e => ({ ...e, d: 8 })).map((e, i) => ({ ...e, t: e.t + (i % 5) * 0.12 }))), 1, 0.06) },
     { name: 'cellos', inst: 'rec:vcellos', vol: 0.6, pan: 0.1, rev: 0.45, att: 0.8, notes: human(smAll(roots(38, 0.35)), 2, 0.04) },
     { name: 'harp', inst: 'rec:vharp', vol: 0.45, pan: 0.3, rev: 0.45, notes: human(sm.part({ b1: picks(62, [0, 1, 2, 3, 2, 1], 2, 0.35), b2: picks(62, [0, 1, 2, 3, 2, 1], 2, 0.35), end: picks(62, [0, 1, 2, 3], 4, 0.3) }), 3, 0.06) },
@@ -84,7 +82,6 @@ export const NORTHERN_LIGHTS: StudioSong = {
   id: 'northernlights', name: 'Northern Lights', style: 'Night: celesta and strings', bpm: 56, steps: nl.total,
   reverb: { secs: 3.6, bright: 0.55 }, delay: { steps: 6, fb: 0.4 }, level: 1.113,
   tracks: [
-    bed('rec:snowwind', 0.3, nl.total),
     { name: 'celesta', inst: 'rec:celesta', vol: 0.28, pan: 0.25, rev: 0.5, dly: 0.35, notes: human(nlAll(picks(76, [0, 2, 1, 3, 2, 3, 1, 2], 4, 0.4)), 1, 0.06) },
     { name: 'harp', inst: 'rec:vharp', vol: 0.8, pan: -0.3, rev: 0.45, notes: human(nlAll(picks(55, [0, 1, 2, 3], 8, 0.32)), 2, 0.06) },
     { name: 'violins', inst: 'rec:vviolins', vol: 0.55, pan: -0.15, rev: 0.55, att: 1.5, notes: human(nl.part({ a1: hold(67, 3, 0.28), b1: hold(67, 3, 0.3), a2: hold(67, 3, 0.3), b2: hold(67, 3, 0.32), a3: hold(67, 3, 0.28), end: hold(67, 3, 0.25) }), 3, 0.04) },
@@ -183,7 +180,7 @@ export const MOON_REEF: StudioSong = {
   id: 'moonreef', name: 'Moon over the Reef', style: 'Night: slack-key guitar', bpm: 64, steps: mr.total,
   reverb: { secs: 2.4, bright: 0.5 }, level: 1.602,
   tracks: [
-    bed('rec:waves', 0.3, mr.total),
+    bed('rec:waves', 0.07, mr.total),
     { name: 'slack key', inst: 'rec:steelgtr', vol: 0.7, pan: -0.15, rev: 0.3, notes: human(mrAll(slack), 1, 0.07) },
     { name: 'bass', inst: 'rec:upright', vol: 1.6, rev: 0.15, notes: human(mr.part({ b1: roots(31, 0.4, 8), a2: roots(31, 0.4, 8), b2: roots(31, 0.4, 8) }), 2, 0.05) },
     { name: 'flute', inst: 'rec:vflute', vol: 0.16, pan: 0.15, rev: 0.45, att: 0.06, notes: human(mr.part({ a1: tune(MR_TA, 0.5), b1: tune(MR_TB, 0.5), a2: tune(MR_TA, 0.5), b2: tune(MR_TB, 0.5), a3: tune(MR_TA, 0.45) }), 3) },
@@ -201,7 +198,7 @@ export const NIGHT_BOSSA: StudioSong = {
   id: 'nightbossa', name: 'Night Bossa', style: 'Night: slow bossa nova', bpm: 64, steps: nb.total,
   reverb: { secs: 2.2, bright: 0.5 }, level: 1.593,
   tracks: [
-    bed('rec:waves', 0.22, nb.total),
+    bed('rec:waves', 0.07, nb.total),
     { name: 'guitar', inst: 'rec:nylon', vol: 0.62, pan: -0.2, rev: 0.25, notes: human(nbAll(bossa), 1, 0.06) },
     { name: 'bass', inst: 'rec:upright', vol: 0.9, rev: 0.12, notes: human(nbAll(p => p.flatMap(s => [{ t: s.t, d: 6, m: bassNote(s.name, 33), v: 0.42 }, { t: s.t + 6, d: 2, m: bassNote(s.name, 33) + 7, v: 0.32 }, { t: s.t + 8, d: 8, m: bassNote(s.name, 33) + 7, v: 0.36 }])), 2, 0.05) },
     { name: 'vibes', inst: 'rec:vibes', vol: 0.3, pan: 0.2, rev: 0.4, notes: human(nb.part({ a1: tune(NB_TA, 0.5), b1: tune(NB_TB, 0.5), a2: tune(NB_TA, 0.55), b2: tune(NB_TB, 0.55), a3: tune(NB_TA, 0.45) }), 3) },

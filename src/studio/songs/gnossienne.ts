@@ -2,7 +2,7 @@
  * Two of Satie's Gnossiennes (1890, public domain), as Satie wrote them (notes read from the Mutopia Project's
  * editions, by Frédéric Duperray and others, CC BY-SA 4.0), on a recorded real upright piano (VSCO-2 CE) with a
  * player's free, breathing time; Satie wrote them without bar lines. Grace notes are played on the beat.
- *   No. 1 for the Snow after dark: the piano, then a celesta an octave up and soft violas, over a night wind.
+ *   No. 1 for the Snow after dark: the piano, then a celesta an octave up and soft violas.
  *   No. 3 for the Moon after dark: the piano, then a soft gliding sine doubling the tune, and low strings.
  */
 import type { Ev, StudioSong } from '../engine';
@@ -36,7 +36,6 @@ export const GNOSSIENNE1: StudioSong = {
   id: 'gnossienne1', name: 'Gnossienne No. 1 (Satie)', style: 'Classical, real instruments', bpm: 63, steps: G1_LEN + 2 * BAR,
   reverb: { secs: 2.8, bright: 0.45 }, level: 0.816,
   tracks: [
-    { name: 'night wind', inst: 'rec:snowwind', vol: 0.5, att: 4, notes: [{ t: 0, d: G1_LEN + 2 * BAR - 1, m: 60, v: 0.5 }] },
     { name: 'piano', inst: 'rec:vpiano', vol: 0.9, rev: 0.3, notes: played([...g1Tune(0, G1_FORM.length), ...g1Left], 1) },
     { name: 'celesta', inst: 'rec:celesta', vol: 0.3, pan: 0.25, rev: 0.5, notes: played(up(g1Tune(4, 8), 12), 2, 0.1) },
     { name: 'violas', inst: 'rec:vviolas', vol: 0.7, pan: -0.25, rev: 0.5, att: 0.6, notes: played(g1Pad, 3, 0.05) },

@@ -2,7 +2,7 @@
  * Chopin, Nocturne in E-flat, Op. 9 No. 2 (1832, public domain), its first sixteen bars as Chopin wrote them (notes
  * read from the Mutopia Project's edition, by Renato Biolcati Rinaldi), played twice: first on a real upright piano
  * (VSCO-2 CE) with a player's breathing tempo, then with a solo violin singing the tune over the piano, as in the
- * famous violin arrangements. A field of crickets far off. For the Meadow after dark.
+ * famous violin arrangements. For the Meadow after dark.
  */
 import type { Ev, StudioSong } from '../engine';
 import { feel, mel, midi, rubato, up } from '../compose';
@@ -53,7 +53,6 @@ export const NOCTURNE: StudioSong = {
   id: 'nocturne', name: 'Nocturne, Op. 9 No. 2 (Chopin)', style: 'Classical, real instruments', bpm: 66, steps: STEPS,
   reverb: { secs: 2.6, bright: 0.42 }, level: 0.57,
   tracks: [
-    { name: 'crickets', inst: 'rec:crickets', vol: 0.36, pan: 0.3, att: 4, notes: [{ t: 0, d: STEPS - 1, m: 60, v: 0.5 }] },
     { name: 'piano', inst: 'rec:vpiano', vol: 0.9, rev: 0.3, notes: played([
       ...tune(PICK, 'Bb4/2'), ...left(PICK), ...left(PICK + PASS),
       ...finalChord(['Eb2', 'Bb2', 'G3', 'Eb4'], 0.4), ...finalChord(['G4', 'Bb4', 'Eb5'], 0.3)], 1) },
