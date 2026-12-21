@@ -285,6 +285,16 @@
    19346
   ]
  },
+ "ooh": {
+  "files": [
+   "ooh.mp3"
+  ],
+  "gain": 0.0977,
+  "secs": 2.6,
+  "source": [
+   870650
+  ]
+ },
  "hiss": {
   "files": [
    "hiss.mp3"
@@ -580,14 +590,143 @@
    581472
   ]
  },
- "ooh": {
+ "clack-wood": {
   "files": [
-   "ooh.mp3"
+   "clack-wood-1.mp3",
+   "clack-wood-2.mp3"
   ],
-  "gain": 0.0977,
-  "secs": 2.6,
+  "gain": 0.0699,
+  "secs": 0.16,
   "source": [
-   870650
+   441857
+  ]
+ },
+ "clack-stone": {
+  "files": [
+   "clack-stone-1.mp3",
+   "clack-stone-2.mp3",
+   "clack-stone-3.mp3"
+  ],
+  "gain": 0.1961,
+  "secs": 0.31,
+  "source": [
+   319226,
+   319228,
+   319227
+  ]
+ },
+ "clack-ice": {
+  "files": [
+   "clack-ice-1.mp3",
+   "clack-ice-2.mp3",
+   "clack-ice-3.mp3"
+  ],
+  "gain": 0.0603,
+  "secs": 0.4,
+  "source": [
+   341579
+  ]
+ },
+ "clack-slime": {
+  "files": [
+   "clack-slime.mp3"
+  ],
+  "gain": 0.0357,
+  "secs": 0.363,
+  "source": [
+   445109
+  ]
+ },
+ "roll": {
+  "files": [
+   "roll.wav"
+  ],
+  "gain": 0.1296,
+  "secs": 6.0,
+  "source": [
+   425833
+  ]
+ },
+ "roar": {
+  "files": [
+   "roar.wav"
+  ],
+  "gain": 0.1689,
+  "secs": 8.0,
+  "source": [
+   19344
+  ]
+ },
+ "puff": {
+  "files": [
+   "puff.mp3"
+  ],
+  "gain": 0.0551,
+  "secs": 0.73,
+  "source": [
+   817695
+  ]
+ },
+ "whistle": {
+  "files": [
+   "whistle.mp3"
+  ],
+  "gain": 0.0602,
+  "secs": 4.0,
+  "source": [
+   854370
+  ]
+ },
+ "crossingBell": {
+  "files": [
+   "crossingBell.wav"
+  ],
+  "gain": 0.0353,
+  "secs": 4.0,
+  "source": [
+   457125
+  ]
+ },
+ "beep": {
+  "files": [
+   "beep.mp3"
+  ],
+  "gain": 0.0604,
+  "secs": 0.5,
+  "source": [
+   385928
+  ]
+ },
+ "beepGo": {
+  "files": [
+   "beepGo.mp3"
+  ],
+  "gain": 0.0513,
+  "secs": 1.0,
+  "source": [
+   385928
+  ]
+ },
+ "lane": {
+  "files": [
+   "lane-1.mp3",
+   "lane-2.mp3",
+   "lane-3.mp3"
+  ],
+  "gain": 0.0444,
+  "secs": 0.6,
+  "source": [
+   72571
+  ]
+ },
+ "jackpot": {
+  "files": [
+   "jackpot.mp3"
+  ],
+  "gain": 0.152,
+  "secs": 3.0,
+  "source": [
+   72571
   ]
  }
 }
