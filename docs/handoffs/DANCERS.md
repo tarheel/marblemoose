@@ -24,8 +24,9 @@ special (species lines removed from `PASSERS` in src/core/wander.ts; their rigs 
 - `src/core/rare.ts`: `RARE` (creature per skin), `RARITY` (all timings), `RareClock` (seconds of play until the next,
   kept in localStorage `marblemoose.rare`), `Rare` (its own `Wander` with `auto = false`, so it keeps clear of the run
   like a passer-by; walk, dance, greet, leave).
-- `src/core/signs.ts`: the sign phrases and `pickSign` (own list about 1 time in 3, weights, skips the last 30 shown,
-  kept in `marblemoose.rare.signs`). The phrases are placeholders until the sign-text thread's list is approved.
+- `src/core/signs.ts`: the sign phrases and `pickSign` (own list about 1 time in 4, BIGFOOT IS REAL weighted,
+  skips the last 15 shown, kept in `marblemoose.rare.signs`). The list is Louis's approved one (2026-12-21). Physics
+  equations keep textbook case, so the sign drawing never uppercases; long signs shrink and wrap between the hands.
 - `src/dancer3d.ts`: the six models (jointed, smooth shaded, vertex colored, original), the solver (`solve`: arms
   forward, legs by two-bone reach so feet land where the move says, on slopes too), hand shapes, the cardboard sign.
 - `src/rare3d.ts`: view glue: how tall it looks on screen (dances only where seen, greets when it is over 22% of the

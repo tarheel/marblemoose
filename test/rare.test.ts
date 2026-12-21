@@ -119,7 +119,7 @@ describe('signs', () => {
       recent.push(t);
     }
     expect(seen.has('BIGFOOT IS REAL')).toBe(true);
-    for (const t of [...SIGNS, ...Object.values(OWN_SIGNS).flat()]) expect(t.length, t).toBeLessThanOrEqual(40);
+    for (const t of [...SIGNS, ...Object.values(OWN_SIGNS).flat()]) expect(t.length, t).toBeLessThanOrEqual(70);
     // Others' own lines never show on someone else's sign.
     for (let k = 0; k < 100; k++) expect(pickSign('yeti', [], rnd)).not.toBe('BIGFOOT IS REAL');
   });

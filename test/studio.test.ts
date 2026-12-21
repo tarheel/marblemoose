@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { BUF_INSTS, BUF_SPEC, makeNote, makeDrum, hz, zoneOf, ZONE, type DrumName, type Kit } from '../src/studio/instruments';
-import { STUDIO_SONGS } from '../src/studio/songs';
+import { FX_SONGS, STUDIO_SONGS } from '../src/studio/songs';
 import { chord, voicing, mel, bassNote } from '../src/studio/compose';
 import { studioSeconds, type SynthInst } from '../src/studio/engine';
 import { REC, isRec, recName } from '../src/studio/samples';
@@ -73,9 +73,11 @@ const SYNTH_RANGE: Record<SynthInst, [number, number]> = {
 
 describe('studio songs', () => {
   it('have unique ids', () => expect(new Set(STUDIO_SONGS.map(s => s.id)).size).toBe(STUDIO_SONGS.length));
-  for (const s of STUDIO_SONGS) it(`${s.name}: notes in range, inside the loop, 30 s to 3 min`, () => {
-    expect(studioSeconds(s)).toBeGreaterThanOrEqual(30);
-    expect(studioSeconds(s)).toBeLessThanOrEqual(240);
+  for (const s of [...STUDIO_SONGS, ...FX_SONGS]) it(`${s.id}: notes in range, inside the loop, 30 s to 3 min`, () => {
+    if (!FX_SONGS.includes(s)) {
+      expect(studioSeconds(s)).toBeGreaterThanOrEqual(30);
+      expect(studioSeconds(s)).toBeLessThanOrEqual(240);
+    }
     expect(s.level).toBeGreaterThan(0);
     for (const tr of s.tracks) for (const e of tr.notes) {
       expect(e.t, `${tr.name} at ${e.t}`).toBeGreaterThanOrEqual(0);
@@ -100,7 +102,7 @@ describe('recorded instruments', () => {
     }
   });
   it('songs use only built ones', () => {
-    for (const s of STUDIO_SONGS) for (const tr of s.tracks) if (isRec(tr.inst)) expect(manifest[recName(tr.inst)], `${s.id} ${tr.name}`).toBeTruthy();
+    for (const s of [...STUDIO_SONGS, ...FX_SONGS]) for (const tr of s.tracks) if (isRec(tr.inst)) expect(manifest[recName(tr.inst)], `${s.id} ${tr.name}`).toBeTruthy();
   });
 });
 
