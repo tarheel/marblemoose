@@ -13,6 +13,9 @@ const ONE = {
   flush: s => s.flush(1), rumble: s => s.rumble(3), erupt: s => s.erupt(), whoosh: s => s.whoosh(1.4), boom: s => s.boom(),
   thunderFar: s => s.thunderFar(), thunder: s => s.thunder(), flood: s => s.flood(6), fire: s => s.fire(6), hailStorm: s => s.hailStorm(6),
   hail: s => s.hail(0.5), chomp: s => s.chomp(), slap: s => s.slap(), crumble: s => s.crumble(), wind: s => s.wind(1),
+  'clack-wood': s => s.clack(0.8, 'glass'), 'clack-stone': s => s.clack(0.8, 'steel'), 'clack-ice': s => s.clack(0.8, 'glass'), 'clack-slime': s => s.clack(0.8, 'bubble'),
+  roll: s => s.roll(1), roar: s => s.roar(1), puff: s => s.puff(), whistle: s => s.whistle(0), crossingBell: s => s.crossingBell(3),
+  beep: s => s.beep(false), beepGo: s => s.beep(true), lane: s => s.lane(0), jackpot: s => s.jackpot(),
   'drum-hat': s => s.drum(0, 1), 'drum-snare': s => s.drum(1, 1), 'drum-high': s => s.drum(2, 1), 'drum-floor': s => s.drum(4, 1), 'drum-crash': s => s.drum(5, 1),
 };
 function wav(buf) {

@@ -8,6 +8,7 @@ The script downloads each one's high-quality preview (cached in tools/sfx/.cache
   - 'hits'  : cuts out up to three separate hits, so repeats can differ (the game picks one at random);
   - 'whole' : keeps the start, up to a length;
   - 'build' : keeps the stretch that builds up to the loudest moment (a meteor coming in);
+  - 'span'  : keeps the stretch between two times (seconds instead of a length);
   - 'loop'  : finds the steadiest stretch and crossfades its tail into its head, so it loops without a seam
               (saved as WAV, since MP3 adds a gap at each repeat).
 It then sets each file's loudness to match the sound the game made before (recorded by tools/sfx/loudness.cjs and
@@ -84,6 +85,20 @@ SOUNDS = {
     'drum-high':    ('whole', 1.5, [581465]),
     'drum-hat':     ('whole', 0.3, [581471]),
     'drum-crash':   ('whole', 3.0, [581472]),
+    # Second round (2026-12-21): the sounds still made up after the first, and knocks for the newer marble materials.
+    'clack-wood':   ('hits', 0.4, [441857]),
+    'clack-stone':  ('hits', 0.4, [319226, 319228, 319227]),
+    'clack-ice':    ('hits', 0.4, [341579]),
+    'clack-slime':  ('one', 0.7, [445109]),
+    'roll':         ('loop', 6.0, [425833]),
+    'roar':         ('loop', 8.0, [19344]),
+    'puff':         ('one', 0.9, [817695]),
+    'whistle':      ('one', 4.0, [854370]),
+    'crossingBell': ('loop', 4.0, [457125]),
+    'beep':         ('span', (0.0, 0.5), [385928]),      # a countdown: three short beeps, then a long tone for "go"
+    'beepGo':       ('span', (3.0, 4.0), [385928]),
+    'lane':         ('hits', 0.6, [72571]),
+    'jackpot':      ('whole', 3.0, [72571]),
 }
 
 
@@ -155,7 +170,8 @@ def loop(x, L):
     return out
 
 
-def cut(kind, L, xs):
+def cut(kind, L, xs, span=None):
+    if kind == 'span': return [fade(xs[0][int(span[0] * SR):int(span[1] * SR)].copy(), 0.002)]
     if kind == 'hits': return [h for x in xs for h in hits(x, L, 3 if len(xs) == 1 else 1)][:3]
     x = xs[0]
     if kind == 'whole': return [fade(x[:L].copy(), 0.001)]
@@ -196,7 +212,8 @@ def main():
         if f.endswith(('.mp3', '.wav')): os.remove(os.path.join(OUT, f))
     manifest = {}
     for name, (kind, secs, ids) in SOUNDS.items():
-        clips = cut(kind, int(secs * SR), [preview(i) for i in ids])
+        span = secs if kind == 'span' else None
+        clips = cut(kind, 0 if span else int(secs * SR), [preview(i) for i in ids], span)
         # Files peak at 0.9; the manifest's gain makes them as loud as the made-up sound was (both go through the same faders).
         g = 0.9 / max(np.abs(c).max() for c in clips)
         gain = levels[name] / (max(loudness(c) for c in clips) * g)

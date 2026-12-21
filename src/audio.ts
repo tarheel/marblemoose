@@ -7,8 +7,14 @@ import { WALTZ, SONGS, DRUM_SOUNDS, isInstPart, readPart, type Song, type Voice,
 export { WALTZ, readPart } from './music';
 import { STUDIO_SONGS, LAND_SONG, CAROUSELS, jackSong, landPlaylist, landStyle, raceThemes } from './studio/songs';
 import { StudioPlayer, bufferJobs, recLoads } from './studio/engine';
-import { SfxBank, type PlayOpts } from './sfx';
+import { SfxBank, type PlayOpts, type Playing } from './sfx';
 import { MARBLE_KINDS, type MarbleKind } from './core/constants';
+
+/** Each marble material's knock recording (public/sfx); the made-up fallback goes by MARBLE_KINDS' `sound`. */
+const CLACKS: Record<MarbleKind, string> = {
+  glass: 'clack-glass', diamond: 'clack-glass', steel: 'clack-steel', bubble: 'clack-bubble', wood: 'clack-wood', cheese: 'clack-wood',
+  stone: 'clack-stone', ice: 'clack-ice', slime: 'clack-slime', mud: 'clack-slime',
+};
 
 /** How loud a tune plays, before the player's music volume: the ambient tunes sit under the sound effects; the Ferris wheel's waltz is a feature. */
 const AMBIENT_LEVEL = 0.6, WALTZ_LEVEL = 1, OLD_WALTZ_LEVEL = 0.35;
@@ -323,6 +329,21 @@ export class Sound {
   private rec(name: string, o: PlayOpts = {}) {
     return this.recorded && !!this.ctx && !!this.master && !!this.bank.play(this.ctx, this.master, name, o);
   }
+  /** Recorded loops that run all the time and are turned up and down (rolling marbles, the coaster's roar), by name. */
+  private loops = new Map<string, Playing>();
+  /**
+   * Sets a running recorded loop to `level` (times its manifest gain) and playback `rate`, starting it the first time.
+   * False if the recording has not loaded, so the caller drives its made-up sound instead.
+   */
+  private loopRec(name: string, level: number, rate: number, glide = 0.1) {
+    if (!this.recorded || !this.ctx || !this.master || !this.bank.has(name)) return false;
+    let p = this.loops.get(name);
+    if (!p) { p = this.bank.play(this.ctx, this.master, name, { loop: true, exact: true, vol: 0 })!; this.loops.set(name, p); }
+    const t = this.ctx.currentTime;
+    p.gain.gain.setTargetAtTime(this.bank.gain(name) * level, t, glide);
+    p.src.playbackRate.setTargetAtTime(rate, t, glide);
+    return true;
+  }
   /** Loudness of music and of sound effects, 0..1 (from the settings). */
   musicVol = 0.5; sfxVol = 1;
   /** The ambient tune chosen in the settings, by id, or 'off'. */
@@ -462,6 +483,7 @@ export class Sound {
   roll(level: number) {
     if (!this.ctx || !this.rollGain || !this.rollTone) return;
     const t = this.ctx.currentTime, l = Math.max(0, Math.min(1, level));
+    if (this.loopRec('roll', l, 0.85 + 0.35 * l, 0.08)) { this.rollGain.gain.setTargetAtTime(0, t, 0.08); return; }
     this.rollGain.gain.setTargetAtTime(0.1 * l, t, 0.08);
     this.rollTone.frequency.setTargetAtTime(220 + 700 * l, t, 0.08);
   }
@@ -728,12 +750,14 @@ export class Sound {
 
   /** A rollover lane lighting: a quick rising blip, higher for each lane across. */
   lane(which = 0) {
+    if (this.rec('lane', { rate: [1, 1.12, 1.26][which % 3], exact: true })) return;
     const f = [659, 784, 988][which % 3];
     this.tone('square', f, f * 2, 0.08, 0.12); this.tone('sine', f * 2, f * 2, 0.08, 0.15, 0.1);
   }
 
   /** All three lanes lit: a jackpot fanfare, a fast climbing run of bells. */
   jackpot() {
+    if (this.rec('jackpot')) return;
     [523, 659, 784, 1047, 1319, 1568, 2093].forEach((f, k) => this.tone('square', f, f, 0.06, 0.14, k * 0.07));
     [1047, 1319, 1568].forEach(f => this.tone('sine', f, f, 0.12, 0.6, 0.5));
   }
@@ -845,7 +869,10 @@ export class Sound {
     else if (mood === 'wow') n(700, 0.32, 0, 1700);
     else { n(880, 0.08, 0); n(1320, 0.1, 0.1); }
   }
-  beep(go: boolean) { this.tone('square', go ? 1320 : 880, go ? 1320 : 880, 0.16, go ? 0.6 : 0.18); }
+  beep(go: boolean) {
+    if (this.rec(go ? 'beepGo' : 'beep', { exact: true })) return;
+    this.tone('square', go ? 1320 : 880, go ? 1320 : 880, 0.16, go ? 0.6 : 0.18);
+  }
 
   /** The winner: a quick rising fanfare. */
   fanfare() {
@@ -885,6 +912,7 @@ export class Sound {
   whistle(voice = 0) {
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
     const r = Math.random(), blasts = r < 0.15 ? 1 : r < 0.85 ? 2 : 3, lengths = [0.3, 0.55, 0.9], shift = [1, 0.89, 1.12, 0.94][voice % 4];
+    if (this.rec('whistle', { rate: shift, exact: true })) return;     // each engine has its own pitch
     let t = ctx.currentTime;
     for (let b = 0; b < blasts; b++) {
       const len = lengths[Math.floor(Math.random() * lengths.length)];
@@ -915,6 +943,7 @@ export class Sound {
   clack(strength: number, kind: MarbleKind = 'glass') {
     const sound = MARBLE_KINDS[kind]?.sound ?? 'glass';
     const s = Math.max(0.05, Math.min(1, strength));
+    if (this.rec(CLACKS[kind] ?? 'clack-glass', { vol: s / 0.8 })) return;     // recordings are levelled at strength 0.8
     if (sound === 'steel') {
       this.burst('bandpass', 1300 + Math.random() * 500, 0.4 * s, 0.04, 2.5);
       this.tone('sine', 1150 + Math.random() * 250, 1080, 0.14 * s, 0.11);
@@ -1013,6 +1042,7 @@ export class Sound {
       this.whine.connect(this.whineGain).connect(this.master); this.whine.start();
     }
     const t = this.now(), l = Math.max(0, Math.min(1, level));
+    if (this.loopRec('roar', Math.pow(l, 1.3), 0.75 + 0.4 * l, 0.12)) { this.roarGain.gain.setTargetAtTime(0, t, 0.12); this.whineGain!.gain.setTargetAtTime(0, t, 0.15); return; }
     this.roarGain.gain.setTargetAtTime(0.4 * Math.pow(l, 1.3), t, 0.12);
     this.roarTone!.frequency.setTargetAtTime(160 + 900 * l, t, 0.12);
     this.whine!.frequency.setTargetAtTime(240 + 520 * l, t, 0.15);
@@ -1079,6 +1109,7 @@ export class Sound {
 
   /** A harness letting go: a puff of air. */
   puff() {
+    if (this.ctx && this.rec('puff', { at: this.now() })) return;
     if (!this.ctx || !this.master || !this.noise) return;
     const ctx = this.ctx, t = this.now(), src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     src.buffer = this.noise; f.type = 'bandpass'; f.Q.value = 1.2;
@@ -1105,6 +1136,7 @@ export class Sound {
     const t = this.now();
     if (t < this.crossingUntil) return;
     this.crossingUntil = t + secs;
+    if (this.rec('crossingBell', { at: t, loop: true, exact: true, dur: secs, fadeOut: 0.3 })) return;
     for (let d = 0; d < secs; d += 0.34) { this.ping(t + d, 'sine', 1180, 1176, 0.11, 0.3); this.ping(t + d, 'sine', 1180 * 2.76, 1180 * 2.72, 0.03, 0.12); }
   }
 
