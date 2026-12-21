@@ -190,8 +190,10 @@ async function boot() {
   }, true);
   // A new player (nothing saved) starts on a blank run, and Marblebot says hello (onboard.ts); the finished example
   // run that used to be here is in Watch mode now (owner, 2026-12-20).
-  const newcomer = !saved?.ids?.length;
-  let run = new Run(newcomer ? ['start'] : saved!.ids, newcomer ? NEW_START_HEIGHT : saved!.start, saved?.colors, terrain);
+  // (A blank run is saved at once, so one that is still blank and has not had the hello counts as new too: a reload
+  // before building keeps the hello.)
+  const newcomer = !saved?.ids?.length || (saved.ids.length < 2 && !seen('hello'));
+  let run = new Run(!saved?.ids?.length ? ['start'] : saved.ids, !saved?.ids?.length ? NEW_START_HEIGHT : saved.start, saved?.colors, terrain);
   let paint: number | null = null;       // the chosen paint pot; null is the rainbow
   let world: WorldName = saved && WORLDS[saved.world] ? saved.world : 'earth';
   let count = Math.min(10, Math.max(1, saved?.count || 5));
