@@ -21,7 +21,9 @@ import { RareView } from './rare3d';
 import type { Quality } from './perf';
 import { setLooksLevel, setLooksEnv, relook, plastic, lathe, ball, merged, kept, type Piece } from './looks';
 import { RealLook } from './real3d';
-import { DayClock, dayLook, dayKind, lightFrom, newDayLook, sunDrawnAt, type DayBase, type DayKind, type SkyTime } from './daylight';
+import { DayClock, dayLook, dayKind, lightFrom, newDayLook, sunDrawnAt, sceneDir, type DayBase, type DayKind, type SkyTime } from './daylight';
+import { NightSky, NIGHT_GLOW, glowAtNight } from './night3d';
+import { MoonSky } from './moonSky3d';
 import { TOWER, planSupports, towerBeams, type Plan, type Support, type V3 } from './towers';
 import { tunnelsOf, type Tunnels } from './core/tunnels';
 import { tunnelMeshes, portalPatches, keepOut, ghostBroken, MarbleGhosts, VehicleGhosts, GROUND_ORDER, TUNNEL3D, type VehicleGhost } from './tunnels3d';
@@ -128,6 +130,9 @@ export class View {
   /** Where the light comes from now (an offset from what it lights) and where the sun is drawn. */
   private lightAt = new THREE.Vector3();
   private sunDrawn = new THREE.Vector3();
+  private sunReal = new THREE.Vector3();
+  /** The real stars and the moon (night3d.ts). */
+  readonly nightSky = new NightSky(f => ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/') + f);
   /** Passers-by: animals and figures that wander past, never touching the run (life3d.ts, core/wander.ts). */
   readonly life = new LifeView();
   /** The rare dancing creature (src/rare3d.ts), 2026-12-20. */
@@ -239,7 +244,7 @@ export class View {
     }
     this.scene.add(this.selArrow);
     this.scene.add(this.ghosts.mesh, this.vehicleGhosts.mesh);
-    this.scene.add(this.track, this.machineGroup, this.marker, this.marks.sel, this.marks.warn, this.scenery.group, this.sky.group, this.sky.world, this.life.group, this.rare.group);
+    this.scene.add(this.track, this.machineGroup, this.marker, this.marks.sel, this.marks.warn, this.scenery.group, this.sky.group, this.sky.world, this.nightSky.group, this.life.group, this.rare.group);
     this.real = new RealLook(this.renderer, this.camera, this.scene, () => this.applyReal());
     this.setWorld('earth');
     this.setQuality('simple');
@@ -322,6 +327,14 @@ export class View {
     this.dayKind = dayKind(this.skin, name); this.dayStars = this.stars.visible;
   }
 
+  /**
+   * Whether a point is inside a tunnel (under the shown run's land): for marbles that glow in tunnels (glowAtNight's
+   * `boost`). How dark it is out in the open is `day.night`.
+   */
+  underground(p: THREE.Vector3): boolean {
+    return !!this.tunnels && !!this.land.grid && p.y + MR < this.land.height(p.x, p.z) - 0.05;
+  }
+
   /** Shows the clock's sky at once on the next frame, with no easing (after a test, or for pictures). */
   daySnap() { this.skyShown = null; }
 
@@ -330,7 +343,7 @@ export class View {
    * lights' colors, the fog, the stars and the sky from it. The lights' strengths are set in render, as parts of these.
    */
   private applyDay(dt: number, snap = false) {
-    const want = this.clock.sky();
+    const now = this.clock.time(), want = this.clock.sky(now);
     let S = this.skyShown;
     if (!S || snap) S = this.skyShown = { sun: { ...want.sun }, moon: { ...want.moon }, noonEl: want.noonEl };
     else {
@@ -341,11 +354,15 @@ export class View {
     }
     const D = dayLook(this.dayKind, S.sun.el * 180 / Math.PI, S.moon.lit, this.dayBase, this.day), south = this.clock.place.lat < 0;
     const design = this.sky.sunAt;
-    lightFrom(S, design, D.sunLit, south, this.lightAt);
+    lightFrom(S, design, D.sunLit, south, this.lightAt, this.dayKind === 'moon' ? MoonSky.EARTH_AT : undefined);
     sunDrawnAt(S, design, SKY_LOOKS[this.skin]?.sunUp ?? 0.16, south, this.sunDrawn);
     (this.scene.fog as THREE.Fog).color.copy(D.fog);
     this.hemi.color.copy(D.hemi); this.hemi.groundColor.copy(D.bounce); this.sun.color.copy(D.sunColor);
-    const starsOn = this.dayStars || (D.stars > 0.01 && this.dayKind !== 'moon'), sm = this.stars.material as THREE.PointsMaterial;
+    sceneDir(S.sun.az, S.sun.el, design, south, this.sunReal);
+    this.nightSky.update(now, this.clock.place, design, this.sunReal, S.moon, D, this.dayKind, this.camera.position, this.renderer.getPixelRatio());
+    NIGHT_GLOW.value = D.night;
+    // The view's own scattered stars: the Moon's (always), and elsewhere at night until the real ones are in.
+    const starsOn = this.dayKind === 'moon' ? this.dayStars : D.stars > 0.01 && !this.nightSky.starsShown, sm = this.stars.material as THREE.PointsMaterial;
     this.stars.visible = starsOn;
     const op = this.dayStars ? 1 : D.stars;
     if (sm.opacity !== op) { sm.opacity = op; sm.transparent = op < 1; }
@@ -476,7 +493,7 @@ export class View {
     whole.setAttribute('position', new THREE.BufferAttribute(t.positions, 3));
     whole.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     whole.setIndex(new THREE.BufferAttribute(t.indices, 1)); whole.computeVertexNormals();
-    const troughMat = () => { const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: LIGHT[this.quality].trough, side: THREE.DoubleSide, transparent: true, opacity: TROUGH_OPACITY, depthWrite: false }); m.userData.trough = true; return m; };
+    const troughMat = () => { const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: LIGHT[this.quality].trough, side: THREE.DoubleSide, transparent: true, opacity: TROUGH_OPACITY, depthWrite: false }); m.userData.trough = true; return glowAtNight(m, 0.35); };
     run.placements.forEach((p, ix) => {
       const from = t.segStart[ix ? p.from - 1 : 0], to = t.segStart[p.to];
       if (to <= from) return;
@@ -942,6 +959,8 @@ export class View {
     this.hemi.intensity = L.hemi * D.hemiK * (1 - 0.65 * this.dark) + 3 * this.flash;
     this.sun.intensity = L.sun * D.sunK * (1 - 0.8 * this.dark) + 2 * this.flash;
     if (L.env) this.scene.environmentIntensity = L.env * D.envK * (1 - 0.65 * this.dark) + 0.3 * this.flash;
+    // At Nice and Best (tone mapped), the eye adapts to the dark: a night is shown a little brighter, so it stays easy to build in.
+    this.renderer.toneMappingExposure = this.quality === 'simple' ? 1 : 1 + 0.6 * D.night;
     if (this.shake > 0) { const k = this.shake; this.camera.position.x += (Math.random() - 0.5) * k; this.camera.position.y += (Math.random() - 0.5) * k; this.camera.position.z += (Math.random() - 0.5) * k; }
     const shade = this.rideView(dt);
     const sa = this.lightAt;

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { skinOf, placeProps, hiddenBy, shownProps, type Prop, type Built, type SkinId, type ShownProp } from './core/scenery';
 import type { Terrain } from './core/terrain';
+import { glowAtNight } from './night3d';
 
 /**
  * Drawing a skin's props: one InstancedMesh per kind, each a small merged low-poly model with a color per vertex. The
@@ -532,7 +533,9 @@ export class SceneryView {
         .sort((a, b) => patchKey(this.placed[a].x, this.placed[a].z) - patchKey(this.placed[b].x, this.placed[b].z) || a - b);
       if (!list.length) return;
       const real = this.real?.prop(k.id, skinId) ?? null;   // null unless the look is this skin's
-      const mat = real ? real.mat : new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: ROUGH[skinId] ?? 0.85 });
+      const flat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: ROUGH[skinId] ?? 0.85 });
+      // Candy's sweets glow softly in their own colors at night (src/night3d.ts).
+      const mat = real ? real.mat : skinId === 'candy' ? glowAtNight(flat, 0.4) : flat;
       const mesh = new THREE.InstancedMesh(real ? real.geo : MODELS[k.id](), mat, list.length);
       if (TINTS[k.id] || real?.tint) mesh.setColorAt(0, new THREE.Color(0xffffff));
       const cast = k.h >= SHADOW_FROM ? real?.cast ?? 'self' : 'none';

@@ -22,11 +22,23 @@ easy to build in. Plan doc: https://claude.ai/artifact/3Xu8J66bfvkhES96E3rvsf
   `?debug`, Graphics has a "Fast day" button (a whole day in a minute).
 - Pictures: tools/dev/shots/daynight_shot.cjs.
 
-## Next stages
+## Stages 2 to 5 (2026-12-21)
 
-2. Real stars (public/moon/stars.bin, turned for the place and time) and a drawn moon in its phase on the Earth lands;
-   a faint glow on track, start and finish at night; readability check (realistic grass is dark under blue light).
-3. Realistic skies: sunset photos per skin if the tinted day photos look wrong.
-4. Moon earthshine from the Earth's direction, Jupiter auroras and lightning, glowing sweets on Candy. Realistic Moon and
-   Jupiter still shade their Earth and moons from a fixed sun (src/real/moon.ts, jupiter.ts SUN_AT).
-5. Glowing prize marbles read `view.day.night`.
+- `src/night3d.ts` NightSky: real stars (public/moon/stars.bin, fetched at the first dusk, turned for the time and
+  place with `starAt`, the same compass turn as the light), dimmed near the horizon; the moon in its real compass
+  direction and phase (lit at the real phase angle toward the sun's side), drawn 4.5 times life size and held at most
+  MOON_UP high (the camera sees only the lowest 10 degrees or so), faint by day; Jupiter's night: auroras (a ring of
+  curtains over the horizon) and far lightning flares. The view's own scattered stars now show only on the Moon.
+- `glowAtNight(material, k, boost?)` and `NIGHT_GLOW`: a material glows in its own colors by k times how dark it is
+  (the track's tubes at 0.35, stylized Candy sweets at 0.4; realistic Candy's sugar glass in candy3d.ts). `boost` is
+  the caller's own extra (a prize marble in a tunnel: `view.underground(position)`).
+- Moon: night light comes from the Earth's direction (earthshine), and sky things shaded by the sun (realistic Moon's
+  Earth, Jupiter's moons) follow the light (sky3d setDay updates any `sunDir` uniform in a look's extras).
+- Nice and Best: `toneMappingExposure` rises to 1.6 at night (the eye adapting), so realistic lands stay readable.
+- MIN_LIGHT_UP is 20 degrees.
+
+## Later ideas
+
+- Night sounds and calmer music after dark (sound and music threads; read `view.day.night`).
+- Real sunset photos per realistic skin, if the tinted day photos look wrong on an iPad.
+- Lit windows or lanterns on pieces at night.
