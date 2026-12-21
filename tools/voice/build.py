@@ -117,10 +117,32 @@ def deblip(a, sr, text):
             return b
     return a
 
+def dehiss(a, sr, text):
+    """Kokoro often ends a phrase with a breathy hiss after the last word, which the pitch shift turns into an "s"
+    (owner, 2026-12-21: "Your marble won" sounded like "wons"). The hiss is cut: trailing 10 ms frames that are
+    nearly all high frequencies. Kept when the last word really ends in a hissing sound ("pieces", "finish")."""
+    last = re.sub(r"[^a-z]", "", (re.findall(r"[A-Za-z']+", text) or [''])[-1].lower())
+    if re.search(r"(s|x|z|ce|se|sh|ch|ge|ss|ts|tz|f|th)$", last): return a
+    hop = int(0.01 * sr); n = len(a) // hop
+    if n < 10: return a
+    top = max(np.sqrt(np.mean(a[i * hop:(i + 1) * hop] ** 2)) for i in range(n))
+    f = np.fft.rfftfreq(hop, 1 / sr)
+    end = n
+    for i in range(n - 1, n // 2, -1):
+        w = a[i * hop:(i + 1) * hop]; e = np.sqrt(np.mean(w ** 2))
+        if e < 0.03 * top: end = i; continue          # silence after it
+        S = np.abs(np.fft.rfft(w)) ** 2
+        if S[f > 3500].sum() / (S.sum() + 1e-12) > 0.6: end = i; continue
+        break
+    cut = end * hop
+    if cut >= len(a) - hop: return a
+    b = a[:cut].copy(); fl = min(int(0.03 * sr), len(b)); b[-fl:] *= np.linspace(1, 0, fl)
+    return b
+
 def phrase(k, text, speed, semis):
     ph = sounds_fixed(k, text)
     a, sr = k.create(ph, voice=VOICE, speed=speed, lang=LANG, is_phonemes=True) if ph else k.create(spoken(text), voice=VOICE, speed=speed, lang=LANG)
-    a = deblip(a, sr, text)
+    a = dehiss(deblip(a, sr, text), sr, text)
     pad = np.zeros(int(0.15 * sr))
     y = trim(little_robot(np.concatenate([pad, a, pad]), sr, semis), sr, 0.02)
     f = int(0.006 * sr); ramp = np.linspace(0, 1, f)
