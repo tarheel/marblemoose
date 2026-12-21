@@ -22,7 +22,7 @@ import { sunAt, moonAt, sunDay, devicePlace, type Place, type SkyPos, type MoonP
 
 export type TimeOfDay = 'real' | 'morning' | 'day' | 'sunset' | 'night';
 export const TIMES_OF_DAY: { id: TimeOfDay; label: string }[] = [
-  { id: 'real', label: 'Real time' }, { id: 'morning', label: 'Sunrise' }, { id: 'day', label: 'Day' }, { id: 'sunset', label: 'Sunset' }, { id: 'night', label: 'Night' },
+  { id: 'real', label: 'Real' }, { id: 'morning', label: 'Sunrise' }, { id: 'day', label: 'Day' }, { id: 'sunset', label: 'Sunset' }, { id: 'night', label: 'Night' },
 ];
 export const isTimeOfDay = (x: unknown): x is TimeOfDay => TIMES_OF_DAY.some(t => t.id === x);
 

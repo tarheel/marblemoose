@@ -644,7 +644,7 @@ async function boot() {
     settings.timeOfDay = id as TimeOfDay; view.clock.mode = settings.timeOfDay; view.clock.setFast(0); keep();
   }, true);
   const timeNote = document.createElement('p'); timeNote.className = 'set-note';
-  timeNote.textContent = 'Real time follows the sun and moon where you are: sunrise, day, sunset and a moonlit night. The others keep the sky at that time.';
+  timeNote.textContent = 'Real follows the sun and moon where you are: sunrise, day, sunset and a moonlit night. The others keep the sky at that time.';
   timeSet.appendChild(timeNote);
   // Graphics: for a grown-up. The level, a frame rate readout, and test scenes that measure how well this device draws.
   /** Draws at the level now wanted, and redraws the mechanisms so their toy looks (looks.ts) match it. */
