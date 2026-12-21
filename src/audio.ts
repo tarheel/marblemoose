@@ -353,6 +353,7 @@ export class Sound {
   private leaving: (Player | StudioPlayer)[] = [];            // tunes fading out after a change of tune
   private waltz: StudioPlayer | null = null; // the Ferris wheel's tune
   private waltzPace = 1;
+  private waltzKey = 0;       // semitones the waltz is lifted (the full Ferris wheel's secret, src/secrets3d.ts)
   private boxes: StudioPlayer[] = [];        // jack-in-the-box tunes playing
 
   /**
@@ -411,6 +412,12 @@ export class Sound {
    * For the toys' secrets (src/secretSounds.ts): the context, the effects fader, a recording by name (false if not loaded)
    * and a quick tone, all through the effects fader. Null before the first touch.
    */
+  /** The Ferris wheel's waltz up `semis` semitones (0 puts it back): it starts again in the new key. */
+  waltzLift(semis: number) {
+    if (semis === this.waltzKey) return;
+    this.waltzKey = semis;
+    if (this.waltz) { this.leaving.push(this.waltz); this.waltz = null; }
+  }
   fx(): { ctx: BaseAudioContext; out: AudioNode; noise: AudioBuffer | null; style: string; rec: (name: string, o?: PlayOpts) => boolean; tone: (type: OscillatorType, from: number, to: number, peak: number, decay: number, delay?: number) => void } | null {
     if (!this.ctx || !this.master) return null;
     return { ctx: this.ctx, out: this.master, noise: this.noise, style: this.style, rec: (n, o) => this.rec(n, o), tone: (...a) => this.tone(...a) };
@@ -1246,7 +1253,11 @@ export class Sound {
     const wp = Math.round(Math.max(0.75, Math.min(1.3, pace)) * 20) / 20;
     const waltz = CAROUSELS[this.style] ?? CAROUSELS.meadow;
     if (this.waltz && ((wheel && wp !== this.waltzPace) || this.waltz.song.id !== waltz.id)) { this.leaving.push(this.waltz); this.waltz = null; }
-    if (!this.waltz) { this.waltzPace = wp; this.waltz = new StudioPlayer({ ...waltz, bpm: waltz.bpm * wp }, ctx, this.musicBus); }
+    if (!this.waltz) {
+      this.waltzPace = wp;
+      const k = this.waltzKey, tracks = k ? waltz.tracks.map(t => t.kit ? t : { ...t, notes: t.notes.map(e => ({ ...e, m: e.m + k })) }) : waltz.tracks;
+      this.waltz = new StudioPlayer({ ...waltz, bpm: waltz.bpm * wp, tracks }, ctx, this.musicBus);
+    }
     this.waltz.update(wheel ? WALTZ_LEVEL : 0, wheel ? 0.15 : 0.5);
     for (const b of this.boxes) b.update(1, 0.005);
     this.boxes = this.boxes.filter(b => { if (!b.ended) return true; b.stop(); return false; });

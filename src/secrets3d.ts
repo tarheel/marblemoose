@@ -9,6 +9,9 @@ import { DOMINO, PINBALL, TRAMP } from './core/pieces';
 import { SecretLog, oneIn, isMidnight, dominoWord, judgeScores } from './core/secrets';
 import type { MachineView } from './machines3d';
 import type { SecretSounds } from './secretSounds';
+import { ToySecrets } from './secretsToys';
+import { TrackSecrets } from './secretsTrack';
+import { type Act, ease, mat, sphere, box, free, canvasTexture, cow } from './secretKit';
 
 /*
  * The toys' secrets, played (catalog and rules: src/core/secrets.ts). Each frame this watches the mechanisms (their events
@@ -29,51 +32,12 @@ export interface SecretHost {
   skin(): string;
   /** A ride photo of the marble at `at`: the game takes the picture after this frame is drawn. */
   photo(id: string, at: THREE.Vector3): void;
+  /** The design of racer `racer`'s marble ('poop', 'smiley', ...). */
+  design(racer: number): string;
+  /** Marblebot does these moves, one after another. */
+  bot(moves: string[]): void;
 }
 
-/** Something playing out over time; false from update when it is over. */
-interface Act { update(dt: number): boolean; done?(): void }
-
-const ease = (u: number) => { const t = Math.max(0, Math.min(1, u)); return t * t * (3 - 2 * t); };
-const mat = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...extra });
-const sphere = (r: number, m: THREE.Material, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) => {
-  const b = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 12), m); b.position.set(x, y, z); b.scale.set(sx, sy, sz); b.castShadow = true; return b;
-};
-const box = (w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z = 0) => {
-  const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.castShadow = true; return b;
-};
-/** Frees the shapes and materials under `o` (everything here is made for one act, never shared). */
-function free(o: THREE.Object3D) {
-  o.traverse(c => {
-    const m = c as THREE.Mesh; m.geometry?.dispose();
-    for (const x of (Array.isArray(m.material) ? m.material : m.material ? [m.material] : []) as (THREE.Material & { map?: THREE.Texture | null })[]) { x.map?.dispose(); x.dispose(); }
-  });
-}
-/** A canvas drawn by `draw` as a texture (null without a page, as in tests). */
-function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): THREE.CanvasTexture | null {
-  if (typeof document === 'undefined') return null;
-  const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const g = c.getContext('2d'); if (!g) return null;
-  draw(g);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-}
-
-/** A toy cow: white with black patches, pink nose, little horns. About 1.6 long. */
-function cow(): THREE.Group {
-  const g = new THREE.Group(), white = mat(0xf6f3ee), black = mat(0x22201e), pink = mat(0xf2a7b0), horn = mat(0xe8dcc0);
-  g.add(sphere(0.5, white, 0, 0.75, 0, 1.45, 0.85, 0.85));
-  for (const [x, y, z, r] of [[0.25, 0.95, 0.33, 0.22], [-0.35, 0.8, -0.36, 0.25], [-0.1, 1.05, 0.1, 0.2], [0.45, 0.7, -0.3, 0.16]]) g.add(sphere(r, black, x, y, z, 1.2, 0.8, 0.5));
-  g.add(sphere(0.28, white, 0.78, 1.0, 0, 1.15, 1, 0.95));
-  g.add(sphere(0.16, pink, 1.02, 0.92, 0, 0.9, 0.75, 1.2));
-  for (const z of [-1, 1]) {
-    g.add(sphere(0.045, black, 0.92, 1.12, z * 0.14));
-    const h = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.18, 8), horn); h.position.set(0.72, 1.3, z * 0.15); h.rotation.x = z * -0.5; g.add(h);
-    g.add(sphere(0.1, white, 0.7, 1.13, z * 0.27, 0.5, 0.6, 1.2));                      // ears
-    for (const x of [-0.45, 0.45]) { const leg = box(0.15, 0.55, 0.15, white, x, 0.28, z * 0.25); g.add(leg); g.add(box(0.16, 0.1, 0.16, black, x, 0.03, z * 0.25)); }
-  }
-  const tail = box(0.05, 0.45, 0.05, white, -0.75, 0.6, 0); tail.rotation.z = -0.4; g.add(tail);
-  return g;
-}
 
 /** A plush toy for the claw's lucky grab: a teddy-ish bear in one of a few colors, or a rubber chicken. */
 function plushToy(kind: number): THREE.Group {
@@ -179,7 +143,9 @@ interface PieceState {
   word?: { text: string; decals: (THREE.Mesh | null)[]; round: number; shown: boolean };
   fly?: number;                                   // seconds until the frog's next fly
   busy?: boolean;
-  ghost?: Map<THREE.Mesh, THREE.Material | THREE.Material[]>;      // the trains' own materials while they are a ghost train
+  ghost?: Map<THREE.Mesh, THREE.Material | THREE.Material[]>;
+  taps?: number[]; tiltUntil?: number;
+  lap?: number; gold?: Map<THREE.Mesh, THREE.Material | THREE.Material[]>;      // the trains: laps seen, and the engines' own materials while gold            // pinball: recent taps, and TILT on the back glass      // the trains' own materials while they are a ghost train
 }
 
 export class SecretsView {
@@ -193,9 +159,20 @@ export class SecretsView {
   /** The swept samples of each Big drop, [from, to], for the ride photo. */
   private drops: { piece: number; a: number; b: number; snapped: boolean }[] = [];
   private ghostMat: THREE.MeshStandardMaterial | null = null;
+  private goldMat: THREE.MeshStandardMaterial | null = null;
 
   /** `rnd`: the chances' dice (a test or a picture script sets one that always comes up). */
-  constructor(private host: SecretHost, public rnd: () => number = Math.random) {}
+  private toys: ToySecrets;
+  private track: TrackSecrets;
+  private botTaps: number[] = [];
+  constructor(private host: SecretHost, public rnd: () => number = Math.random) {
+    this.toys = new ToySecrets(host, () => this.rnd(), (act, obj) => this.play(act, obj));
+    this.track = new TrackSecrets(host, () => this.rnd(), (act, obj) => this.play(act, obj));
+    this.group.add(this.toys.group, this.track.group);
+  }
+
+  /** Marblebot was tapped: true if that made a secret happen (ten quick taps). */
+  botTapped() { return this.track.botTapped(this.botTaps); }
 
   /** The run and its mechanisms were rebuilt (after View.setMachines): drop what belonged to the old ones. */
   setRun(run: Run, machines: Machine[], views: readonly MachineView[]) {
@@ -203,6 +180,8 @@ export class SecretsView {
     for (const a of this.acts) a.act.done?.();
     for (const a of this.acts) if (a.obj) { this.group.remove(a.obj); free(a.obj); }
     this.acts = []; this.state.clear();
+    this.toys.setRun(run, machines, views);
+    this.track.setRun(run, machines, views);
     this.machines = machines; this.views = views; this.ground = (x, z) => run.terrain.height(x, z);
     this.drops = [];
     const sw = run.swept;
@@ -215,17 +194,31 @@ export class SecretsView {
   }
 
   /** A new race: ride photos may be taken again. */
-  newRace() { for (const d of this.drops) d.snapped = false; }
+  newRace() { for (const d of this.drops) d.snapped = false; this.toys.newRace(); this.track.newRace(); }
+
+  /** A piece was tapped (its index in the run): some toys answer. */
+  tap(piece: number, sim: Sim) {
+    const m = this.machines.find(x => x.piece === piece);
+    if (m instanceof Pinball) {
+      const s = this.of(m), now = this.clock;
+      s.taps = (s.taps ?? []).filter(t => t > now - 1.2); s.taps.push(now);
+      if (s.taps.length >= 2) { s.taps = []; s.tiltUntil = now + 2.5; this.host.sound.tilt(); this.host.found('pinball-tilt'); }
+      return;
+    }
+    this.toys.tap(piece, sim);
+  }
 
   private of(m: Machine): PieceState { let s = this.state.get(m); if (!s) { s = {}; this.state.set(m, s); } return s; }
   private viewOf(m: Machine) { const i = this.machines.indexOf(m); return i >= 0 ? this.views[i] : undefined; }
   private play(act: Act, obj?: THREE.Object3D) { if (obj) this.group.add(obj); this.acts.push({ act, obj }); }
 
   /** What the mechanisms did this frame (before the game clears them). */
-  hear(events: MachineEvent[]) {
+  hear(events: MachineEvent[], sim: Sim) {
     for (const e of events) {
       const m = this.machines.find(x => x.piece === e.piece);
       if (!m) continue;
+      this.toys.hear(e, m, sim);
+      this.track.hear(e, m, sim);
       if (m instanceof Duck && e.type === 'quack' && m.phase === 'out' && m.riders >= Duck.LOAD) this.duckSong(m);
       else if (m instanceof Claw) this.claw(m, e.type);
       else if (m instanceof Jack && e.type === 'pop' && oneIn(15, this.rnd)) this.jackHead(m);
@@ -245,9 +238,12 @@ export class SecretsView {
       else if (m instanceof Pinball) this.backGlass(m);
       else if (m instanceof Dominoes) this.dominoWord(m);
       else if (m instanceof Claw) this.clawToy(m);
-      else if (m instanceof Trains) this.ghostTrain(m);
+      else if (m instanceof Trains) { this.ghostTrain(m); this.goldEngine(m); }
     }
     this.ridePhoto(sim);
+    this.toys.update(dt, sim);
+    this.track.watch(sim);
+    this.track.update(dt, sim);
     this.acts = this.acts.filter(a => {
       if (a.act.update(dt)) return true;
       a.act.done?.();
@@ -374,11 +370,12 @@ export class SecretsView {
       this.group.add(mesh);
       const sign = { mesh, shown: '', draw: () => {
         const g = c.getContext('2d'); if (!g) return;
-        const extra = this.clock < (s.extraUntil ?? -1), flash = extra && Math.floor(this.clock * 8) % 2 === 0;
-        const key = `${p.score}|${log.best('pinball')}|${extra}|${flash}`; if (key === sign.shown) return; sign.shown = key;
+        const extra = this.clock < (s.extraUntil ?? -1), flash = Math.floor(this.clock * 8) % 2 === 0, tilt = this.clock < (s.tiltUntil ?? -1);
+        const key = `${p.score}|${log.best('pinball')}|${extra}|${tilt}|${(extra || tilt) && flash}`; if (key === sign.shown) return; sign.shown = key;
         const bg = g.createLinearGradient(0, 0, 0, 128); bg.addColorStop(0, '#2a1a6e'); bg.addColorStop(1, '#0f2f7a'); g.fillStyle = bg; g.fillRect(0, 0, 256, 128);
         g.textAlign = 'center'; g.textBaseline = 'middle';
-        if (extra) { g.fillStyle = flash ? '#ffd23f' : '#ff4f8b'; g.font = 'bold 40px sans-serif'; g.fillText('EXTRA BALL', 128, 64); }
+        if (tilt) { g.fillStyle = flash ? '#ff3b30' : '#ffd23f'; g.font = 'bold 64px sans-serif'; g.fillText('TILT', 128, 66); }
+        else if (extra) { g.fillStyle = flash ? '#ffd23f' : '#ff4f8b'; g.font = 'bold 40px sans-serif'; g.fillText('EXTRA BALL', 128, 64); }
         else {
           g.fillStyle = '#ffd23f'; g.font = 'bold 22px sans-serif'; g.fillText('MARBLEBOT 3000', 128, 24);
           g.fillStyle = '#ffffff'; g.font = 'bold 34px monospace'; g.fillText(String(p.score).padStart(6, '0'), 128, 66);
@@ -484,6 +481,21 @@ export class SecretsView {
       s.ghost = undefined;
     }
     if (s.ghost && this.ghostMat) this.ghostMat.opacity = 0.35 + 0.12 * Math.sin(this.clock * 3);
+  }
+
+  // ---- The gold engine: every 100th lap (counted for good, across runs), the engines turn gold for that lap.
+  private goldEngine(tr: Trains) {
+    const s = this.of(tr), view = this.viewOf(tr), lap = Math.floor(tr.tau / tr.period);
+    if (!view || s.ghost) return;
+    if (s.lap === undefined) { s.lap = lap; return; }
+    if (lap === s.lap) return;
+    s.lap = lap;
+    if (s.gold) { for (const [m, was] of s.gold) m.material = was; s.gold = undefined; }
+    if (this.host.log.add('train-laps', 1) % 100 !== 0) return;
+    this.goldMat ??= new THREE.MeshStandardMaterial({ color: 0xffcc33, metalness: 0.9, roughness: 0.2, emissive: 0x3a2800 });
+    s.gold = new Map();
+    (view.vehicles ?? []).filter((_, k) => k % 2 === 0).forEach(v => v.obj.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { s.gold!.set(m, m.material); m.material = this.goldMat!; } }));
+    if (s.gold.size) { this.host.sound.lucky(); this.host.found('gold-engine'); }
   }
 
   // ---- Ride photos: a marble going down a Big drop, in one race in four, has its picture taken halfway down.

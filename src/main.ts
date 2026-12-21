@@ -118,10 +118,13 @@ async function boot() {
     sound: secretSounds, log: secretLog, now: () => new Date(), skin: () => view.skinId,
     found: secretFound,
     photo: (id, at) => { secretShot = { id, at }; },
+    design: racer => lineup()[racer]?.design ?? '',
+    bot: moves => moves.forEach((m, k) => setTimeout(() => bot.play(m as Parameters<typeof bot.play>[0]), k * 1600)),
   });
   view.scene.add(secrets.group);
   view.onMachines = (ms, r) => secrets.setRun(r, ms, view.machineViewList);
   sightSound.troll = () => secretSounds.troll(); sightSound.found = id => secretFound(id);
+  Object.assign(sightSound, { chirp: () => secretSounds.chirp(), steam: () => secretSounds.steam(), honk: () => secretSounds.carHonk(), iceCream: () => secretSounds.iceCream(), moo: () => secretSounds.moo2(), count: (k: string) => secretLog.add(k, 1) });
   // Disasters (core/disasters.ts): the one happening now, if any, and its drawing. Rebuild shows while anything is broken.
   const fx = new DisasterView(view);
   let disaster: Disaster | null = null;
@@ -184,6 +187,7 @@ async function boot() {
     const r = canvas.getBoundingClientRect();
     ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), view.camera);
     if (!bot.hit(ray)) return false;
+    if (secrets.botTapped()) return true;                       // ten quick taps: a secret (it spins and spins)
     const t = mind.tap(secs(), talker.speaking);
     bot.play(t.id);
     sound.botBeep(t.id === 'laugh' || t.id === 'joke' ? 'laugh' : t.id === 'dizzy' || t.id === 'juggle' ? 'uhoh' : t.id === 'spin' || t.id === 'magnify' ? 'wow' : 'boop');
@@ -1136,6 +1140,7 @@ async function boot() {
       else say(ix >= 0 ? 'That one cannot break. Tap another piece.' : 'Tap a piece of the track.');
     } else if (tap && tap.moved < 10 && performance.now() - tap.t < 450 && !demo?.on) {
       const ix = view.pick(e.clientX, e.clientY);
+      if (ix >= 0) secrets.tap(ix, sim);
       if (ix !== sel || mode !== 'add') select(ix);
       // Move the camera to a newly chosen piece (and stop following a marble, which would pull it away again).
       if (ix >= 0) { if (follow) setFollow(false); view.showSelected(); }
@@ -1350,7 +1355,7 @@ async function boot() {
       else if (e.type === 'whistle') sound.whistle(e.which);
       else sound.ding();
     }
-    secrets.hear(sim.events);
+    secrets.hear(sim.events, sim);
     sim.events.length = 0;
 
     let lead: Marble | null = null, inside: Marble | null = null, leadFar = -Infinity, rolling = 0, clacks = 0;

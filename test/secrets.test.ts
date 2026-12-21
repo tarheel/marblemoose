@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { SECRETS, SecretLog, builtSecrets, dominoWord, judgeScores, isMidnight, oneIn, DOMINO_WORDS } from '../src/core/secrets';
+import { SECRETS, SecretLog, builtSecrets, dominoWord, judgeScores, isMidnight, isNight, burst, oneIn, DOMINO_WORDS } from '../src/core/secrets';
 import { pieceDef } from '../src/core/pieces';
 
 /** A Storage stand-in, so the log can be saved and read back. */
@@ -59,5 +59,23 @@ describe('toys with secrets', () => {
     expect(isMidnight(new Date(2026, 11, 21, 0, 15))).toBe(false);
     expect(isMidnight(new Date(2026, 11, 21, 12, 5))).toBe(false);
     expect(oneIn(20, () => 0)).toBe(true); expect(oneIn(20, () => 0.06)).toBe(false);
+  });
+
+  test('night is 9 PM to 6 AM; a burst needs n within the window', () => {
+    expect(isNight(new Date(2026, 11, 21, 21, 0))).toBe(true);
+    expect(isNight(new Date(2026, 11, 21, 5, 59))).toBe(true);
+    expect(isNight(new Date(2026, 11, 21, 6, 0))).toBe(false);
+    expect(isNight(new Date(2026, 11, 21, 20, 59))).toBe(false);
+    const t: number[] = [];
+    expect(burst(t, 0, 1.5, 3)).toBe(false); expect(burst(t, 1, 1.5, 3)).toBe(false); expect(burst(t, 3, 1.5, 3)).toBe(false);
+    expect(burst(t, 3.5, 1.5, 3)).toBe(false); expect(burst(t, 4, 1.5, 3)).toBe(true);
+  });
+
+  test('running counts add up and are kept', () => {
+    const store = new Map<string, string>(), mem = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+    const log = new SecretLog(mem as unknown as Storage);
+    expect(log.counts('duck-riders')).toBe(0);
+    expect(log.add('duck-riders', 3)).toBe(3); expect(log.bump('duck-riders')).toBe(4);
+    expect(new SecretLog(mem as unknown as Storage).counts('duck-riders')).toBe(4);
   });
 });
