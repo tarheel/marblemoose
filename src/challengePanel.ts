@@ -124,7 +124,7 @@ export class Challenges {
     document.body.appendChild(bar);
     // The bar stands on the top row just right of the Menu button, whatever its real width (Paint, which it once had to
     // keep clear of, moved down beside the piece tabs on 2026-12-21).
-    const menu = document.getElementById('menu-open');
+    const menu = document.getElementById('sound-toggle');
     if (menu && typeof ResizeObserver !== 'undefined') {
       const place = () => { const r = menu.getBoundingClientRect(); if (r.width) bar.style.left = Math.ceil(r.right + 16) + 'px'; };
       const watch = new ResizeObserver(place); watch.observe(menu);
