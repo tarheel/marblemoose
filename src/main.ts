@@ -12,6 +12,7 @@ import { PieceMenu } from './pieceMenu';
 import { Rocket } from './core/machines';
 import { WORLDS, WorldName, G0, PAINTS, RACERS, START_HEIGHT, NEW_START_HEIGHT, START_MIN, START_MAX, START_STEP } from './core/constants';
 import { View } from './view';
+import { loadLineup } from './core/marbles';
 import { blocked, pickVantage, eyeAt } from './core/vantage';
 import { loadCurrent, saveCurrent, listSlots, addSlot, removeSlot } from './save';
 import { Sound } from './audio';
@@ -90,6 +91,7 @@ async function boot() {
   const saved = loadCurrent();
   /** The ground the run is built on (Settings, Land). Saved with the run. */
   let terrain: Terrain = terrainOf(saved?.map);
+  loadLineup();                                       // the player's marbles (src/core/marbles.ts) become RACERS before anything draws them
   const view = new View(canvas), sim = new Sim(RAPIER, terrain), sound = new Sound();
   sightSound.bell = () => sound.crossingBell();                  // the railway crossings' bells (railSights3d.ts)
   // Marblebot 3000 stands beside the run (bot3d.ts) and rolls to where the player builds; the scenery where it stands is left out.
