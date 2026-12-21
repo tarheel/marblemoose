@@ -7,8 +7,9 @@ import { plastic, paint, chrome, steel, wood, roundedBox, post, lathe, ball, mer
 import { buildSights, animateSights } from './railSights3d';
 
 /*
- * Railways are drawn the traditional way, the same on every piece: steel rails on wooden ties
- * on a bed of gray ballast, carried on piers. The player's paint does not apply to them. The fixed parts are drawn as
+ * Railways are drawn the traditional way: steel rails on wooden ties on a bed of gray ballast, carried on piers. Paint
+ * (only where the player chose a color) goes on the piers under a rail piece, on a station's house walls, and on the
+ * line's engines (the first station's color). The fixed parts are drawn as
  * toys with the looks kit (looks.ts): steel rails, varnished ties, cream piers with green caps and feet, and stations
  * of rounded glossy blocks. The trains are toys too: each engine and wagon is one merged shape per material (see `engine`).
  */
@@ -32,9 +33,9 @@ function frame(t: Track, i: number) {
  * Drawn as a toy (looks.ts): rounded blocks in glossy plastic, merged into one shape per color and kept, so a station is a
  * handful of draw calls and is built once for each end of a line, whatever the run.
  */
-function station(first: boolean): THREE.Group {
+function station(first: boolean, walls: number | null = null): THREE.Group {
   const g = new THREE.Group();
-  for (const [color, parts] of stationParts(first)) g.add(part(merged(`rail-station:${first}:${color}`, () => parts), plastic(color)));
+  for (const [color, parts] of stationParts(first)) g.add(part(merged(`rail-station:${first}:${color}`, () => parts), plastic(color === S_BRICK && walls !== null ? walls : color)));
   g.children.forEach(m => { m.receiveShadow = true; });
   return g;
 }
@@ -94,7 +95,7 @@ const pierShape = () => kept('rail-pier', () => {
  */
 export function buildRails(run: Run, postBlocked: (x: number, z: number, below: number) => boolean, ground: (x: number, z: number) => number = () => 0): { group: THREE.Group } {
   const group = new THREE.Group();
-  const dummy = new THREE.Object3D(), ties: THREE.Matrix4[] = [], bars: THREE.Matrix4[] = [], piers: THREE.Matrix4[] = [];
+  const dummy = new THREE.Object3D(), ties: THREE.Matrix4[] = [], bars: THREE.Matrix4[] = [], piers: THREE.Matrix4[] = [], tints: number[] = [];
   for (const line of run.lines) {
     if (line.kind !== 'rail') continue;                       // the coaster is drawn in coaster3d.ts
     for (const t of layTracks(line).tracks) {
@@ -128,14 +129,14 @@ export function buildRails(run: Run, postBlocked: (x: number, z: number, below: 
         const h = a.y - RAIL.base - 0.12, foot = ground(a.x, a.z);
         if (sincePier >= 2.2 && h - foot > 0.25 && !postBlocked(a.x, a.z, h)) {
           sincePier = 0;
-          dummy.position.set(a.x, (h + foot) / 2, a.z); dummy.rotation.set(0, -yaw, 0); dummy.scale.set(1, h - foot, 1); dummy.updateMatrix(); piers.push(dummy.matrix.clone());
+          dummy.position.set(a.x, (h + foot) / 2, a.z); dummy.rotation.set(0, -yaw, 0); dummy.scale.set(1, h - foot, 1); dummy.updateMatrix(); piers.push(dummy.matrix.clone()); tints.push(run.colors[t.piece[i]] ?? PIER);
         }
       }
     }
     // The stations, in their own frames at the two ends of the line, each on a few piers.
     const c = line.center, k = c.length / 3;
     const stand = (first: boolean, i: number, j: number) => {
-      const g = station(first);
+      const g = station(first, run.colors[first ? line.from : line.to] ?? null);
       g.position.set(c[3 * i], c[3 * i + 1], c[3 * i + 2]);
       g.rotation.y = -Math.atan2(c[3 * j + 2] - c[3 * i + 2], c[3 * j] - c[3 * i]) + (first ? 0 : Math.PI);
       group.add(g);
@@ -143,7 +144,7 @@ export function buildRails(run: Run, postBlocked: (x: number, z: number, below: 
       for (const [du, dv] of [[-1.4, -3.9], [1.8, -3.9], [-1.4, 1.6], [1.8, 1.6], [0.2, -1.2]]) {
         const p = new THREE.Vector3(du * flip, 0, dv).applyAxisAngle(new THREE.Vector3(0, 1, 0), g.rotation.y).add(g.position), foot = ground(p.x, p.z);
         if (h - foot <= 0.3) continue;
-        dummy.position.set(p.x, (h + foot) / 2, p.z); dummy.rotation.set(0, g.rotation.y, 0); dummy.scale.set(1, h - foot, 1); dummy.updateMatrix(); piers.push(dummy.matrix.clone());
+        dummy.position.set(p.x, (h + foot) / 2, p.z); dummy.rotation.set(0, g.rotation.y, 0); dummy.scale.set(1, h - foot, 1); dummy.updateMatrix(); piers.push(dummy.matrix.clone()); tints.push(PIER);
       }
     };
     if (k > 1) stand(true, 0, 1);
@@ -151,17 +152,18 @@ export function buildRails(run: Run, postBlocked: (x: number, z: number, below: 
     buildSights(run, line, group, ground);                     // crossings, signals and the like (railSights3d.ts)
   }
   const at = new THREE.Vector3(), turn = new THREE.Quaternion(), size = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
-  const instanced = (geo: THREE.BufferGeometry, m: THREE.Material, list: THREE.Matrix4[]) => {
+  const instanced = (geo: THREE.BufferGeometry, m: THREE.Material, list: THREE.Matrix4[], colors?: number[]) => {
     if (!list.length) return;
-    const im = new THREE.InstancedMesh(geo, m, list.length);
+    const im = new THREE.InstancedMesh(geo, m, list.length), c = new THREE.Color();
     list.forEach((x, i) => im.setMatrixAt(i, x));
+    if (colors?.some(k => k !== PIER)) colors.forEach((k, i) => im.setColorAt(i, c.setHex(k)));
     im.castShadow = true; im.receiveShadow = true; group.add(im);
   };
   instanced(kept('rail-tie', () => new THREE.BoxGeometry(0.14, 0.09, RAIL.gauge + 0.36)), wood(0x8b5e3c), ties);   // plain boxes: there are hundreds
   instanced(kept('rail-bar', () => new THREE.BoxGeometry(1, 0.08, 0.06)), steel(), bars);
   // Piers: cream posts with rounded edges, a green cap under the deck or ballast and a green foot on the ground, each
   // inside the post's own length.
-  instanced(pierShape(), plastic(PIER), piers);
+  instanced(pierShape(), plastic(0xffffff), piers, tints);   // white, tinted per pier (cream unless painted)
   const ends = (top: boolean) => piers.map(m => {
     m.decompose(at, turn, size);
     return new THREE.Matrix4().compose(at.clone().setY(at.y + (top ? 1 : -1) * (size.y / 2 - 0.045)), turn, one);
@@ -263,10 +265,10 @@ function wagon(tint: number): THREE.Group {
 }
 
 /** The trains on one line, and the loading gate, moved to where the physics has them. */
-export function trainsView(tr: Trains): { group: THREE.Group; update(clock?: number): void; vehicles: VehicleGhost[] } {
+export function trainsView(tr: Trains, livery = -1): { group: THREE.Group; update(clock?: number): void; vehicles: VehicleGhost[] } {
   const group = new THREE.Group(), parts: { engine: THREE.Group; car: THREE.Group }[] = [];
   for (let k = 0; k < tr.count; k++) {
-    const e = engine(LIVERY[k % LIVERY.length]), c = wagon(k % 2 ? 0x7d5a3c : 0x8b4a32);
+    const e = engine(livery >= 0 ? livery : LIVERY[k % LIVERY.length]), c = wagon(k % 2 ? 0x7d5a3c : 0x8b4a32);
     group.add(e, c); parts.push({ engine: e, car: c });
   }
   // The gate: a red plate across the end of the queue tube that slides up into a housing to let marbles go.

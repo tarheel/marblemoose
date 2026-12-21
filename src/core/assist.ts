@@ -1,4 +1,4 @@
-import { PIECES, type PieceDef } from './pieces';
+import { PIECES, catOf, type PieceDef } from './pieces';
 import type { Run } from './run';
 
 /**
@@ -48,4 +48,32 @@ export function finishPieces(run: Run, most = 4): string[] | null {
   };
   for (let depth = 0; depth < most; depth++) { path.length = 0; if (dive(depth)) return path.slice(); }
   return null;
+}
+
+/** The order the Ideas tab draws from: the fun pieces first, then plain track, lifts, and the lines. */
+const IDEA_CATS = ['toys', 'thrills', 'track', 'lifts', 'trains', 'coaster'] as const;
+
+/**
+ * A few pieces that fit on the end of the run now, for the piece menu's Ideas tab (owner, beta test: "a Suggested section").
+ * The Finish comes first once the run has a few pieces; a lift moves up when little else fits (the run is getting low);
+ * then one from each kind in turn, so the list is varied. Which one of a kind is chosen moves on as the run grows, so
+ * the ideas change after each piece but stay put while nothing changes. Empty when the run is finished.
+ */
+export function ideaPieces(run: Run, most = 5): string[] {
+  if (run.ended) return [];
+  const out: string[] = [], step = run.ids.length;
+  if (step >= 4 && run.check('finish').ok) out.push('finish');
+  const fits = SURPRISES.filter(p => run.check(p.id).ok);
+  const byCat = new Map<string, PieceDef[]>();
+  for (const p of fits) { const c = catOf(p); if (!byCat.has(c)) byCat.set(c, []); byCat.get(c)!.push(p); }
+  const low = fits.filter(p => catOf(p) !== 'lifts').length < 4;
+  const cats: string[] = low ? ['lifts', ...IDEA_CATS.filter(c => c !== 'lifts')] : [...IDEA_CATS];
+  for (let round = 0; out.length < most && round < most; round++) {
+    for (const c of cats) {
+      const list = byCat.get(c);
+      if (!list || round >= list.length || out.length >= most) continue;
+      out.push(list[(step * 7 + round) % list.length].id);
+    }
+  }
+  return [...new Set(out)];
 }
