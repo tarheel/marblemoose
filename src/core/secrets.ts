@@ -39,7 +39,6 @@ export const SECRETS: Secret[] = [
   S('claw-toy', ['claw'], 'chance', 'Lucky grab', 'Sometimes the claw grabs a toy too.', 'Those toys in the claw machine... does anyone ever win one?', true),
   S('claw-close', ['claw'], 'chance', 'So close', 'When the claw drops a marble, it flashes SO CLOSE.', 'The claw machine hates to miss.', true),
   S('claw-coin', ['claw'], 'tap', 'Insert coin', 'Tap the claw machine for its jingle.', 'Arcade machines like a tap.', true),
-  S('gumball-button', ['gumball'], 'chance', 'Button, not a coin', 'Sometimes the hand puts in a button and the dial jams.', 'Is that hand always honest about its coins?', true),
   S('gumball-bubble', ['gumball'], 'count', 'Real gumball', 'Every 50th marble, the hand gets a real gumball and blows a bubble.', 'Somewhere in there is a real gumball.', true),
   S('toilet-royal', ['toilet'], 'marble', 'Royal flush', 'The poop marble gets a royal flush.', 'The toilet has a favorite marble.', true),
   S('toilet-plunger', ['toilet'], 'crowd', 'Plunger time', 'Five marbles at once, and out comes the plunger.', 'What if the toilet gets too full?', true),

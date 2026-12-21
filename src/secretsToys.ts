@@ -88,7 +88,7 @@ export class ToySecrets {
   hear(e: MachineEvent, m: Machine, sim: Sim) {
     const s = this.of(m), t = this.clock;
     if (m instanceof Claw && e.type === 'slip') { this.sign(V(m.head, 0.6), 'SO CLOSE!', 2, '#ffffff', '#d4261c', 0.55); this.s.soClose(); this.found('claw-close'); }
-    else if (m instanceof Gumball && e.type === 'coin') this.gumball(m, s);
+    else if (m instanceof Gumball && e.type === 'coin') this.gumball(m);
     else if (m instanceof Toilet && e.type === 'flush') this.royal(m, sim);
     else if (m instanceof Toilet && e.type === 'plop' && burst(s.times ??= [], t, 4, 5) && !s.busy) this.plunger(m, s);
     else if (m instanceof Drums && e.type === 'drum') this.drums(m, s, sim);
@@ -177,8 +177,8 @@ export class ToySecrets {
     }
   }
 
-  // ---- Gumball: sometimes a button instead of a coin; every 50th marble, a real gumball and a bubble.
-  private gumball(g: Gumball, s: ToyState) {
+  // ---- Gumball: every 50th marble, a real gumball and a bubble.
+  private gumball(g: Gumball) {
     const n = this.host.log.add('gumball-coins', 1), c = g.spec.globe;
     if (n % 50 === 0) {
       const b = sphere(0.1, mat(0xff7ac8, { transparent: true, opacity: 0.75, roughness: 0.15 }), c.x, c.y + c.r + 0.35, c.z);
@@ -186,13 +186,6 @@ export class ToySecrets {
       this.play({ update: dt => { t += dt; b.scale.setScalar(1 + 6 * ease(t / 2)); if (t > 2.2) { this.s.pop(); return false; } return true; } }, b);
       this.found('gumball-bubble'); return;
     }
-    if (s.busy || !oneIn(12, this.rnd)) return;
-    s.busy = true;
-    const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.05, 20), mat(0xd4261c, { roughness: 0.4 })), at = this.mids[g.piece] ?? V(c);
-    for (const [x, z] of [[-0.04, -0.04], [0.04, -0.04], [-0.04, 0.04], [0.04, 0.04]]) { const h = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.06, 8), mat(0x1b2238)); h.position.set(x, 0, z); btn.add(h); }
-    const y0 = c.y - c.r - 0.2; btn.position.set(c.x, y0, c.z); let t = 0;
-    this.s.clunk(); this.sign(V(at, 2.2), 'A BUTTON?!', 1.8, '#ffffff', '#3b6fd8', 0.45); this.found('gumball-button');
-    this.play({ update: dt => { t += dt; btn.position.y = y0 + 2.2 * t - 3 * t * t; btn.rotation.x += dt * 9; if (t > 1.2) s.busy = false; return t < 1.2; } }, btn);
   }
 
   // ---- Toilet: a royal flush for the poop marble; the plunger when it is crowded; the lid down at night.

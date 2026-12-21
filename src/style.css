@@ -349,7 +349,7 @@ body.watching .hud.top .group,body.watching .paints-wrap,body.watching .piece-to
 
 
 /* Toys with secrets (src/secretsBook.ts): the book's button, the book, the "Secret found!" note and the ride photo. */
-.secrets-open svg{width:26px;height:26px;fill:none;stroke:var(--ink);stroke-width:2;stroke-linejoin:round}
+.secrets-open svg{width:22px;height:22px;fill:none;stroke:var(--ink);stroke-width:2;stroke-linejoin:round}
 .secrets-open svg .star{fill:#ffd23f;stroke-width:1}
 .secrets-open.sparkle{animation:sb-sparkle .5s ease-in-out 4 alternate}
 @keyframes sb-sparkle{from{transform:scale(1)}to{transform:scale(1.18) rotate(-6deg);background:#fff3b0}}
