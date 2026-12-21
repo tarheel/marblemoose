@@ -35,6 +35,8 @@ https://claude.ai/artifact/XG9MnuZcixL2srX8bGNyPF.
 
 - Prizes from secrets still unwired: Slime ("get really, really stuck") and Mud ("lose a race to a storm") need a
   hook for a stuck marble and for a disaster race lost. Chapters 3 to 8 prizes come with those chapters.
+- Account copy of unlocks (and of challenge stars and the lineup, which are not in the account either): needs a
+  profile field and mutation on the server, then a deploy. Not built.
 - Comet trail and sparkles (prize effects beyond glow, metal and see-through).
 - Own clack recordings: done 2026-12-21 (CLACKS in src/audio.ts). A wide race check per new material before they matter in
   challenges (weights are inside the range the pieces were checked for).
@@ -52,9 +54,4 @@ https://claude.ai/artifact/XG9MnuZcixL2srX8bGNyPF.
   disco are metal; ghost is see-through.
 - Voice: src/voice.ts `clipsFor` says a line with a racer's name as before-words + name + after-words when the whole
   line has no recording. tools/voice/lines.test.ts adds every possible racer name and the phrase pieces; 465 new clips.
-- Account copy (Louis chose "build it now", 2026-12-21): `Profile.progress` (server/gallery/progress.py, mutation
-  `saveProgress`) holds stars, prizes and the lineup per player; best stars, every prize, newer lineup win.
-  src/cloud/progress.ts sends this device's copy 2 s after any change (event `marblemoose:progress`), when a player is
-  chosen and on coming online, and writes the merge back. Progress on the device is shared by everyone who plays on it,
-  so two players on one iPad both get it.
 

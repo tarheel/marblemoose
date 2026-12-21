@@ -1078,10 +1078,6 @@ async function boot() {
     load: r => { load(r.ids, r.world, r.count, r.colors, terrainOf(r.map), r.start); },
     current: () => ({ ids: [...run.ids], colors: [...run.colors], world, count, map: mapOf(terrain), start: run.startHeight }),
     say, panel, redrawSaves: () => { if (!sheet.hidden) drawSlots(); },
-    progressIn: what => {
-      if (what.lineup) { loadLineup(); view.racersChanged(); drawPick(); }
-      if (what.stars) ch?.reloadProgress();
-    },
   });
   // The parent corner (src/parent): the last section of Settings, behind the grown-ups question.
   parentCorner({ panel, cloud, racing: () => sim.marbles.length > 0 });

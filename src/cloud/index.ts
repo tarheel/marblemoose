@@ -11,7 +11,6 @@ import { Account } from './account';
 import { API_URL, GAME_VERSION } from './config';
 import { FIELDS, Gallery, Shared } from './gallery';
 import { share } from './share';
-import { startProgressSync } from './progress';
 import { claim, cloudOnly, deleteCloud, forgetSlot, pushPending } from './sync';
 import { button, el } from './ui';
 import './cloud.css';
@@ -26,8 +25,6 @@ export interface Game {
   panel: SettingsPanel;
   /** Redraw the Saves sheet's list. */
   redrawSaves(): void;
-  /** Progress arrived from the player's other devices (src/cloud/progress.ts): read stars and the lineup again. */
-  progressIn(what: { stars: boolean; lineup: boolean }): void;
 }
 
 export interface Cloud {
@@ -54,8 +51,7 @@ export function startCloud(game: Game): Cloud | null {
   const account = new Account(game.panel, game.say);
   const visitor = new Visitor(game);
   const gallery = new Gallery(b => visitor.start(b));
-  const progress = startProgressSync(what => game.progressIn(what));
-  account.onChange = () => { game.redrawSaves(); void pushPending(); progress.now(); };
+  account.onChange = () => { game.redrawSaves(); void pushPending(); };
 
   // A Gallery button in the My runs sheet, beside Save this run (fewer buttons on the main screen).
   const g = button('Gallery', () => { const saves = document.getElementById('saves'); if (saves) saves.hidden = true; gallery.open(); }); g.id = 'gallery-open';
@@ -67,7 +63,7 @@ export function startCloud(game: Game): Cloud | null {
   const linked = new URLSearchParams(location.search).get('build');
   if (linked) void visitor.openById(linked);
   // Catch up quietly: refresh players, send anything not uploaded yet.
-  void refreshMe().then(ok => { if (ok) { account.draw(); void pushPending(); progress.now(); } });
+  void refreshMe().then(ok => { if (ok) { account.draw(); void pushPending(); } });
   window.addEventListener('online', () => void pushPending());
 
   return {

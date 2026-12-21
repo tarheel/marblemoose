@@ -145,13 +145,7 @@ type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
 /** Saves the lineup on this device. */
 export function saveLineup(store: Store | undefined = globalThis.localStorage) {
-  try { store?.setItem(KEY, JSON.stringify(lineup())); store?.setItem(KEY + 'At', String(Date.now())); } catch { /* private mode or full: the lineup just is not kept */ }
-  progressChanged();
-}
-
-/** Tells the account copy (src/cloud/progress.ts) that the player's progress changed on this device. */
-export function progressChanged() {
-  try { globalThis.dispatchEvent?.(new Event('marblemoose:progress')); } catch { /* no window (tests) */ }
+  try { store?.setItem(KEY, JSON.stringify(lineup())); } catch { /* private mode or full: the lineup just is not kept */ }
 }
 
 /** Puts the saved lineup in place, if there is one (else the default). */
