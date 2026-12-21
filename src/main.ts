@@ -12,7 +12,9 @@ import { PieceMenu } from './pieceMenu';
 import { Rocket } from './core/machines';
 import { WORLDS, WorldName, G0, PAINTS, RACERS, START_HEIGHT, NEW_START_HEIGHT, START_MIN, START_MAX, START_STEP } from './core/constants';
 import { View } from './view';
-import { loadLineup } from './core/marbles';
+import { loadLineup, lineup } from './core/marbles';
+import { MarblePicker } from './marblePicker';
+import { ballFor } from './marbleBall';
 import { blocked, pickVantage, eyeAt } from './core/vantage';
 import { loadCurrent, saveCurrent, listSlots, addSlot, removeSlot } from './save';
 import { Sound } from './audio';
@@ -552,9 +554,10 @@ async function boot() {
   /** A dot per racer under the count: tap one to pick it as yours, tap it again to not pick any. */
   function drawPick() {
     if (myMarble >= count) setMine(-1);
+    const specs = lineup();
     $('pick').replaceChildren(...RACERS.slice(0, count).map((r, i) => {
       const b = document.createElement('button');
-      b.type = 'button'; b.style.background = '#' + r.color.toString(16).padStart(6, '0');
+      b.type = 'button'; b.append(ballFor(specs[i]));
       b.setAttribute('aria-label', `${r.name} is mine`); b.setAttribute('aria-pressed', String(i === myMarble));
       b.addEventListener('click', () => {
         setMine(i === myMarble ? -1 : i); drawPick();
@@ -564,6 +567,13 @@ async function boot() {
     }));
   }
   function setMine(i: number) { myMarble = i; board.mine = i; localStorage.setItem('marblemoose.mine', String(i)); }
+  /** Select marbles: the lineup and each racer's design, color and material (src/marblePicker.ts). */
+  const picker = new MarblePicker({
+    count: () => count, setCount: n => setCount(n),
+    mine: () => myMarble, setMine: i => { setMine(i); drawPick(); },
+    changed: () => { view.racersChanged(); drawPick(); },
+  });
+  $('pick-open').addEventListener('click', () => picker.open());
   function dropAllMarbles() {
     for (const [, l] of looks) view.removeMarble(l.mesh);
     looks.clear(); sim.clearMarbles(); queue.length = 0; total = 0; board.clear(); dramaReset();

@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Run } from './core/run';
 import { troughMesh, coverMesh, Swept } from './core/sweep';
-import { R, WALL, MR, WorldName, RACERS } from './core/constants';
+import { R, WALL, MR, WorldName, RACERS, type Racer } from './core/constants';
+import { marbleTexture, hasPicture } from './marbleTexture';
 import type { Angles } from './core/vantage';
 import { Coaster, type Machine } from './core/machines';
 import { buildMachineView, MachineView } from './machines3d';
@@ -797,8 +798,16 @@ export class View {
    * (src/core/marbles.ts) borrow the nearest of those until their own drawings come: wood, stone, cheese and mud are
    * matte, diamond, ice and slime clear.
    */
-  private marbleMat({ color, kind }: { color: number; kind: string }): THREE.MeshStandardMaterial {
-    const env = this.quality === 'simple' || !this.env ? this.room : this.env;
+  private marbleMat(r: Racer): THREE.MeshStandardMaterial {
+    const { kind } = r, env = this.quality === 'simple' || !this.env ? this.room : this.env;
+    // A design (a face, a cat, a pattern) is a picture wrapped round the ball, its color already in it (marbleTexture.ts).
+    const map = hasPicture(r) ? marbleTexture(r) : null, color = map ? 0xffffff : r.color;
+    if (map) {
+      if (kind === 'steel') return new THREE.MeshStandardMaterial({ map, color: 0xd8dde3, roughness: 0.2, metalness: 0.75, envMap: env, envMapIntensity: 1.2 });
+      const clear = ({ bubble: 0.72, diamond: 0.85, ice: 0.85, slime: 0.9 } as Record<string, number>)[kind];
+      const rough = ({ wood: 0.6, stone: 0.85, cheese: 0.7, mud: 0.95, ice: 0.25 } as Record<string, number>)[kind] ?? 0.2;
+      return new THREE.MeshStandardMaterial({ map, color, roughness: rough, metalness: 0.05, transparent: clear !== undefined, opacity: clear ?? 1, envMap: clear !== undefined ? env : null, envMapIntensity: kind === 'diamond' ? 2 : 1 });
+    }
     if (kind === 'steel') return new THREE.MeshStandardMaterial({ color: new THREE.Color(color).lerp(new THREE.Color(0xc9d0d8), 0.55), roughness: 0.16, metalness: 1, envMap: env, envMapIntensity: 1.3 });
     if (kind === 'bubble' || kind === 'diamond' || kind === 'ice' || kind === 'slime') {
       const clear = { bubble: 0.62, diamond: 0.75, ice: 0.8, slime: 0.85 }[kind];
