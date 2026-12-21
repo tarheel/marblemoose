@@ -368,6 +368,11 @@ export class SkyView {
     // A rainbow needs the sun: it fades away at dusk.
     (this.rainbow.material as THREE.MeshBasicMaterial).opacity = 0.42 * (1 - D.night);
     const P = this.photo;
+    // A look's own sky things shaded by the sun (the realistic Moon's Earth, Jupiter's moons) show their phase for the time of day.
+    if (P) for (const o of P.extras) o.traverse(x => {
+      const m = (x as THREE.Mesh).material as THREE.ShaderMaterial | undefined, d = m?.uniforms?.sunDir?.value;
+      if (d instanceof THREE.Vector3) d.copy(lightAt).normalize();
+    });
     if (P?.mat && P.photo) {
       const pu = P.mat.uniforms;
       pu.turn.value = Math.atan2(lightAt.z, lightAt.x);
