@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Run } from '../src/core/run';
-import { LEVELS, CHAPTERS, levelTerrain, met, isRaceGoal, refuse, spent, places, stars, price } from '../src/core/challenge';
+import { LEVELS, CHAPTERS, levelTerrain, met, isRaceGoal, refuse, spent, places, stars, price, styled, buildDone, LeadCount, ghostHint } from '../src/core/challenge';
 import { pieceDef } from '../src/core/pieces';
 import { raceLevel } from './helpers';
 
@@ -47,5 +47,58 @@ describe('challenge levels', () => {
         expect({ level: l.id, race: k, stars: stars(l, run, r) }, JSON.stringify(r)).toEqual({ level: l.id, race: k, stars: 3 });
       }
     }, 240000);
+
+    if (l.style?.length) it(`${l.id} ${l.name}: the style star can be earned (its pinned run passes and is stylish in every race)`, async () => {
+      const ids = l.styleRun!;
+      expect(ids, `${l.id}: a level with style goals pins a run that meets one`).toBeTruthy();
+      const run = new Run(['start'], undefined, [], levelTerrain(l));
+      for (const id of ids.slice(1)) { const before = run.ids.slice(); expect(run.append(id), `${l.id}: ${id}`).toEqual({ ok: true }); expect(refuse(l, run, before)).toBe(null); }
+      expect(spent(run.ids)).toBeLessThanOrEqual(l.coins);
+      expect(buildDone(l, run)).toBe(true);
+      for (let k = 0; k < 3; k++) {
+        const r = await raceLevel(l, 3 + k * 7919, ids);
+        expect({ level: l.id, race: k, styled: styled(l, run, r), passed: stars(l, run, r) > 0 }, JSON.stringify(r)).toEqual({ level: l.id, race: k, styled: true, passed: true });
+      }
+    }, 240000);
   }
+});
+
+describe('style star and hints', () => {
+  it('a style goal adds one star to a passed race, never past three, and nothing to a failed one', () => {
+    const l = LEVELS.find(x => x.id === '2-1')!, sol = new Run(l.solution, undefined, [], levelTerrain(l)), big = new Run(l.styleRun!, undefined, [], levelTerrain(l));
+    expect(stars(l, big, { home: 10, winner: 12 })).toBe(2);            // no thrift, style: 1 + 1
+    expect(stars(l, big, { home: 10, winner: 9 })).toBe(1);             // no thrift, no style
+    expect(stars(l, sol, { home: 10, winner: 12 })).toBe(3);            // thrift and style: still 3
+    expect(stars(l, big, { home: 2, winner: 12 })).toBe(0);             // failed
+  });
+
+  it('lead changes: the scramble out of the pen and a marble alongside for a moment do not count', () => {
+    const c = new LeadCount(), dt = 1 / 60;
+    for (let t = 0; t < 1; t += dt) c.tick(Math.floor(t * 20) % 3, dt, false);   // the first second: anything goes
+    for (let t = 0; t < 1; t += dt) c.tick(0, dt, false);
+    for (let t = 0; t < 0.3; t += dt) c.tick(1, dt, false);                     // too short to count
+    for (let t = 0; t < 1; t += dt) c.tick(0, dt, false);
+    expect(c.changes).toBe(0);
+    for (let t = 0; t < 1; t += dt) c.tick(2, dt, false);
+    expect(c.changes).toBe(1);
+    c.tick(0, 1, true);                                                          // someone is home: decided
+    for (let t = 0; t < 2; t += dt) c.tick(0, dt, false);
+    expect(c.changes).toBe(1);
+  });
+
+  it('the ghost-piece hint is the next piece of the solution, where it goes, and fits there', () => {
+    for (const l of LEVELS) {
+      const t = levelTerrain(l);
+      for (let k = 1; k < l.solution.length; k++) {
+        const run = new Run(l.solution.slice(0, k), undefined, [], t), h = ghostHint(l, run)!;
+        expect(h, `${l.id} after ${k}`).toBeTruthy();
+        expect([h.at, h.id, h.wrong]).toEqual([k, l.solution[k], null]);
+        expect(h.ghost.centerOf(h.at).length).toBeGreaterThan(0);
+      }
+      expect(ghostHint(l, new Run(l.solution, undefined, [], t))).toBe(null);
+    }
+    // A run that goes another way: the hint says which piece to change.
+    const l = LEVELS.find(x => x.id === '1-2')!, wrong = new Run(['start', 'curve-l', 'curve-r', 'long', 'finish'], undefined, [], levelTerrain(l));
+    expect(ghostHint(l, wrong)).toMatchObject({ at: 2, id: 'straight', wrong: 2 });
+  });
 });

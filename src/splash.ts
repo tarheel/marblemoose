@@ -3,16 +3,20 @@ import { logoSvg, marbleSvg } from './brand';
 
 /**
  * The splash screen: the logo over the game, three lines on how to play, Play, "Show me how" (challenge mode's first level, which Marblebot guides)
- * and Watch (Watch mode, demo.ts: races to sit back and watch).
+ * Watch a race (Watch mode, demo.ts: races to sit back and watch), and Moving the view (the gestures card, onboard.ts).
  * It shows each time the game opens, before the game has finished loading, so the buttons wait until it has. Its
  * first tap also lets the browser play sound (main.ts unlocks sound on any touch). The "?" button brings it back.
  */
+/** What the splash's buttons do (main.ts). `gestures` opens the gestures card over the splash (onboard.ts). */
+interface Acts { play(): void; tutorial(): void; watch(): void; gestures(): void }
+
 export class Splash {
   readonly el: HTMLElement;
   private play: HTMLButtonElement;
   private how: HTMLButtonElement;
   private watch: HTMLButtonElement;
-  private acts: { play(): void; tutorial(): void; watch(): void } | null = null;
+  private gestures: HTMLButtonElement;
+  private acts: Acts | null = null;
 
   constructor() {
     const el = this.el = document.createElement('div');
@@ -26,9 +30,10 @@ export class Splash {
       </ol>
       <div class="splash-buttons">
         <button type="button" class="toy splash-how-btn" disabled>Show me how</button>
-        <button type="button" class="toy splash-watch-btn" disabled>Watch</button>
+        <button type="button" class="toy splash-watch-btn" disabled>Watch a race</button>
         <button type="button" class="splash-play" disabled>Loading…</button>
       </div>
+      <button type="button" class="splash-gestures" disabled>✋ Moving the view</button>
     </div>`;
     this.how = el.querySelector('.splash-how-btn')!;
     this.watch = el.querySelector('.splash-watch-btn')!;
@@ -36,13 +41,15 @@ export class Splash {
     this.play = el.querySelector('.splash-play')!;
     this.play.addEventListener('click', () => { if (this.acts) { this.hide(); this.acts.play(); } });
     this.how.addEventListener('click', () => { if (this.acts) { this.hide(); this.acts.tutorial(); } });
+    this.gestures = el.querySelector('.splash-gestures')!;
+    this.gestures.addEventListener('click', () => this.acts?.gestures());
     document.body.appendChild(el);
   }
 
   /** The game has loaded: the buttons work now. */
-  ready(acts: { play(): void; tutorial(): void; watch(): void }) {
+  ready(acts: Acts) {
     this.acts = acts;
-    this.play.disabled = this.how.disabled = this.watch.disabled = false;
+    this.play.disabled = this.how.disabled = this.watch.disabled = this.gestures.disabled = false;
     this.play.textContent = 'Play';
   }
   get shown() { return !this.el.hidden; }

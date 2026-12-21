@@ -841,7 +841,7 @@ export class View {
   }
 
   /** How much the player has looked around (turned or moved, in pixels) and zoomed (log of the zoom), for the guide's camera steps. */
-  moved = { around: 0, zoom: 0 };
+  moved = { around: 0, zoom: 0, slide: 0 };
   orbit(dx: number, dy: number) { this.moved.around += Math.hypot(dx, dy); this.goal = null; this.cam.theta -= dx * 0.006; this.cam.phi = clamp(this.cam.phi - dy * 0.005, 0.12, 1.5); }
   /**
    * Moves the camera nearer (factor below 1) or further. Given a point on the screen, it zooms toward the ground under
@@ -870,7 +870,7 @@ export class View {
    * which looks along the ground when the camera looks down and lifts or lowers the view when it looks across.
    */
   panScreen(dx: number, dy: number) {
-    this.moved.around += Math.hypot(dx, dy);
+    this.moved.around += Math.hypot(dx, dy); this.moved.slide += Math.hypot(dx, dy);
     this.goal = null;
     const k = this.cam.radius * 0.0016, e = this.camera.matrixWorld.elements;
     const rx = e[0], ry = e[1], rz = e[2], ux = e[4], uy = e[5], uz = e[6];

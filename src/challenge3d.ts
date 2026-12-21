@@ -13,6 +13,8 @@ export class ChallengeView {
   private rings: THREE.Mesh[] = [];
   private circle: { disk: THREE.Mesh; edge: THREE.Mesh; arrow: THREE.Mesh; y: number } | null = null;
   private t = 0;
+  /** The ghost-piece hint: a glowing see-through track where the next piece of the solution goes. */
+  private ghost: THREE.Group | null = null;
 
   constructor(scene: THREE.Scene) {
     this.group.name = 'challenge';
@@ -25,7 +27,7 @@ export class ChallengeView {
       this.group.remove(c);
       c.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } });
     }
-    this.rings = []; this.circle = null;
+    this.rings = []; this.circle = null; this.ghost = null;
     if (!p) return;
     for (const r of p.rings) {
       const ring = new THREE.Mesh(new THREE.TorusGeometry(r.r, 0.14, 12, 48), glow(GOLD));
@@ -57,8 +59,34 @@ export class ChallengeView {
     if (this.circle) for (const m of [this.circle.disk, this.circle.edge, this.circle.arrow]) paint(m, circle ? GREEN : missed ? RED : GOLD);
   }
 
+  /**
+   * Shows the ghost piece: the hint piece's track (its middle line, from Run.centerOf) as a glowing see-through tube with
+   * a soft wide halo, pulsing. Null takes it away.
+   */
+  setGhost(lines: number[][] | null) {
+    if (this.ghost) {
+      this.group.remove(this.ghost);
+      this.ghost.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } });
+      this.ghost = null;
+    }
+    if (!lines?.length) return;
+    const g = this.ghost = new THREE.Group();
+    for (const line of lines) {
+      const pts: THREE.Vector3[] = [];
+      for (let k = 0; k + 2 < line.length; k += 3) pts.push(new THREE.Vector3(line[k], line[k + 1], line[k + 2]));
+      if (pts.length < 2) continue;
+      const curve = new THREE.CatmullRomCurve3(pts), n = Math.max(8, pts.length * 2);
+      for (const [r, o] of [[0.42, 0.75], [1.0, 0.25]] as const) {
+        const m = new THREE.Mesh(new THREE.TubeGeometry(curve, n, r, 12, false), new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: o, depthWrite: false }));
+        m.renderOrder = 3; m.userData.base = o; g.add(m);
+      }
+    }
+    this.group.add(g);
+  }
+
   update(dt: number) {
     this.t += dt;
+    if (this.ghost) for (const m of this.ghost.children) ((m as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = m.userData.base * (0.65 + 0.35 * Math.sin(this.t * 5));
     if (this.circle) this.circle.arrow.position.y = this.circle.y + 5.5 + Math.sin(this.t * 3) * 0.5;
     for (const r of this.rings) (r.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.55 + Math.sin(this.t * 4) * 0.2;
   }

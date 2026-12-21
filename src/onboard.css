@@ -1,0 +1,57 @@
+/* Helping new players (onboard.ts): gesture pictures, the gestures card and the ghost hand. */
+.gesture-art{position:relative;width:150px;height:104px;flex:none}
+.g-screen{position:absolute;inset:0;border:3px solid var(--ink);border-radius:14px;background:#bfe6ff;overflow:hidden;perspective:260px}
+.g-world{position:absolute;inset:8px 6px 4px;transform-origin:50% 60%;animation:2.4s ease-in-out infinite alternate}
+.g-world svg{width:100%;height:100%}
+.g-tip{position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;background:rgba(255,255,255,.85);
+  border:3px solid var(--ink);box-shadow:0 0 0 6px rgba(255,255,255,.35);animation:2.4s ease-in-out infinite alternate}
+.f1 .g-tip.b{display:none}
+
+/* Turn: the little world swings round; one fingertip (or two together) drags across. */
+.g-turn .g-world{animation-name:g-turn}
+@keyframes g-turn{from{transform:rotateY(-38deg)}to{transform:rotateY(38deg)}}
+.g-turn.f1 .g-tip.a{animation-name:g-drag}
+.g-turn.f2 .g-tip.a,.g-slide.f2 .g-tip.a{animation-name:g-drag-a}
+.g-turn.f2 .g-tip.b,.g-slide.f2 .g-tip.b{animation-name:g-drag-b}
+@keyframes g-drag{from{transform:translateX(-40px)}to{transform:translateX(40px)}}
+@keyframes g-drag-a{from{transform:translate(-40px,-16px)}to{transform:translate(40px,-16px)}}
+@keyframes g-drag-b{from{transform:translate(-40px,16px)}to{transform:translate(40px,16px)}}
+/* Slide: the world moves along with the fingers. */
+.g-slide .g-world{animation-name:g-slide}
+.g-slide.f1 .g-tip.a{animation-name:g-drag}
+@keyframes g-slide{from{transform:translateX(-26px)}to{transform:translateX(26px)}}
+/* Zoom: the fingertips spread and the world grows. */
+.g-zoom .g-world{animation-name:g-zoom}
+.g-zoom .g-tip.a{animation-name:g-pinch-a}
+.g-zoom .g-tip.b{animation-name:g-pinch-b}
+@keyframes g-zoom{from{transform:scale(.7)}to{transform:scale(1.45)}}
+@keyframes g-pinch-a{from{transform:translate(-12px,10px)}to{transform:translate(-46px,32px)}}
+@keyframes g-pinch-b{from{transform:translate(12px,-10px)}to{transform:translate(46px,-32px)}}
+/* Twist: the fingertips turn round each other and the world spins. */
+.g-twist .g-world{animation-name:g-twist}
+.g-twist .g-tip.a{animation-name:g-twist-a}
+.g-twist .g-tip.b{animation-name:g-twist-b}
+@keyframes g-twist{from{transform:rotate(-28deg)}to{transform:rotate(28deg)}}
+@keyframes g-twist-a{from{transform:rotate(-28deg) translateX(-34px)}to{transform:rotate(28deg) translateX(-34px)}}
+@keyframes g-twist-b{from{transform:rotate(-28deg) translateX(34px)}to{transform:rotate(28deg) translateX(34px)}}
+@media (prefers-reduced-motion:reduce){.g-world,.g-tip{animation-duration:6s}}
+
+.gestures-sheet{z-index:40}
+.gestures-sheet .panel{width:min(620px,100%)}
+.gestures{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:8px 0}
+.g-tile{display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px}
+.g-tile b{font-family:var(--display);font-weight:400;font-size:20px;margin-top:4px}
+.g-tile span{font-size:16px;color:var(--mute)}
+.g-more{font-size:15px;color:var(--mute);margin:6px 0 10px}
+
+.ghost-hand{position:fixed;left:50%;top:max(170px,27%);transform:translate(-50%,-50%);z-index:22;pointer-events:none;display:flex;flex-direction:column;
+  align-items:center;gap:8px;opacity:.92;animation:ghost-in .35s ease-out both}
+.ghost-hand[hidden]{display:none}
+.ghost-hand.going{opacity:0;transition:opacity .4s}
+.ghost-hand .gesture-art{width:210px;height:146px}
+.ghost-hand .g-screen{background:rgba(191,230,255,.55);border-color:rgba(27,34,56,.7)}
+.ghost-hand .g-tip{width:34px;height:34px;margin:-17px 0 0 -17px}
+.ghost-hand p{margin:0;background:var(--paper,#fffdf6);border:3px solid var(--ink);border-radius:14px;padding:4px 14px;font-size:19px;font-weight:700}
+@keyframes ghost-in{from{opacity:0;transform:translate(-50%,-40%)}to{opacity:.92;transform:translate(-50%,-50%)}}
+@media (max-width:700px){.gestures{grid-template-columns:repeat(2,1fr)}}
+.gestures .gesture-art{width:130px;height:92px}

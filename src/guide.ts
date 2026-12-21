@@ -1,4 +1,4 @@
-import { stepDone, missHelp, type GuideStep, type GuideState, type Level, type Point } from './core/challenge';
+import { stepDone, missHelp, type GuideStep, type GuideState, type Level, type Point, type Look } from './core/challenge';
 import type { Cat } from './core/pieces';
 import { botFaceHtml } from './botFace';
 
@@ -12,11 +12,16 @@ export interface GuideGame {
   tabEl(cat: Cat): HTMLElement | null;
   /** Where a ring, the circle or a zone is on the screen, if in view. */
   spot(p: Point): { x: number; y: number } | null;
+  /** Shows the ghost hand for a camera gesture (onboard.ts). */
+  ghost?(look: Look): void;
 }
 
 /** Marblebot's face: a robot whose head is a big glass marble. Drawn small in the speech bubble. */
 /** Marblebot's face, the Earth marble head (drawn in brand.ts with the logo). A new copy each call, so its ids stay apart. */
 export const botFace = botFaceHtml;
+
+/** How long a camera step waits (ms) before the ghost hand shows the gesture. */
+const GHOST_AFTER = 7000;
 
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
 
@@ -65,6 +70,7 @@ export class Guide {
     const r = this.ring = document.createElement('div');
     r.className = 'guide-ring'; r.hidden = true;
     document.body.append(b, h, r);
+    document.addEventListener('click', e => { const id = (e.target as HTMLElement | null)?.closest?.('button')?.id; if (id && this.at >= 0) this.tapped.push(id); }, true);
   }
 
   get active() { return this.at >= 0; }
@@ -92,7 +98,7 @@ export class Guide {
 
   private go(i: number) {
     if (i >= this.steps.length) { this.stop(); return; }
-    this.at = i; this.cheering = 0; this.builtAt = this.g.state().run.ids.length; this.lookedAt = this.g.state().looked;
+    this.at = i; this.cheering = 0; this.began = performance.now(); this.ghosted = false; this.tapped.length = 0; this.builtAt = this.g.state().run.ids.length; this.lookedAt = this.g.state().looked;
     const s = this.steps[i];
     this.text.classList.remove('done');
     this.showing = ''; this.show(s.say);
@@ -108,10 +114,18 @@ export class Guide {
 
   /** The rules for each kind of step are in core/challenge.ts (stepDone), where the tests check them. */
   private done(u: GuideStep['until']): boolean {
-    const l = this.g.level(); if (!l) return false;
+    const l = this.g.level();
     const s = this.g.state(), now = s.looked, from = this.lookedAt;
-    return stepDone(l, u, now && from ? { ...s, looked: { around: now.around - from.around, zoom: now.zoom - from.zoom } } : s);
+    if (!now || !from) return stepDone(l, u, { ...s, tapped: this.tapped });
+    const looked: GuideState['looked'] = {};
+    for (const k of Object.keys(now) as (keyof typeof now)[]) looked[k] = (now[k] ?? 0) - (from[k] ?? 0);
+    return stepDone(l, u, { ...s, looked, tapped: this.tapped });
   }
+  /** Buttons pressed (by id) since the step began, for steps that wait for one. */
+  private tapped: string[] = [];
+  /** When the step began, and whether its ghost hand has played (a camera step shows it once after a wait). */
+  private began = 0;
+  private ghosted = false;
   /** The camera's looking count when the step began (camera steps count from there). */
   private lookedAt: GuideState['looked'];
   /** The words showing: the step's own, or what is wrong with a finished run that misses a goal. */
@@ -133,7 +147,7 @@ export class Guide {
     if (!p) return null;
     if ('card' in p) { const c = g.card(p.card); if (!c) return null; const cat = c.dataset.cat as Cat; return g.tab() === cat ? c : g.tabEl(cat); }
     if ('tab' in p) return g.tabEl(p.tab);
-    if ('button' in p) return $(p.button === 'go' ? '#go' : '#ch-exit');
+    if ('button' in p) return $(p.button === 'go' ? '#go' : p.button === 'view-all' ? '#view-all' : '#ch-exit');
     return g.spot(p);
   }
 
@@ -149,6 +163,8 @@ export class Guide {
       if (s.cheer) { this.show(s.cheer); this.text.classList.add('done'); this.cheering = performance.now() + 2200; this.hand.hidden = this.ring.hidden = true; return; }
       this.go(this.at + 1); return;
     }
+    // A camera step with no looking for a while: show the gesture once (the ghost hand).
+    if (s.until && 'look' in s.until && !this.ghosted && performance.now() - this.began > GHOST_AFTER) { this.ghosted = true; this.g.ghost?.(s.until.look); }
     // Finished, but a goal is missed (the finish beside the circle, not in it): say what is wrong, never cheer. If one change
     // would fix it, say which and point at the piece; else point at Undo.
     const l = this.g.level(), miss = l && s.until && 'goals' in s.until ? this.missHelp(l) : null;

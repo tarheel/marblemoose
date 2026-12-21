@@ -43,16 +43,25 @@ export type Goal =
   | { kind: 'pieces'; max: number }
   | { kind: 'coins'; max: number }
   | { kind: 'home'; n: number }
-  | { kind: 'fast'; secs: number };
+  | { kind: 'fast'; secs: number }
+  /** Style goals (the style star): the lead changed hands this many times in the race; the winner took at least this long. */
+  | { kind: 'lead'; n: number }
+  | { kind: 'slow'; secs: number };
 
 /** Where the guide's hand points. */
-export type Point = { card: string } | { tab: Cat } | { button: 'go' | 'exit' } | { ring: number } | { circle: true } | { zone: number } | { piece: number };
+export type Point = { card: string } | { tab: Cat } | { button: 'go' | 'exit' | 'view-all' } | { ring: number } | { circle: true } | { zone: number } | { piece: number };
 /** What a guide step waits for. */
 /**
  * What a guide step waits for. `goals` is every main goal about the run (the ring, the circle...) met with the run
  * finished: the guide only cheers for what the race will also count (a finish next to the circle is not in it).
  */
-export type Until = { has: string; n?: number } | { race: true } | { home: number } | { next: string } | { goals: true } | { look: 'around' | 'zoom' };
+export type Until = { has: string; n?: number } | { race: true } | { home: number } | { next: string } | { goals: true } | { look: Look }
+  /** Free play (Marblebot's first hello, onboard.ts): the run has this many pieces besides the start, or has a finish. */
+  | { built: number } | { ended: true }
+  /** A button pressed (its id), such as the camera's Whole run. */
+  | { tapped: string };
+/** The camera gestures a guide step can ask for: turn (orbit or twist), slide (pan) and zoom (pinch). */
+export type Look = 'around' | 'zoom' | 'slide';
 export interface GuideStep { say: string; point?: Point; until?: Until; cheer?: string }
 
 export interface Level {
@@ -67,6 +76,13 @@ export interface Level {
   coins: number;
   goals: Goal[];
   bonus: Goal[];
+  /**
+   * The style star (owner, 2026-12-20: star 3 as a style goal, not just thrift): meeting any one of these adds a star,
+   * up to three, on a passed race. So a player who spends freely but makes an exciting race can still get three.
+   */
+  style?: Goal[];
+  /** A run that earns the style star (test/challenge.test.ts races it), so every style goal is known to be reachable. */
+  styleRun?: string[];
   rings?: RingSpec[];
   /** A target circle under the solution's finish (radius in world units). */
   circle?: number;
@@ -120,8 +136,10 @@ export const LEVELS: Level[] = [
     rings: [{ piece: 3 }],
     goals: [{ kind: 'ring', ring: 0 }, { kind: 'home', n: 8 }], bonus: [{ kind: 'coins', max: 5 }, { kind: 'pieces', max: 4 }],
     solution: ['start', 'straight', 'curve-r', 'long', 'finish'],
+    style: [{ kind: 'slow', secs: 6.5 }], styleRun: ['start', 'straight', 'curve-r', 'long', 'long', 'finish'],
     guide: [
       { say: 'A gold ring! Your track has to go right through it.', point: { ring: 0 }, until: { next: 'OK' } },
+      { say: 'Put two fingers on the screen and slide them to move the view.', point: { ring: 0 }, until: { look: 'slide' }, cheer: 'Smooth!' },
       { say: 'Build toward the ring. The ring turns green when the track goes through it.', point: { ring: 0 }, until: { goals: true } },
       { say: 'Press GO!', point: { button: 'go' }, until: { race: true } },
     ],
@@ -132,6 +150,7 @@ export const LEVELS: Level[] = [
     pieces: [...TRACK, 'chute', 'lift'], coins: 16, circle: 2.6,
     goals: [{ kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'coins', max: 14 }],
     solution: ['start', 'long', 'long', 'long', 'lift', 'long', 'long', 'finish'],
+    style: [{ kind: 'use', id: 'chute' }], styleRun: ['start', 'chute', 'long', 'long', 'lift', 'long', 'long', 'finish'],
     guide: [
       { say: 'The circle is far, far away. Pinch the screen to zoom out and see it.', point: { circle: true }, until: { look: 'zoom' }, cheer: 'There it is!' },
       { say: 'Build toward it with Long pieces.', point: { card: 'long' }, until: { has: 'long', n: 3 } },
@@ -150,6 +169,9 @@ export const LEVELS: Level[] = [
     solution: ['start', 'curve-l', 'long', 'curve-r', 'straight', 'curve-r', 'long', 'finish'],
     guide: [
       { say: 'This one is up to you! Two rings, then the circle. Tap a goal at the top any time to see what it means.', until: { next: 'I can do it!' } },
+      { say: 'Go for it! I am watching.', until: { goals: true }, cheer: 'You did it!' },
+      { say: 'Big runs are hard to see. Tap Whole run to see all of it at once.', point: { button: 'view-all' }, until: { tapped: 'view-all' }, cheer: 'There it all is!' },
+      { say: 'Press GO!', point: { button: 'go' }, until: { race: true } },
     ],
     hint: 'Turn left first. The first ring is on a Long.',
   },
@@ -158,6 +180,7 @@ export const LEVELS: Level[] = [
     pieces: [...TRACK, 'chute', 'loop', 'lift'], coins: 14,
     goals: [{ kind: 'use', id: 'loop' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'coins', max: 11 }, { kind: 'pieces', max: 5 }],
     solution: ['start', 'chute', 'chute', 'loop', 'lift', 'finish'],
+    style: [{ kind: 'slow', secs: 11 }], styleRun: ['start', 'lift', 'chute', 'chute', 'loop', 'lift', 'finish'],
     hint: 'A loop needs speed: two Chutes in a row are fast enough. Then an Air lift, so the finish is not too low.',
   },
   {
@@ -165,6 +188,7 @@ export const LEVELS: Level[] = [
     pieces: [...TRACK, 'chute', 'drop', 'corkscrew', 'lift'], coins: 16,
     goals: [{ kind: 'use', id: 'drop' }, { kind: 'use', id: 'corkscrew' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'coins', max: 12 }],
     solution: ['start', 'lift', 'drop', 'corkscrew', 'straight', 'finish'],
+    style: [{ kind: 'slow', secs: 12 }], styleRun: ['start', 'lift', 'drop', 'corkscrew', 'lift', 'straight', 'finish'],
     hint: 'A Big drop needs height: put an Air lift first.',
   },
   {
@@ -172,6 +196,7 @@ export const LEVELS: Level[] = [
     pieces: [...TRACK, 'chute', 'drop', 'lift', 'wave'], coins: 14, circle: 2.6,
     goals: [{ kind: 'circle' }, { kind: 'fast', secs: 9 }, { kind: 'home', n: 8 }], bonus: [{ kind: 'fast', secs: 8 }],
     solution: ['start', 'lift', 'drop', 'chute', 'finish'],
+    style: [{ kind: 'use', id: 'wave' }], styleRun: ['start', 'lift', 'wave', 'chute', 'finish'],
     hint: 'Steep is fast. Go up with an Air lift, then down a Big drop.',
   },
   {
@@ -180,6 +205,7 @@ export const LEVELS: Level[] = [
     rings: [{ piece: 6 }],
     goals: [{ kind: 'use', id: 'loop' }, { kind: 'ring', ring: 0 }, { kind: 'home', n: 8 }], bonus: [{ kind: 'coins', max: 14 }],
     solution: ['start', 'chute', 'chute', 'loop', 'lift', 'curve-l', 'long', 'finish'],
+    style: [{ kind: 'slow', secs: 13 }], styleRun: ['start', 'chute', 'chute', 'loop', 'lift', 'curve-l', 'long', 'long', 'finish'],
     hint: 'Two Chutes, the Loop, an Air lift, then turn Left toward the ring.',
   },
   {
@@ -188,6 +214,7 @@ export const LEVELS: Level[] = [
     goals: [{ kind: 'use', id: 'loop' }, { kind: 'use', id: 'corkscrew' }, { kind: 'fast', secs: 18 }, { kind: 'home', n: 8 }],
     bonus: [{ kind: 'fast', secs: 15.5 }, { kind: 'coins', max: 21 }],
     solution: ['start', 'chute', 'chute', 'loop', 'lift', 'lift', 'drop', 'corkscrew', 'finish'],
+    style: [{ kind: 'use', id: 'wave' }], styleRun: ['start', 'chute', 'chute', 'loop', 'lift', 'wave', 'lift', 'drop', 'corkscrew', 'finish'],
     hint: 'Loops and corkscrews need speed. After the loop, an Air lift and a Big drop.',
   },
 ];
@@ -220,7 +247,8 @@ export function places(l: Level): Places {
 }
 
 /** How a race went, for the race goals. Times are seconds of game time from the gate opening. */
-export interface RaceResult { home: number; winner: number | null }
+/** `leads`: how many times the lead changed hands (LeadCount); missing where nobody counted. */
+export interface RaceResult { home: number; winner: number | null; leads?: number }
 
 /** How far from a ring's middle the track's middle may cross it: the ring's hole less the track's half width, so a track that counts is drawn inside the ring. */
 export const RING_HOLE = RING_R - 0.5;
@@ -254,9 +282,11 @@ export function met(l: Level, g: Goal, run: Run, race: RaceResult | null): boole
     case 'coins': return run.ended && spent(ids) <= g.max;
     case 'home': return !!race && race.home >= g.n;
     case 'fast': return !!race && race.winner !== null && race.winner <= g.secs;
+    case 'lead': return !!race && (race.leads ?? 0) >= g.n;
+    case 'slow': return !!race && race.winner !== null && race.winner >= g.secs;
   }
 }
-export const isRaceGoal = (g: Goal) => g.kind === 'home' || g.kind === 'fast';
+export const isRaceGoal = (g: Goal) => g.kind === 'home' || g.kind === 'fast' || g.kind === 'lead' || g.kind === 'slow';
 
 /** Every main goal about the run is met, and the run is finished. What the guide waits for before it cheers. */
 export const buildDone = (l: Level, run: Run) => run.ended && l.goals.every(g => isRaceGoal(g) || met(l, g, run, null));
@@ -300,7 +330,8 @@ export function nearMiss(l: Level, run: Run): NearMiss | null {
   for (let k = ids.length - 2; k >= 0; k--) for (const p of strip) if (ok([...ids.slice(0, k + 1), p, ...ids.slice(k + 1)])) return { at: k, how: 'add', id: p };
   return null;
 }
-const aName = (id: string) => { const n = pieceDef(id)?.name ?? id; return /s$/.test(n) ? n : (/^[AEIO]/i.test(n) ? 'an ' : 'a ') + n; };
+/** A piece's name with a or an ("a Long", "an Air lift"; a name that is already plural, like Bumps, has none). */
+export const aName = (id: string) => { const n = pieceDef(id)?.name ?? id; return /s$/.test(n) ? n : (/^[AEIO]/i.test(n) ? 'an ' : 'a ') + n; };
 /** Marblebot's words for a near miss; the hand points at the piece. */
 export function tipText(m: NearMiss): string {
   return m.how === 'swap' ? `So close! Tap this piece and swap it for ${aName(m.id!)}.`
@@ -323,16 +354,22 @@ export function missHelp(l: Level, run: Run): { parts: string[]; at: number | nu
 
 /** The game as a guide step sees it. */
 /** `looked`: how much the player has moved the camera since the step began (pixels turned or moved, log of the zoom). */
-export interface GuideState { run: Run; racing: boolean; home: number; looked?: { around: number; zoom: number } }
-/** A camera step is done after this much looking: a real swipe, or a pinch to about half or double. */
-export const LOOKED = { around: 150, zoom: 0.5 };
-/** Has the player done what a guide step waits for? (A step that only tells, `next`, is never done by itself.) */
-export function stepDone(l: Level, u: Until | undefined, s: GuideState): boolean {
+export interface GuideState { run: Run; racing: boolean; home: number; looked?: Partial<Record<Look, number>>; tapped?: readonly string[] }
+/** A camera step is done after this much looking: a real swipe or slide, or a pinch to about half or double. */
+export const LOOKED: Record<Look, number> = { around: 150, zoom: 0.5, slide: 150 };
+/**
+ * Has the player done what a guide step waits for? (A step that only tells, `next`, is never done by itself.) With no
+ * level (free play), steps about the level's goals are never done.
+ */
+export function stepDone(l: Level | null, u: Until | undefined, s: GuideState): boolean {
   if (!u) return false;
+  if ('built' in u) return s.run.ids.length - 1 >= u.built;
+  if ('ended' in u) return s.run.ended;
+  if ('tapped' in u) return !!s.tapped?.includes(u.tapped);
   if ('has' in u) return s.run.ids.filter(x => x === u.has).length >= (u.n ?? 1);
   if ('race' in u) return s.racing || s.home > 0;
   if ('home' in u) return s.home >= u.home;
-  if ('goals' in u) return buildDone(l, s.run);
+  if ('goals' in u) return !!l && buildDone(l, s.run);
   if ('look' in u) return (s.looked?.[u.look] ?? 0) >= LOOKED[u.look];
   return false;
 }
@@ -340,13 +377,16 @@ export function stepDone(l: Level, u: Until | undefined, s: GuideState): boolean
 /** The words on a goal's chip. */
 export function goalText(l: Level, g: Goal): string {
   switch (g.kind) {
-    case 'use': return `Use ${g.n && g.n > 1 ? g.n + ' ' : 'a '}${(pieceDef(g.id)?.name ?? g.id).toLowerCase()}${g.n && g.n > 1 ? 's' : ''}`;
+    case 'use': { const n = (pieceDef(g.id)?.name ?? g.id).toLowerCase(), many = /s$/.test(n);
+      return g.n && g.n > 1 ? `Use ${g.n} ${n}${many ? '' : 's'}` : `Use ${many ? '' : /^[aeiou]/.test(n) ? 'an ' : 'a '}${n}`; }
     case 'ring': return (l.rings?.length ?? 0) > 1 ? `Through ring ${g.ring + 1}` : 'Through the ring';
     case 'circle': return 'Finish in the circle';
     case 'pieces': return `${g.max} pieces or fewer`;
     case 'coins': return `Spend ${g.max} coins or fewer`;
     case 'home': return `${g.n} marbles home`;
     case 'fast': return `Winner home in ${g.secs} seconds`;
+    case 'lead': return `The lead changes ${g.n} times`;
+    case 'slow': return `Make the race last ${g.secs} seconds`;
   }
 }
 
@@ -354,7 +394,61 @@ export function goalText(l: Level, g: Goal): string {
 export function stars(l: Level, run: Run, race: RaceResult): number {
   if (!run.ended || !l.goals.every(g => met(l, g, run, race))) return 0;
   if (!l.bonus.length) return 3;
-  return 1 + Math.round((2 * l.bonus.filter(g => met(l, g, run, race)).length) / l.bonus.length);
+  const thrift = 1 + Math.round((2 * l.bonus.filter(g => met(l, g, run, race)).length) / l.bonus.length);
+  return Math.min(3, thrift + (styled(l, run, race) ? 1 : 0));
+}
+/** Is any of the level's style goals met (the style star)? */
+export const styled = (l: Level, run: Run, race: RaceResult | null) => !!l.style?.some(g => met(l, g, run, race));
+
+/**
+ * Counts how many times the lead changes hands in a race, from the leader each frame (main.ts: the marble furthest
+ * along). The first second after the gate opens is the scramble out of the pen and does not count, and a new leader must
+ * hold the lead for `HOLD` seconds, so two marbles side by side do not count as dozens of changes. Once a marble is
+ * home the race is decided and counting stops.
+ */
+export class LeadCount {
+  static readonly HOLD = 0.5;
+  static readonly SETTLE = 1;
+  changes = 0;
+  private leader = -1;
+  private maybe = -1;
+  private held = 0;
+  private t = 0;
+  private done = false;
+  /** One frame: the leading racer (or -1), the frame's game time, and whether anyone is home yet. */
+  tick(racer: number, dt: number, anyHome: boolean) {
+    if (this.done) return;
+    if (anyHome) { this.done = true; return; }
+    this.t += dt;
+    if (racer < 0 || this.t < LeadCount.SETTLE) return;
+    if (racer === this.leader) { this.maybe = -1; return; }
+    if (racer !== this.maybe) { this.maybe = racer; this.held = 0; }
+    this.held += dt;
+    // The first marble to hold the lead is the leader; each one after that to take and hold it is a change.
+    if (this.held >= LeadCount.HOLD) { if (this.leader >= 0) this.changes++; this.leader = racer; this.maybe = -1; }
+  }
+}
+
+/**
+ * The ghost-piece hint (owner, 2026-12-20: "yes, mildly"), after two failed races: the next piece of the level's own
+ * solution, shown where it goes. `at` is where it goes in the run: after the part of the run that matches the solution's
+ * start. If the run goes another way from there, `wrong` is the first piece that differs (the hint is to change it).
+ * Null when the run already is the solution, or the hint piece would not fit there.
+ */
+export interface GhostHint { at: number; id: string; wrong: number | null; ghost: Run }
+/** Marblebot's words for a ghost-piece hint (the panel says them; the voice tool records them). */
+export const ghostWords = (id: string, wrong: boolean) => wrong
+  ? `Your run goes another way here. Try ${aName(id)} where the glowing ghost is. Undo gets you back there.`
+  : `Try ${aName(id)} next. Look for the glowing ghost!`;
+export const GHOST_TIP = 'The glowing ghost shows where.';
+export function ghostHint(l: Level, run: Run): GhostHint | null {
+  const sol = l.solution, ids = run.ids;
+  let k = 0;
+  while (k < ids.length && k < sol.length && ids[k] === sol[k]) k++;
+  if (k >= sol.length) return null;
+  const ghost = new Run([...sol.slice(0, k + 1)], run.startHeight, [], run.terrain);
+  if (ghost.ids.length !== k + 1) return null;
+  return { at: k, id: sol[k], wrong: k < ids.length ? k : null, ghost };
 }
 
 /**

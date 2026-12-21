@@ -4,7 +4,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import './style.css';
 import './challenge.css';
-import { Run, DEMO_RUN, WHY, WHY_COASTER_SLOW, WOULD, EditResult } from './core/run';
+import { Run, WHY, WHY_COASTER_SLOW, WOULD, EditResult } from './core/run';
 import { Sim, Marble, STEP, along } from './core/sim';
 import { Wheel, Trains, Gumball, Tornado, Gate, Volcano, Coaster, Trebuchet } from './core/machines';
 import { pieceGeom, pieceDef, PIECES } from './core/pieces';
@@ -54,6 +54,7 @@ import { LOOPS, BIG_TOYS, type Moment } from './botLines';
 import { Voice, controlNames, type Talk } from './voice';
 import { voice as guideVoice, readAloud } from './guide';
 import { levelTerrain, spent, price } from './core/challenge';
+import { GestureCard, GhostHand, HELLO, gestureOf, seen, markSeen } from './onboard';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const MAX_MARBLES = 60;
@@ -187,11 +188,14 @@ async function boot() {
     const name = names.find(t => talker.has(t)) ?? names[0];
     if (name) talker.speak(name, 'ui');
   }, true);
-  let run = new Run(saved?.ids?.length ? saved.ids : DEMO_RUN, saved?.ids?.length ? saved.start : undefined, saved?.colors, terrain);
+  // A new player (nothing saved) starts on a blank run, and Marblebot says hello (onboard.ts); the finished example
+  // run that used to be here is in Watch mode now (owner, 2026-12-20).
+  const newcomer = !saved?.ids?.length;
+  let run = new Run(newcomer ? ['start'] : saved!.ids, newcomer ? NEW_START_HEIGHT : saved!.start, saved?.colors, terrain);
   let paint: number | null = null;       // the chosen paint pot; null is the rainbow
   let world: WorldName = saved && WORLDS[saved.world] ? saved.world : 'earth';
   let count = Math.min(10, Math.max(1, saved?.count || 5));
-  let total = 0, clock = 0, follow = true, touched = !!saved;
+  let total = 0, clock = 0, follow = true;
   const queue: number[] = [];
   const looks = new Map<Marble, { mesh: THREE.Mesh; shrink: number; vx: number; vy: number; vz: number; wet?: number }>();
   const hint = $('hint');
@@ -242,6 +246,9 @@ async function boot() {
   }
   /** Challenge mode (challengePanel.ts): null until it is set up near the end of boot. While a level is played, its run is kept with the level's progress, not saved as the player's own. */
   let ch: Challenges | null = null;
+  /** Settings "One finger pans" swaps what one and two fingers do; the gesture pictures follow it (onboard.ts). */
+  const oneFingerMoves = () => settings.oneFinger === 'move';
+  const ghostHand = new GhostHand(oneFingerMoves);
   /** Watch mode (demo.ts): null until it is set up near the end of boot. While watching, the run shown is never saved. */
   let demo: Demo | null = null;
   /** The scenery a demo is shown in, while watching (the player's own choice is left as it is). */
@@ -492,7 +499,7 @@ async function boot() {
   function commit(next: Run, o: { ids?: string[]; colors?: (number | null)[]; look?: boolean; sel?: number; undoing?: boolean } = {}) {
     const ids = o.ids ?? run.ids.slice(), colors = o.colors ?? run.colors.slice(), moved = next.startHeight !== run.startHeight;
     if (!o.undoing) remember(ids, colors);
-    run = next; touched = true;
+    run = next;
     if (moved || Run.midChange(ids, run.ids)) {
       if (sim.marbles.length || queue.length) { resetRace(); say('Changed! Marbles back to the start.'); }
       rebuilt(false, true);
@@ -579,7 +586,6 @@ async function boot() {
   $('clear').addEventListener('click', async () => {
     if (run.ids.length > 1 && !(await ask('Start a new run? This one goes away (Undo brings it back).', 'New run'))) return;
     $('saves').hidden = true;
-    touched = true;
     remember(run.ids.slice(), run.colors.slice());
     load(['start'], world, count, [], terrain, NEW_START_HEIGHT);
     say('Add a piece.', 0);
@@ -710,7 +716,7 @@ async function boot() {
   soundOff();
   // Land: the map the run is built on. Choosing one starts a new run on it (after asking, if anything is built).
   const refreshLand = landSection(panel, () => terrain, () => run.ids.length > 1, t => {
-    touched = true; load(['start'], world, count, [], t, NEW_START_HEIGHT); panel.close(); say('New land! Add a piece.', 0);
+    load(['start'], world, count, [], t, NEW_START_HEIGHT); panel.close(); say('New land! Add a piece.', 0);
   });
   // Scenery: a look for the world (sky, ground colors, props), kept on the device. It never touches the run.
   view.setSkin(settings.skin);
@@ -943,7 +949,7 @@ async function boot() {
       const small = document.createElement('small'); small.textContent = `${s.ids.length - 1} pieces` + (s.map ? `, ${MAPS.find(m => m.id === s.map!.id)?.name ?? 'Flat'}` : '');
       name.appendChild(small);
       const open = document.createElement('button'); open.className = 'toy'; open.textContent = 'Open';
-      open.addEventListener('click', () => { touched = true; remember(run.ids.slice(), run.colors.slice()); load(s.ids, s.world, s.count, s.colors, terrainOf(s.map), s.start); sheet.hidden = true; });
+      open.addEventListener('click', () => { remember(run.ids.slice(), run.colors.slice()); load(s.ids, s.world, s.count, s.colors, terrainOf(s.map), s.start); sheet.hidden = true; });
       const del = document.createElement('button'); del.className = 'toy'; del.textContent = 'Delete';
       del.addEventListener('click', async () => { if (!(await ask('Delete this saved run?', 'Delete'))) return; removeSlot(s.savedAt); cloud?.removed(s); drawSlots(); });
       li.append(name, open, ...(cloud?.slotButtons(s) ?? []), del); slotList.appendChild(li);
@@ -961,7 +967,7 @@ async function boot() {
 
   /* The online side (src/cloud): players, cloud saves, sharing, the gallery. Null when no server is configured. */
   const cloud: Cloud | null = startCloud({
-    load: r => { touched = true; load(r.ids, r.world, r.count, r.colors, terrainOf(r.map), r.start); },
+    load: r => { load(r.ids, r.world, r.count, r.colors, terrainOf(r.map), r.start); },
     current: () => ({ ids: [...run.ids], colors: [...run.colors], world, count, map: mapOf(terrain), start: run.startHeight }),
     say, panel, redrawSaves: () => { if (!sheet.hidden) drawSlots(); },
   });
@@ -1252,6 +1258,7 @@ async function boot() {
     stillEnd = !paused && !queue.length && sim.marbles.length > 0 && sim.marbles.some(m => !m.home)
       && sim.marbles.every(m => m.home || (!m.held && !m.riding && m.rest > STILL_END * slow));
     // In a challenge level, a race is over when every marble is home or out; then it is judged.
+    if (ch?.level && !paused) ch.leader(lead?.racer ?? -1, dt, sim.home > 0);           // lead changes, for the style star
     if (ch?.level && !sim.marbles.length && !queue.length) ch.raceOver(sim.home);
     ch?.frameTick(dt);
     if (!paused) demo?.tick(dt);
@@ -1402,6 +1409,7 @@ async function boot() {
       for (const p of view.scenery.props()) if (spots.some(s => Math.hypot(p.x - s.x, p.z - s.z) < s.r + p.r)) view.scenery.hide(p.id);
     },
     say, scene: view.scene,
+    ghost: look => ghostHand.show(gestureOf(look)),
   });
   $('challenges-open').addEventListener('click', () => ch!.openMap());
 
@@ -1445,10 +1453,26 @@ async function boot() {
   $('demo-stop').addEventListener('click', () => demo!.stop());
 
   load(run.ids, world, count, run.colors, terrain, run.startHeight);
-  if (!touched) say('Press GO! To build your own, tap My runs, then New run.', 0);
-  else if (run.ids.length < 2) say('Add a piece.', 0);
+  if (!newcomer && run.ids.length < 2) say('Add a piece.', 0);
+  // Helping new players (onboard.ts): Marblebot's hello on a new player's blank run, the gestures card, the ghost hand.
+  const onboard = { card: new GestureCard(oneFingerMoves), hand: ghostHand };
+  const hello = () => {
+    if (seen('hello') || ch?.level || demo?.on || run.ids.length > 1) return;
+    markSeen('hello'); ch!.guide.start(HELLO);
+  };
+  // The ghost hand in free play: after half a minute of building without ever turning, sliding or zooming the view,
+  // show how to look around, once on this device.
+  let buildingSince = 0;
+  setInterval(() => {
+    if (seen('ghost-turn') || ch?.level || demo?.on || splash.shown || document.hidden) return;
+    const m = view.moved;
+    if (m.around + m.zoom + m.slide > 0) { markSeen('ghost-turn'); return; }
+    if (run.ids.length < 3) { buildingSince = 0; return; }
+    if (!buildingSince) buildingSince = performance.now();
+    if (performance.now() - buildingSince > 30_000 && !ch?.guide.active && !(sim.marbles.length > 0)) { markSeen('ghost-turn'); ghostHand.show('turn'); }
+  }, 2000);
   // "Show me how" opens challenge mode's first level, which Marblebot guides step by step.
-  splash.ready({ play: () => {}, tutorial: () => openChallengeLevel(1), watch });
+  splash.ready({ play: () => { if (newcomer) hello(); }, tutorial: () => openChallengeLevel(1), watch, gestures: () => onboard.card.open() });
   $('help-open').addEventListener('click', () => splash.show());
   requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
 }

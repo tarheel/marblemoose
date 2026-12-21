@@ -4,17 +4,30 @@ body.challenge #saves-open,body.challenge #disasters,body.challenge .stepper,bod
 body.challenge .set[data-section="land"]{display:none}
 
 .challenge-bar{position:fixed;left:calc(max(14px,env(safe-area-inset-left)) + 128px);top:calc(max(14px,env(safe-area-inset-top)) + 72px);z-index:5;
-  display:flex;flex-wrap:wrap;gap:6px;align-items:center;max-width:max(300px,calc(100% - 520px));pointer-events:none}
+  display:flex;flex-wrap:nowrap;gap:6px;align-items:center;max-width:calc(100% - 40px);pointer-events:none}
 .challenge-bar>*{pointer-events:auto}
 .challenge-bar[hidden]{display:none}
 .challenge-bar .toy{padding:3px 10px;font-size:15px;display:flex;align-items:center;gap:6px}
 
 .challenge-bar .ch-title{font-family:var(--display);font-size:19px;background:var(--sun)}
-.ch-chips{display:contents}
+.ch-chips{display:flex;gap:4px;align-items:center;flex-wrap:nowrap;flex:0 1 auto;min-width:0;overflow-x:auto;padding:2px 2px 5px;scrollbar-width:none}
+.ch-chips::-webkit-scrollbar{display:none}
+.ch-chip .ch-glyph{width:26px;height:26px}
+.ch-glyph .line{fill:none;stroke:var(--ink);stroke-width:6;stroke-linecap:round;stroke-linejoin:round}
+.ch-glyph .dot{fill:var(--go);stroke:none}
+.ch-glyph .tub{fill:var(--sun);stroke:var(--ink);stroke-width:3}
+.challenge-sheet{z-index:30}
 .challenge-bar>.toy{flex:none}
 
-.ch-chip{border-width:2px!important;box-shadow:0 3px 0 var(--ink)!important;border-radius:14px!important}
+.ch-chip{border-width:2px!important;box-shadow:0 3px 0 var(--ink)!important;border-radius:14px!important;padding:3px 7px!important;gap:3px!important;min-height:34px}
+.ch-chip .ch-short{font-weight:700;font-variant-numeric:tabular-nums}
+.ch-chip .ch-tag{font-size:12px;margin-right:-2px}
 .ch-chip.bonus{background:#fff3c4}
+.ch-chip.style{background:#ecdcff}
+.ch-chip.first-bonus,.ch-chip.first-style{margin-left:8px}
+/* The ghost-piece hint glows the hint piece's card too. */
+.piece.hinted{box-shadow:0 0 0 4px var(--sun),0 0 18px var(--sun)!important;animation:guide-glow .6s ease-in-out infinite alternate}
+.ch-stuck{font-weight:700;color:var(--ink)}
 .ch-chip.met{background:#bff2c8}
 .ch-coins b{font-family:var(--display);font-weight:400;font-size:21px;font-variant-numeric:tabular-nums}
 .ch-coins.broke{background:#ffd0c6}
@@ -83,3 +96,15 @@ body.challenge .hint{top:160px}
   border:3px solid #1b2238;font-size:17px;line-height:1.25;box-shadow:0 4px 0 rgba(27,34,56,.25);pointer-events:auto;cursor:pointer;margin-top:-14px}
 .bot-bubble::after{content:"";position:absolute;left:50%;bottom:-11px;width:16px;height:16px;background:#fffdf6;border:3px solid #1b2238;border-top:0;border-left:0;transform:translateX(-50%) rotate(45deg)}
 .bot-bubble[hidden]{display:none}
+
+/* The level map's planet (planetMap.ts). */
+.ch-planet{display:flex;gap:14px;align-items:center;margin-bottom:6px}
+.ch-planet .planet-map{width:170px;height:170px;flex:none;animation:planet-spin 60s linear infinite}
+.ch-planet h2{margin:0}
+.ch-fresh{font-family:var(--display);font-size:20px;color:#1f8f3a;margin:4px 0 0}
+@keyframes planet-spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+.planet-map .spark{transform-box:fill-box;transform-origin:center;animation:spark 1.2s ease-in-out infinite alternate}
+@keyframes spark{from{transform:scale(.3);opacity:.3}to{transform:scale(1.2);opacity:1}}
+.ch-land{display:inline-block;margin-left:10px;padding:1px 10px;border:2px solid var(--ink);border-radius:12px;background:var(--land);font-size:14px;vertical-align:middle}
+@media (max-width:560px){.ch-planet .planet-map{width:110px;height:110px}}
+@media (prefers-reduced-motion:reduce){.ch-planet .planet-map{animation:none}}

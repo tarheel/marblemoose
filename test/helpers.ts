@@ -1,10 +1,10 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Run } from '../src/core/run';
-import { Sim, STEP } from '../src/core/sim';
+import { Sim, STEP, along } from '../src/core/sim';
 import { G0, START_HEIGHT } from '../src/core/constants';
 import { Gate } from '../src/core/machines';
 import { WORLDS } from '../src/core/constants';
-import { levelTerrain, type Level, type RaceResult } from '../src/core/challenge';
+import { levelTerrain, LeadCount, type Level, type RaceResult } from '../src/core/challenge';
 
 let ready: Promise<void> | null = null;
 export const rapier = async () => { await (ready ??= RAPIER.init()); return RAPIER; };
@@ -113,11 +113,18 @@ export async function raceLevel(l: Level, seed: number, ids = l.solution): Promi
   const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   gate.race(sim, 10, Gate.randomSpots(gate.spec.spots.length, rand));
   let t = 0, open: number | null = null, winner: number | null = null;
+  // Lead changes as the game counts them (main.ts feeds the marble furthest along to LeadCount each frame).
+  const leads = new LeadCount();
   while (t < 120 && sim.home < 10) {
     sim.step(); t += STEP;
     for (const e of sim.events) if (e.type === 'start' && open === null) open = t;
     sim.events.length = 0;
     if (winner === null && sim.home > 0 && open !== null) winner = t - open;
+    if (open !== null) {
+      let best = -Infinity, who = -1;
+      for (const m of sim.marbles) { const f = along(m, run.terrain, sim.water, sim.tunnels); if (f > best) { best = f; who = m.racer; } }
+      leads.tick(who, STEP, sim.home > 0);
+    }
   }
-  return { home: sim.home, winner, secs: t };
+  return { home: sim.home, winner, secs: t, leads: leads.changes };
 }

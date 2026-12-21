@@ -15,7 +15,9 @@ import { WHY, WOULD, WHY_COASTER_SLOW } from '../../src/core/run';
 import { RACERS } from '../../src/core/constants';
 import { allLines } from '../../src/commentary';
 import { DISASTERS } from '../../src/core/disasters';
-import { LEVELS, CHAPTERS, goalText, missFor, missReason, tipLines, isRaceGoal } from '../../src/core/challenge';
+import { LEVELS, CHAPTERS, goalText, missFor, missReason, tipLines, isRaceGoal, ghostWords, GHOST_TIP } from '../../src/core/challenge';
+import { LANDS } from '../../src/planetMap';
+import { HELLO } from '../../src/onboard';
 import { voiceKey } from '../../src/voiceKey';
 
 const RARE = new Set(['rails', 'coaster', 'short', 'unknown']);
@@ -60,11 +62,14 @@ test('collect lines', () => {
   for (const c of CHAPTERS) { add(c.name); add(c.blurb); }
   for (const l of LEVELS) {
     add(l.name); add(l.blurb); add(l.hint); add(`Level ${l.id}`); add(`Level ${l.id} passed.`); add(`You have ${l.coins} coins.`);
-    for (const g of [...l.goals, ...l.bonus]) add(goalText(l, g));
+    for (const g of [...l.goals, ...l.bonus, ...(l.style ?? [])]) add(goalText(l, g));
+    for (const id of new Set(l.solution.slice(1))) { add(ghostWords(id, false)); add(ghostWords(id, true)); }
     for (const g of l.goals) if (!isRaceGoal(g)) { add(missFor(l, g)); add(missReason(l, g)); }
-    for (const t of tipLines(l)) add(t);
+    for (const t of tipLines(l)) { add(t); add(`${t} ${GHOST_TIP}`); }
     for (const s of l.guide ?? []) { add(s.say); add(s.cheer); if (s.until && 'next' in s.until) add(s.until.next); }
   }
+  for (const s of HELLO) { add(s.say); add(s.cheer); }
+  for (const L of LANDS) add(`${L.name} is alive again!`);
   const extra = path.join(root, 'tools/voice/extra.txt');
   if (fs.existsSync(extra)) for (const s of fs.readFileSync(extra, 'utf8').split('\n')) if (!s.startsWith('#')) add(s);
 
