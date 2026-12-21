@@ -10,7 +10,8 @@ import { SecretLog, oneIn, isMidnight, dominoWord, judgeScores } from './core/se
 import type { MachineView } from './machines3d';
 import type { SecretSounds } from './secretSounds';
 import { ToySecrets } from './secretsToys';
-import { type Act, ease, mat, sphere, box, free, canvasTexture } from './secretKit';
+import { TrackSecrets } from './secretsTrack';
+import { type Act, ease, mat, sphere, box, free, canvasTexture, cow } from './secretKit';
 
 /*
  * The toys' secrets, played (catalog and rules: src/core/secrets.ts). Each frame this watches the mechanisms (their events
@@ -33,25 +34,10 @@ export interface SecretHost {
   photo(id: string, at: THREE.Vector3): void;
   /** The design of racer `racer`'s marble ('poop', 'smiley', ...). */
   design(racer: number): string;
+  /** Marblebot does these moves, one after another. */
+  bot(moves: string[]): void;
 }
 
-
-/** A toy cow: white with black patches, pink nose, little horns. About 1.6 long. */
-function cow(): THREE.Group {
-  const g = new THREE.Group(), white = mat(0xf6f3ee), black = mat(0x22201e), pink = mat(0xf2a7b0), horn = mat(0xe8dcc0);
-  g.add(sphere(0.5, white, 0, 0.75, 0, 1.45, 0.85, 0.85));
-  for (const [x, y, z, r] of [[0.25, 0.95, 0.33, 0.22], [-0.35, 0.8, -0.36, 0.25], [-0.1, 1.05, 0.1, 0.2], [0.45, 0.7, -0.3, 0.16]]) g.add(sphere(r, black, x, y, z, 1.2, 0.8, 0.5));
-  g.add(sphere(0.28, white, 0.78, 1.0, 0, 1.15, 1, 0.95));
-  g.add(sphere(0.16, pink, 1.02, 0.92, 0, 0.9, 0.75, 1.2));
-  for (const z of [-1, 1]) {
-    g.add(sphere(0.045, black, 0.92, 1.12, z * 0.14));
-    const h = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.18, 8), horn); h.position.set(0.72, 1.3, z * 0.15); h.rotation.x = z * -0.5; g.add(h);
-    g.add(sphere(0.1, white, 0.7, 1.13, z * 0.27, 0.5, 0.6, 1.2));                      // ears
-    for (const x of [-0.45, 0.45]) { const leg = box(0.15, 0.55, 0.15, white, x, 0.28, z * 0.25); g.add(leg); g.add(box(0.16, 0.1, 0.16, black, x, 0.03, z * 0.25)); }
-  }
-  const tail = box(0.05, 0.45, 0.05, white, -0.75, 0.6, 0); tail.rotation.z = -0.4; g.add(tail);
-  return g;
-}
 
 /** A plush toy for the claw's lucky grab: a teddy-ish bear in one of a few colors, or a rubber chicken. */
 function plushToy(kind: number): THREE.Group {
@@ -158,7 +144,8 @@ interface PieceState {
   fly?: number;                                   // seconds until the frog's next fly
   busy?: boolean;
   ghost?: Map<THREE.Mesh, THREE.Material | THREE.Material[]>;
-  taps?: number[]; tiltUntil?: number;            // pinball: recent taps, and TILT on the back glass      // the trains' own materials while they are a ghost train
+  taps?: number[]; tiltUntil?: number;
+  lap?: number; gold?: Map<THREE.Mesh, THREE.Material | THREE.Material[]>;      // the trains: laps seen, and the engines' own materials while gold            // pinball: recent taps, and TILT on the back glass      // the trains' own materials while they are a ghost train
 }
 
 export class SecretsView {
@@ -172,13 +159,20 @@ export class SecretsView {
   /** The swept samples of each Big drop, [from, to], for the ride photo. */
   private drops: { piece: number; a: number; b: number; snapped: boolean }[] = [];
   private ghostMat: THREE.MeshStandardMaterial | null = null;
+  private goldMat: THREE.MeshStandardMaterial | null = null;
 
   /** `rnd`: the chances' dice (a test or a picture script sets one that always comes up). */
   private toys: ToySecrets;
+  private track: TrackSecrets;
+  private botTaps: number[] = [];
   constructor(private host: SecretHost, public rnd: () => number = Math.random) {
     this.toys = new ToySecrets(host, () => this.rnd(), (act, obj) => this.play(act, obj));
-    this.group.add(this.toys.group);
+    this.track = new TrackSecrets(host, () => this.rnd(), (act, obj) => this.play(act, obj));
+    this.group.add(this.toys.group, this.track.group);
   }
+
+  /** Marblebot was tapped: true if that made a secret happen (ten quick taps). */
+  botTapped() { return this.track.botTapped(this.botTaps); }
 
   /** The run and its mechanisms were rebuilt (after View.setMachines): drop what belonged to the old ones. */
   setRun(run: Run, machines: Machine[], views: readonly MachineView[]) {
@@ -187,6 +181,7 @@ export class SecretsView {
     for (const a of this.acts) if (a.obj) { this.group.remove(a.obj); free(a.obj); }
     this.acts = []; this.state.clear();
     this.toys.setRun(run, machines, views);
+    this.track.setRun(run, machines, views);
     this.machines = machines; this.views = views; this.ground = (x, z) => run.terrain.height(x, z);
     this.drops = [];
     const sw = run.swept;
@@ -199,7 +194,7 @@ export class SecretsView {
   }
 
   /** A new race: ride photos may be taken again. */
-  newRace() { for (const d of this.drops) d.snapped = false; this.toys.newRace(); }
+  newRace() { for (const d of this.drops) d.snapped = false; this.toys.newRace(); this.track.newRace(); }
 
   /** A piece was tapped (its index in the run): some toys answer. */
   tap(piece: number, sim: Sim) {
@@ -223,6 +218,7 @@ export class SecretsView {
       const m = this.machines.find(x => x.piece === e.piece);
       if (!m) continue;
       this.toys.hear(e, m, sim);
+      this.track.hear(e, m, sim);
       if (m instanceof Duck && e.type === 'quack' && m.phase === 'out' && m.riders >= Duck.LOAD) this.duckSong(m);
       else if (m instanceof Claw) this.claw(m, e.type);
       else if (m instanceof Jack && e.type === 'pop' && oneIn(15, this.rnd)) this.jackHead(m);
@@ -242,10 +238,12 @@ export class SecretsView {
       else if (m instanceof Pinball) this.backGlass(m);
       else if (m instanceof Dominoes) this.dominoWord(m);
       else if (m instanceof Claw) this.clawToy(m);
-      else if (m instanceof Trains) this.ghostTrain(m);
+      else if (m instanceof Trains) { this.ghostTrain(m); this.goldEngine(m); }
     }
     this.ridePhoto(sim);
     this.toys.update(dt, sim);
+    this.track.watch(sim);
+    this.track.update(dt, sim);
     this.acts = this.acts.filter(a => {
       if (a.act.update(dt)) return true;
       a.act.done?.();
@@ -483,6 +481,21 @@ export class SecretsView {
       s.ghost = undefined;
     }
     if (s.ghost && this.ghostMat) this.ghostMat.opacity = 0.35 + 0.12 * Math.sin(this.clock * 3);
+  }
+
+  // ---- The gold engine: every 100th lap (counted for good, across runs), the engines turn gold for that lap.
+  private goldEngine(tr: Trains) {
+    const s = this.of(tr), view = this.viewOf(tr), lap = Math.floor(tr.tau / tr.period);
+    if (!view || s.ghost) return;
+    if (s.lap === undefined) { s.lap = lap; return; }
+    if (lap === s.lap) return;
+    s.lap = lap;
+    if (s.gold) { for (const [m, was] of s.gold) m.material = was; s.gold = undefined; }
+    if (this.host.log.add('train-laps', 1) % 100 !== 0) return;
+    this.goldMat ??= new THREE.MeshStandardMaterial({ color: 0xffcc33, metalness: 0.9, roughness: 0.2, emissive: 0x3a2800 });
+    s.gold = new Map();
+    (view.vehicles ?? []).filter((_, k) => k % 2 === 0).forEach(v => v.obj.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { s.gold!.set(m, m.material); m.material = this.goldMat!; } }));
+    if (s.gold.size) { this.host.sound.lucky(); this.host.found('gold-engine'); }
   }
 
   // ---- Ride photos: a marble going down a Big drop, in one race in four, has its picture taken halfway down.

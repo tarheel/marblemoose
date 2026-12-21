@@ -84,40 +84,40 @@ export const SECRETS: Secret[] = [
   S('hamster-wave', ['hamster'], 'tap', 'Hamster hello', 'Tap the hamster wheel: the hamster waves.', 'Say hi to the hamster.', true),
   S('gondola-rider', ['gondola'], 'chance', 'Passenger', 'Sometimes a cabin carries a passenger.', 'Who else rides the gondola?', true),
   S('gondola-yodel', ['gondola'], 'chance', 'Yodel', 'Someone yodels at the top.', 'Listen at the top station.', true),
-  S('lift-sock', ['lift'], 'chance', 'Sucked up', 'A leaf or sock gets sucked up too.', 'The air lift sucks up more than marbles.'),
-  S('lift-hiccup', ['lift'], 'crowd', 'Hiccup', 'A crowd makes the air lift hiccup.', 'Send lots of marbles up at once.'),
+  S('lift-sock', ['lift'], 'chance', 'Sucked up', 'A leaf or sock gets sucked up too.', 'The air lift sucks up more than marbles.', true),
+  S('lift-hiccup', ['lift'], 'crowd', 'Hiccup', 'A crowd makes the air lift hiccup.', 'Send lots of marbles up at once.', true),
   // Track and thrills
   S('drop-photo', ['drop'], 'chance', 'Ride photo', 'A camera flashes on the Big drop. Look for the photo.', 'Smile on the way down.', true),
-  S('loop-wheee', ['loop'], 'crowd', 'Wheee', 'Three in the loop at once shout "wheee".', 'Fill the loop.'),
-  S('spin-dizzy', ['corkscrew', 'helix-l', 'helix-r', 'spiral-l', 'spiral-r'], 'marble', 'Dizzy', 'Face marbles come out dizzy.', 'All that spinning...'),
-  S('lanes-five', ['lanes'], 'crowd', 'High five', 'Side by side down the lanes: high five.', 'Race two marbles side by side.'),
-  S('cobbles-gnome', ['rough'], 'count', 'Garden gnome', 'Every 50th marble, a gnome fixes a cobble.', 'Who fixes the cobbles?'),
-  S('bumps-ooh', ['wave', 'camelback'], 'crowd', 'Ooh ooh', 'Marbles hum over the bumps.', 'Listen to the bumps.'),
-  S('chute-whistle', ['chute'], 'chance', 'Falling whistle', 'A long fall whistles.', 'Long falls make a sound.'),
-  S('start-bugle', ['start'], 'chance', 'Bugle call', 'Some races start with a bugle.', 'Listen before the lights.'),
-  S('finish-tie', ['finish'], 'chance', 'Dead heat', 'An exact tie gets its own trophy.', 'What if two marbles tie?'),
+  S('loop-wheee', ['loop'], 'crowd', 'Wheee', 'Three in the loop at once shout "wheee".', 'Fill the loop.', true),
+  S('spin-dizzy', ['corkscrew', 'helix-l', 'helix-r', 'spiral-l', 'spiral-r'], 'marble', 'Dizzy', 'Face marbles come out dizzy.', 'All that spinning...', true),
+  S('lanes-five', ['lanes'], 'crowd', 'High five', 'Side by side down the lanes: high five.', 'Race two marbles side by side.', true),
+  S('cobbles-gnome', ['rough'], 'count', 'Garden gnome', 'Every 50th marble, a gnome fixes a cobble.', 'Who fixes the cobbles?', true),
+  S('bumps-ooh', ['wave', 'camelback'], 'crowd', 'Ooh ooh', 'Marbles hum over the bumps.', 'Listen to the bumps.', true),
+  S('chute-whistle', ['chute'], 'chance', 'Falling whistle', 'A long fall whistles.', 'Long falls make a sound.', true),
+  S('start-bugle', ['start'], 'chance', 'Bugle call', 'Some races start with a bugle.', 'Listen before the lights.', true),
+  S('finish-tie', ['finish'], 'chance', 'Dead heat', 'An exact tie gets its own trophy.', 'What if two marbles tie?', true),
   // Trains and coaster
   S('bridge-troll', ['rail-bridge'], 'chance', 'Troll', 'A troll peeks out from under the bridge.', 'Who lives under the bridge?', true),
-  S('signal-bird', ['rail-signal'], 'chance', 'Bird on the signal', 'A bird sits on the signal arm.', 'Something likes to sit on the signal.'),
-  S('tank-rainbow', ['rail-tower'], 'chance', 'Steam rainbow', 'The tank overfills and makes a rainbow.', 'Watch the water tank closely.'),
-  S('gates-cows', ['rail-gates'], 'chance', 'Cows at the gate', 'Cows wait at the old gates.', 'Who else waits at the old gates?'),
-  S('xing-icecream', ['rail-xing'], 'count', 'Ice cream truck', 'The car honks, and every 20th car is an ice cream truck.', 'Count the cars at the crossing.'),
+  S('signal-bird', ['rail-signal'], 'chance', 'Bird on the signal', 'A bird sits on the signal arm.', 'Something likes to sit on the signal.', true),
+  S('tank-rainbow', ['rail-tower'], 'chance', 'Steam rainbow', 'The tank overfills and makes a rainbow.', 'Watch the water tank closely.', true),
+  S('gates-cows', ['rail-gates'], 'chance', 'Cows at the gate', 'Cows wait at the old gates.', 'Who else waits at the old gates?', true),
+  S('xing-icecream', ['rail-xing'], 'count', 'Ice cream truck', 'The car honks, and every 20th car is an ice cream truck.', 'Count the cars at the crossing.', true),
   S('ghost-train', ['station', 'station-end'], 'clock', 'Ghost train', 'At midnight, a ghost train runs one lap.', 'Trains are spooky at midnight.', true),
-  S('gold-engine', ['station', 'station-end'], 'count', 'Gold engine', 'Every 100th lap, the engine turns gold.', 'Count the train laps.'),
-  S('coaster-photo', ['coaster'], 'chance', 'Coaster photo', 'A camera flashes on the coaster. Look for the photo.', 'Smile on the coaster.'),
-  S('coaster-ooh', ['cst-loop'], 'crowd', 'Loop cheer', 'A full train through the loop: the crowd cheers.', 'Fill the coaster for the loop.'),
+  S('gold-engine', ['station', 'station-end'], 'count', 'Gold engine', 'Every 100th lap, the engine turns gold.', 'Count the train laps.', true),
+  S('coaster-photo', ['coaster'], 'chance', 'Coaster photo', 'A camera flashes on the coaster. Look for the photo.', 'Smile on the coaster.', true),
+  S('coaster-ooh', ['cst-loop'], 'crowd', 'Loop cheer', 'A full train through the loop: the crowd cheers.', 'Fill the coaster for the loop.', true),
   // Across pieces and the world
-  S('duck-toilet', ['duck', 'toilet'], 'combo', 'Two ducks', 'Duck after the toilet: a second duck rides out.', 'Ducks like bathrooms.'),
-  S('frog-prince', ['frog', 'well'], 'combo', 'Frog prince', 'Frog next to the well wears a crown.', 'Frogs and wells, like in the story.'),
-  S('fire-twister', ['volcano', 'tornado'], 'combo', 'Fire twister', 'Twister after the volcano glows orange.', 'What if a twister meets a volcano?'),
-  S('warp-rocket', ['hole', 'rocket'], 'combo', 'Warp speed', 'Rocket after the black hole leaves stars.', 'Rockets and black holes...'),
-  S('toy-box', [], 'combo', 'Toy box', 'Every toy in one run: Marblebot dances.', 'Every single toy. One run.'),
-  S('pizza-toast', ['volcano'], 'marble', 'Toasted pizza', 'The pizza marble gets toasted in the volcano.', 'Some marbles like it hot.'),
-  S('cat-duck', ['duck'], 'marble', 'Nervous duck', 'The duck hurries when a cat marble is near.', 'What scares a duck?'),
+  S('duck-toilet', ['duck', 'toilet'], 'combo', 'Two ducks', 'Duck after the toilet: a second duck rides out.', 'Ducks like bathrooms.', true),
+  S('frog-prince', ['frog', 'well'], 'combo', 'Frog prince', 'Frog next to the well wears a crown.', 'Frogs and wells, like in the story.', true),
+  S('fire-twister', ['volcano', 'tornado'], 'combo', 'Fire twister', 'Twister after the volcano glows orange.', 'What if a twister meets a volcano?', true),
+  S('warp-rocket', ['hole', 'rocket'], 'combo', 'Warp speed', 'Rocket after the black hole leaves stars.', 'Rockets and black holes...', true),
+  S('toy-box', [], 'combo', 'Toy box', 'Every toy in one run: Marblebot dances.', 'Every single toy. One run.', true),
+  S('pizza-toast', ['volcano'], 'marble', 'Toasted pizza', 'The pizza marble gets toasted in the volcano.', 'Some marbles like it hot.', true),
+  S('cat-duck', ['duck'], 'marble', 'Nervous duck', 'The duck panics when a cat marble comes near.', 'What scares a duck?', true),
   S('creature-ride', ['gondola', 'wheel'], 'world', 'Rare rider', 'The rare creature sometimes takes a ride.', 'Even rare creatures like rides.'),
-  S('full-moon', [], 'clock', 'Full moon', 'On a real full moon, a wolf howls far off.', 'Listen on the night of a full moon.'),
-  S('noon-bell', ['wheel'], 'clock', 'Noon bell', 'At noon, the big wheel\'s bell rings twelve times.', 'Something rings at lunchtime.'),
-  S('bot-dizzy', [], 'tap', 'Dizzy Marblebot', 'Tap Marblebot ten times: it spins.', 'Marblebot is a bit ticklish.'),
+  S('full-moon', [], 'clock', 'Full moon', 'On a real full moon, a wolf howls far off.', 'Listen on the night of a full moon.', true),
+  S('noon-bell', ['wheel'], 'clock', 'Noon bell', 'At noon, the big wheel\'s bell rings twelve times.', 'Something rings at lunchtime.', true),
+  S('bot-dizzy', [], 'tap', 'Dizzy Marblebot', 'Tap Marblebot ten times: it spins.', 'Marblebot is a bit ticklish.', true),
 ];
 
 export const SECRET_BY_ID = new Map(SECRETS.map(s => [s.id, s]));
@@ -176,6 +176,11 @@ export const oneIn = (n: number, rnd: () => number = Math.random) => rnd() * n <
 
 /** The midnight window for the ghost train: from 12:00 to 12:15 AM, the player's own clock. */
 export const isMidnight = (d: Date) => d.getHours() === 0 && d.getMinutes() < 15;
+/** A full moon on the player's date: within a day of the middle of the moon's 29.53-day round (from the new moon of 6 Jan 2000). */
+export function isFullMoon(d: Date): boolean {
+  const SYN = 29.530588853, days = (d.getTime() - Date.UTC(2000, 0, 6, 18, 14)) / 86400000, age = ((days % SYN) + SYN) % SYN;
+  return Math.abs(age - SYN / 2) < 1;
+}
 /** Night for the secrets: 9 PM to 6 AM on the player's clock. */
 export const isNight = (d: Date) => d.getHours() >= 21 || d.getHours() < 6;
 /** Several things within `secs` of each other: `times` keeps the recent ones (now pushed), true when there are `n`. */

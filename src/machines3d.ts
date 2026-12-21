@@ -943,8 +943,10 @@ function frogView(f: Frog): MachineView {
   bakeInto(frog, frog.children.filter(o => o !== sac && o !== jaw && !legs.includes(o as THREE.Group)));
   for (const l of legs) bakeInto(l, [...l.children]);
   bakeInto(jaw, [...jaw.children]);
+  frog.userData.crown = new THREE.Vector3(-0.62, 1.74, 0);      // where a crown sits, between the eyes (the toys' secrets)
   return {
     group,
+    parts: { head: frog },
     update(clock) {
       frog.position.set(s.c.x, s.c.y + f.lift, s.c.z); frog.rotation.y = -s.yaw + f.turn;
       jaw.rotation.z = f.jaw;

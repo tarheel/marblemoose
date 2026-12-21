@@ -57,6 +57,21 @@ wheel views (`frame`; the hamster's `torso` and `wave`); `SecretLog.add/counts`;
 Not built: the drums on the music's beat (needs the music's beat clock) and the wobbly domino (the tiles are drawn
 from their physics bodies, so a wobble would mean touching the physics).
 
+## Built (batches 3 to 5)
+
+`src/secretsTrack.ts` (`TrackSecrets`): air lift sock or leaf and its hiccup (four inside); WHEEE in the loop (three);
+dizzy stars on face marbles out of a corkscrew, helix or spiral; HIGH FIVE side by side on the lanes; a gnome every
+50th marble over the cobbles; "ooh" over the bumps; the chute's falling whistle; a bugle before some races; DEAD HEAT;
+the coaster's ride photo (steepest drop) and loop cheer (four aboard); a duckie with a duck right after a toilet; the
+frog prince's crown (frog next to the well; `parts.head` with `userData.crown` on the frog's view); fire Twister after
+a volcano; star trail for a rocket after a black hole; every toy in one run makes Marblebot dance (`SecretHost.bot`);
+toasted pizza marble; the duck's panic at a cat marble; a wolf on a real full moon at night; the Ferris wheel's noon
+bell; ten quick taps on Marblebot. In railSights3d.ts: the bird on the signal arm, the water tank's rainbow, cows at
+the old gates, crossing cars that honk and every 20th trip an ice cream truck (`sightSound` hooks). In secrets3d.ts:
+the gold engine every 100th lap.
+
+Not built: the rare creature riding the gondola or wheel (needs the rare creatures' models in a small size).
+
 ## Waiting on other work
 
 Marble-design secrets (royal flush for the poop marble, toasted pizza, the nervous duck, space helmets, dizzy face

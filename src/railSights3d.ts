@@ -3,6 +3,7 @@ import type { Run } from './core/run';
 import { layTracks, Loop, type Line } from './core/rails';
 import { SIGHT_OF, SIGHT, SIGHT_LEN, XING_TIME, passesOf, shut, short, signalClear, type Pass, type Span, type SightKind } from './core/railSights';
 import { overlaps } from './core/railSights';
+import { cow as toyCow, sphere as ballOf, mat as matte, box as boxOf, free as freeAll } from './secretKit';
 import { plastic, paint, steel, wood, roundedBox, post, lathe, ball, merged, kept, part, type Piece } from './looks';
 
 /*
@@ -18,7 +19,11 @@ type Animate = (trains: Span[], L: number, clock: number) => void;
 const animators = new Map<number, Animate[]>();
 
 /** Sounds the sights make; main.ts plugs the game's sound in. */
-export const sightSound: { bell: (() => void) | null; troll?: (() => void) | null; found?: ((id: string) => void) | null } = { bell: null };
+export const sightSound: {
+  bell: (() => void) | null; troll?: (() => void) | null; found?: ((id: string) => void) | null;
+  /** The toys' secrets (src/secrets3d.ts): sounds, and a running count kept with the finds. */
+  chirp?: () => void; steam?: () => void; honk?: () => void; iceCream?: () => void; moo?: () => void; count?: (key: string) => number;
+} = { bell: null };
 
 /** Called by a line's trains each frame: moves that line's sights. `from` is the line's first station. */
 export function animateSights(from: number, trains: Span[], L: number, clock: number) {
@@ -142,12 +147,28 @@ function driver(g: THREE.Group, half: number, end: number, stop: number, seed: n
     body.rotation.y = -Math.atan2(dir, 0) + Math.PI * turned;
   };
   place();
+  // The toys' secrets: a car kept waiting honks as it sets off; every 20th trip over a crossing is an ice cream truck.
+  let cone: THREE.Group | null = null;
   return (go: boolean, clock: number) => {
     const dt = last < 0 ? 0 : Math.min(0.1, Math.max(0, clock - last)); last = clock;
-    if (phase === 'park') { t -= dt; if (t <= 0) { phase = 'turn'; t = 0; } place(); return; }
+    if (phase === 'park') {
+      t -= dt;
+      if (t <= 0) {
+        phase = 'turn'; t = 0;
+        if (cone) { body.remove(cone); freeAll(cone); cone = null; }
+        const n = sightSound.count?.('xing-cars') ?? 0;
+        if (n > 0 && n % 20 === 0) {
+          cone = new THREE.Group();
+          const c = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.42, 12), matte(0xd9a35b)); c.rotation.x = Math.PI; c.position.y = 0.62; cone.add(c);
+          cone.add(ballOf(0.17, matte(0xff9ec4), 0, 0.88, 0), ballOf(0.13, matte(0xfff3d6), 0, 1.05, 0), ballOf(0.04, matte(0xd4261c), 0, 1.2, 0));
+          body.add(cone); sightSound.iceCream?.(); sightSound.found?.('xing-icecream');
+        }
+      }
+      place(); return;
+    }
     if (phase === 'turn') { t += dt / 1.1; if (t >= 1) { dir = -dir; phase = 'drive'; place(); } else place(t); return; }
     const before = dir * z < -stop + 0.01;                           // still short of its stop line
-    if (phase === 'wait') { if (go) phase = 'drive'; else return; }
+    if (phase === 'wait') { if (go) { phase = 'drive'; if (Math.random() < 0.5) sightSound.honk?.(); } else return; }
     const next = z + dir * S * dt;
     if (before && dir * next >= -stop && !go) { z = -dir * stop; phase = 'wait'; place(); return; }
     z = next;
@@ -272,13 +293,32 @@ function oldGates(g: THREE.Group, below: Below, seed: number): Move {
   hut.add(part(roundedBox(0.14, 0.34, 0.14, 0.03, 1), plastic(0xb04a38)).translateX(0.25).translateY(1.25).translateZ(-0.15));
   stand(g, below, H.u, H.v, -0.27, 0.6);
   const state = crossingState(T.gatesWarn, T.gatesClear, T.gatesCarSafe), drive = driver(g, S.half, S.end, S.stop, seed);
+  // The toys' secrets: sometimes, while the gates are shut to the road, a cow or two waits there too.
+  let cows: THREE.Group | null = null, cowT = 0;
   let swung = 0, last = -1, rang = false, first = true;
   const put = () => { const e = swung * swung * (3 - 2 * swung); for (const q of gates) q.obj.rotation.y = q.open + (q.shut - q.open) * e; };
   put();
   return (trains, passes, L, clock) => {
     const dt = last < 0 ? 0 : Math.min(0.1, Math.max(0, clock - last)); last = clock;
     const st = state(trains, passes, L);
-    if (st.shut && !rang) { rang = true; sightSound.bell?.(); } else if (!st.shut) rang = false;
+    if (st.shut && !rang) {
+      rang = true; sightSound.bell?.();
+      if (!cows && Math.random() < 1 / 3) {
+        cows = new THREE.Group(); const sd = Math.random() < 0.5 ? -1 : 1;
+        for (let k = 0; k < (Math.random() < 0.5 ? 1 : 2); k++) { const c = toyCow(); c.scale.setScalar(0.55); c.position.set((k ? 0.5 : -0.45), -0.27, sd * (S.stop + 0.6 + k * 0.9)); c.rotation.y = sd > 0 ? Math.PI / 2 : -Math.PI / 2; cows.add(c); }
+        cows.userData.sd = sd; g.add(cows); cowT = 0; sightSound.moo?.(); sightSound.found?.('gates-cows');
+      }
+    } else if (!st.shut) rang = false;
+    if (cows) {
+      // They wait, heads turning, while the gates are shut; once they open, they amble off down the road.
+      cowT += dt;
+      cows.children.forEach((c, k) => { c.rotation.z = 0.03 * Math.sin(cowT * 2 + k); });
+      if (!st.shut && swung < 0.05) {
+        const sd = cows.userData.sd as number;
+        cows.children.forEach(c => { c.rotation.y = sd > 0 ? -Math.PI / 2 : Math.PI / 2; c.position.z += sd * dt * 0.6; });
+        if (cows.children.every(c => Math.abs(c.position.z) > S.end - 0.2)) { g.remove(cows); freeAll(cows); cows = null; }
+      }
+    }
     // Built with a train near, they are already shut to the road: they never swing across a train.
     swung = first ? (st.shut ? 1 : 0) : toward(swung, st.shut ? 1 : 0, 1 / T.gatesMove, dt);
     first = false;
@@ -355,9 +395,23 @@ function signals(g: THREE.Group): Move {
     arm.add(part(merged('sight-signal-spectacle', () => [{ geo: roundedBox(0.03, 0.2, 0.14, 0.02, 1), at: [0, -0.06, -0.06] }]), paint(INK)));
     posts.push({ arm, lamp, out, up: 0 });
   }
+  // The toys' secrets: a bird likes to sit on the out signal's arm; it flies off when the arm goes up, and comes back later.
+  const bird = new THREE.Group(), feathers = matte(0x5a7fc4);
+  bird.add(ballOf(0.07, feathers, 0, 0, 0, 1.3, 1, 1), ballOf(0.05, feathers, 0.08, 0.05, 0), ballOf(0.04, matte(0xf28c38), -0.01, -0.01, 0, 1, 0.7, 0.9));
+  bird.add(ballOf(0.015, matte(0x111111), 0.11, 0.07, 0.03), boxOf(0.03, 0.01, 0.04, matte(0xf2a33a), 0.13, 0.05, 0));
+  const wings = [-1, 1].map(sd => { const w = boxOf(0.1, 0.01, 0.08, feathers, -0.02, 0.02, sd * 0.06); bird.add(w); return w; });
+  const perch = posts.find(p => p.out)!;
+  let perched = Math.random() < 0.6, away = 0, flight = -1;
+  const sit = () => { perch.arm.add(bird); bird.position.set(0, 0.1, S.arm - 0.12); bird.rotation.set(0, -Math.PI / 2, 0); bird.scale.setScalar(1.4); bird.visible = true; };
+  if (perched) sit(); else { bird.visible = false; perch.arm.add(bird); }
   let last = -1;
   return (trains, passes, L, clock) => {
     const dt = last < 0 ? 0 : Math.min(0.1, Math.max(0, clock - last)); last = clock;
+    if (perched && perch.up > 0.25) { perched = false; flight = 0; sightSound.chirp?.(); sightSound.found?.('signal-bird'); }
+    if (flight >= 0) {
+      flight += dt; bird.position.y = 0.1 + flight * 1.5; bird.position.x = -flight * 1.2; wings.forEach((w, k) => { w.rotation.x = (k ? 1 : -1) * Math.sin(flight * 30) * 0.9; });
+      if (flight > 2) { flight = -1; bird.visible = false; away = 25 + Math.random() * 30; }
+    } else if (!perched && !bird.visible) { away -= dt; if (away <= 0 && perch.up < 0.05) { if (Math.random() < 0.5) { perched = true; sit(); } else away = 20; } }
     for (const p of posts) {
       const pass = passes.find(q => q.out === p.out);
       const clear = !!pass && signalClear(trains, pass.a + S.at, L);
@@ -396,6 +450,11 @@ function tower(g: THREE.Group, below: Below): Move {
   ]), paint(INK)));
   pivot.add(part(merged('sight-spout-chain', () => [bar(V(0, 0, S.spout - 0.05), V(0, 0.75, -0.15), 0.015)]), steel()));
   const pour = part(kept('sight-pour', () => new THREE.CylinderGeometry(0.05, 0.035, 0.75, 10).translate(0, -0.6, S.spout)), WATER); pour.castShadow = false; pour.visible = false; pivot.add(pour);
+  // The toys' secrets: now and then the tank overfills and the spray makes a little rainbow over the line.
+  const bow = new THREE.Group();
+  [0xff3b30, 0xff9500, 0xffcc00, 0x34c759, 0x007aff, 0xaf52de].forEach((c, k) => { const r = new THREE.Mesh(new THREE.TorusGeometry(0.9 - k * 0.07, 0.035, 6, 32, Math.PI), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0, depthWrite: false })); bow.add(r); });
+  bow.position.set(0, 0.6, S.pivot + S.spout - 0.3); bow.visible = false; g.add(bow);
+  let pouring = false, bowT = -1;
   let down = 0, last = -1;
   const STOW = -1.2;
   pivot.rotation.x = STOW;
@@ -413,6 +472,14 @@ function tower(g: THREE.Group, below: Below): Move {
     down = toward(down, want ? 1 : 0, 1.4, dt);
     pivot.rotation.x = STOW * (1 - down * down * (3 - 2 * down));
     pour.visible = under && down > 0.95;
+    if (pour.visible && !pouring && bowT < 0 && Math.random() < 0.25) { bowT = 0; sightSound.steam?.(); sightSound.found?.('tank-rainbow'); }
+    pouring = pour.visible;
+    if (bowT >= 0) {
+      bowT += dt; bow.visible = true;
+      const o = bowT < 0.5 ? bowT / 0.5 : bowT < 2.5 ? 1 : Math.max(0, 1 - (bowT - 2.5) / 0.8);
+      bow.children.forEach(r => { ((r as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.75 * o; });
+      if (bowT > 3.3) { bowT = -1; bow.visible = false; }
+    }
   };
 }
 

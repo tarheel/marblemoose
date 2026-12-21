@@ -145,6 +145,27 @@ export class SecretSounds {
   waltzLift(semis: number) { this.sound.waltzLift(semis); }
   zzz() { const fx = this.fx; if (!fx) return; fx.tone('sine', 180, 150, 0.03, 1.2); }
 
+  // ---- Batches 3 to 5: track, thrills, coaster, two pieces together, the clock.
+  bugle() { this.r('secret-bugle', { vol: 0.8 }) || this.melody('ding', [[0, 0], [5, 1], [9, 2], [12, 3], [9, 4.5], [12, 5]], 0.18, 0.5, 'square', 392); }
+  sizzle() { this.noiseBurst(1.2, 5000, 0.05); this.r('hiss', { vol: 0.5 }); }
+  dizzy() { const fx = this.fx; if (!fx) return; [0, 0.18, 0.36].forEach((d, i) => fx.tone('sine', 1400 - i * 150, 900 - i * 150, 0.05, 0.16, d)); }
+  tap() { this.r('tick', { rate: 0.8, vol: 0.7 }) || this.fx?.tone('square', 1800, 1500, 0.05, 0.04); }
+  wheee() { this.r('scream', { rate: 1.25, vol: 0.6 }) || this.fx?.tone('sine', 600, 1400, 0.06, 0.8); }
+  ooh() { this.r('ooh', { vol: 0.7 }) || this.fx?.tone('sine', 300, 260, 0.05, 0.9); }
+  highFive() { this.r('slap', { rate: 1.3 }) || this.noiseBurst(0.08, 2000, 0.2); }
+  slideWhistle() { this.r('secret-slide', { vol: 0.8 }) || this.fx?.tone('sine', 1800, 300, 0.06, 1.4); }
+  hiccup() { this.r('secret-hiccup') || this.fx?.tone('sine', 500, 900, 0.1, 0.1); }
+  whoosh() { this.r('whoosh', { rate: 1.2, vol: 0.6 }) || this.noiseBurst(0.5, 1200, 0.05); }
+  howl() { this.r('secret-howl', { vol: 0.6 }) || this.fx?.tone('sine', 400, 600, 0.04, 2.5); }
+  nervousQuack() { for (let k = 0; k < 3; k++) this.r('quack', { at: this.later(k * 0.12), rate: 1.4, vol: 0.7 }) || this.fx?.tone('sawtooth', 500, 450, 0.05, 0.08, k * 0.12); }
+  noonBell() { for (let k = 0; k < 12; k++) this.r('bell', { at: this.later(k * 0.9), vol: 0.7 }) || this.fx?.tone('sine', 660, 655, 0.12, 0.8, k * 0.9); }
+  cheer() { this.r('secret-cheer') || this.noiseBurst(1.5, 1500, 0.08); }
+  chirp() { this.r('secret-chirp') || [0, 0.12].forEach(d => this.fx?.tone('sine', 3000, 4200, 0.04, 0.08, d)); }
+  steam() { this.r('secret-steam', { vol: 0.7 }) || this.noiseBurst(1.2, 3000, 0.05); }
+  iceCream() { this.r('secret-icecream', { vol: 0.7 }) || this.melody('ding', [[0, 0], [2, 1], [4, 2], [0, 3], [4, 4], [7, 5]], 0.22, 0.4, 'triangle', 784); }
+  carHonk() { this.honk(2); }
+  moo2() { this.r('secret-moo', { rate: 1.15, vol: 0.6 }); }
+
   /** Band-passed noise for `secs` (a made-up stand-in until a recording loads). */
   private noiseBurst(secs: number, freq: number, vol: number, delay = 0) {
     const fx = this.fx; if (!fx || !fx.noise) return;

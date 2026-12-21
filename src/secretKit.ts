@@ -68,3 +68,21 @@ export function glowTexture(): THREE.Texture | null {
   if (glow) glow.userData.shared = true;
   return glow;
 }
+
+/** A toy cow: white with black patches, pink nose, little horns. About 1.6 long. */
+export function cow(): THREE.Group {
+  const g = new THREE.Group(), white = mat(0xf6f3ee), black = mat(0x22201e), pink = mat(0xf2a7b0), horn = mat(0xe8dcc0);
+  g.add(sphere(0.5, white, 0, 0.75, 0, 1.45, 0.85, 0.85));
+  for (const [x, y, z, r] of [[0.25, 0.95, 0.33, 0.22], [-0.35, 0.8, -0.36, 0.25], [-0.1, 1.05, 0.1, 0.2], [0.45, 0.7, -0.3, 0.16]]) g.add(sphere(r, black, x, y, z, 1.2, 0.8, 0.5));
+  g.add(sphere(0.28, white, 0.78, 1.0, 0, 1.15, 1, 0.95));
+  g.add(sphere(0.16, pink, 1.02, 0.92, 0, 0.9, 0.75, 1.2));
+  for (const z of [-1, 1]) {
+    g.add(sphere(0.045, black, 0.92, 1.12, z * 0.14));
+    const h = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.18, 8), horn); h.position.set(0.72, 1.3, z * 0.15); h.rotation.x = z * -0.5; g.add(h);
+    g.add(sphere(0.1, white, 0.7, 1.13, z * 0.27, 0.5, 0.6, 1.2));                      // ears
+    for (const x of [-0.45, 0.45]) { const leg = box(0.15, 0.55, 0.15, white, x, 0.28, z * 0.25); g.add(leg); g.add(box(0.16, 0.1, 0.16, black, x, 0.03, z * 0.25)); }
+  }
+  const tail = box(0.05, 0.45, 0.05, white, -0.75, 0.6, 0); tail.rotation.z = -0.4; g.add(tail);
+  return g;
+}
+
