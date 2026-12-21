@@ -29,7 +29,7 @@ https://claude.ai/artifact/XG9MnuZcixL2srX8bGNyPF.
   round the 3D marble (faces once on one side, patterns twice round, the material's drawing over all).
 - `public/marbles/*.svg`: 49 designs and 7 material overlays, drawn in code by
   `tools/marbles/draw.py` (first drafts: change the drawing there and rerun it).
-- `src/unlocks.ts`: won prizes on this device (`marblemoose.unlocks`), how-to-win text. Nothing awards prizes yet.
+- `src/unlocks.ts`: won prizes on this device (`marblemoose.unlocks`), how-to-win text..
 
 ## Still to do
 
