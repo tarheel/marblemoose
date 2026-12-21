@@ -118,12 +118,17 @@ async function boot() {
   const talker = new Voice(sound); talker.talk = settings.talk;
   talker.onTalk = secs => bot.talk(secs);                           // the 3D Marblebot's mouth moves while it speaks
   guideVoice.speak = t => talker.speak(t); guideVoice.speakAll = t => void talker.speakAll(t); guideVoice.stop = () => talker.stop();
-  // Controls whose name is not worth saying (owner, 2026-12-20: "turning music on and off feels unnecessary to announce").
-  const QUIET = '#music-toggle';
+  // Controls whose name is not worth saying (owner, 2026-12-20: "turning music on and off feels unnecessary to announce",
+  // then all of the suggested list): on/off switches and the rest of Settings (but not the terrain and scenery names), the
+  // pan arrows (held, so they repeat), the marble count's + and -, GO, Pause and Stop, closing buttons, and Read it to me.
+  const QUIET = '#music-toggle, #settings button:not(.land button, .scenery button), #move-pad button, #less, #more, #go, #pause, #reset';
+  const QUIET_NAMES = new Set(['Close', 'Done', 'Cancel', 'OK', 'Back', '🔊 Read it to me', 'Read it to me']);
   document.addEventListener('click', e => {
     const b = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('button, [role="button"], [role="tab"]');
     if (!b || !talker.wants('ui') || b.matches(QUIET)) return;
-    const names = controlNames(b), name = names.find(t => talker.has(t)) ?? names[0];
+    const names = controlNames(b);
+    if (names.some(t => QUIET_NAMES.has(t))) return;
+    const name = names.find(t => talker.has(t)) ?? names[0];
     if (name) talker.speak(name, 'ui');
   }, true);
   let run = new Run(saved?.ids?.length ? saved.ids : DEMO_RUN, saved?.ids?.length ? saved.start : undefined, saved?.colors, terrain);
