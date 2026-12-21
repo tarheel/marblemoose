@@ -18,6 +18,7 @@ const ICON: Record<SkinId, string> = {
 export function scenerySection(panel: SettingsPanel, current: SkinId, choose: (id: SkinId) => void) {
   const box = panel.section('scenery', 'Scenery');
   const row = document.createElement('div'); row.className = 'choices scenery'; row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Scenery');
+  row.style.setProperty('--cols', String(SKINS.length <= 6 ? SKINS.length : Math.ceil(SKINS.length / 2)));
   box.appendChild(row);
   const mark = (id: string) => row.querySelectorAll<HTMLButtonElement>('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === id)));
   for (const s of SKINS) {

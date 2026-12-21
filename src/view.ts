@@ -17,6 +17,7 @@ import { skinOf, DEFAULT_SKIN, type SkinId } from './core/scenery';
 import { SceneryView, SHADOW_ONLY } from './scenery3d';
 import { SkyView } from './sky3d';
 import { LifeView } from './life3d';
+import { RareView } from './rare3d';
 import type { Quality } from './perf';
 import { setLooksLevel, setLooksEnv, relook, plastic, lathe, ball, merged, kept, type Piece } from './looks';
 import { RealLook } from './real3d';
@@ -114,6 +115,8 @@ export class View {
   private skyLook = new THREE.Vector3();
   /** Passers-by: animals and figures that wander past, never touching the run (life3d.ts, core/wander.ts). */
   readonly life = new LifeView();
+  /** The rare dancing creature (src/rare3d.ts), 2026-12-20. */
+  readonly rare = new RareView();
   /** The realistic looks (a skin with one, at Nice and Best): real sky, ground and props, fetched once the game is playable (real3d.ts). */
   readonly real: RealLook;
   private realOn = false;
@@ -221,7 +224,7 @@ export class View {
     }
     this.scene.add(this.selArrow);
     this.scene.add(this.ghosts.mesh, this.vehicleGhosts.mesh);
-    this.scene.add(this.track, this.machineGroup, this.marker, this.marks.sel, this.marks.warn, this.scenery.group, this.sky.group, this.sky.world, this.life.group);
+    this.scene.add(this.track, this.machineGroup, this.marker, this.marks.sel, this.marks.warn, this.scenery.group, this.sky.group, this.sky.world, this.life.group, this.rare.group);
     this.real = new RealLook(this.renderer, this.camera, this.scene, () => this.applyReal());
     this.setWorld('earth');
     this.setQuality('simple');
@@ -334,7 +337,7 @@ export class View {
       this.scenery.group.traverse(o => { if (o.castShadow) { o.castShadow = false; was.push(o); } });
       this.unprobe = () => { for (const o of was) o.castShadow = true; };
     }
-    else if (p === 'no-scenery') out(this.scenery.group, this.life.group);
+    else if (p === 'no-scenery') out(this.scenery.group, this.life.group, this.rare.group);
     else if (p === 'no-sky') out(this.sky.group, this.sky.world);
     else if (p === 'no-pieces') out(this.machineGroup);
     else if (p === 'old-meadow') { this.noReal = true; this.applyReal(); this.unprobe = () => { this.noReal = false; this.applyReal(); }; }
@@ -387,7 +390,7 @@ export class View {
     this.applyReal();
     this.setWorld(this.world);
     if (this.terrain.grid) this.showGround(this.terrain, true);
-    if (this.shownRun) { const room = this.tunnels ? keepOut(this.shownRun, this.tunnels) : this.shownRun; this.scenery.update(id, room); this.life.update(id, room); }
+    if (this.shownRun) { const room = this.tunnels ? keepOut(this.shownRun, this.tunnels) : this.shownRun; this.scenery.update(id, room); this.life.update(id, room); this.rare.update(id, room); }
   }
 
   /** Rebuilds the drawn track from a run. */
@@ -406,7 +409,7 @@ export class View {
     if (run.terrain !== this.runGround) { this.runGround = run.terrain; this.showGround(run.terrain); }
     else if (bored) this.showGround(this.terrain, true);
     const room = tn ? keepOut(run, tn) : run, land = tn ? tn.drawn(run.terrain) : run.terrain;     // supports stand on a cutting's floor
-    this.shownRun = run; this.scenery.update(this.skin, room); this.life.update(this.skin, room);
+    this.shownRun = run; this.scenery.update(this.skin, room); this.life.update(this.skin, room); this.rare.update(this.skin, room);
     const ground = (x: number, z: number) => land.height(x, z);
 
     // The trough is see-through so marbles show inside it. Blending only looks right when the far
@@ -637,7 +640,7 @@ export class View {
     // With tunnels, the ground drawn has the cuttings cut, and a finer patch at each portal (tunnels3d.ts).
     const tn = t.grid ? this.tunnels : null, land = tn ? tn.drawn(t) : t, patch = tn?.portals.length ? portalPatches(tn, t, land) : null;
     this.land = land;
-    this.plane.visible = !t.grid; this.life.ground = land;
+    this.plane.visible = !t.grid; this.life.ground = land; this.rare.ground = land;
     this.plane.material = (this.realOn && this.real.ground(true)) || this.groundMat;
     // Where a cutting changed the ground, it is drawn as bare rock (how far it moved, per grid point).
     const dug = tn && t.grid && land.grid ? t.grid.h.map((h, k) => h - land.grid!.h[k]) : null;
@@ -856,7 +859,7 @@ export class View {
   /** Moves the view's own animations (sky, passers-by) on by `secs` without drawing: for pictures in tools/dev/shots. */
   advance(secs: number, step = 1 / 30) {
     this.camera.getWorldDirection(this.skyLook);
-    for (let t = 0; t < secs; t += step) { this.sky.update(step, this.camera.position, this.skyLook); this.life.tick(step, this.target); }
+    for (let t = 0; t < secs; t += step) { this.sky.update(step, this.camera.position, this.skyLook); this.life.tick(step, this.target); this.rare.tick(step, this.camera); }
   }
 
   render(dt: number, simClock = 0) {
@@ -911,6 +914,7 @@ export class View {
     this.sky.update(dt, this.camera.position, this.camera.getWorldDirection(this.skyLook));
     this.real.tick();
     this.life.tick(dt, this.target, this.camera.position);
+    this.rare.tick(dt, this.camera);
     if (this.marker.visible) this.marker.scale.setScalar(1 + 0.15 * Math.sin(this.time * 5));
     // The chosen piece pulses, fading right out at the bottom of each beat so its own paint shows; just after it is
     // painted the glow stays off for a moment (quietSel). A warning blinks, then goes.

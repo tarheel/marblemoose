@@ -307,6 +307,7 @@ export class Sound {
   private musicBus: GainNode | null = null;  // the music's fader
   /** Marblebot's voice (src/voice.ts), into the main output so Sound off silences it too. */
   private voiceBus: GainNode | null = null;
+  private askBus: GainNode | null = null;
   /** The music's share while Marblebot talks (1 when quiet). */
   private duckF = 1;
   private noise: AudioBuffer | null = null;
@@ -356,6 +357,8 @@ export class Sound {
     this.master = ctx.createGain(); this.master.gain.value = this.sfxVol; this.master.connect(this.out);
     this.musicBus = ctx.createGain(); this.musicBus.gain.value = this.musicVol; this.musicBus.connect(this.out);
     this.voiceBus = ctx.createGain(); this.voiceBus.gain.value = 1.3; this.voiceBus.connect(this.out);
+    // "Read it to me" is asked for out loud, so it is heard even with the sound off: its own way out, round the mute.
+    this.askBus = ctx.createGain(); this.askBus.gain.value = 1.3 * 0.6; this.askBus.connect(ctx.destination);
     this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const d = this.noise.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -383,7 +386,10 @@ export class Sound {
   }
 
   /** Where Marblebot's voice plays (src/voice.ts): the context and its fader; null before the first touch. */
-  voiceOut(): { ctx: BaseAudioContext; bus: AudioNode } | null { return this.ctx && this.voiceBus ? { ctx: this.ctx, bus: this.voiceBus } : null; }
+  voiceOut(asked = false): { ctx: BaseAudioContext; bus: AudioNode } | null {
+    const bus = asked && this.muted ? this.askBus : this.voiceBus;
+    return this.ctx && bus ? { ctx: this.ctx, bus } : null;
+  }
   /** The music dips while Marblebot talks, and comes back after. */
   duck(on: boolean) {
     this.duckF = on ? 0.35 : 1;
@@ -1055,6 +1061,19 @@ export class Sound {
     if (!this.ctx || !this.master) return;
     const t = this.now();
     for (const d of [0, 0.32]) { this.ping(t + d, 'sine', 1320, 1316, 0.2, 1.0); this.ping(t + d, 'sine', 1320 * 2.76, 1320 * 2.7, 0.05, 0.25); }
+  }
+
+  /**
+   * A level crossing's bell as the lights start: a quick ding-ding-ding for a few seconds, a little softer than the station
+   * bell, with a metallic overtone. Only one crossing rings at a time.
+   */
+  private crossingUntil = 0;
+  crossingBell(secs = 3) {
+    if (!this.ctx || !this.master) return;
+    const t = this.now();
+    if (t < this.crossingUntil) return;
+    this.crossingUntil = t + secs;
+    for (let d = 0; d < secs; d += 0.34) { this.ping(t + d, 'sine', 1180, 1176, 0.11, 0.3); this.ping(t + d, 'sine', 1180 * 2.76, 1180 * 2.72, 0.03, 0.12); }
   }
 
   /** A marble dropping into a bucket. */

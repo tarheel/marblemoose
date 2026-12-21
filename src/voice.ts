@@ -17,7 +17,8 @@ export type LineKind = 'guide' | 'ui';
 
 /** What the voice needs from Sound (src/audio.ts). */
 export interface VoiceOut {
-  voiceOut(): { ctx: BaseAudioContext; bus: AudioNode } | null;
+  /** `asked`: a line the player asked to hear (Read it to me), which plays even with the sound off. */
+  voiceOut(asked?: boolean): { ctx: BaseAudioContext; bus: AudioNode } | null;
   duck(on: boolean): void;
   muted: boolean;
 }
@@ -30,7 +31,7 @@ const QUEUE_MAX = 2, STALE_MS = 6000;
 /** A breath between one line and the next. */
 const GAP_MS = 250;
 
-interface Item { text: string; kind: LineKind; at: number; keep?: boolean }
+interface Item { text: string; kind: LineKind; at: number; keep?: boolean; asked?: boolean }
 
 export class Voice {
   talk: Talk = 'all';
@@ -90,12 +91,14 @@ export class Voice {
     while (this.queue.length > QUEUE_MAX) { const i = this.queue.findIndex(q => !q.keep); if (i < 0) break; this.queue.splice(i, 1); }
   }
 
-  /** Says lines one after another (the challenge card's "Read it to me"): what was being said stops first. */
+  /**
+   * Says lines one after another (the challenge card's "Read it to me"): what was being said stops first. The player
+   * asked for these, so they are said even with the sound off or Marblebot talks set to Off (owner, 2026-12-20).
+   */
   speakAll(texts: string[]) {
-    if (!this.wants('guide')) return;
     this.stop();
     const now = performance.now();
-    this.queue = texts.filter(t => voiceKey(t)).map(text => ({ text, kind: 'guide' as const, at: now, keep: true }));
+    this.queue = texts.filter(t => voiceKey(t)).map(text => ({ text, kind: 'guide' as const, at: now, keep: true, asked: true }));
     this.next(0);
   }
 
@@ -130,7 +133,7 @@ export class Voice {
 
   /** Plays one line while `g` is still the latest; resolves when it has been said (or skipped). */
   private async say(it: Item, g: number): Promise<void> {
-    const o = this.out.voiceOut(); if (!o) return;       // no sound before the first touch
+    const o = this.out.voiceOut(it.asked); if (!o) return;       // no sound before the first touch
     await this.load();
     if (g !== this.gen) return;
     const h = voiceHash(voiceKey(it.text));

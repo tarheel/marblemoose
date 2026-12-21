@@ -3,6 +3,7 @@ import { STD_SLOPE, R, MR, WALL, LIFT_RISE, FLOW_RISE, FLOW_SETTLE, FLOW_NONE, F
 import { sweep } from './sweep';
 import { RAIL, HOPPER, STATION, halfWidth } from './rails';
 import { COASTER, CHUTE, PLATFORM, stationLayout, endLayout } from './coaster';
+import { SIGHT_OF, SIGHT_LEN, sightBlobs } from './railSights';
 export { HOPPER };
 
 /** A solid shape. `hidden` shapes are felt but not drawn (the view draws something nicer in their place). `bounce` makes a springy, slippery surface. */
@@ -243,7 +244,7 @@ function dish(cx: number, cy: number, cz: number, r: number, tilt: number, side 
  * line and slopes down to the open front end, with walls on the other three sides.
  */
 /** A V-bottomed catch tray from x0 to x1, falling from y0 to y1, with a mouth half a unit either side of zc at its far end. `back` false leaves its near end open. */
-function tray(x0: number, x1: number, zc: number, halfW: number, y0: number, y1: number, color: number, back = true, taper = 0, wallH = 0.55): MeshData {
+function tray(x0: number, x1: number, zc: number, halfW: number, y0: number, y1: number, color: number, back = true, taper = 0, wallH = 0.55, mouth = 0.5): MeshData {
   // With `taper`, the last stretch that long narrows to the trough's width, so a marble rolling along the side is led
   // into the track instead of meeting the edge of its mouth.
   if (taper) return taperedTray(x0, x1, zc, halfW, y0, y1, color, back, taper, wallH);
@@ -266,8 +267,8 @@ function tray(x0: number, x1: number, zc: number, halfW: number, y0: number, y1:
     verts.push(x0, y0 + h, zc - halfW, x0, y0 + h, zc + halfW, x0, y0 - 0.05, zc - halfW, x0, y0 - 0.05, zc + halfW);
     idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
   }
-  wall(x1, zc - halfW, zc - 0.5, y1);                          // front, either side of the mouth
-  wall(x1, zc + 0.5, zc + halfW, y1);
+  wall(x1, zc - halfW, zc - mouth, y1);                        // front, either side of the mouth
+  wall(x1, zc + mouth, zc + halfW, y1);
   return { verts, idx, color };
 }
 
@@ -1452,6 +1453,9 @@ function coasterLift(t: Turtle) {
     L.rise, L.pitch, t);
 }
 /** A railway hill, up (`dir` 1) or down (-1): level, the grade easing in, a straight climb, easing out, level. */
+/** A sight's rail: a plain straight (see railSights.ts). */
+const sightDraw = (id: string) => (t: Turtle) => { t.onRails().run(SIGHT_LEN[SIGHT_OF[id]], 0, 0); };
+
 function railHill(t: Turtle, dir: number) {
   const H = RAIL.hill, g = -dir * H.grade;
   t.onRails().run(H.flat, 0, 0).run(H.ease, 0, g).run(H.straight, g, g).run(H.ease, g, 0).run(H.flat, 0, 0);
@@ -1714,7 +1718,9 @@ export const PIECES: PieceDef[] = [
   { id: 'wave', name: 'Bumps', cat: 'thrills', icon: 'side', draw: t => {
       t.run(0.6).run(1.4, STD_SLOPE, 0.45).run(1.4, 0.45, 0.02).run(1.4, 0.02, 0.45).run(1.4, 0.45, 0.02).run(1.4, 0.02, 0.45).run(1.4, 0.45, STD_SLOPE).run(0.6);
     } },
-  { id: 'loop', name: 'Loop', cat: 'thrills', icon: 'side', ds: 0.08, draw: t => { t.run(0.6).loop(0.75, 1.3).run(1.2); } },
+  // A clear tube just after the loop: at Jupiter's gravity a marble still swinging sideways out of the loop now and then
+  // climbed the open trough there or at the start of the next piece (about 1 race in 60, tools/chaos 2026-12-20; 0 in 720 after).
+  { id: 'loop', name: 'Loop', cat: 'thrills', icon: 'side', ds: 0.08, draw: t => { t.run(0.6).loop(0.75, 1.3); t.tube = true; t.run(1.0); t.tube = false; t.run(0.2); } },
   // In a clear tube: a marble that comes in fast floats off the top, and a pack knocks marbles about at this speed.
   { id: 'drop', name: 'Big drop', cat: 'thrills', icon: 'side', draw: t => { t.run(0.6); t.tube = true; t.run(2.4, STD_SLOPE, 1.5).run(1.6, 1.5, 1.5).run(3.0, 1.5, STD_SLOPE); t.tube = false; t.run(1.0); } },
   { id: 'camelback', name: 'Wave slide', cat: 'thrills', icon: 'side',
@@ -1931,6 +1937,19 @@ export const PIECES: PieceDef[] = [
   // Hills: a gentle climb or descent of RAIL.hill.rise, easing in and out of the grade so marbles riding a car feel no jolt.
   { id: 'rail-up', name: 'Hill up', cat: 'trains', role: 'rail', line: 'rail', icon: 'side', draw: t => { railHill(t, 1); } },
   { id: 'rail-down', name: 'Hill down', cat: 'trains', role: 'rail', line: 'rail', icon: 'side', draw: t => { railHill(t, -1); } },
+  // Sights: a plain straight rail with something beside or over it that reacts to the trains going by (railSights.ts). Drawn only.
+  { id: 'rail-xing', name: 'Crossing', cat: 'trains', role: 'rail', line: 'rail', icon: 'top', draw: sightDraw('rail-xing'),
+    glyph: '<path class="line" d="M4 46h48M4 53h48M12 53V10M6 4l12 12M18 4L6 16M12 32h40"/><circle class="dot" cx="12" cy="24" r="4"/>' },
+  { id: 'rail-gates', name: 'Old gates', cat: 'trains', role: 'rail', line: 'rail', icon: 'top', draw: sightDraw('rail-gates'),
+    glyph: '<path class="line" d="M8 52V12M8 18h42v20H8M8 38l42-20M4 52h48"/><circle class="dot" cx="29" cy="28" r="5"/>' },
+  { id: 'rail-wigwag', name: 'Wigwag', cat: 'trains', role: 'rail', line: 'rail', icon: 'side', draw: sightDraw('rail-wigwag'),
+    glyph: '<path class="line" d="M10 53V8h28M34 8l-6 22M14 44q14 10 28 0M4 53h48"/><circle class="dot" cx="27" cy="34" r="7"/>' },
+  { id: 'rail-signal', name: 'Signal', cat: 'trains', role: 'rail', line: 'rail', icon: 'side', draw: sightDraw('rail-signal'),
+    glyph: '<path class="line" d="M20 53V6M20 16l24-12M12 53h16M26 40h26"/><circle class="dot" cx="20" cy="24" r="4"/>' },
+  { id: 'rail-tower', name: 'Water tank', cat: 'trains', role: 'rail', line: 'rail', icon: 'side', draw: sightDraw('rail-tower'),
+    glyph: '<rect class="line" x="10" y="8" width="24" height="18" rx="3"/><path class="line" d="M13 26l-4 27M31 26l4 27M14 40h16M34 18h10l6 10M4 53h48"/>' },
+  { id: 'rail-bridge', name: 'Bridge', cat: 'trains', role: 'rail', line: 'rail', icon: 'side', draw: sightDraw('rail-bridge'),
+    glyph: '<path class="line" d="M4 44h48M4 44l8-26h32l8 26M12 18l8 26 8-26 8 26 8-26M8 52h40"/>' },
   { id: 'station-end', name: 'Station', cat: 'trains', role: 'rail', line: 'rail', ends: true, icon: 'top',
     glyph: '<path class="line" d="M8 22h40M12 22v22M44 22v22M6 44h44M14 22l14-12 14 12"/><path class="line" d="M22 34h12M30 30l4 4-4 4"/>',
     draw: t => {
@@ -2009,6 +2028,7 @@ export function pieceGeom(id: string): PieceGeom {
     const w = def.role === 'station' ? halfWidth(along, Infinity, false) : def.id === 'station-end' ? halfWidth(left, Infinity, false) : RAIL.apart;
     geom.blobs.push({ x: s.x, y: s.y + RAIL.lift, z: s.z, r: w + 0.7 });
   });
+  if (SIGHT_OF[def.id]) geom.blobs.push(...sightBlobs(SIGHT_OF[def.id]));      // a sight's road, masts or tower
   if (def.role === 'station' && def.line === 'rail') {
     // The chute just beyond the end of the track, over the loop's apex: the coaster station's chute, with its door.
     const E = samples[samples.findIndex(s => s.brk) - 1], H = HOPPER, { cx, rim } = stationChute(geom, E, H);
@@ -2167,7 +2187,10 @@ export function pieceGeom(id: string): PieceGeom {
       geom.extras.push(...feederShell(E, 0, 1, floorY));
       geom.blobs.push({ x: E.x, y: floorY + 0.5, z: wait.z - FEED.dropAt, r: 0.8 });
       // The tray at the top, beside and partly under the buckets, leading into the track again.
-      geom.extras.push(tray(c.x - 1.1, X.x, c.z - WHEEL_ASIDE, 0.95, top - 1.5, X.y - R, 0xfdfdfd));
+      // Its mouth is a little narrower than the clear tube it leads into, so the front walls cover the tube's thin open
+      // end: with the mouth as wide as the tube, a marble at the side of the mouth caught the tube's rim and went down
+      // outside it (about one race in ten at Jupiter's gravity, tools/chaos 2026-12-20).
+      geom.extras.push(tray(c.x - 1.1, X.x, c.z - WHEEL_ASIDE, 0.95, top - 1.5, X.y - R, 0xfdfdfd, true, 0, 0.55, 0.36));
       geom.machine = { kind: 'wheel', look: def.id === 'hamster' ? 'hamster' : 'ferris', c, radius: WHEEL_R, seats: WHEEL_SEATS, wait, wall, floorY, out };
       // Keep other track out of the buckets' way, but let it pass close beside the wheel.
       for (let k = 0; k < 44; k++) { const a = (k / 44) * Math.PI * 2; geom.blobs.push({ x: c.x + Math.cos(a) * WHEEL_R, y: c.y + Math.sin(a) * WHEEL_R, z: c.z, r: 0.45 }); }

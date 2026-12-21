@@ -176,15 +176,19 @@ button.toy[aria-pressed="true"]{background:var(--sun)}
 .set h3{margin:0 0 10px;font-size:20px}
 .choices{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px}
 .choices-head{margin:14px 0 8px;font-weight:700;opacity:.8}
-button.choice{justify-content:center;min-height:60px;font-size:19px;text-align:center;overflow-wrap:anywhere}
+button.choice{justify-content:center;min-height:60px;font-size:19px;text-align:center;overflow-wrap:break-word;hyphens:none}
+/* A short row of word choices (Marblebot talks): equal shares of the width, so "Everything" is never cut in two. */
+.choices.even{grid-template-columns:repeat(var(--cols,3),minmax(0,1fr))}
+.choices.even button.choice{padding:0 8px}
 /* A long tune list (songs made from MIDI files) wraps onto more rows; the sheet scrolls with a finger. */
 button.switch{min-width:120px;justify-content:center}
 button.switch[aria-pressed="false"]{background:#c9ccd6;color:var(--mute)}
 .land button.choice{flex-direction:column;justify-content:center;gap:2px;min-height:100px;padding:6px 8px;line-height:1.1}
 .land svg{width:56px;height:44px;flex:none}
 .land .ln{fill:none;stroke:#2f8a4a;stroke-width:4;stroke-linecap:round}.land .soil{fill:#7fd08c}.land .die{fill:#fff;stroke:var(--ink);stroke-width:3}.land circle{fill:var(--ink)}.land .wtr{fill:#4aa8e0}.land .rock{fill:#c9b79c}.land .snw{fill:#fff;stroke:#2f8a4a;stroke-width:2.5;stroke-linejoin:round}.land .flag{fill:#e0453a;stroke:#2f8a4a;stroke-width:2;stroke-linejoin:round}
-/* Terrain and Scenery each have five choices: keep them on one line (three across on a narrow phone). */
-.choices.land,.choices.scenery{grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+/* Terrain and Scenery: all choices on one line (--cols, set from how many there are; three across on a narrow phone),
+   so none is left alone on a row of its own. */
+.choices.land,.choices.scenery{grid-template-columns:repeat(var(--cols,5),minmax(0,1fr));gap:8px}
 .choices.land button.choice,.choices.scenery button.choice{font-size:16px;padding:6px 4px;min-width:0}
 @media (max-width:480px){.choices.land,.choices.scenery{grid-template-columns:repeat(3,minmax(0,1fr))}}
 /* "New layout": an action on the chosen terrain, so it does not look like a terrain tile. */
@@ -281,7 +285,7 @@ body.racing #reset{background:var(--go);color:#fff}
 @keyframes cure{50%{transform:translateY(-6px) scale(1.08)}}
 /* Sound off: the music and volume controls grey out. */
 #music-toggle[aria-disabled="true"],.switch[aria-disabled="true"]{opacity:.4}
-.slide.off{opacity:.4}
+.slide.off,.set-label.off,.choices.off{opacity:.4}
 /* The camera's buttons in one labeled group: Whole run (the reset), Follow, Ride. */
 .cam-group{display:flex;align-items:center;gap:6px;padding:4px 6px 4px 10px;background:rgba(255,253,245,.85)}
 .cam-group .cam-label{font-weight:700;font-size:13px;color:var(--mute);writing-mode:vertical-rl;transform:rotate(180deg);letter-spacing:.04em}

@@ -66,8 +66,9 @@ export const PASSERS: Record<SkinId, Species[]> = {
     sp('lizard', 'land', 0.4, 0.3, 1.1, [1, 1], { weight: 2, pause: { every: [1.5, 4], secs: [0.8, 2.5], kind: 'rest' }, secs: 40, tau: 0.15 }),
     sp('tortoise', 'land', 0.7, 0.7, 0.35, [1, 1], { weight: 2, slope: 0.3, pause: { every: [8, 14], secs: [3, 5], kind: 'look' }, secs: 160 }),
   ],
+  // (No yeti or gingerbread men walk by any more (owner, 2026-12-20): those two are the Snow's and Candy's rare dancers,
+  // src/core/rare.ts. Their rigs stay in life3d.ts and the realistic looks, unused.)
   snow: [
-    sp('yeti', 'land', 1.1, 3.0, 0.8, [1, 1], { weight: 2, slope: 0.4, pause: { every: [9, 15], secs: [3, 5], kind: 'look' }, secs: 110 }),
     sp('penguin', 'land', 0.4, 0.9, 0.8, [2, 4], { spacing: 1.5, weight: 3, slope: 0.3, slide: true, secs: 70 }),
   ],
   moon: [
@@ -82,7 +83,6 @@ export const PASSERS: Record<SkinId, Species[]> = {
   ],
   candy: [
     sp('gummysnake', 'land', 0.5, 0.4, 0.5, [1, 1], { weight: 3, slope: 0.35, secs: 110 }),
-    sp('gingerbread', 'land', 0.5, 1.3, 1.0, [1, 2], { spacing: 1.6, weight: 2, pause: { every: [7, 12], secs: [2, 3], kind: 'look' }, secs: 80 }),
     sp('unicorn', 'land', 1.0, 2.4, 1.6, [1, 2], { spacing: 2.8, weight: 2, slope: 0.4, pause: { every: [8, 14], secs: [2, 4], kind: 'graze' }, secs: 60, hurry: 1.8, fly: { every: [12, 30], arrive: 0.5 } }),
   ],
 };
@@ -214,9 +214,18 @@ export class Wander {
     this.wait = MAX.first[0] + this.rnd() * (MAX.first[1] - MAX.first[0]);
   }
 
-  /** A new skin or land: everyone leaves at once, and new passers-by come for it. `props` are the land's props for this skin. */
-  setLand(skin: SkinId, terrain: Terrain, props: Prop[]) {
-    this.skin = skin; this.terrain = terrain; this.species = passersOf(skin);
+  /**
+   * When false, nobody new comes on their own: only `bring()` brings someone (2026-12-20, the rare dancing creatures,
+   * src/core/rare.ts, which keeps its own Wander for its one creature).
+   */
+  auto = true;
+
+  /**
+   * A new skin or land: everyone leaves at once, and new passers-by come for it. `props` are the land's props for this
+   * skin; `species`, if given, who may come instead of the skin's passers-by.
+   */
+  setLand(skin: SkinId, terrain: Terrain, props: Prop[], species?: Species[]) {
+    this.skin = skin; this.terrain = terrain; this.species = species ?? passersOf(skin);
     const kinds = skinOf(skin).kinds;
     this.props = props.map(p => ({ x: p.x, z: p.z, r: kinds[p.kind].r * p.size, kind: kinds[p.kind].id, h: kinds[p.kind].h * p.size }));
     for (const p of this.parties) p.active = false;
@@ -259,10 +268,32 @@ export class Wander {
     // In small steps, so the springs behave the same at any frame rate.
     for (const p of this.parties) if (p.active) for (let t = dt; t > 1e-9; t -= MOTION.sub) this.move(p, Math.min(t, MOTION.sub));
     this.wait -= dt;
-    if (this.wait <= 0) {
+    if (this.auto && this.wait <= 0) {
       this.wait = 1 + this.rnd() * 2;                       // if nobody fits now, try again soon
       if (this.spawn()) this.wait = MAX.gap[0] + this.rnd() * (MAX.gap[1] - MAX.gap[0]);
     }
+  }
+
+  /** Brings someone now if one fits (whether or not `auto`); the party, or null. */
+  bring(): Party | null {
+    if (!this.terrain) return null;
+    return this.spawn() ? this.parties.find(p => p.active && p.age === 0) ?? null : null;
+  }
+
+  /**
+   * Stops a party where it is (slowing down) and turns it to face (x, z), until `release` (2026-12-20, for the rare
+   * creatures' dances and greetings). Its pose's `hold` reaches 1 once it has stopped and turned.
+   */
+  halt(p: Party, x: number, z: number) {
+    if (!p.active || p.state === 'leave' || this.flying(p)) return;
+    p.state = 'pause'; p.pauseKind = 'look'; p.timer = Infinity; p.lookX = x; p.lookZ = z;
+  }
+  /** Where a halted party looks (it turns on to follow). */
+  lookAt(p: Party, x: number, z: number) { p.lookX = x; p.lookZ = z; }
+  /** Lets a halted party walk on. */
+  release(p: Party) {
+    if (p.state !== 'pause') return;
+    p.state = 'walk'; p.timer = p.spec.pause ? this.pick(p.spec.pause.every) : 0;
   }
 
   /** Writes where member `m` of party `p` is and what it is doing into `out`. */
