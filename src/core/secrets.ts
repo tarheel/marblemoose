@@ -34,56 +34,56 @@ const S = (id: string, pieces: string[], trigger: Trigger, name: string, line: s
 export const SECRETS: Secret[] = [
   // Toys
   S('duck-tune', ['duck'], 'crowd', 'Quacking song', 'Three marbles aboard, and the duck quacks a song.', 'I heard the duck knows a song. It just needs a crowd.', true),
-  S('duck-duckling', ['duck'], 'count', 'Little duckling', 'Every 25th marble, a duckling paddles along.', 'Is the duck a mom? Keep sending marbles.'),
-  S('duck-sleepy', ['duck'], 'clock', 'Sleepy duck', 'At night the duck wears a sleeping cap.', 'Ducks get sleepy too. When?'),
+  S('duck-duckling', ['duck'], 'count', 'Little duckling', 'Every 25th marble, a duckling paddles along.', 'Is the duck a mom? Keep sending marbles.', true),
+  S('duck-sleepy', ['duck'], 'clock', 'Sleepy duck', 'At night the duck wears a sleeping cap.', 'Ducks get sleepy too. When?', true),
   S('claw-toy', ['claw'], 'chance', 'Lucky grab', 'Sometimes the claw grabs a toy too.', 'Those toys in the claw machine... does anyone ever win one?', true),
-  S('claw-close', ['claw'], 'chance', 'So close', 'When the claw drops a marble, it flashes SO CLOSE.', 'The claw machine hates to miss.'),
-  S('claw-coin', ['claw'], 'tap', 'Insert coin', 'Tap the claw machine for its jingle.', 'Arcade machines like a tap.'),
-  S('gumball-button', ['gumball'], 'chance', 'Button, not a coin', 'Sometimes the hand puts in a button and the dial jams.', 'Is that hand always honest about its coins?'),
-  S('gumball-bubble', ['gumball'], 'count', 'Real gumball', 'Every 50th marble, the hand gets a real gumball and blows a bubble.', 'Somewhere in there is a real gumball.'),
-  S('toilet-royal', ['toilet'], 'marble', 'Royal flush', 'The poop marble gets a royal flush.', 'The toilet has a favorite marble.'),
-  S('toilet-plunger', ['toilet'], 'crowd', 'Plunger time', 'Five marbles at once, and out comes the plunger.', 'What if the toilet gets too full?'),
-  S('toilet-lid', ['toilet'], 'clock', 'Lid down at night', 'At night someone put the lid down.', 'Who puts the lid down? And when?'),
-  S('drums-solo', ['drums'], 'crowd', 'Drum solo', 'Four marbles quickly, and the drums play a solo.', 'The drums want a big crowd.'),
+  S('claw-close', ['claw'], 'chance', 'So close', 'When the claw drops a marble, it flashes SO CLOSE.', 'The claw machine hates to miss.', true),
+  S('claw-coin', ['claw'], 'tap', 'Insert coin', 'Tap the claw machine for its jingle.', 'Arcade machines like a tap.', true),
+  S('gumball-button', ['gumball'], 'chance', 'Button, not a coin', 'Sometimes the hand puts in a button and the dial jams.', 'Is that hand always honest about its coins?', true),
+  S('gumball-bubble', ['gumball'], 'count', 'Real gumball', 'Every 50th marble, the hand gets a real gumball and blows a bubble.', 'Somewhere in there is a real gumball.', true),
+  S('toilet-royal', ['toilet'], 'marble', 'Royal flush', 'The poop marble gets a royal flush.', 'The toilet has a favorite marble.', true),
+  S('toilet-plunger', ['toilet'], 'crowd', 'Plunger time', 'Five marbles at once, and out comes the plunger.', 'What if the toilet gets too full?', true),
+  S('toilet-lid', ['toilet'], 'clock', 'Lid down at night', 'At night someone put the lid down.', 'Who puts the lid down? And when?', true),
+  S('drums-solo', ['drums'], 'crowd', 'Drum solo', 'Four marbles quickly, and the drums play a solo.', 'The drums want a big crowd.', true),
   S('drums-beat', ['drums'], 'world', 'On the beat', 'With music on, the drums hit on the beat.', 'The drums listen to the music.'),
-  S('drums-rimshot', ['drums'], 'count', 'Ba-dum-tss', 'The last marble of a race gets a rimshot.', 'Who gets the joke drum?'),
+  S('drums-rimshot', ['drums'], 'count', 'Ba-dum-tss', 'The last marble of a race gets a rimshot.', 'Who gets the joke drum?', true),
   S('frog-fly', ['frog'], 'chance', 'Snack time', 'Between loads, the frog catches a fly.', 'The frog looks hungry between loads.', true),
-  S('frog-chorus', ['frog'], 'clock', 'Frog chorus', 'At night, frogs croak back from the grass.', 'Frogs sing at a certain time.'),
-  S('frog-burp', ['frog'], 'crowd', 'Big burp', 'A full mouth ends in a big burp.', 'What if the frog eats a lot?'),
+  S('frog-chorus', ['frog'], 'clock', 'Frog chorus', 'At night, frogs croak back from the grass.', 'Frogs sing at a certain time.', true),
+  S('frog-burp', ['frog'], 'crowd', 'Big burp', 'A full mouth ends in a big burp.', 'What if the frog eats a lot?', true),
   S('tramp-judges', ['trampoline'], 'chance', 'The judges', 'Judges hold up scores after a throw.', 'Who is scoring those jumps?', true),
-  S('tramp-moon', ['trampoline'], 'world', 'Moon boing', 'On the Moon the boings go low and slow.', 'Try the trampoline somewhere far away.'),
-  S('volcano-big', ['volcano'], 'crowd', 'Big eruption', 'Three in the crater makes a big eruption.', 'The volcano wants more marbles.'),
-  S('volcano-sweets', ['volcano'], 'world', 'Sweet volcano', 'In Candy, it erupts sprinkles. At night, a marshmallow toasts.', 'The volcano changes with the land.'),
-  S('volcano-ring', ['volcano'], 'tap', 'Smoke ring', 'Tap the volcano: a smoke ring.', 'Poke the volcano. Gently.'),
-  S('well-echo', ['well'], 'tap', 'Echo', 'Tap the well and hear the echo.', 'Shout into the well. Well, tap it.'),
-  S('hole-stretch', ['hole'], 'chance', 'Spaghetti marble', 'A marble comes out stretched, then snaps back.', 'Black holes stretch things. Sometimes you can see it.'),
-  S('hole-sock', ['hole'], 'chance', 'Lost sock', 'A leaf or a lost sock gets swallowed.', 'Where do lost socks go?'),
-  S('hole-wormhole', ['hole'], 'combo', 'Wormhole', 'Two black holes shimmer together.', 'What if there were two black holes?'),
-  S('susan-whirl', ['susan'], 'tap', 'Dinner bell', 'Tap the empty Lazy Susan: it whirls and rings.', 'Spin the table when nobody is eating.'),
+  S('tramp-moon', ['trampoline'], 'world', 'Moon boing', 'On the Moon the boings go low and slow.', 'Try the trampoline somewhere far away.', true),
+  S('volcano-big', ['volcano'], 'crowd', 'Big eruption', 'Three in the crater makes a big eruption.', 'The volcano wants more marbles.', true),
+  S('volcano-sweets', ['volcano'], 'world', 'Sweet volcano', 'In Candy, it erupts sprinkles. At night, a marshmallow toasts.', 'The volcano changes with the land.', true),
+  S('volcano-ring', ['volcano'], 'tap', 'Smoke ring', 'Tap the volcano: a smoke ring.', 'Poke the volcano. Gently.', true),
+  S('well-echo', ['well'], 'tap', 'Echo', 'Tap the well and hear the echo.', 'Shout into the well. Well, tap it.', true),
+  S('hole-stretch', ['hole'], 'chance', 'Spaghetti marble', 'A marble comes out stretched, then snaps back.', 'Black holes stretch things. Sometimes you can see it.', true),
+  S('hole-sock', ['hole'], 'chance', 'Lost sock', 'A leaf or a lost sock gets swallowed.', 'Where do lost socks go?', true),
+  S('hole-wormhole', ['hole'], 'combo', 'Wormhole', 'Two black holes shimmer together.', 'What if there were two black holes?', true),
+  S('susan-whirl', ['susan'], 'tap', 'Dinner bell', 'Tap the empty Lazy Susan: it whirls and rings.', 'Spin the table when nobody is eating.', true),
   S('dominoes-word', ['dominoes'], 'count', 'Domino words', 'Fallen dominoes spell a word. A new one every few times.', 'Look at the dominoes after they fall.', true),
   S('dominoes-wobble', ['dominoes'], 'chance', 'Wobbly domino', 'One domino wobbles and wobbles before it falls.', 'Do all the dominoes fall right away?'),
-  S('pileup-jam', ['pileup'], 'crowd', 'Traffic jam', 'A full pen makes a traffic jam.', 'Fill the pile-up all the way.'),
-  S('pileup-guard', ['pileup'], 'chance', 'Crossing guard', 'A crossing guard waves them through.', 'Who keeps the pile-up safe?'),
+  S('pileup-jam', ['pileup'], 'crowd', 'Traffic jam', 'A full pen makes a traffic jam.', 'Fill the pile-up all the way.', true),
+  S('pileup-guard', ['pileup'], 'chance', 'Crossing guard', 'A crossing guard waves them through.', 'Who keeps the pile-up safe?', true),
   S('pinball-extra', ['pinball'], 'crowd', 'Extra ball', 'All three bumpers in one go: EXTRA BALL. The table keeps a high score.', 'Hit every bumper in one go.', true),
-  S('pinball-tilt', ['pinball'], 'tap', 'Tilt', 'Tap the pinball table twice: TILT!', 'Real pinball players shake the table.'),
-  S('plinko-center', ['plinko'], 'chance', 'Dead center', 'The middle slot gets a fanfare.', 'Aim for the middle.'),
-  S('plinko-giggle', ['plinko'], 'chance', 'Ticklish pegs', 'The pegs giggle when they wiggle.', 'Are the pegs ticklish?'),
+  S('pinball-tilt', ['pinball'], 'tap', 'Tilt', 'Tap the pinball table twice: TILT!', 'Real pinball players shake the table.', true),
+  S('plinko-center', ['plinko'], 'chance', 'Dead center', 'The middle slot gets a fanfare.', 'Aim for the middle.', true),
+  S('plinko-giggle', ['plinko'], 'chance', 'Ticklish pegs', 'The pegs giggle when they wiggle.', 'Are the pegs ticklish?', true),
   // Lifts
   S('twister-cow', ['tornado'], 'chance', 'Flying cow', 'Sometimes the Twister picks up a cow.', 'Have you seen a cow fly?', true),
-  S('twister-rainbow', ['tornado'], 'crowd', 'Rainbow twister', 'Five marbles inside turn the Twister rainbow.', 'Crowd the Twister.'),
+  S('twister-rainbow', ['tornado'], 'crowd', 'Rainbow twister', 'Five marbles inside turn the Twister rainbow.', 'Crowd the Twister.', true),
   S('jack-head', ['jack'], 'chance', 'Surprise head', 'Sometimes a different head pops out.', 'Is it always the clown in that box?', true),
-  S('jack-slow', ['jack'], 'tap', 'Music box', 'Tap the crank for a slow tune.', 'Turn the crank yourself.'),
-  S('rocket-flag', ['rocket'], 'count', 'Astronaut', 'An astronaut waves, and every 10th launch plants a flag.', 'Count the rocket launches.'),
-  S('rocket-alien', ['rocket'], 'world', 'Alien hitchhiker', 'On the Moon, the alien rides the rocket.', 'Somebody on the Moon wants a ride.'),
-  S('rocket-helmet', ['rocket'], 'marble', 'Space helmet', 'Face marbles wear a space helmet.', 'Who needs a helmet in space?'),
-  S('treb-cabbage', ['trebuchet'], 'chance', 'Test cabbage', 'Sometimes it throws a test cabbage first.', 'Do they practice with marbles?'),
-  S('treb-huzzah', ['trebuchet'], 'chance', 'Huzzah', 'A perfect throw gets a "Huzzah!"', 'Knights cheer for good throws.'),
-  S('wheel-full', ['wheel'], 'crowd', 'Full wheel', 'Every bucket full: the waltz jumps up, and the lights flash.', 'Fill every seat on the big wheel.'),
-  S('wheel-lights', ['wheel'], 'clock', 'Night lights', 'At night, lights chase round the wheel.', 'Fairs look different at night.'),
-  S('hamster-snack', ['hamster'], 'count', 'Snack break', 'Between races, the hamster eats a seed.', 'Hamsters get hungry. When do they eat?'),
-  S('hamster-wave', ['hamster'], 'tap', 'Hamster hello', 'Tap the hamster wheel: the hamster waves.', 'Say hi to the hamster.'),
-  S('gondola-rider', ['gondola'], 'world', 'Passenger', 'Sometimes a cabin carries a passenger.', 'Who else rides the gondola?'),
-  S('gondola-yodel', ['gondola'], 'chance', 'Yodel', 'Someone yodels at the top.', 'Listen at the top station.'),
+  S('jack-slow', ['jack'], 'tap', 'Music box', 'Tap the crank for a slow tune.', 'Turn the crank yourself.', true),
+  S('rocket-flag', ['rocket'], 'count', 'Astronaut', 'An astronaut waves, and every 10th launch plants a flag.', 'Count the rocket launches.', true),
+  S('rocket-alien', ['rocket'], 'world', 'Alien hitchhiker', 'On the Moon, the alien rides the rocket.', 'Somebody on the Moon wants a ride.', true),
+  S('rocket-helmet', ['rocket'], 'marble', 'Space helmet', 'Face marbles wear a space helmet.', 'Who needs a helmet in space?', true),
+  S('treb-cabbage', ['trebuchet'], 'chance', 'Test cabbage', 'Sometimes it throws a test cabbage first.', 'Do they practice with marbles?', true),
+  S('treb-huzzah', ['trebuchet'], 'chance', 'Huzzah', 'A perfect throw gets a "Huzzah!"', 'Knights cheer for good throws.', true),
+  S('wheel-full', ['wheel'], 'crowd', 'Full wheel', 'Every bucket full: the waltz jumps up, and the lights flash.', 'Fill every seat on the big wheel.', true),
+  S('wheel-lights', ['wheel'], 'clock', 'Night lights', 'At night, lights chase round the wheel.', 'Fairs look different at night.', true),
+  S('hamster-snack', ['hamster'], 'count', 'Snack break', 'Between races, the hamster eats a seed.', 'Hamsters get hungry. When do they eat?', true),
+  S('hamster-wave', ['hamster'], 'tap', 'Hamster hello', 'Tap the hamster wheel: the hamster waves.', 'Say hi to the hamster.', true),
+  S('gondola-rider', ['gondola'], 'chance', 'Passenger', 'Sometimes a cabin carries a passenger.', 'Who else rides the gondola?', true),
+  S('gondola-yodel', ['gondola'], 'chance', 'Yodel', 'Someone yodels at the top.', 'Listen at the top station.', true),
   S('lift-sock', ['lift'], 'chance', 'Sucked up', 'A leaf or sock gets sucked up too.', 'The air lift sucks up more than marbles.'),
   S('lift-hiccup', ['lift'], 'crowd', 'Hiccup', 'A crowd makes the air lift hiccup.', 'Send lots of marbles up at once.'),
   // Track and thrills
@@ -164,7 +164,11 @@ export class SecretLog {
   beat(key: string, n: number) { if (n <= this.best(key)) return false; this.data.best[key] = n; this.save(); return true; }
 
   /** Adds one to a running count and returns it. */
-  bump(key: string) { const n = (this.data.counts[key] ?? 0) + 1; this.data.counts[key] = n; this.save(); return n; }
+  bump(key: string) { return this.add(key, 1); }
+  /** Adds `n` to a running count and returns the new total. */
+  add(key: string, n: number) { const t = (this.data.counts[key] ?? 0) + n; this.data.counts[key] = t; this.save(); return t; }
+  /** A running count so far. */
+  counts(key: string) { return this.data.counts[key] ?? 0; }
 }
 
 /** True one time in `n` (a rare chance). */
@@ -172,6 +176,14 @@ export const oneIn = (n: number, rnd: () => number = Math.random) => rnd() * n <
 
 /** The midnight window for the ghost train: from 12:00 to 12:15 AM, the player's own clock. */
 export const isMidnight = (d: Date) => d.getHours() === 0 && d.getMinutes() < 15;
+/** Night for the secrets: 9 PM to 6 AM on the player's clock. */
+export const isNight = (d: Date) => d.getHours() >= 21 || d.getHours() < 6;
+/** Several things within `secs` of each other: `times` keeps the recent ones (now pushed), true when there are `n`. */
+export function burst(times: number[], now: number, secs: number, n: number): boolean {
+  times.push(now);
+  while (times.length && times[0] < now - secs) times.shift();
+  return times.length >= n;
+}
 
 /** The word the dominoes spell on their `round`th fall (a new one every three), fitted to `n` dominoes. */
 export const DOMINO_WORDS = ['WOW', 'YAY', 'HI', 'BOOM', 'COOL', 'OOPS', 'TA-DA', 'MARBLE', 'HOORAY', 'AWESOME'];

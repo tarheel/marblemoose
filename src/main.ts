@@ -119,6 +119,7 @@ async function boot() {
     sound: secretSounds, log: secretLog, now: () => new Date(), skin: () => view.skinId,
     found: secretFound,
     photo: (id, at) => { secretShot = { id, at }; },
+    design: racer => lineup()[racer]?.design ?? '',
   });
   view.scene.add(secrets.group);
   view.onMachines = (ms, r) => secrets.setRun(r, ms, view.machineViewList);
@@ -1120,6 +1121,7 @@ async function boot() {
       else say(ix >= 0 ? 'That one cannot break. Tap another piece.' : 'Tap a piece of the track.');
     } else if (tap && tap.moved < 10 && performance.now() - tap.t < 450 && !demo?.on) {
       const ix = view.pick(e.clientX, e.clientY);
+      if (ix >= 0) secrets.tap(ix, sim);
       if (ix !== sel || mode !== 'add') select(ix);
       // Move the camera to a newly chosen piece (and stop following a marble, which would pull it away again).
       if (ix >= 0) { if (follow) setFollow(false); view.showSelected(); }
@@ -1340,7 +1342,7 @@ async function boot() {
       else if (e.type === 'whistle') sound.whistle(e.which);
       else sound.ding();
     }
-    secrets.hear(sim.events);
+    secrets.hear(sim.events, sim);
     sim.events.length = 0;
 
     let lead: Marble | null = null, inside: Marble | null = null, leadFar = -Infinity, rolling = 0, clacks = 0;

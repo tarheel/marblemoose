@@ -2,7 +2,7 @@
 // run, makes every secret's chance come up (secrets.rnd = () => 0), presses GO and drives the game's own frame loop with
 // a fake clock, taking a picture at each of `times` seconds.
 // Usage: node secret_shot.cjs '<json jobs>'
-// job: {tag, rand (fix Math.random from GO on), ids, skin, quality, times:[s...], focus: piece index (its middle) | [x,y,z], theta, phi, radius, follow (keep the game's camera), hour (fake local hour), marbles, w, h, outDir}
+// job: {tag, nogo (don't press GO), calls: [[secs, 'js'], ...] (run at that time), rand (fix Math.random from GO on), ids, skin, quality, times:[s...], focus: piece index (its middle) | [x,y,z], theta, phi, radius, follow (keep the game's camera), hour (fake local hour), marbles, w, h, outDir}
 const { chromium } = require('playwright');
 const fs = require('fs');
 const jobs = JSON.parse(process.argv[2]);
@@ -30,12 +30,14 @@ const jobs = JSON.parse(process.argv[2]);
     await pg.evaluate('window.__man=true'); await pg.waitForTimeout(300);
     await pg.evaluate('window.marblemoose.secrets.rnd = () => 0');
     if (j.rand !== undefined) await pg.evaluate(r => { Math.random = () => r; }, j.rand);
-    await pg.evaluate('document.getElementById("go").click()');
+    if (!j.nogo) await pg.evaluate('document.getElementById("go").click()');
+    const calls = (j.calls || []).slice();
     const shots = [];
     let t = 0, now = await pg.evaluate("performance.now() + 50");
     const times = j.times || [3]; let seen = 0;
     for (const T of times) {
       while (t < T) {
+        while (calls.length && calls[0][0] <= t) { const [, js] = calls.shift(); await pg.evaluate(js); }
         const k = await pg.evaluate(n => { const f = window.__cb; window.__cb = null; if (f) f(n); return window.marblemoose.secretLog.found.length; }, now); now += 50; t += 0.05;
         if (k > seen) { seen = k; console.log(j.tag, 'secret at', t.toFixed(2)); }
       }

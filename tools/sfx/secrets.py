@@ -19,6 +19,23 @@ SOUNDS = {
     'secret-shutter':  ('one', 1.5, [232130], 0.04),      # ride photos
     'secret-troll':    ('one', 0.8, [343981], 0.05),      # the troll under the bridge
     'secret-buzz':     ('whole', 2.4, [481647], 0.012),   # the frog's fly
+    'secret-burp':     ('one', 1.5, [399769], 0.06),      # the frog's big burp
+    'secret-yodel':    ('whole', 3.0, [484841], 0.04),    # the gondola's top station
+    'secret-giggle':   ('one', 1.5, [203230], 0.04),      # the ticklish plinko pegs
+    'secret-howl':     ('whole', 4.0, [500646], 0.03),    # a wolf far off on a full moon
+    'secret-bugle':    ('whole', 3.0, [438633], 0.04),    # a bugle before the race
+    'secret-honk':     ('one', 0.8, [553150], 0.05),      # cars at the crossing, the pile-up jam
+    'secret-plunger':  ('one', 0.8, [342815], 0.06),      # the toilet's plunger
+    'secret-hiccup':   ('one', 0.8, [508900], 0.05),      # the air lift's hiccup
+    'secret-cheer':    ('whole', 3.0, [264377], 0.03),    # huzzah, the coaster's loop
+    'secret-fanfare':  ('whole', 2.5, [242207], 0.04),    # plinko dead center, royal flush
+    'secret-rimshot':  ('whole', 1.6, [271208], 0.06),    # ba-dum-tss
+    'secret-musicbox': ('whole', 5.0, [195355], 0.03),    # the jack's crank, turned by hand
+    'secret-icecream': ('whole', 4.0, [152362], 0.03),    # the ice cream truck
+    'secret-chirp':    ('one', 1.0, [693113], 0.03),      # the bird on the signal
+    'secret-steam':    ('one', 2.0, [438641], 0.03),      # the water tank's steam
+    'secret-slide':    ('one', 2.0, [432546], 0.04),      # the falling whistle
+    'secret-bell':     ('whole', 1.5, [173932], 0.05),    # the Lazy Susan's dinner bell
 }
 
 

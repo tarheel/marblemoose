@@ -20,6 +20,8 @@ and a Secrets book that keeps the ones found.
 | --- | --- |
 | `src/core/secrets.ts` | The catalog (`SECRETS`: id, pieces, name, line, hint, trigger, `built`), the record of finds (`SecretLog`, localStorage `marblemoose.secrets`: finds, bests, running counts) and small pure helpers. Only `built` secrets show in the book. |
 | `src/secrets3d.ts` | `SecretsView`: watches the mechanisms' events (`hear`) and public state (`update`) and plays the secrets (props, animation, sound). `rnd` is the chances' dice. |
+| `src/secretsToys.ts` | `ToySecrets` (batch 2, owned by SecretsView): the rest of the toys, including the ones a tap on a piece plays. |
+| `src/secretKit.ts` | Shared shapes, canvas textures, floating word signs. |
 | `src/secretSounds.ts` | The sounds, through `Sound.fx()` (a small accessor added to audio.ts). |
 | `src/secretsBook.ts` | The book (built in code, its button inserted after Watch), the found note, the ride photo card. |
 | `tools/sfx/secrets.py` | Adds the `secret-*` recordings (CC0, Freesound) to public/sfx without rebuilding the others. |
@@ -36,6 +38,24 @@ drawing, the ride photo after drawing, the book's note and photo when a race end
 Duck's quacking song (three aboard), claw's lucky toy, the Twister's cow, the jack's surprise heads, domino words,
 frog's fly, trampoline judges, pinball EXTRA BALL and high score, Big drop ride photo, troll under the bridge, the
 midnight ghost train (12:00 to 12:15 AM, the player's clock).
+
+## Built (batch 2)
+
+Duckling every 25th rider and the duck's nightcap (9 PM to 6 AM); claw SO CLOSE and its coin jingle (tap); gumball
+button and real gumball bubble (every 50th coin); royal flush (poop marble), plunger (five plops in 4 s), toilet lid at
+night between races; drum solo (four hits in 1.5 s) and the last marble's rimshot; frog chorus at night and its burp;
+low Moon boings; volcano KABOOM (three in the crater), Candy sprinkles, night marshmallow, smoke ring (tap); well echo
+(tap); stretched marble, lost sock, wormhole between two black holes; Lazy Susan dinner bell (tap, empty); pile-up JAM
+and crossing guard; pinball TILT (two taps); plinko DEAD CENTER and giggling pegs; rainbow Twister (five inside); jack's
+music box (tap); astronaut, flag every 10th flight, Moon alien, space helmets for face marbles; trebuchet test cabbage
+and HUZZAH; full Ferris wheel (the waltz up two semitones for a turn, `Sound.waltzLift`, a crash, flashing lights) and
+night chase lights; hamster's seed between races and its wave (tap); gondola passenger and yodel.
+
+More hooks: taps reach `SecretsView.tap` from main.ts's piece pick; `parts` on the duck (`duck`), rocket (`ship`) and
+wheel views (`frame`; the hamster's `torso` and `wave`); `SecretLog.add/counts`; `SecretHost.design` (lineup).
+
+Not built: the drums on the music's beat (needs the music's beat clock) and the wobbly domino (the tiles are drawn
+from their physics bodies, so a wobble would mean touching the physics).
 
 ## Waiting on other work
 

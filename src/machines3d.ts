@@ -1277,8 +1277,11 @@ function wheelView(w: Wheel, color: number, ground: Ground): MachineView {
   const feed = feederView(w.feed, s.floorY, color);
   group.add(frame, feed.group);
   let lastAngle = w.angle, stride = 0;
+  // The toys' secrets (src/secretsToys.ts): the hamster waves while `wave.userData.until` (seconds, performance.now) is ahead.
+  const wave = new THREE.Object3D(); wave.userData.until = 0;
   return {
     group,
+    parts: hamster ? { torso, wave, frame } : { frame },
     update(clock) {
       feed.update(clock);
       spinner.rotation.z = w.angle;
@@ -1288,6 +1291,7 @@ function wheelView(w: Wheel, color: number, ground: Ground): MachineView {
         if (moving) stride = clock * 30;
         legs.forEach((l, i) => { l.rotation.z = Math.sin(stride + (i % 2 ? Math.PI : 0)) * 1.0; });
         arms.forEach((l, i) => { l.rotation.z = Math.sin(stride + Math.PI * 0.5 + (i % 2 ? Math.PI : 0)) * 1.1; });
+        if (wave.userData.until > performance.now() / 1000) arms[0].rotation.z = 2.5 + 0.45 * Math.sin(performance.now() / 1000 * 14);
         const bob = Math.abs(Math.sin(stride * 0.5));
         torso.position.y = bob * 0.07; torso.rotation.z = -0.2 + Math.sin(stride) * 0.04;       // leaning into the run, shaking
         ears.forEach((e, i) => { e.rotation.z = -0.5 + Math.sin(stride * 0.5 + i) * 0.45; });
@@ -1388,6 +1392,7 @@ function rocketView(r: Rocket, color: number): MachineView {
   let last = 0, wasPhase = r.phase;
   return {
     group,
+    parts: { ship },
     update(clock: number) {
       feed.update(clock);
       const dt = Math.min(0.1, Math.max(0, clock - last)); last = clock;
@@ -1908,6 +1913,7 @@ function duckView(d: Duck, color: number): MachineView {
   const qy = new THREE.Quaternion().setFromAxisAngle(UP, -s.yaw), qx = new THREE.Quaternion();
   return {
     group,
+    parts: { duck },
     update(clock) {
       feed.update(clock);
       const p = d.pivot();

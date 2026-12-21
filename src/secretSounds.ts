@@ -91,6 +91,60 @@ export class SecretSounds {
     }
   }
 
+  // ---- Batch 2: the rest of the toys.
+  private r(name: string, o: Parameters<NonNullable<ReturnType<Sound['fx']>>['rec']>[1] = {}) { return this.fx?.rec(name, o) ?? false; }
+  private later(secs: number) { return (this.fx?.ctx.currentTime ?? 0) + secs; }
+  /** A sad trombone: wah, wah, wah, waaah. */
+  soClose() { const fx = this.fx; if (!fx) return; [[392, 0], [370, 0.32], [349, 0.64]].forEach(([f, d]) => fx.tone('sawtooth', f, f * 0.98, 0.06, 0.3, d)); fx.tone('sawtooth', 330, 300, 0.07, 1.0, 0.96); }
+  /** An arcade machine taking a coin: the coin, then a bright little tune. */
+  coinJingle() { const fx = this.fx; if (!fx) return; this.r('coin') || fx.tone('square', 1300, 1300, 0.06, 0.1); [659, 784, 1047, 784, 1047, 1319].forEach((f, i) => fx.tone('square', f, f, 0.045, 0.1, 0.18 + i * 0.09)); }
+  clunk() { this.r('clunk', { rate: 1.3 }) || this.fx?.tone('square', 120, 70, 0.2, 0.12); }
+  pop() { this.r('pop') || this.fx?.tone('sine', 900, 200, 0.15, 0.08); }
+  fanfare() { const fx = this.fx; if (!fx) return; if (!this.r('secret-fanfare')) [523, 659, 784, 1047].forEach((f, i) => fx.tone('square', f, f, 0.06, i === 3 ? 0.6 : 0.14, i * 0.15)); }
+  plunger(times = 3) { for (let k = 0; k < times; k++) this.r('secret-plunger', { at: this.later(k * 0.45), rate: 1 + 0.05 * k }) || this.fx?.tone('sine', 200, 90, 0.15, 0.15, k * 0.45); }
+  creak() { this.r('squeak', { rate: 0.55, vol: 0.6 }) || this.fx?.tone('sawtooth', 300, 200, 0.04, 0.4); }
+  /** A quick fill round the kit and a crash. */
+  drumSolo() {
+    const fx = this.fx; if (!fx) return;
+    const hits = ['drum-snare', 'drum-snare', 'drum-high', 'drum-high', 'drum-snare', 'drum-floor', 'drum-floor', 'drum-snare'];
+    hits.forEach((h, i) => this.r(h, { at: this.later(i * 0.09), vol: 0.8 + 0.03 * i }) || fx.tone('triangle', 200 - i * 10, 80, 0.15, 0.08, i * 0.09));
+    this.r('drum-crash', { at: this.later(hits.length * 0.09) }) || this.noiseBurst(0.8, 6000, 0.1, hits.length * 0.09);
+  }
+  rimshot() { if (!this.r('secret-rimshot')) { this.r('drum-snare'); this.r('drum-snare', { at: this.later(0.18) }); this.r('drum-crash', { at: this.later(0.45), vol: 0.7 }); } }
+  /** Frogs out in the grass answering. */
+  frogChorus() { [[0.8, 0.5], [1.2, 0.9], [0.95, 1.3], [1.35, 1.6]].forEach(([rate, d]) => this.r('croak', { at: this.later(d), rate, vol: 0.3 }) || this.fx?.tone('square', 150 * rate, 110 * rate, 0.03, 0.2, d)); }
+  burp() { this.r('secret-burp') || this.fx?.tone('sawtooth', 90, 60, 0.2, 0.6); }
+  /** A boing at a sixth of the gravity: low and slow. */
+  moonBoing() { this.r('boing', { rate: 0.45, vol: 0.9 }) || this.fx?.tone('sine', 140, 90, 0.2, 1.2); }
+  boom() { this.r('boom', { vol: 1.2 }) || this.noiseBurst(1.2, 120, 0.3); }
+  sprinkles() { const fx = this.fx; if (!fx) return; for (let k = 0; k < 8; k++) fx.tone('sine', 1800 + 400 * ((k * 7) % 5), 2400, 0.03, 0.12, k * 0.06); }
+  smokeRing() { this.r('whoosh', { rate: 0.7, vol: 0.5 }) || this.noiseBurst(0.6, 500, 0.05); }
+  /** "Hello", down a well: one ping and its echoes, fainter and darker each time. */
+  echo() { const fx = this.fx; if (!fx) return; for (let k = 0; k < 5; k++) fx.tone('sine', 880 - k * 25, 860 - k * 25, 0.14 * Math.pow(0.55, k), 0.35, k * 0.32); this.r('plop', { rate: 0.6, at: this.later(0.05), vol: 0.5 }); }
+  /** A marble stretched like spaghetti, and snapping back. */
+  stretch() { const fx = this.fx; if (!fx) return; fx.tone('sine', 200, 1400, 0.1, 0.35); this.r('pop', { at: this.later(0.4) }) || fx.tone('sine', 900, 200, 0.15, 0.08, 0.4); }
+  slurp() { this.r('warp', { rate: 1.4, vol: 0.7 }) || this.fx?.tone('sine', 900, 80, 0.12, 0.6); }
+  shimmer() { const fx = this.fx; if (!fx) return; [1319, 1568, 1976, 2637].forEach((f, i) => fx.tone('sine', f, f * 1.01, 0.025, 0.8, i * 0.12)); }
+  dinnerBell() { this.r('secret-bell') || [0, 0.25, 0.5].forEach(d => this.fx?.tone('sine', 1760, 1750, 0.12, 0.4, d)); }
+  honk(times = 2) { for (let k = 0; k < times; k++) this.r('secret-honk', { at: this.later(k * 0.4), rate: k % 2 ? 0.92 : 1 }) || this.fx?.tone('square', 420, 410, 0.06, 0.25, k * 0.4); }
+  /** A crossing guard's whistle: two short blasts. */
+  guardWhistle() { const fx = this.fx; if (!fx) return; [0, 0.3].forEach(d => { fx.tone('square', 2900, 2950, 0.04, 0.18, d); fx.tone('sine', 2800, 2850, 0.05, 0.18, d); }); }
+  /** Pinball TILT: a flat buzzer. */
+  tilt() { const fx = this.fx; if (!fx) return; fx.tone('square', 110, 108, 0.12, 0.9); fx.tone('sawtooth', 55, 54, 0.08, 0.9); }
+  giggle() { this.r('secret-giggle', { vol: 0.8 }) || [0, 0.1, 0.2].forEach(d => this.fx?.tone('sine', 900, 1200, 0.05, 0.08, d)); }
+  rainbow() { const fx = this.fx; if (!fx) return; [523, 587, 659, 698, 784, 880, 988, 1047].forEach((f, i) => fx.tone('triangle', f, f, 0.05, 0.25, i * 0.08)); }
+  musicBox() { this.r('secret-musicbox') || this.melody('ding', [[0, 0], [4, 1], [7, 2], [12, 3], [7, 4], [4, 5], [0, 6]], 0.45, 0.4, 'sine', 1047); }
+  alien() { const fx = this.fx; if (!fx) return; [0, 0.15, 0.3].forEach((d, i) => fx.tone('sine', 600 + i * 300, 1400 - i * 200, 0.05, 0.14, d)); }
+  huzzah() { this.r('secret-cheer') || this.noiseBurst(1.5, 1500, 0.08); }
+  splat() { this.r('slap', { rate: 0.7 }) || this.fx?.tone('sine', 200, 60, 0.2, 0.15); }
+  cymbal() { this.r('drum-crash', { vol: 1.2 }) || this.noiseBurst(1.2, 7000, 0.12); }
+  yodel() { this.r('secret-yodel', { vol: 0.8 }) || this.melody('quack', [[0, 0], [7, 0.5], [0, 1], [7, 1.5], [12, 2]], 0.25, 0.5, 'triangle', 440); }
+  nibble() { for (let k = 0; k < 5; k++) this.r('tick', { at: this.later(k * 0.12), rate: 1.6, vol: 0.5 }) || this.fx?.tone('square', 3000, 2800, 0.02, 0.03, k * 0.12); }
+  squeak() { this.r('squeak', { rate: 1.5, vol: 0.7 }) || this.fx?.tone('triangle', 1400, 2200, 0.08, 0.15); }
+  /** The Ferris wheel's waltz up (or back down to) `semis` semitones. */
+  waltzLift(semis: number) { this.sound.waltzLift(semis); }
+  zzz() { const fx = this.fx; if (!fx) return; fx.tone('sine', 180, 150, 0.03, 1.2); }
+
   /** Band-passed noise for `secs` (a made-up stand-in until a recording loads). */
   private noiseBurst(secs: number, freq: number, vol: number, delay = 0) {
     const fx = this.fx; if (!fx || !fx.noise) return;
