@@ -6,7 +6,7 @@ import { ChallengeView } from './challenge3d';
 import { Guide, botFace, voice, readAloud } from './guide';
 import { LANDS, planetSvg } from './planetMap';
 import { seen, markSeen } from './onboard';
-import { earnedPrizes, prizes, prizeSpec } from './core/marbles';
+import { earnedPrizes, prizes, prizeSpec, progressChanged } from './core/marbles';
 import { unlock } from './unlocks';
 import { ballFor } from './marbleBall';
 
@@ -412,5 +412,7 @@ export class Challenges {
     return null;
   }
 
-  private save() { try { localStorage.setItem(KEY, JSON.stringify(this.progress)); } catch { /* storage full or blocked: progress lasts the visit */ } }
+  private save() { try { localStorage.setItem(KEY, JSON.stringify(this.progress)); } catch { /* storage full or blocked: progress lasts the visit */ } progressChanged(); }
+  /** Reads the stars again after the account copy brought more from another device (src/cloud/progress.ts). */
+  reloadProgress() { this.progress = loadProgress(); for (const id of earnedPrizes(this.progress.stars, LEVELS)) unlock(id); }
 }

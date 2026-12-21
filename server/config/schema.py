@@ -33,6 +33,8 @@ from gallery.models import (
     Report,
     bump,
 )
+from gallery.progress import clean as clean_progress
+from gallery.progress import merge as merge_progress
 from gallery.validate import check_build_data
 
 HOUR, DAY, MINUTE = 3600, 86400, 60
@@ -240,6 +242,12 @@ class SignInResult:
 class ProfileResult:
     error: ErrorCode | None = None
     profile: ProfileType | None = None
+
+
+@strawberry.type
+class ProgressResult:
+    error: ErrorCode | None = None
+    progress: JSON | None = None
 
 
 @strawberry.type
@@ -465,6 +473,24 @@ class Mutation:
         p.can_publish = can_publish
         p.save(update_fields=["can_publish"])
         return ProfileResult(profile=ProfileType.of(p))
+
+    @strawberry.mutation
+    def save_progress(self, info: Info, profile_id: strawberry.ID, progress: JSON) -> ProgressResult:
+        """Merges a device's game progress into the player's and returns the merge (gallery/progress.py)."""
+        ctx = info.context
+        mine = ctx.my_profile(profile_id)
+        if not mine:
+            return _err(ProgressResult, ErrorCode.NOT_FOUND if ctx.device else ErrorCode.NOT_SIGNED_IN)
+        new = clean_progress(progress)
+        if new is None:
+            return _err(ProgressResult, ErrorCode.INVALID)
+        if not allow("progress", str(mine.pk), 120, HOUR):
+            return _err(ProgressResult, ErrorCode.RATE_LIMITED)
+        with transaction.atomic():
+            p = Profile.objects.select_for_update().get(pk=mine.pk)
+            p.progress = merge_progress(p.progress, new)
+            p.save(update_fields=["progress"])
+        return ProgressResult(progress=p.progress)
 
     @strawberry.mutation
     def delete_profile(self, info: Info, profile_id: strawberry.ID) -> Result:
