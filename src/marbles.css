@@ -1,0 +1,76 @@
+/* Select marbles (src/marblePicker.ts) and the marbles drawn in the page (src/marbleBall.ts). */
+.mball{position:relative;display:block;border-radius:50%;overflow:hidden;width:100%;aspect-ratio:1;flex:none}
+.mball img,.mball .sh{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+.mball.dark{filter:brightness(0) opacity(.5)}
+
+.mp-sheet{z-index:35}
+.mp-panel{width:min(1100px,100%);max-height:94%;display:flex;flex-direction:column;gap:12px;padding:16px 18px}
+.mp-top{display:flex;align-items:center;gap:10px}
+.mp-top h2{flex:1;margin:0}
+.mp-top button{min-height:48px;padding:0 18px;font-family:var(--display);font-size:20px}
+.mp-top .done{background:var(--sun)}
+.mp-traybox{border:3px solid var(--ink);border-radius:16px;padding:8px 10px;background:#f4f7fc}
+.mp-traylabel{font-family:var(--display);font-size:18px;margin:0 0 6px}
+.mp-tray{display:grid;grid-template-columns:repeat(auto-fill,minmax(86px,1fr));gap:8px}
+.mp-slot{position:relative;border-radius:14px;background:#e3e9f4;padding:22px 4px 6px}
+.mp-slot.on{background:var(--sun);outline:3px solid var(--ink)}
+.mp-slot-pick{all:unset;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;width:100%}
+.mp-slot-pick .mball{width:54px}
+.mp-name{font-size:13px;font-weight:700;line-height:1.15;text-align:center;min-height:30px}
+.mp-star,.mp-x{all:unset;cursor:pointer;position:absolute;top:1px;width:30px;height:30px;display:grid;place-items:center}
+.mp-star{left:1px}.mp-x{right:1px}
+.mp-star svg{width:22px;height:22px;fill:var(--paper);stroke:var(--ink);stroke-width:1.8;stroke-linejoin:round}
+.mp-star.mine svg{fill:var(--go)}
+.mp-x svg{width:19px;height:19px;fill:var(--paper);stroke:var(--ink);stroke-width:2;stroke-linecap:round}
+.mp-add{all:unset;cursor:pointer;box-sizing:border-box;border:3px dashed #8a93a8;border-radius:14px;min-height:112px;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--mute);font-weight:700;font-size:13px}
+.mp-add b{font-family:var(--display);font-size:34px;line-height:1}
+.mp-edit{display:flex;flex-wrap:wrap;gap:18px;min-height:0;overflow:auto}
+.mp-preview{width:190px;flex:none;display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;margin:0 auto}
+.mp-preview .mball{width:160px}
+.mp-bigname{font-family:var(--display);font-size:26px;line-height:1.05}
+.mp-yours{font-size:14px;font-weight:700;color:#7a5200}
+.mp-rows{flex:1;min-width:300px;display:flex;flex-direction:column;gap:8px}
+.mp-row{all:unset;cursor:pointer;box-sizing:border-box;display:flex;align-items:center;gap:12px;width:100%;padding:8px 12px;border:3px solid var(--ink);border-radius:14px;background:var(--paper);min-height:60px}
+.mp-row.open{background:var(--sun)}
+.mp-row.off{opacity:.6}
+.mp-label{font-family:var(--display);font-size:18px;width:84px;flex:none}
+.mp-row .mball,.mp-swatch{width:40px;height:40px}
+.mp-swatch{border-radius:50%;border:2px solid var(--ink);flex:none;box-sizing:border-box}
+.mp-val{flex:1;font-weight:700;font-size:18px}
+.mp-val small{font-weight:400;font-size:15px;color:var(--mute)}
+.mp-act{font-size:15px;color:var(--mute)}
+.mp-chev svg{width:20px;height:20px;fill:none;stroke:var(--ink);stroke-width:3;stroke-linecap:round;stroke-linejoin:round;display:block}
+.mp-options{border:2px solid #c9d0dc;border-radius:14px;padding:10px;background:#f4f7fc;display:flex;flex-direction:column;gap:10px}
+.mp-tabs{display:flex;flex-wrap:wrap;gap:6px}
+.mp-tab{all:unset;cursor:pointer;font-family:var(--display);font-size:17px;padding:6px 14px;border:3px solid var(--ink);border-radius:12px;background:var(--paper);min-height:32px}
+.mp-tab.on{background:var(--sun)}
+.mp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(82px,1fr));gap:6px}
+.mp-cell{all:unset;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 2px;border-radius:12px}
+.mp-cell.on{background:#fff3c4;box-shadow:inset 0 0 0 3px var(--ink)}
+.mp-pic{position:relative;width:62px;display:block}
+.mp-cellname{font-size:13px;font-weight:700;line-height:1.1;text-align:center}
+.mp-lockdot{position:absolute;right:-3px;bottom:-3px;width:24px;height:24px;border-radius:50%;background:var(--paper);border:2.5px solid var(--ink);display:grid;place-items:center}
+.mp-lockdot svg,.mp-color svg{width:14px;height:14px;fill:var(--ink);stroke:var(--ink)}
+.mp-colors{display:grid;grid-template-columns:repeat(auto-fill,44px);gap:8px}
+.mp-color{all:unset;cursor:pointer;width:44px;height:44px;border-radius:50%;border:2px solid var(--ink);box-sizing:border-box;display:grid;place-items:center}
+.mp-color.on{border-width:4px;box-shadow:0 0 0 3px var(--sun)}
+.mp-mats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
+.mp-mat{all:unset;cursor:pointer;box-sizing:border-box;position:relative;display:flex;align-items:center;gap:8px;padding:4px 8px;border:2px solid var(--ink);border-radius:12px;background:var(--paper);min-height:48px}
+.mp-mat .mball{width:30px}
+.mp-mat.on{background:var(--sun)}
+.mp-mat.locked{background:#e4e8f0}
+.mp-mat .mp-lockdot{position:static;margin-left:auto;width:22px;height:22px}
+.mp-matwords{display:flex;flex-direction:column;line-height:1.1}
+.mp-matwords b{font-size:15px}.mp-matwords small{font-size:12px;color:var(--mute)}
+.mp-msg{margin:auto 0 0;background:#fff3c4;border:2px solid var(--ink);border-radius:12px;padding:8px 12px;font-weight:700}
+.mp-lock{width:min(400px,92vw);padding:22px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px}
+.mp-lock[open]{display:flex}
+.mp-lock::backdrop{background:rgba(27,34,56,.55)}
+.mp-lock .mball{width:130px}
+.mp-lock h3{margin:0;font-family:var(--display);font-weight:400;font-size:30px}
+.mp-lock p{margin:0;font-size:18px}
+.mp-kind{font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;background:var(--sun);border:2px solid var(--ink);border-radius:999px;padding:3px 12px}
+.mp-ok{background:var(--sun);min-height:48px;padding:0 26px;font-family:var(--display);font-size:20px;margin-top:6px}
+/* The pick dots under the marble count: tiny marbles; the button under them opens the picker. */
+.pick button .mball{position:absolute;inset:0;width:100%}
+.stepper .pick-open{grid-column:1/-1;width:auto;height:auto;min-height:34px;border-radius:12px;font-family:var(--body);font-size:14px;font-weight:700;padding:4px 12px;margin:2px 0 4px}
