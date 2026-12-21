@@ -117,7 +117,7 @@ export const SECRETS: Secret[] = [
   S('creature-ride', ['gondola', 'wheel'], 'world', 'Rare rider', 'The rare creature sometimes takes a ride.', 'Even rare creatures like rides.'),
   S('full-moon', [], 'clock', 'Full moon', 'On a real full moon, a wolf howls far off.', 'Listen on the night of a full moon.'),
   S('noon-bell', ['wheel'], 'clock', 'Noon bell', 'At noon, the big wheel\'s bell rings twelve times.', 'Something rings at lunchtime.'),
-  S('bot-dizzy', [], 'tap', 'Dizzy Marblebot', 'Tap Marblebot ten times: he spins.', 'Marblebot is a bit ticklish.'),
+  S('bot-dizzy', [], 'tap', 'Dizzy Marblebot', 'Tap Marblebot ten times: it spins.', 'Marblebot is a bit ticklish.'),
 ];
 
 export const SECRET_BY_ID = new Map(SECRETS.map(s => [s.id, s]));
