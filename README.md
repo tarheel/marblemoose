@@ -24,7 +24,7 @@ Two promises, kept by different parts of the code:
 
 - **Every piece just works.** A piece never needs its angle or position tuned. The track generator banks and covers each stretch for the speed a marble will have there, and `test/pieces.test.ts` proves it: every piece, after every kind of lead-in (slow start, fast chutes, lift, spiral, Ferris wheel, toilet, drum set), under all three gravities, must account for every marble. So must 30 random runs built only from allowed moves (which may include whole coaster lines).
 - **Connecting takes thought.** A piece can only go on if the rules in `src/core/run.ts` allow it. The strip dims what does not fit and says why.
-- **The piece menu has two steps.** Six tabs over the strip (Track, Thrills, Lifts, Toys, Trains, Coaster) each show one group of cards; the chosen tab stays chosen while adding. Lifts are the pieces that leave higher than they came in. While a railway or coaster is unfinished its tab is chosen and the others are locked ("Finish the train first."). Off a line, the Trains and Coaster tabs show their whole set, the line pieces dimmed and tagged "station first". In Replace and Insert, tabs with no choices are dimmed and the others count the choices that fit. Each piece's tab is its `cat` in `src/core/pieces.ts`. A first tab, **Suggestions**, shows up to five pieces that fit now, the Finish first once it fits and from varied kinds (`ideaPieces` in `src/core/assist.ts`); hidden on a line, in Replace or Insert, in a challenge level and on a finished run.
+- **The piece menu has two steps.** Six tabs over the strip (Track, Thrills, Lifts, Toys, Trains, Coaster) each show one group of cards; the chosen tab stays chosen while adding. Lifts are the pieces that leave higher than they came in. While a railway or coaster is unfinished its tab is chosen and the others are locked ("Finish the train first."). Off a line, the Trains and Coaster tabs show their whole set, the line pieces dimmed and tagged "station first". In Replace and Insert, tabs with no choices are dimmed and the others count the choices that fit. Each piece's tab is its `cat` in `src/core/pieces.ts`. A first tab, **Suggestions**, shows up to five pieces that fit now, the Finish first once it fits and from varied kinds (`ideaPieces` in `src/core/assist.ts`); grayed out on a line, in Replace or Insert, in a challenge level and on a finished run. Tabs never disappear: one with nothing to offer is grayed out, and a tap on it says why. On a finished run a tapped piece goes in just before the Finish, which moves along.
 
 | Rule | Tag on the piece | What the player does about it |
 |---|---|---|
@@ -40,7 +40,7 @@ Tap a piece to choose it. It gets a glowing outline (`src/outline.ts`). Only a s
 
 - **Remove** takes it out, and everything after it moves up to join the piece before.
 - **Replace** turns the strip into the pieces that could take its place. Each is tagged before it is tapped: no tag means it fits; "too low" means it does not fit there itself; "loop too slow" means it fits, but a later piece (here, a loop) would not. Choosing one puts it in that piece's place, in that piece's paint.
-- **Insert piece after** does the same for a new piece after it (in the chosen pot's paint).
+- **Insert piece after** does the same for a new piece after it (in the chosen pot's paint). On the Finish it is **Insert piece before**.
 - **Paint** paints it with the chosen pot. Tapping a pot while a piece is chosen does the same.
 - **Done**, or a tap on empty ground, lets go of it.
 

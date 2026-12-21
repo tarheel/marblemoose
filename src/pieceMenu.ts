@@ -8,7 +8,7 @@ export type Tab = Cat | 'ideas';
 /**
  * Help me build (core/assist.ts), the last two cards of the Suggestions tab, set apart from its pieces (owner, 2026-12-21):
  * a random piece (a wrapped present), and Marblebot finishing the run (a checkered flag; it asks first). The tab is
- * hidden once the run has its Finish, so these are too.
+ * grayed out once the run has its Finish.
  */
 const HELPERS = [
   { id: 'surprise', name: 'Random piece', title: 'Add a random piece that fits',
@@ -23,7 +23,7 @@ const IDEAS_GLYPH = '<path class="line" d="M20 40c-6-4-9-10-9-16a17 17 0 0 1 34 
  *
  * While a line (a railway or the coaster) is unfinished, its tab is chosen and the others are locked; when the line ends,
  * the tab that was open before it comes back. In Replace and Insert, `choose` limits the cards to the pieces that may go
- * there; tabs with none are dimmed. The caller still decides each card's look (dimmed, tagged): this only says which show.
+ * there. Every tab is always there (owner, 2026-12-21: a menu that vanishes confuses); one with nothing to offer is dimmed, and a tap on it says why. The caller still decides each card's look (dimmed, tagged): this only says which show.
  */
 export class PieceMenu {
   readonly cards = new Map<string, HTMLButtonElement>();
@@ -32,7 +32,7 @@ export class PieceMenu {
   /** The chosen tab. */
   tab: Tab = 'track';
   private tabs = new Map<Tab, HTMLButtonElement>();
-  /** The pieces the Suggestions tab shows, or null when it is hidden (on a line, in Replace or Insert, in a level, finished). */
+  /** The pieces the Suggestions tab shows, or null when it has none (on a line, in Replace or Insert, in a level, finished). */
   private ideas: string[] | null = null;
   private counts = new Map<Tab, HTMLElement>();
   private line: 'rail' | 'coaster' | null = null;
@@ -41,7 +41,7 @@ export class PieceMenu {
   private adding: Tab = 'track';
   /** In Replace or Insert: the pieces that may go there. Null while adding to the end. */
   private choices: Set<string> | null = null;
-  /** In a challenge level: the only pieces on the strip (tabs without any are hidden). Null shows them all. */
+  /** In a challenge level: the only pieces on the strip (tabs without any are dimmed). Null shows them all. */
   private allow: Set<string> | null = null;
   private cureTimer = 0;
 
@@ -78,6 +78,7 @@ export class PieceMenu {
     if (this.choices) {
       if (!this.has(cat)) { this.o.say('None of these fit there.'); this.o.shake(t); return; }
     } else if (this.line && cat !== LINE_TAB[this.line]) { this.o.say(LOCKED[this.line]); this.o.shake(t); return; }
+    else if (!this.any(cat)) { this.o.say(this.allow ? 'This level does not use those.' : 'Your run is finished. Press GO!'); this.o.shake(t); return; }
     if (cat === this.tab) return;
     this.tab = cat;
     this.strip.scrollLeft = 0;
@@ -100,7 +101,7 @@ export class PieceMenu {
   /** Does a tab hold any of the Replace or Insert choices? */
   private has(cat: Tab): boolean { return [...this.choices ?? []].some(id => this.cards.get(id)?.dataset.cat === cat); }
 
-  /** What the Suggestions tab shows (null hides it; the Track tab opens instead if it was open). Call before toEnd. */
+  /** What the Suggestions tab shows (null dims it; the Track tab opens instead if it was open). Call before toEnd. */
   setIdeas(ids: string[] | null) {
     this.ideas = ids;
     if (!ids && this.tab === 'ideas') this.tab = 'track';
@@ -167,9 +168,8 @@ export class PieceMenu {
   private draw() {
     this.bar.classList.toggle('choosing', !!this.choices);
     for (const [cat, t] of this.tabs) {
-      const locked = !this.choices && !!this.line && cat !== LINE_TAB[this.line], none = !!this.choices && !this.has(cat);
+      const locked = !this.choices && !!this.line && cat !== LINE_TAB[this.line], none = this.choices ? !this.has(cat) : !locked && !this.any(cat);
       t.setAttribute('aria-selected', String(cat === this.tab));
-      t.hidden = !this.any(cat);
       t.classList.toggle('locked', locked);
       t.classList.toggle('none', none);
       t.setAttribute('aria-disabled', String(locked || none));

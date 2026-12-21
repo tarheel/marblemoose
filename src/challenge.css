@@ -1,5 +1,4 @@
 /* Challenge mode: the goal bar, the sheets (level map, goal card, result), Marblebot's bubble and hand, coin prices. */
-.tab[hidden]{display:none}
 body.challenge #saves-open,body.challenge #disasters,body.challenge #challenges-open,
 body.challenge .set[data-section="land"]{display:none}
 
