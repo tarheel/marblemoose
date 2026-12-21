@@ -73,3 +73,11 @@ Rondo alla Turca and Comet Chase (racekit.ts builds the styles, raceideas.ts the
 them in turn (`raceThemes(skin, map)` in songs/index.ts, rotation in audio.ts). Louis's notes: race music needs
 urgency, so the Meadow hip hop versions use a straight double-time beat, not a swung half-time one. Slipstream
 (drum and bass on a real loop) wasn't urgent enough for a race; its full version `slipstream` is on the Jupiter playlist.
+
+## Night (2026-12-21)
+After dark (view.day.night, from the day-and-night clock) `Sound.night()` fades in a night-sound loop per land (public/sfx
+night-*, owl, coyote; CC0 Freesound; Moon and Jupiter silent) and, once properly dark, switches the land to its night
+playlist (`NIGHT_PLAYLISTS` in songs/index.ts) when the current song ends. Night songs: nocturne.ts (Chopin Op. 9 No. 2),
+gnossienne.ts (Satie Nos. 1 and 3), lullaby.ts (Brahms), night.ts (ten originals). Night songs sit at about -39 dB A,
+a dB under the day songs. Notes of the Chopin and Satie pieces were read from Mutopia editions (CC BY-SA 4.0:
+Renato Biolcati Rinaldi; Frédéric Duperray and others); the Brahms edition is public domain.

@@ -79,7 +79,18 @@ def read_text(text, ref):
     text = re.sub(r'\\markup\s*\\?\w*\s*"[^"]*"', ' ', text)
     text = re.sub(r"<<(.*?)>>", lambda m: m.group(1).split('{')[0], text, flags=re.S)   # simultaneous: keep the first voice
     out, last, tie, scale, stack = [], 4, False, 1.0, []
+    grace, gdepth = False, 0          # grace notes (\\grace, \\acciaccatura, \\appoggiatura) move the pitch but take no time
     for t in TOKEN.finditer(text):
+        if t.group('cmd') in ('\\grace', '\\acciaccatura', '\\appoggiatura', '\\slashedGrace'): grace = True; continue
+        if grace and t.group('open'): gdepth += 1; continue
+        if gdepth and t.group('close'): gdepth -= 1; grace = gdepth > 0; continue
+        if grace and (t.group('note') or t.group('chord')):
+            if t.group('note') and t.group('note') not in ('r', 's'): ref = parse_note(t.group('note'), t.group('marks'), ref)
+            elif t.group('chord'):
+                m = re.search(r"(?<![a-zA-Z])([a-g](?:isis|eses|is|es|ss|ff|s|f)?)(?![a-zA-Z])([',]*)", t.group('chord'))
+                if m: ref = parse_note(m.group(1), m.group(2), ref)
+            if not gdepth: grace = False
+            continue
         if t.group('tup'):
             stack.append((scale, True)); scale *= int(t.group('tb')) / int(t.group('ta')); continue    # \tuplet 3/2: three in the time of two
         if t.group('open'): stack.append((scale, False)); continue
@@ -93,6 +104,7 @@ def read_text(text, ref):
             d *= scale
             if tok in ('r', 's'): out.append(['r', d]); tie = False; continue
             p = parse_note(tok, t.group('marks'), ref); ref = p
+            if text[t.end():t.end() + 12].lstrip().startswith('\\rest'): out.append(['r', d]); tie = False; continue
             if tie and out and out[-1][0] == name(p.midi()): out[-1][1] += d
             else: out.append([name(p.midi()), d])
             tie = False
@@ -131,7 +143,7 @@ def parallel(text, starts):
 
 if __name__ == '__main__':
     src = open(sys.argv[1]).read()
-    ENGLISH = '\\language "english"' in src
+    ENGLISH = "\\language \"english\"" in src or "english.ly" in src
     start = 0
     if len(sys.argv) > 2: start = src.index(sys.argv[2] + ' =') if (sys.argv[2] + ' =') in src else src.index(sys.argv[2])
     notes = read(src, start)
