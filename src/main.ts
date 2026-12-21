@@ -57,6 +57,7 @@ import { LOOPS, BIG_TOYS, type Moment } from './botLines';
 import { Voice, controlNames, type Talk } from './voice';
 import { voice as guideVoice, readAloud } from './guide';
 import { levelTerrain, spent, price } from './core/challenge';
+import { surprisePiece, finishPieces } from './core/assist';
 import { GestureCard, GhostHand, HELLO, gestureOf, seen, markSeen } from './onboard';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -295,6 +296,29 @@ async function boot() {
     // A moment to paint the piece just added: the pots come out, and one tapped now paints it.
     fresh = run.ids.length - 1; clearTimeout(freshTimer); freshTimer = window.setTimeout(() => { fresh = -1; showPots(); }, 5000); showPots();
   }
+  /**
+   * Help for the smallest builders (core/assist.ts): Surprise me adds a random piece that fits; Finish it adds the fewest
+   * pieces to end in a Finish. Both add like the strip does (Undo takes them back) and are free play only.
+   */
+  function addMany(ids: string[]) {
+    const before = run.ids.slice(), colors = run.colors.slice();
+    for (const id of ids) if (!run.append(id, paint).ok) break;
+    if (run.ids.length === before.length) return false;
+    hint.hidden = true;
+    commit(run, { ids: before, colors, look: true });
+    return true;
+  }
+  $('surprise').addEventListener('click', () => {
+    const id = surprisePiece(run);
+    if (!id) { say(run.ended ? 'Your run is finished. Press GO!' : 'Nothing fits here. Try Undo.'); bot.play('ask'); return; }
+    addMany([id]); say(`Surprise! ${pieceDef(id)?.name ?? id}!`, 2500);
+  });
+  $('finish-it').addEventListener('click', () => {
+    if (run.ended) { say('Your run is finished. Press GO!'); return; }
+    const ids = finishPieces(run);
+    if (!ids) { say('I could not find a way to finish from here. Try Undo.'); bot.play('ask'); return; }
+    addMany(ids); say(ids.length === 1 ? 'There! A Finish. Press GO!' : 'There! I added a few pieces and a Finish. Press GO!', 3500);
+  });
   /** Whether a piece would go on the end now (tried and taken off again). */
   function fits(id: string): boolean { if (!run.append(id).ok) return false; run.undo(); return true; }
   /** A line's piece off a line: the rules call it unknown; the menu shows it, waiting for its station. */

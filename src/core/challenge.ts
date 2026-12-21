@@ -194,10 +194,12 @@ export const LEVELS: Level[] = [
   {
     id: '2-3', chapter: 2, name: 'Fast lane', blurb: 'Get to the far circle, fast!',
     pieces: [...TRACK, 'chute', 'drop', 'lift', 'wave'], coins: 14, circle: 2.6,
-    goals: [{ kind: 'circle' }, { kind: 'fast', secs: 9 }, { kind: 'home', n: 8 }], bonus: [{ kind: 'fast', secs: 8 }],
-    solution: ['start', 'lift', 'drop', 'chute', 'finish'],
-    style: [{ kind: 'use', id: 'wave' }], styleRun: ['start', 'lift', 'wave', 'chute', 'finish'],
-    hint: 'Steep is fast. Go up with an Air lift, then down a Big drop.',
+    // Times measured 2026-12-21 over every run of up to five pieces: plain track to the circle wins in 5 to 6 s, a Chute
+    // first in about 4.5 s; the Air lift and Big drop way takes about 7.4 s (so it no longer passes).
+    goals: [{ kind: 'circle' }, { kind: 'fast', secs: 6 }, { kind: 'home', n: 8 }], bonus: [{ kind: 'fast', secs: 4.8 }],
+    solution: ['start', 'chute', 'straight', 'long', 'finish'],
+    style: [{ kind: 'use', id: 'wave' }], styleRun: ['start', 'chute', 'wave', 'straight', 'finish'],
+    hint: 'Steep is fast, and short is fast. Start with a Chute, then go straight to the circle.',
   },
   {
     id: '2-4', chapter: 2, name: 'Ring after the loop', blurb: 'Loop the loop, then fly through the ring.',

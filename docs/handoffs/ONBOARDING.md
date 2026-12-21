@@ -54,3 +54,13 @@ than the solution, so its time goals are easy. Not changed here.
 
 New lines are in tools/voice/lines.json (the collector now also lists style goals, ghost hints, the hello and the
 planet lines, and skips time zone names). Recorded with tools/voice/build.py.
+
+## Level 2-3 retuned, Surprise me and Finish it (2026-12-21, owner asked)
+
+- 2-3 "Fast lane": every run of up to five pieces was raced. Plain track to the circle wins in 5 to 6 s, a Chute first
+  in about 4.5 s, while the old solution (Air lift, Big drop, Chute) took 7.4 s. Now: pass in 6 s, bonus 4.8 s,
+  solution Chute, Straight, Long, Finish, hint "Start with a Chute". The circle moved with the solution (closer).
+- Free play has a small "Help me build" group beside Disasters (hidden in levels and races): Surprise me adds a random
+  piece that fits (toys and thrills three times as likely; never a station), Finish it adds the fewest pieces (up to 4,
+  plain track, chute, lift, turns; on a railway or coaster its own pieces, end station first) to end in a Finish. Rules
+  in `src/core/assist.ts`, tests in test/assist.test.ts. Undo takes either back.
