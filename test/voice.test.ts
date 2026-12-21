@@ -35,10 +35,11 @@ describe("Marblebot's voice", () => {
 
   test('any racer the player makes can be named: the line, or the words around the name and the name itself', () => {
     const clips = JSON.parse(fs.readFileSync('public/voice/manifest.json', 'utf8')) as Record<string, number>;
-    expect(clipsFor(voiceKey('Red wins!'), clips)).toHaveLength(1);                     // recorded whole
-    expect(clipsFor(voiceKey("Black Cat's eye wins!"), clips)).toEqual([voiceHash("black cats eye"), voiceHash('wins')]);
+    expect(clipsFor('Red wins!', clips)).toEqual([[voiceHash('red wins')]]);                     // recorded whole
+    expect(clipsFor("Black Cat's eye wins! Your marble won!", clips)).toEqual([[voiceHash('black cats eye wins')], [voiceHash('your marble won')]]);
+    expect(clipsFor('Now Orange Cat is winning!', clips)).toEqual([[voiceHash('now'), voiceHash('orange cat'), voiceHash('is winning')]]);
     for (const n of allRacerNames()) for (const t of [`${n} wins!`, `${n} made it home!`, `${n} came 2nd. So close!`, `${n} wins! Your marble won!`, ...allLines([n]).flatMap(l => l.split(/(?<=[.!?])\s+/))])
-      expect(clipsFor(voiceKey(t), clips), t).not.toBeNull();
+      expect(clipsFor(t, clips), t).not.toBeNull();
   });
 
   test('lines wait their turn: a guide line is never cut off, and a button name never interrupts one', async () => {

@@ -62,7 +62,8 @@ test('collect lines', () => {
   // Any racer the player makes (src/core/marbles.ts): its name on its own, and the words that go before and after a name,
   // each sentence split at the name (src/voice.ts clipsFor puts them together).
   const N = 'Qqname';
-  for (const n of allRacerNames()) add(n);
+  // "Orange Cat wins!" is said often enough to have its own recording for every name; other lines put the name in.
+  for (const n of allRacerNames()) { add(n); add(`${n} wins!`); }
   const named = [`${N} wins!`, `${N} wins! Your marble won!`, `${N} made it home!`, `${N} came 2nd. So close!`, `${N} came 3rd. So close!`, `Go, ${N}! The camera follows ${N}.`, ...allLines([N])];
   for (const l of named) for (const sentence of [l, ...l.split(/(?<=[.!?])\s+/)]) {
     if (!sentence.includes(N)) { add(sentence); continue; }
