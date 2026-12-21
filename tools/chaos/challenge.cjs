@@ -61,7 +61,7 @@ async function main() {
   await advance(10);
   for (let k = 0; k < 20; k++) { const sp = await page.$('.splash-play'); if (!sp || !(await sp.isVisible())) break; if (await sp.isEnabled()) { await sp.click(); break; } await page.waitForTimeout(250); await advance(2); }
   await advance(5);
-  // The player's own run, to check it comes back on Exit.
+  // The player's own run, to check it comes back after.
   const own = await page.evaluate(() => window.marblemoose.run.ids.join(' '));
 
   // Progress was set before the page read it? It reads on boot; reload once so every level is open.
@@ -97,30 +97,28 @@ async function main() {
     await advance(10);
     return true;
   }
-  /** What the screen says now: chips (met or not), the guide's words and whether they are a "not quite". */
-  const screen = () => page.evaluate(() => ({
-    chips: [...document.querySelectorAll('.ch-chip:not(.bonus)')].map(c => ({ text: c.textContent.trim(), met: c.classList.contains('met') })),
-    guide: (() => { const b = document.querySelector('.guide-bubble'); if (!b || b.hidden) return null; const p = b.querySelector('p'); return { text: p.textContent, miss: p.classList.contains('miss'), cheer: p.classList.contains('done') }; })(),
-  }));
+  /** What the screen says now: whether the Goal button is green, and whether Marblebot's bubble is up (it never is in a level). */
+  const screen = () => page.evaluate(() => ({ ready: document.querySelector('#ch-goal').classList.contains('met'), bubble: !document.querySelector('.guide-bubble').hidden }));
+  const hint = async () => { await page.click('#ch-hint'); await advance(3); return page.textContent('#hint'); };
   async function race() {
     await page.click('#go'); await advance(4);
     for (let k = 0; k < 400; k++) {
       await advance(20);
       const r = await page.evaluate(() => { const s = document.querySelector('#ch-result'); if (!s || s.hidden) return null; return { stars: s.querySelectorAll('.ch-bigstars .star.on').length, goals: [...s.querySelectorAll('.ch-goals li')].map(li => li.textContent.trim()) }; });
-      if (r) { await page.click('#ch-result button:has-text("Keep building"), #ch-result button:has-text("Try again")'); await advance(3); return r; }
+      if (r) { await page.evaluate(() => { document.querySelector('#ch-result').hidden = true; }); await advance(3); return r; }
     }
     return null;
   }
-  const buildGoal = g => g.kind !== 'home' && g.kind !== 'fast';
 
   for (const l of LEVELS) {
     if (ONLY && l.id !== ONLY) continue;
     await open(l.id);
     // Right: the reference solution.
     if (await build(l.id, l.solution)) {
-      const s = await screen(), grey = s.chips.filter((c, i) => buildGoal(l.goals[i]) && !c.met);
-      if (grey.length) fail(l.id, 'solution: a goal chip about the run is not green', JSON.stringify(grey)); else pass(l.id, 'solution: goal chips green');
-      if (s.guide?.miss) fail(l.id, 'solution: Marblebot says something is wrong', s.guide.text);
+      const s = await screen();
+      if (!s.ready) fail(l.id, 'solution: Goal is not green'); else pass(l.id, 'solution: Goal green');
+      if (s.bubble) fail(l.id, 'solution: Marblebot speaks up unasked');
+      const h = await hint(); if (!/^Press GO to start/.test(h)) fail(l.id, 'solution: the hint is not to race', h);
       const r = await race();
       if (!r) fail(l.id, 'solution: no result card'); else if (r.stars !== 3) fail(l.id, `solution: ${r.stars} stars`, r.goals.join(' | ')); else pass(l.id, 'solution: 3 stars');
     }
@@ -135,18 +133,18 @@ async function main() {
       for (const id of ids.slice(1)) if (await tap(id)) { refused = true; break; }
       if (refused) continue;
       await advance(10);
-      const s = await screen(), allMet = s.chips.every((c, i) => !buildGoal(l.goals[i]) || c.met);
-      if (allMet) continue;                    // this one happens to pass; nothing wrong to say
-      if (l.guide && s.guide && s.guide.cheer) fail(l.id, `wrong run ${ids.join(' ')}: Marblebot cheers`, s.guide.text);
-      if (l.guide && s.guide && !s.guide.miss) fail(l.id, `wrong run ${ids.join(' ')}: Marblebot does not say what is wrong`, s.guide.text);
+      const s = await screen();
+      if (s.ready) continue;                    // this one happens to pass; nothing wrong to say
+      if (s.bubble) fail(l.id, `wrong run ${ids.join(' ')}: Marblebot speaks up unasked`);
+      const h = await hint(); if (/^Press GO/.test(h)) fail(l.id, `wrong run ${ids.join(' ')}: the hint is to race it`, h);
       const r = await race();
       if (!r) fail(l.id, `wrong run ${ids.join(' ')}: no result card`);
-      else if (r.stars !== 0) fail(l.id, `wrong run ${ids.join(' ')}: ${r.stars} stars with a grey goal`, r.goals.join(' | '));
+      else if (r.stars !== 0) fail(l.id, `wrong run ${ids.join(' ')}: ${r.stars} stars with Goal not green`, r.goals.join(' | '));
       else pass(l.id, `wrong run ${ids.join(' ')}: told what is wrong, no stars`);
     }
-    await page.click('#ch-exit'); await advance(6);
+    await page.click('#ch-levels'); await advance(2); await page.click('#ch-map button:has-text("Back to free play")'); await advance(6);
     const back = await page.evaluate(() => window.marblemoose.run.ids.join(' '));
-    if (back !== own) fail(l.id, 'Exit did not give back the player\'s run', `${back} vs ${own}`);
+    if (back !== own) fail(l.id, 'Back to free play did not give back the player\'s run', `${back} vs ${own}`);
   }
   const jsErr = [...errs, ...(await page.evaluate(() => window.__errors))];
   if (jsErr.length) fail('all', 'errors on the page', jsErr.slice(0, 5).join('\n'));

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Run } from '../src/core/run';
-import { LEVELS, CHAPTERS, levelTerrain, met, isRaceGoal, refuse, spent, places, stars, price, styled, buildDone, LeadCount, ghostHint } from '../src/core/challenge';
+import { LEVELS, CHAPTERS, levelTerrain, met, isRaceGoal, refuse, spent, places, stars, price, styled, buildDone, LeadCount } from '../src/core/challenge';
 import { pieceDef } from '../src/core/pieces';
 import { raceLevel } from './helpers';
 
@@ -63,7 +63,7 @@ describe('challenge levels', () => {
   }
 });
 
-describe('style star and hints', () => {
+describe('style star', () => {
   it('a style goal adds one star to a passed race, never past three, and nothing to a failed one', () => {
     const l = LEVELS.find(x => x.id === '2-1')!, sol = new Run(l.solution, undefined, [], levelTerrain(l)), big = new Run(l.styleRun!, undefined, [], levelTerrain(l));
     expect(stars(l, big, { home: 10, winner: 12 })).toBe(2);            // no thrift, style: 1 + 1
@@ -84,21 +84,5 @@ describe('style star and hints', () => {
     c.tick(0, 1, true);                                                          // someone is home: decided
     for (let t = 0; t < 2; t += dt) c.tick(0, dt, false);
     expect(c.changes).toBe(1);
-  });
-
-  it('the ghost-piece hint is the next piece of the solution, where it goes, and fits there', () => {
-    for (const l of LEVELS) {
-      const t = levelTerrain(l);
-      for (let k = 1; k < l.solution.length; k++) {
-        const run = new Run(l.solution.slice(0, k), undefined, [], t), h = ghostHint(l, run)!;
-        expect(h, `${l.id} after ${k}`).toBeTruthy();
-        expect([h.at, h.id, h.wrong]).toEqual([k, l.solution[k], null]);
-        expect(h.ghost.centerOf(h.at).length).toBeGreaterThan(0);
-      }
-      expect(ghostHint(l, new Run(l.solution, undefined, [], t))).toBe(null);
-    }
-    // A run that goes another way: the hint says which piece to change.
-    const l = LEVELS.find(x => x.id === '1-2')!, wrong = new Run(['start', 'curve-l', 'curve-r', 'long', 'finish'], undefined, [], levelTerrain(l));
-    expect(ghostHint(l, wrong)).toMatchObject({ at: 2, id: 'straight', wrong: 2 });
   });
 });

@@ -13,7 +13,7 @@ export const HELLO: GuideStep[] = [
   { say: "Hi! I'm Marblebot. Let's build a marble run! Tap a piece down here to add it.", point: { card: 'straight' }, until: { built: 1 }, cheer: 'Nice!' },
   { say: 'Keep adding pieces. Turns, chutes, toys, anything you like!', point: { tab: 'toys' }, until: { built: 4 }, cheer: 'Looking good!' },
   { say: 'When you are ready, add a Finish. That is where the marbles land.', point: { card: 'finish' }, until: { ended: true }, cheer: 'Great run!' },
-  { say: 'Press GO to drop the marbles!', point: { button: 'go' }, until: { race: true } },
+  { say: 'Press GO to drop the marbles!', point: { el: '#go' }, until: { race: true } },
   { say: 'Go, marbles, go! Tap any piece of your run to change it.', until: { home: 1 } },
 ];
 

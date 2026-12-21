@@ -1,19 +1,20 @@
-import { stepDone, missHelp, type GuideStep, type GuideState, type Level, type Point, type Look } from './core/challenge';
+import { stepDone, type GuideStep, type GuideState, type Point, type Look } from './core/challenge';
 import type { Cat } from './core/pieces';
 import { botFaceHtml } from './botFace';
 
 /** What the guide needs from the game. */
 export interface GuideGame {
-  /** The level being guided, and the game as a step sees it. */
-  level(): Level | null;
+  /** The game as a step sees it. */
   state(): GuideState;
   tab(): string;
   card(id: string): HTMLElement | undefined;
   tabEl(cat: Cat): HTMLElement | null;
-  /** Where a ring, the circle or a zone is on the screen, if in view. */
-  spot(p: Point): { x: number; y: number } | null;
+  /** Where a piece of the run is on the screen, if in view. */
+  spot(piece: number): { x: number; y: number } | null;
   /** Shows the ghost hand for a camera gesture (onboard.ts). */
   ghost?(look: Look): void;
+  /** Brings the whole run into view. */
+  whole?(): void;
 }
 
 /** Marblebot's face: a robot whose head is a big glass marble. Drawn small in the speech bubble. */
@@ -39,7 +40,7 @@ export const voice: { speak: (text: string) => void; speakAll: (texts: string[])
 export function readAloud(texts: string[]) { voice.readAloud = true; voice.speakAll(texts.filter(t => t.trim())); }
 
 /**
- * Marblebot talks the player through a level: a speech bubble at the top, and a bouncing hand with a glowing ring
+ * Marblebot talks the player through something (the tutorial, a new player's first hello): a speech bubble at the top, and a bouncing hand with a glowing ring
  * pointing at what to press. Each step waits for the player to do it, cheers for a moment and moves on. Steps are data
  * (GuideStep in core/challenge.ts). Adapted from the first tutorial's bubble and hand.
  */
@@ -75,13 +76,13 @@ export class Guide {
 
   get active() { return this.at >= 0; }
 
-  /** A short visit (a level without a guide, or after it): only for a finished run that misses; it goes once the run changes. */
-  private brief = false;
+  /** The tutorial: what to do once the last step is done. It has no Hide button (its bar has Skip tutorial), and steps back if the player undoes what a step built. */
+  private lesson: (() => void) | null = null;
 
-  start(steps: GuideStep[], brief = false) {
+  start(steps: GuideStep[], lesson: (() => void) | null = null) {
     this.stop();
     if (!steps.length) return;
-    this.steps = steps; this.brief = brief;
+    this.steps = steps; this.lesson = lesson;
     document.body.classList.add('guided');
     this.bubble.hidden = false;
     this.go(0);
@@ -97,9 +98,10 @@ export class Guide {
   }
 
   private go(i: number) {
-    if (i >= this.steps.length) { this.stop(); return; }
+    if (i >= this.steps.length) { const after = this.lesson; this.stop(); after?.(); return; }
     this.at = i; this.cheering = 0; this.began = performance.now(); this.ghosted = false; this.tapped.length = 0; this.builtAt = this.g.state().run.ids.length; this.lookedAt = this.g.state().looked;
     const s = this.steps[i];
+    if (s.whole) this.g.whole?.();
     this.text.classList.remove('done');
     this.showing = ''; this.show(s.say);
     const items: HTMLElement[] = [];
@@ -108,18 +110,19 @@ export class Guide {
       b.addEventListener('click', f); return b;
     };
     if (s.until && 'next' in s.until) items.push(btn(s.until.next, 'next', () => this.go(this.at + 1)));
-    items.push(btn(i === this.steps.length - 1 && !(s.until && 'next' in s.until) ? 'OK' : 'Hide', 'skip', () => this.stop()));
+    if (!this.lesson) items.push(btn(i === this.steps.length - 1 && !(s.until && 'next' in s.until) ? 'OK' : 'Hide', 'skip', () => this.stop()));
+    // A camera step may not suit the device or the hands: it can be passed over.
+    else if (s.until && 'look' in s.until) items.push(btn('Next', 'skip', () => this.go(this.at + 1)));
     this.buttons.replaceChildren(...items);
   }
 
   /** The rules for each kind of step are in core/challenge.ts (stepDone), where the tests check them. */
   private done(u: GuideStep['until']): boolean {
-    const l = this.g.level();
     const s = this.g.state(), now = s.looked, from = this.lookedAt;
-    if (!now || !from) return stepDone(l, u, { ...s, tapped: this.tapped });
+    if (!now || !from) return stepDone(u, { ...s, tapped: this.tapped });
     const looked: GuideState['looked'] = {};
     for (const k of Object.keys(now) as (keyof typeof now)[]) looked[k] = (now[k] ?? 0) - (from[k] ?? 0);
-    return stepDone(l, u, { ...s, looked, tapped: this.tapped });
+    return stepDone(u, { ...s, looked, tapped: this.tapped });
   }
   /** Buttons pressed (by id) since the step began, for steps that wait for one. */
   private tapped: string[] = [];
@@ -128,18 +131,11 @@ export class Guide {
   private ghosted = false;
   /** The camera's looking count when the step began (camera steps count from there). */
   private lookedAt: GuideState['looked'];
-  /** The words showing: the step's own, or what is wrong with a finished run that misses a goal. */
+  /** The words showing. */
   private showing = '';
-  private show(text: string, parts = [text]) {
+  private show(text: string) {
     if (text === this.showing) return;
-    this.showing = text; this.text.textContent = text; for (const p of parts) voice.speak(p);
-  }
-  /** What is wrong with a finished run that misses a goal, worked out once per run (the near-miss search builds runs). */
-  private help: { key: string; h: ReturnType<typeof missHelp> } = { key: '', h: null };
-  private missHelp(l: Level) {
-    const run = this.g.state().run, key = l.id + ':' + run.ids.join(' ');
-    if (this.help.key !== key) this.help = { key, h: missHelp(l, run) };
-    return this.help.h;
+    this.showing = text; this.text.textContent = text; voice.speak(text);
   }
 
   private target(p: Point | undefined): HTMLElement | { x: number; y: number } | null {
@@ -147,14 +143,19 @@ export class Guide {
     if (!p) return null;
     if ('card' in p) { const c = g.card(p.card); if (!c) return null; const cat = c.dataset.cat as Cat; return g.tab() === cat ? c : g.tabEl(cat); }
     if ('tab' in p) return g.tabEl(p.tab);
-    if ('button' in p) return $(p.button === 'go' ? (document.querySelector('.mp-sheet:not([hidden]) .mp-start') ? '.mp-start' : '#go') : p.button === 'view-all' ? '#view-all' : '#ch-exit');
-    return g.spot(p);
+    if ('el' in p) return $(p.el === '#go' && $('.mp-sheet:not([hidden]) .mp-start') ? '.mp-start' : p.el);
+    return g.spot(p.piece);
   }
 
   private tick() {
     if (this.at < 0) return;
     const s = this.steps[this.at];
     if (this.cheering) { if (performance.now() > this.cheering) this.go(this.at + 1); return; }
+    // In the tutorial, a piece taken away again (Undo, Remove) or a race stopped takes it back to that step.
+    if (this.lesson) {
+      const back = this.steps.findIndex((x, k) => k < this.at && !!x.until && ('has' in x.until || 'ended' in x.until || ('race' in x.until && k === this.at - 1)) && !this.done(x.until));
+      if (back >= 0) { this.go(back); return; }
+    }
     // The player may be ahead of the guide (built on without pressing OK): skip steps already done.
     const next = this.steps[this.at + 1];
     if (next && !(next.until && 'next' in next.until) && this.done(next.until)) { this.go(this.at + 1); return; }
@@ -164,14 +165,8 @@ export class Guide {
       this.go(this.at + 1); return;
     }
     // A camera step with no looking for a while: show the gesture once (the ghost hand).
-    if (s.until && 'look' in s.until && !this.ghosted && performance.now() - this.began > GHOST_AFTER) { this.ghosted = true; this.g.ghost?.(s.until.look); }
-    // Finished, but a goal is missed (the finish beside the circle, not in it): say what is wrong, never cheer. If one change
-    // would fix it, say which and point at the piece; else point at Undo.
-    const l = this.g.level(), miss = l && s.until && 'goals' in s.until ? this.missHelp(l) : null;
-    if (this.brief && !miss) { this.stop(); return; }
-    if (miss) this.show(miss.parts.join(' '), miss.parts); else this.show(s.say);
-    this.text.classList.toggle('miss', !!miss);
-    this.place(miss ? (miss.at !== null ? this.g.spot({ piece: miss.at }) : document.querySelector<HTMLElement>('#back')) : this.target(s.point));
+    if (s.until && 'look' in s.until && !this.ghosted && performance.now() - this.began > (this.lesson ? 500 : GHOST_AFTER)) { this.ghosted = true; this.g.ghost?.(s.until.look); }
+    this.place(this.target(s.point));
   }
 
   /** Puts the hand (and a glowing ring, for a button) on the target. Below the screen's middle the hand points down. */

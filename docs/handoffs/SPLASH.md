@@ -13,8 +13,8 @@ Shows each time the game opens, from the first line of `boot()`, so it covers th
 until the game is ready. Logo, three lines (pieces at the bottom build, GO drops marbles, tap a piece to change it),
 **Show me how** and **Play**. Its first tap also unlocks sound. The **?** button beside the gear brings it back.
 
-**Show me how** calls `openChallengeLevel(1)` (challengePanel.ts): challenge mode's chapter 1 is the tutorial, guided by
-Marblebot. An earlier stand-alone tutorial (`src/tutorial.ts`, commit 13b0ac3, never merged) was handed to that stream.
+**Show me how** opens the tutorial (`openTutorial` in challengePanel.ts, since 2026-12-21; see CHALLENGE.md, last section).
+The logo's Marblebot is a picture of the 3D robot. An earlier stand-alone tutorial (`src/tutorial.ts`, commit 13b0ac3, never merged) was handed to that stream.
 
 Shared-file changes: main.ts (the splash at the top of boot, two lines at the end), index.html (the ? button).
 

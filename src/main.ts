@@ -47,7 +47,7 @@ import { ask } from './ask';
 import { wheelZoomFactor } from './wheelZoom';
 import { GAME_VERSION } from './cloud/config';
 import type { Graphics } from './settings';
-import { Challenges, openChallengeLevel } from './challengePanel';
+import { Challenges, openTutorial } from './challengePanel';
 import { Splash } from './splash';
 import { Demo } from './demo';
 import type { DemoRun } from './core/demo';
@@ -67,7 +67,7 @@ import { SecretLog } from './core/secrets';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const MAX_MARBLES = 60;
-const TAG: Record<string, string> = { coins: 'coins', tree: 'tree', low: 'too low', blocked: 'no room', ended: 'has finish', high: 'too high', slow: 'too slow', rails: '', coaster: '', short: 'too short', unknown: '', hill: 'hill', wet: 'water' };
+const TAG: Record<string, string> = { later: 'later', coins: 'coins', tree: 'tree', low: 'too low', blocked: 'no room', ended: 'has finish', high: 'too high', slow: 'too slow', rails: '', coaster: '', short: 'too short', unknown: '', hill: 'hill', wet: 'water' };
 /** How many earlier versions of the run Undo can go back to. */
 const UNDO_STEPS = 50;
 const nameOf = (id: string) => (pieceDef(id)?.name ?? id).toLowerCase();
@@ -361,9 +361,9 @@ async function boot() {
     if (mode !== 'add' && sel >= 0) { stripChoices(); return; }
     palette.classList.remove('choosing');
     // While a line (a railway or the coaster) is unfinished the menu holds that line's tab only (the others are locked).
-    const level = ch?.level ?? null, left = level ? level.coins - spent(run.ids) : 0;
+    const level = ch?.level && !ch.level.lesson ? ch.level : null, left = level ? level.coins - spent(run.ids) : 0;
     // The Suggestions tab: a few pieces that fit now (not in a level, on a line, or once the run is finished).
-    menu.setIdeas(level || run.onLine || run.ended ? null : ideaPieces(run));
+    menu.setIdeas(ch?.level || run.onLine || run.ended ? null : ideaPieces(run));
     menu.toEnd(run.onLine);
     for (const [id, b] of cards) {
       if (level) b.dataset.price = String(price(id)); else delete b.dataset.price;
@@ -454,6 +454,7 @@ async function boot() {
   /** The sentence for a refused edit, naming the piece that would no longer fit. */
   function refusal(r: Exclude<EditResult, { ok: true }>, t: Tried): string {
     if ((r.why as string) === 'coins') return 'Not enough coins for that.';
+    if ((r.why as string) === 'later') return 'Not now. You can change everything in your own run.';
     if ((r.why as string) === 'tree') return 'The tree is in the way.';
     if (r.at < t.i + t.add) return `That ${nameOf(r.id)} ${WOULD[r.why]} here.`;
     return `The ${nameOf(r.id)} after it ${WOULD[r.why]}.`;
@@ -991,7 +992,10 @@ async function boot() {
     if (!gate.ready(sim)) { say('Wait for this race to start.'); return false; }
     return true;
   }
-  /** Lines the racers up in the start's pen; the light counts them down and the gate lets them go together. */
+  /** Seconds the racers have waited in the pen for the camera to reach them; the countdown starts once it has (see tick), or after HOLD_MOST. */
+  let heldFor = 0;
+  const HOLD_LEAST = 0.4, HOLD_MOST = 3;
+  /** Lines the racers up in the start's pen; once the camera is there the light counts them down and the gate lets them go together. */
   function startRace() {
     if (!canStart()) return;
     hint.hidden = true;
@@ -1006,7 +1010,8 @@ async function boot() {
       clearParked(); sim.home = 0; sim.finished = []; total = 0; results.length = 0; showResults(); board.clear(); forgetReplay(); dramaReset(); secrets.newRace();
       setFollow(true); view.zoomTo(Math.min(view.cam.radius, 13));
     }
-    const field = gate.race(sim, n, Gate.randomSpots(gate.spec.spots.length));
+    const field = gate.race(sim, n, Gate.randomSpots(gate.spec.spots.length), true);
+    heldFor = 0;
     for (const m of field) looks.set(m, { mesh: view.addMarble(m.racer), shrink: 1, vx: 0, vy: 0, vz: 0 });
     board.add(field.map(m => m.racer)); drama.add(field.map(m => m.racer));
     total += n;
@@ -1491,6 +1496,11 @@ async function boot() {
     bubble.update(view.camera, botTop.copy(bot.group.position).setY(bot.group.position.y + 5.2));
     secrets.update(paused ? 0 : dt, sim);
     view.render(dt, sim.clock);
+    // The countdown waits for the camera (owner, 2026-12-21: it was nearly over by the time the start was in view).
+    if (!paused && !playing) {
+      const held = sim.machines.find(m => m instanceof Gate && m.holding) as Gate | undefined;
+      if (held && (heldFor += dt) > HOLD_LEAST && (view.arrived || heldFor > HOLD_MOST)) held.release(sim);
+    }
     if (snapOf) snapWinner(snapOf);
     if (secretShot) { const { id, at } = secretShot, shot = ridePhoto(at); secretShot = null; if (shot) { book.photo(shot); secretFound(id); } }
     const tEnd = performance.now(), drawMs = tEnd - tDraw;
@@ -1570,7 +1580,10 @@ async function boot() {
       for (const p of view.scenery.props()) if (spots.some(s => Math.hypot(p.x - s.x, p.z - s.z) < s.r + p.r)) view.scenery.hide(p.id);
     },
     say, scene: view.scene,
-    ghost: look => ghostHand.show(gestureOf(look)),
+    whole: () => { setFollow(false); view.frame(run, true); }, selected: () => sel >= 0, warn: pieces => view.mark('warn', pieces, 8),
+    hands: () => (matchMedia('(pointer: fine)').matches ? 'mouse' : oneFingerMoves() ? 'touch-pan' : 'touch'),
+    // The pictures show fingers: not for a mouse.
+    ghost: look => { if (!matchMedia('(pointer: fine)').matches) ghostHand.show(gestureOf(look)); },
     raceWith,
   });
   $('challenges-open').addEventListener('click', () => ch!.openMap());
@@ -1642,8 +1655,8 @@ async function boot() {
     if (!buildingSince) buildingSince = performance.now();
     if (performance.now() - buildingSince > 30_000 && !ch?.guide.active && !(sim.marbles.length > 0)) { markSeen('ghost-turn'); ghostHand.show('turn'); }
   }, 2000);
-  // "Show me how" opens challenge mode's first level, which Marblebot guides step by step.
-  splash.ready({ play: () => { if (newcomer) hello(); }, tutorial: () => openChallengeLevel(1), watch, gestures: () => onboard.card.open() });
+  // "Show me how" opens the tutorial: Marblebot has the player build, race and look round a practice run.
+  splash.ready({ play: () => { if (newcomer) hello(); }, tutorial: openTutorial, watch, gestures: () => onboard.card.open() });
   $('help-open').addEventListener('click', () => splash.show());
   requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
 }

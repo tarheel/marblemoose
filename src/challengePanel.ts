@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { Run } from './core/run';
-import type { Cat } from './core/pieces';
-import { CHAPTERS, LEVELS, LeadCount, ghostHint, ghostWords, GHOST_TIP, nearMiss, tipText, styled, goalText, missText, isRaceGoal, met, places, price, refuse, spent, stars, unlocked, type Goal, type Level, type Point, type Progress, type RaceResult, type Look } from './core/challenge';
+import { pieceDef, type Cat } from './core/pieces';
+import { CHAPTERS, LEVELS, LeadCount, buildDone, levelTitle, styled, goalText, isRaceGoal, met, places, price, refuse, spent, stars, unlocked, type Goal, type Level, type Progress, type RaceResult, type Look } from './core/challenge';
+import { hintFor } from './core/hints';
+import { TUTORIAL, tutorialSteps, wanted, type Hands } from './core/tutorial';
 import { ChallengeView } from './challenge3d';
 import { Guide, botFace, voice, readAloud } from './guide';
 import { LANDS, planetSvg } from './planetMap';
@@ -34,6 +36,14 @@ export interface ChallengeGame {
   /** Hides scenery (trees, rocks) standing round these spots, so rings, the circle and the level's trees are clear. */
   clearScenery(spots: { x: number; z: number; r: number }[]): void;
   scene: THREE.Scene;
+  /** Brings the whole run into view. */
+  whole(): void;
+  /** Is a piece of the run chosen? */
+  selected(): boolean;
+  /** Marks pieces red for a while (what a hint is about). */
+  warn(pieces: number[]): void;
+  /** How the view is moved on this device (the tutorial's words). */
+  hands(): Hands;
   /** Shows the ghost hand for a camera gesture (onboard.ts), when a camera step has waited a while. */
   ghost(look: Look): void;
   /** Puts a prize just won (a design, color or material id) on the player's racer and makes that racer theirs. */
@@ -50,19 +60,6 @@ function loadProgress(): Progress {
 }
 
 const ICON: Record<Goal['kind'], string> = { use: '🧩', ring: '💍', circle: '🎯', pieces: '🔢', coins: '🪙', home: '🔵', fast: '⏱️', lead: '🔀', slow: '🐢' };
-/** A goal's chip on the level's bar: its icon and a few characters; tapping it says the whole goal. One row fits. */
-function shortText(l: Level, g: Goal): string {
-  switch (g.kind) {
-    case 'use': return g.n && g.n > 1 ? '×' + g.n : '';
-    case 'ring': return (l.rings?.length ?? 0) > 1 ? String(g.ring + 1) : '';
-    case 'circle': return '';
-    case 'pieces': case 'coins': return '≤' + g.max;
-    case 'home': return String(g.n);
-    case 'fast': return g.secs + 's';
-    case 'lead': return '×' + g.n;
-    case 'slow': return g.secs + 's+';
-  }
-}
 const STAR = (on: boolean) => `<i class="star${on ? ' on' : ''}" aria-hidden="true">★</i>`;
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 const button = (text: string, cls: string, f: () => void) => { const b = el('button', 'toy ' + cls, text); b.type = 'button'; b.addEventListener('click', f); return b; };
@@ -75,12 +72,12 @@ function sheet(id: string, label: string): { box: HTMLElement; panel: HTMLElemen
 }
 
 let current: Challenges | null = null;
-/** Opens level `n` (1 is the first level of chapter 1), showing its goal card. For the splash screen's "Show me how". */
-export function openChallengeLevel(n: number) { current?.openLevel(LEVELS[n - 1] ?? LEVELS[0]); }
+/** Opens the tutorial (the splash screen's "Show me how"). */
+export function openTutorial() { current?.openTutorial(); }
 
 /**
- * Challenge mode: the level map, the goal card shown before a level, the goal bar while building (each goal ticks green
- * when met, the coins left, Hint and Exit), the result card after a race, and Marblebot's guidance in chapter 1. The
+ * Challenge mode: the level map, the goal card shown before a level, the bar while building (which level, the coins
+ * left, Goal, Hint and Levels), the result card after a race, and the tutorial's practice run (core/tutorial.ts). The
  * rules are in core/challenge.ts; the rings and circle are drawn by challenge3d.ts.
  */
 export class Challenges {
@@ -93,15 +90,15 @@ export class Challenges {
   private card = sheet('ch-card', 'Level goals');
   private result = sheet('ch-result', 'How you did');
   private bar: HTMLElement;
-  private chips: HTMLElement;
+  private title: HTMLElement;
+  private goal: HTMLButtonElement;
   private coins: HTMLElement;
-  private tries = 0;
-  /** Races in this level that passed nothing: after two, Hint shows a ghost piece (ghostHint). */
+  /** The run last raced in this level and how it went: a hint takes it into account. */
+  private last: { key: string; race: RaceResult } | null = null;
+  /** Races in this level that passed nothing: after two, the result card mentions Hint. */
   private fails = 0;
   /** Lead changes in the race under way (the style star's lead goals). */
   private leads = new LeadCount();
-  /** The run last told it misses a goal, so it is said once. */
-  private told = '';
   /** The race under way: game time when the gate opened, and the winner's time. */
   private race: { open: number | null; winner: number | null } | null = null;
 
@@ -111,20 +108,22 @@ export class Challenges {
     for (const id of earnedPrizes(this.progress.stars, LEVELS)) unlock(id);
     this.view = new ChallengeView(g.scene);
     this.guide = new Guide({
-      level: () => this.level, state: () => ({ run: g.run(), racing: g.racing(), home: g.home(), looked: g.looked() }), tab: g.tab, card: g.card, tabEl: g.tabEl,
-      spot: p => this.spot(p), ghost: g.ghost,
+      state: () => ({ run: g.run(), racing: g.racing(), home: g.home(), looked: g.looked(), selected: g.selected() }), tab: g.tab, card: g.card, tabEl: g.tabEl,
+      spot: p => this.spot(p), ghost: g.ghost, whole: g.whole,
     });
     const bar = this.bar = el('div', 'challenge-bar'); bar.hidden = true;
-    const title = button('', 'ch-title', () => this.level && this.showCard(this.level)); title.id = 'ch-title';
-    this.chips = el('div', 'ch-chips');
+    // Which level it is, the coins left, and three buttons (owner, 2026-12-21: a chip for each goal was too busy).
+    this.title = el('span', 'toy ch-title'); this.title.id = 'ch-title';
     this.coins = el('div', 'toy ch-coins'); this.coins.setAttribute('aria-live', 'polite');
+    this.goal = button('Goal', 'ch-goal', () => this.level && this.showCard(this.level)); this.goal.id = 'ch-goal';
     const hint = button('Hint', 'ch-hint', () => this.hint()); hint.id = 'ch-hint';
-    const exit = button('Exit', 'ch-exit', () => this.exit()); exit.id = 'ch-exit';
-    bar.append(title, this.coins, this.chips, hint, exit);
+    const levels = button('Levels', 'ch-levels-open', () => this.openMap()); levels.id = 'ch-levels';
+    const skip = button('Skip tutorial', 'ch-skip', () => this.exit()); skip.id = 'ch-skip';
+    bar.append(this.title, this.coins, this.goal, hint, levels, skip);
     document.body.appendChild(bar);
-    // The bar stands on the top row just right of the Menu button, whatever its real width (Paint, which it once had to
+    // The bar stands on the top row just right of the Menu button (and the music note beside it), whatever its real width (Paint, which it once had to
     // keep clear of, moved down beside the piece tabs on 2026-12-21).
-    const menu = document.getElementById('menu-open');
+    const menu = document.getElementById('sound-toggle') ?? document.getElementById('menu-open');
     if (menu && typeof ResizeObserver !== 'undefined') {
       const place = () => { const r = menu.getBoundingClientRect(); if (r.width) bar.style.left = Math.ceil(r.right + 16) + 'px'; };
       const watch = new ResizeObserver(place); watch.observe(menu);
@@ -173,7 +172,7 @@ export class Challenges {
     p.appendChild(el('p', 'ch-soon', 'More chapters are coming: toys, trains, coasters, space and disasters.'));
     const row = el('div', 'row end');
     if (this.level) row.appendChild(button('Back to free play', '', () => { this.map.box.hidden = true; this.exit(); }));
-    row.appendChild(button('Close', 'done', () => { this.map.box.hidden = true; }));
+    row.appendChild(button(this.level ? 'Back to the level' : 'Close', 'done', () => { this.map.box.hidden = true; }));
     p.appendChild(row);
     this.map.box.hidden = false;
   }
@@ -184,29 +183,55 @@ export class Challenges {
     this.result.box.hidden = this.map.box.hidden = true;
     const ix = LEVELS.indexOf(l);
     if (!unlocked(this.progress, ix)) { this.openMap(); return; }
-    this.level = l; this.tries = 0; this.fails = 0; this.race = null; this.view.setGhost(null);
+    this.level = l; this.last = null; this.fails = 0; this.race = null; this.view.setGhost(null);
     document.body.classList.add('challenge');
     this.g.enter(l, this.progress.runs[l.id] ?? null);
     const p = places(l);
     this.view.show(p);
     this.g.clearScenery([...p.rings.map(r => ({ x: r.x, z: r.z, r: r.r + 3 })), ...(p.circle ? [{ x: p.circle.x, z: p.circle.z, r: p.circle.r + 3 }] : []), ...p.zones.map(z => ({ x: z.x, z: z.z, r: z.r + 2 }))]);
     this.g.frame([...p.rings.map(r => new THREE.Vector3(r.x, r.y, r.z)), ...(p.circle ? [new THREE.Vector3(p.circle.x, p.circle.y, p.circle.z)] : []), ...p.zones.map(z => new THREE.Vector3(z.x, z.y, z.z))]);
-    const title = this.bar.querySelector('#ch-title') as HTMLElement;
-    title.textContent = l.id; title.setAttribute('aria-label', `Level ${l.id}: show the goals`);
+    this.title.textContent = levelTitle(l);
     this.bar.hidden = false;
     this.update();
     this.showCard(l);
   }
 
+  /** The tutorial: Marblebot has the player build, race and look round a practice run, then offers a challenge or free play. */
+  openTutorial() {
+    if (this.level) this.exit();
+    this.guide.stop(); this.map.box.hidden = true;
+    this.level = TUTORIAL; this.race = null;
+    document.body.classList.add('challenge', 'lesson');
+    this.g.enter(TUTORIAL, null);
+    this.g.frame([new THREE.Vector3(16, 0, 0)]);
+    this.title.textContent = 'Tutorial';
+    this.bar.hidden = false;
+    markSeen('hello');                                    // it has met Marblebot now
+    this.guide.start(tutorialSteps(this.g.hands()), () => this.tutorialDone());
+  }
+  private tutorialDone() {
+    const p = this.card.panel;
+    p.replaceChildren();
+    const head = el('div', 'ch-head'), words = el('div'), title = 'You know how to build!', blurb = 'Try a challenge, or build a run of your own.';
+    head.innerHTML = botFace(true);
+    words.append(el('h2', '', title), el('p', 'ch-blurb', blurb));
+    head.appendChild(words);
+    const row = el('div', 'row end'), leave = () => { this.card.box.hidden = true; this.exit(); };
+    row.append(button('Challenges', '', () => { leave(); this.openMap(); }), button('Build my own', 'done', leave));
+    p.append(head, row);
+    this.card.box.hidden = false;
+    voice.speak(title); voice.speak(blurb);
+  }
+
   private showCard(l: Level) {
-    const p = this.card.panel, first = !this.guide.active && this.g.run().ids.length <= 1;
+    const p = this.card.panel, run = this.g.run(), first = run.ids.length <= 1;
     p.replaceChildren();
     const head = el('div', 'ch-head');
-    head.innerHTML = botFace();
+    head.innerHTML = botFace(true);
     const words = el('div');
-    words.append(el('h2', '', `${l.id}  ${l.name}`), el('p', 'ch-blurb', l.blurb));
+    words.append(el('p', 'ch-where', levelTitle(l)), el('h2', '', l.name), el('p', 'ch-blurb', l.blurb));
     head.appendChild(words); p.appendChild(head);
-    const list = (goals: Goal[]) => { const ul = el('ul', 'ch-goals'); for (const g of goals) { const li = el('li'); li.append(el('span', 'icon', ICON[g.kind]), el('span', '', goalText(l, g))); ul.appendChild(li); } return ul; };
+    const list = (goals: Goal[]) => { const ul = el('ul', 'ch-goals'); for (const g of goals) { const done = !isRaceGoal(g) && met(l, g, run, null), li = el('li', done ? 'met' : ''); li.append(el('span', 'icon', done ? '✅' : ICON[g.kind]), el('span', '', goalText(l, g))); ul.appendChild(li); } return ul; };
     p.append(el('h3', '', 'To pass'), list(l.goals));
     if (l.bonus.length) p.append(el('h3', '', 'For more stars'), list(l.bonus));
     if (l.style?.length) p.append(el('h3', '', '✨ Style star: do any one'), list(l.style));
@@ -216,7 +241,6 @@ export class Challenges {
     row.appendChild(button('🔊 Read it to me', '', () => this.read(l)));
     row.appendChild(button(first ? 'Start!' : 'Back to building', 'done', () => {
       this.card.box.hidden = true; voice.stop();
-      if (first && l.guide) this.guide.start(l.guide);
     }));
     p.appendChild(row);
     this.card.box.hidden = false;
@@ -229,31 +253,20 @@ export class Challenges {
     readAloud(words);
   }
 
+  /** Only when asked (owner, 2026-12-21): what to do next with the run as it stands (core/hints.ts), a ghost piece where it goes. */
   private hint() {
     const l = this.level; if (!l) return;
-    // After two races that passed nothing, a ghost piece where a piece should go. If one change fixes the run (the
-    // near-miss tip Marblebot gives), the ghost shows that change; otherwise the next piece of the level's own solution.
-    const run = this.g.run(), m = this.fails >= 2 ? nearMiss(l, run) : null;
-    let ghost: { run: Run; at: number; id: string; words: string } | null = null;
-    if (m && m.how !== 'delete') {
-      const ids = m.how === 'swap' ? [...run.ids.slice(0, m.at), m.id!, ...run.ids.slice(m.at + 1)] : [...run.ids.slice(0, m.at + 1), m.id!, ...run.ids.slice(m.at + 1)];
-      ghost = { run: new Run(ids, run.startHeight, [], run.terrain), at: m.how === 'swap' ? m.at : m.at + 1, id: m.id!, words: `${tipText(m)} ${GHOST_TIP}` };
-    } else if (this.fails >= 2 && !m) {
-      const gh = ghostHint(l, run);
-      if (gh) ghost = { run: gh.ghost, at: gh.at, id: gh.id, words: ghostWords(gh.id, gh.wrong !== null) };
-    }
-    if (ghost) {
-      const lines = ghost.run.centerOf(ghost.at);
-      this.view.setGhost(lines);
-      this.ghostKey = run.ids.join(' ');
-      const pts: THREE.Vector3[] = [];
+    if (this.g.racing()) { this.g.say('Wait for this race to finish.'); return; }
+    const run = this.g.run(), key = run.ids.join(' '), h = hintFor(l, run, this.last?.key === key ? this.last.race : null);
+    this.g.warn(h.red);
+    if (h.ghost) {
+      const lines = h.ghost.run.centerOf(h.ghost.at), pts: THREE.Vector3[] = [];
+      this.view.setGhost(lines); this.ghostKey = key;
       for (const line of lines) for (let k = 0; k + 2 < line.length; k += 9) pts.push(new THREE.Vector3(line[k], line[k + 1], line[k + 2]));
       if (pts.length) this.g.frame(pts);
-      this.g.say(ghost.words, 7000);
-      const c = this.g.card(ghost.id); c?.classList.add('hinted'); setTimeout(() => c?.classList.remove('hinted'), 6000);
-      return;
-    }
-    this.g.say(this.tries >= 1 || !l.guide ? (l.hint ?? 'Look at the goals at the top. Each turns green when it is done.') : 'Try it first! Press GO when your run is done.', 5000);
+      const c = this.g.card(h.ghost.id); c?.classList.add('hinted'); setTimeout(() => c?.classList.remove('hinted'), 8000);
+    } else this.view.setGhost(null);
+    this.g.say(h.parts.join(' '), 8000);
   }
   /** The run the ghost piece was shown for: it goes once the run changes. */
   private ghostKey = '';
@@ -265,42 +278,25 @@ export class Challenges {
     this.level = null; this.race = null; this.view.setGhost(null);
     this.bar.hidden = true; this.result.box.hidden = this.card.box.hidden = true;
     this.view.show(null);
-    document.body.classList.remove('challenge');
+    document.body.classList.remove('challenge', 'lesson');
     this.g.leave();
   }
 
   /** The run changed: tick goals, show coins left, keep the level's run for next time. */
   update() {
-    const l = this.level; if (!l) return;
+    const l = this.level; if (!l || l.lesson) return;
     const run = this.g.run(), p = places(l);
-    // One row of small chips (owner, 2026-12-20: the goals wrapped onto two lines and hid behind Paint): an icon and a
-    // number each, the whole goal said when tapped. Bonus goals are yellow, style goals purple.
-    const all = [...l.goals.map(g => [g, ''] as const), ...l.bonus.map(g => [g, 'bonus'] as const), ...(l.style ?? []).map(g => [g, 'style'] as const)];
-    this.chips.replaceChildren(...all.map(([g, kind], k) => {
-      const done = !isRaceGoal(g) && met(l, g, run, null), words = goalText(l, g);
-      const c = button('', 'ch-chip' + (done ? ' met' : '') + (kind ? ' ' + kind : ''), () => this.g.say((kind === 'bonus' ? 'For a star: ' : kind === 'style' ? 'Style star: ' : '') + words + (done ? '. Done!' : '.'), 3500));
-      if (kind && (k === 0 || all[k - 1][1] !== kind)) c.classList.add('first-' + kind);
-      c.setAttribute('aria-label', words + (done ? ', done' : ''));
-      // A piece to use shows the piece's own picture from its card on the strip.
-      const glyph = g.kind === 'use' && !done ? this.g.card(g.id)?.querySelector('svg')?.cloneNode(true) as SVGElement | undefined : undefined;
-      if (glyph) { glyph.classList.add('ch-glyph'); c.append(glyph); } else c.append(el('span', 'icon', done ? '✅' : ICON[g.kind]));
-      const t = shortText(l, g); if (t) c.append(el('span', 'ch-short', t));
-      if (kind === 'style') c.prepend(el('span', 'ch-tag', '✨'));
-      else if (kind === 'bonus') c.prepend(el('span', 'ch-tag', '⭐'));
-      return c;
-    }));
+    // Goal turns green once every main goal about the run is met; its card ticks them one by one.
+    const ready = buildDone(l, run);
+    this.goal.classList.toggle('met', ready); this.goal.textContent = ready ? 'Goal ✓' : 'Goal';
+    this.goal.setAttribute('aria-label', ready ? 'Goal, ready to race' : 'Goal');
     if (this.ghostKey && this.ghostKey !== run.ids.join(' ')) { this.ghostKey = ''; this.view.setGhost(null); }
     const left = l.coins - spent(run.ids);
-    this.coins.innerHTML = `<span class="icon">🪙</span><b>${left}</b>`;
-    this.coins.setAttribute('aria-label', `${left} coins left`);
+    this.coins.innerHTML = `<span>Coins remaining:</span><b>${left} of ${l.coins}</b>`;
     this.coins.classList.toggle('broke', left <= 0);
     const rings = p.rings.map((_, k) => met(l, { kind: 'ring', ring: k }, run, null));
     const inCircle = met(l, { kind: 'circle' }, run, null);
     this.view.setMet(rings, inCircle, run.ended && !!p.circle && !inCircle);
-    // A finished run that misses a goal: Marblebot says so at once (in a guided level its own step does).
-    const miss = missText(l, run), key = run.ids.join(' ');
-    if (miss && key !== this.told && !this.guide.active) this.guide.start([{ say: '', until: { goals: true } }], true);
-    this.told = miss ? key : '';
     this.progress.runs[l.id] = { ids: run.ids.slice(), colors: run.colors.slice() };
     this.save();
   }
@@ -308,6 +304,11 @@ export class Challenges {
   /** Why a run with a piece added (or swapped) is not allowed in this level, as a strip tag and a sentence. */
   refusal(next: Run, before: readonly string[]): { tag: string; say: string } | null {
     if (!this.level) return null;
+    if (this.level.lesson) {
+      // The tutorial's run is built one asked-for piece at a time.
+      const want = wanted(before.length), ok = next.ids.length === before.length + 1 && next.ids[before.length] === want;
+      return ok ? null : { tag: 'later', say: want ? `Not yet! Tap ${pieceDef(want)?.name ?? want} first.` : 'Not now. You can change everything in your own run.' };
+    }
     const r = refuse(this.level, next, before);
     if (r === 'coins') return { tag: 'coins', say: 'Not enough coins. Remove a piece to get coins back.' };
     if (r === 'keep') return { tag: 'tree', say: 'The tree is in the way. Try a turn.' };
@@ -336,8 +337,10 @@ export class Challenges {
   raceOver(home: number) {
     const l = this.level, race = this.race;
     if (!l || !race) return;
-    this.race = null; this.tries++;
+    this.race = null;
+    if (l.lesson) return;
     const run = this.g.run(), r: RaceResult = { home, winner: race.winner, leads: this.leads.changes };
+    this.last = { key: run.ids.join(' '), race: r };
     const got = stars(l, run, r), best = Math.max(got, this.progress.stars[l.id] ?? 0);
     if (!got) this.fails++;
     this.progress.stars[l.id] = best; this.save();
@@ -349,9 +352,9 @@ export class Challenges {
     const p = this.result.panel;
     p.replaceChildren();
     const head = el('div', 'ch-head');
-    head.innerHTML = botFace();
+    head.innerHTML = botFace(true);
     const words = el('div');
-    const title = got === 3 ? 'Amazing!' : got ? 'You did it!' : 'So close!', blurb = got ? `Level ${l.id} passed.` : 'Change your run and try again.';
+    const title = got === 3 ? 'Amazing!' : got ? 'You did it!' : 'So close!', blurb = got ? `${levelTitle(l)} passed.` : 'Change your run and try again.';
     words.append(el('h2', '', title), el('p', 'ch-blurb', blurb));
     head.appendChild(words); p.appendChild(head);
     const starRow = el('div', 'ch-bigstars');
@@ -379,13 +382,13 @@ export class Challenges {
       const go = button('Race with it', 'done', () => { this.g.raceWith(x.id); go.disabled = true; go.textContent = 'Yours!'; });
       box.append(ball, words, go); p.appendChild(box);
     }
-    if (!got && this.fails >= 2 && ghostHint(l, run)) p.appendChild(el('p', 'ch-blurb ch-stuck', 'Stuck? Tap Hint and Marblebot will show you a piece.'));
+    if (!got && this.fails >= 2) p.appendChild(el('p', 'ch-blurb ch-stuck', 'Stuck? Tap Hint and Marblebot will show you a piece.'));
     const row = el('div', 'row end'), ix = LEVELS.indexOf(l), next = LEVELS[ix + 1];
     const said = [title, blurb, ...news.map(x => `New marble: ${x.name}!`), ...[...l.goals, ...l.bonus, ...(l.style ?? [])].map(g => goalText(l, g) + (met(l, g, run, r) ? '. Done.' : '. Not yet.'))];
-    row.appendChild(button('🔊 Read it to me', '', () => readAloud(said)));
-    row.appendChild(button('Levels', '', () => { this.result.box.hidden = true; this.openMap(); }));
-    row.appendChild(button(got ? 'Keep building' : 'Try again', '', () => { this.result.box.hidden = true; this.g.resetRace(); }));
-    if (got && next) row.appendChild(button('Next level', 'done', () => { this.result.box.hidden = true; this.openLevel(next); }));
+    // One button (owner, 2026-12-21): on to the next level, or back to this one to try again. A tap outside the card stays here.
+    if (!got) row.appendChild(button('Try again', 'done', () => { this.result.box.hidden = true; this.g.resetRace(); }));
+    else if (next) row.appendChild(button('Next level', 'done', () => { this.result.box.hidden = true; this.openLevel(next); }));
+    else row.appendChild(button('Levels', 'done', () => { this.result.box.hidden = true; this.openMap(); }));
     p.appendChild(row);
     this.result.box.hidden = false;
     if (voice.readAloud) readAloud(said);
@@ -394,18 +397,11 @@ export class Challenges {
   /** Each frame: the rings' glow and the circle's bobbing arrow. */
   frameTick(dt: number) { if (this.level) this.view.update(dt); }
 
-  private spot(pt: Point): { x: number; y: number } | null {
-    const l = this.level; if (!l) return null;
-    const p = places(l);
-    if ('ring' in pt) { const r = p.rings[pt.ring]; return r ? this.g.toScreen(r.x, r.y + r.r + 0.3, r.z) : null; }
-    if ('circle' in pt) return p.circle ? this.g.toScreen(p.circle.x, p.circle.y + 0.5, p.circle.z) : null;
-    if ('zone' in pt) { const z = p.zones[pt.zone]; return z ? this.g.toScreen(z.x, z.y + 4, z.z) : null; }
-    if ('piece' in pt) {
-      const lines = this.g.run().centerOf(pt.piece), line = lines[0]; if (!line?.length) return null;
-      const k = Math.floor(line.length / 6) * 3;
-      return this.g.toScreen(line[k], line[k + 1] + 0.4, line[k + 2]);
-    }
-    return null;
+  /** Where a piece of the run is on the screen (Marblebot's hand). */
+  private spot(piece: number): { x: number; y: number } | null {
+    const line = this.g.run().centerOf(piece)[0]; if (!line?.length) return null;
+    const k = Math.floor(line.length / 6) * 3;
+    return this.g.toScreen(line[k], line[k + 1] + 0.4, line[k + 2]);
   }
 
   private save() { try { localStorage.setItem(KEY, JSON.stringify(this.progress)); } catch { /* storage full or blocked: progress lasts the visit */ } }

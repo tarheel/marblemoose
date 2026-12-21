@@ -782,13 +782,13 @@ export class View {
   }
 
   /**
-   * Outlines whole pieces: 'sel' for the chosen piece (or a whole line), until changed; 'warn' (red, for a moment) for a
+   * Outlines whole pieces: 'sel' for the chosen piece (or a whole line), until changed; 'warn' (red, for `secs`) for a
    * piece that would no longer fit. No pieces clears it.
    */
-  mark(kind: 'sel' | 'warn', pieces: number[]) {
+  mark(kind: 'sel' | 'warn', pieces: number[], secs = 2.2) {
     this.marked[kind] = pieces;
     this.outline(kind);
-    if (kind === 'warn') { this.warnUntil = this.time + 2.2; return; }
+    if (kind === 'warn') { this.warnUntil = this.time + secs; return; }
     const lines = pieces.flatMap(ix => this.run?.centerOf(ix) ?? []).filter(l => l.length >= 6);
     this.selBox = lines.length ? new THREE.Box3() : null;
     for (const pts of lines) for (let i = 0; i < pts.length; i += 3) this.selBox!.expandByPoint(new THREE.Vector3(pts[i], pts[i + 1], pts[i + 2]));
@@ -956,6 +956,11 @@ export class View {
     }
   }
   /** Eases the camera to this distance. */
+  /** Has the camera about reached where it is going (what it follows, its distance and its angle)? */
+  get arrived(): boolean {
+    return this.target.distanceTo(this.focus) < 0.8 && (this.radiusGoal === null || Math.abs(this.radiusGoal - this.cam.radius) < 0.12 * this.radiusGoal)
+      && (!this.goal || (Math.abs(this.goal.theta - this.cam.theta) < 0.12 && Math.abs(this.goal.phi - this.cam.phi) < 0.12));
+  }
   zoomTo(radius: number) { this.radiusGoal = clamp(radius, 6, 160); }
   twist(angle: number) { this.moved.around += Math.abs(angle) * 100; this.goal = null; this.cam.theta += angle; }
   /**

@@ -26,6 +26,8 @@ export interface FaceState {
   color?: string;
   /** 0 to 1: a phase for moods that move (dizzy spirals turn). */
   phase?: number;
+  /** Always a clear smile, whatever the mood (the level cards; owner, 2026-12-21). It still blinks, looks about and talks. */
+  smile?: boolean;
 }
 
 const W = 256, H = 160;
@@ -37,6 +39,8 @@ export class FaceScreen {
   private x: CanvasRenderingContext2D;
   private last = '';
   private mirrors = 0;
+  /** The same face, always smiling, for the level cards (`botFaceHtml(true)`). */
+  private smiling: CanvasRenderingContext2D | null = null;
 
   constructor() {
     this.canvas.width = W; this.canvas.height = H;
@@ -53,12 +57,22 @@ export class FaceScreen {
     if (key === this.last && screens.length === this.mirrors) return;
     this.mirrors = screens.length;
     if (key !== this.last) { this.last = key; paint(this.x, { ...f, talk, look, phase }); this.texture.needsUpdate = true; }
+    let smiled = false;
     for (const c of screens) {
       const g = c.getContext('2d'); if (!g) continue;
-      g.clearRect(0, 0, c.width, c.height); g.drawImage(this.canvas, 0, 0, c.width, c.height);
+      const smile = c.classList.contains('smile');
+      if (smile && !smiled) {
+        smiled = true;
+        if (!this.smiling) { const k = document.createElement('canvas'); k.width = W; k.height = H; this.smiling = k.getContext('2d')!; }
+        paint(this.smiling, { ...f, talk, look, phase, mood: GLAD.has(f.mood) ? f.mood : 'plain', smile: true });
+      }
+      g.clearRect(0, 0, c.width, c.height); g.drawImage(smile ? this.smiling!.canvas : this.canvas, 0, 0, c.width, c.height);
     }
   }
 }
+
+/** Moods that already grin. */
+const GLAD = new Set<Mood>(['happy', 'color', 'heart']);
 
 /** Draws a face on a 256 by 160 canvas. */
 export function paint(x: CanvasRenderingContext2D, f: FaceState) {
@@ -81,6 +95,13 @@ export function paint(x: CanvasRenderingContext2D, f: FaceState) {
   };
   const mouth = (kind: 'smile' | 'grin' | 'o' | 'flat' | 'wobble' | 'sly') => {
     x.lineWidth = 7; x.beginPath();
+    if (f.smile) {
+      // A broad smile; talking opens it downward and shut again, so it smiles all the while.
+      const open = f.talk < 0 ? 0 : 6 + f.talk * 24;
+      x.moveTo(cx - 32, my - 8); x.quadraticCurveTo(cx, my + 22 + open, cx + 32, my - 8);
+      if (open) { x.quadraticCurveTo(cx, my + 14, cx - 32, my - 8); x.fill(); }
+      x.stroke(); return;
+    }
     if (f.talk >= 0 && kind !== 'grin') { const h = 4 + f.talk * 20; x.roundRect(cx - 22, my - h / 2, 44, h, Math.min(10, h / 2)); x.fill(); return; }
     if (kind === 'grin') { x.moveTo(cx - 34, my - 8); x.quadraticCurveTo(cx, my + 26, cx + 34, my - 8); x.closePath(); x.fill(); }
     else if (kind === 'o') { x.arc(cx, my, 11, 0, Math.PI * 2); x.stroke(); }
@@ -158,9 +179,9 @@ function heart(x: CanvasRenderingContext2D, cx: number, cy: number, s: number) {
 
 /**
  * Marblebot's face for a speech bubble: a little see-through Earth marble with the robot's screen glowing in it. The
- * screen copies the 3D robot's face (see FaceScreen.draw). `class="face"` keeps the bubbles' sizes.
+ * screen copies the 3D robot's face (see FaceScreen.draw). `class="face"` keeps the bubbles' sizes. `smile`: always smiling.
  */
-export function botFaceHtml(): string {
+export function botFaceHtml(smile = false): string {
   const earth = `${(import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/'}bot/earth.jpg`;
-  return `<span class="face bot-face" aria-hidden="true" style="background-image:url('${earth}')"><canvas class="bot-screen" width="128" height="80"></canvas></span>`;
+  return `<span class="face bot-face" aria-hidden="true" style="background-image:url('${earth}')"><canvas class="bot-screen${smile ? ' smile' : ''}" width="128" height="80"></canvas></span>`;
 }
