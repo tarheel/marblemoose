@@ -104,7 +104,7 @@ export const SECRETS: Secret[] = [
   S('xing-icecream', ['rail-xing'], 'count', 'Ice cream truck', 'The car honks, and every 20th car is an ice cream truck.', 'Count the cars at the crossing.'),
   S('ghost-train', ['station', 'station-end'], 'clock', 'Ghost train', 'At midnight, a ghost train runs one lap.', 'Trains are spooky at midnight.', true),
   S('gold-engine', ['station', 'station-end'], 'count', 'Gold engine', 'Every 100th lap, the engine turns gold.', 'Count the train laps.'),
-  S('coaster-photo', ['coaster'], 'chance', 'Coaster photo', 'A camera flashes on the coaster. Look for the photo.', 'Smile on the coaster.', true),
+  S('coaster-photo', ['coaster'], 'chance', 'Coaster photo', 'A camera flashes on the coaster. Look for the photo.', 'Smile on the coaster.'),
   S('coaster-ooh', ['cst-loop'], 'crowd', 'Loop cheer', 'A full train through the loop: the crowd cheers.', 'Fill the coaster for the loop.'),
   // Across pieces and the world
   S('duck-toilet', ['duck', 'toilet'], 'combo', 'Two ducks', 'Duck after the toilet: a second duck rides out.', 'Ducks like bathrooms.'),

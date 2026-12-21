@@ -464,7 +464,7 @@ function troll(g: THREE.Group): Move {
   for (const x of [-1, 1]) {
     head.add(ball(0.08, white, x * 0.14, 0.12, 0.3)); head.add(ball(0.04, dark, x * 0.14, 0.12, 0.37));
     const ear = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.3, 8), skin); ear.position.set(x * 0.4, 0.1, 0); ear.rotation.z = -x * 1.2; head.add(ear);
-    who.add(ball(0.11, skin, x * 0.34, 0.42, 0.12, 1.2, 0.7, 1));                                 // hands on the deck's edge
+    who.add(ball(0.11, skin, x * 0.36, -0.12, -0.2, 1.2, 0.7, 1));                                 // hands on the deck's edge
   }
   for (let k = 0; k < 5; k++) head.add(ball(0.07, hair, (k - 2) * 0.06, 0.36, -0.02 + (k % 2) * 0.05, 1, 1.6, 1));
   const grin = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.025, 6, 12, Math.PI), dark); grin.position.set(0, -0.17, 0.32); grin.rotation.z = Math.PI; head.add(grin);
@@ -480,7 +480,7 @@ function troll(g: THREE.Group): Move {
     const out = peek < 0.6 ? peek / 0.6 : peek < 2.6 ? 1 : Math.max(0, 1 - (peek - 2.6) / 0.5), e = out * out * (3 - 2 * out);
     who.visible = e > 0.01;
     // Up from under the deck's edge, facing out; his head turns to watch the train go by.
-    who.position.set(0.3, -0.47 - 0.75 + 0.55 * e, side * (S.side + 0.05));
+    who.position.set(0.3, -0.25 - 0.8 * (1 - e), side * (S.side + 0.3));
     who.rotation.y = side > 0 ? 0 : Math.PI;
     head.rotation.y = 0.5 * Math.sin(peek * 1.4);
     if (!said && peek > 0.7) { said = true; sightSound.troll?.(); sightSound.found?.('bridge-troll'); }
