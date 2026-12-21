@@ -15,7 +15,6 @@ import { View } from './view';
 import { loadLineup, lineup, setLineup, saveLineup, withPrize, racerName, prizes } from './core/marbles';
 import { unlock } from './unlocks';
 import { MarblePicker } from './marblePicker';
-import { ballFor } from './marbleBall';
 import { blocked, pickVantage, eyeAt } from './core/vantage';
 import { loadCurrent, saveCurrent, listSlots, addSlot, removeSlot } from './save';
 import { Sound } from './audio';
@@ -133,7 +132,7 @@ async function boot() {
   function endDisaster() { disaster?.dispose(sim); disaster = null; fx.clear(); $('rebuild').hidden = true; if (sim.terrain !== run.terrain) { sim.setTerrain(run.terrain); view.setGround(run.terrain); } }
   /** How long the swap strip's verdicts took last time (for checking on a slow device). */
   const stats = { verdictMs: 0, verdicts: 0, slices: 0 };
-  if (import.meta.env.DEV) (window as unknown as { marblemoose: unknown }).marblemoose = { view, sim, sound, stats, bot, get run() { return run; }, select: (i: number) => select(i), get fx() { return fx; }, startDisaster, get tests() { return tests; }, get drama() { return drama; }, get photo() { return photo; }, get board() { return board; }, get secrets() { return secrets; }, get secretLog() { return secretLog; } };      // for poking at it while developing; not in the built site
+  if (import.meta.env.DEV) (window as unknown as { marblemoose: unknown }).marblemoose = { view, sim, sound, stats, bot, go: () => startRace(), get run() { return run; }, select: (i: number) => select(i), get fx() { return fx; }, startDisaster, get tests() { return tests; }, get drama() { return drama; }, get photo() { return photo; }, get board() { return board; }, get secrets() { return secrets; }, get secretLog() { return secretLog; } };      // for poking at it while developing; not in the built site
   const settings = loadSettings();
   // Graphics (Settings): Auto draws at 'nice' until the first seconds of a race show this device is slow (see AutoGraphics).
   const auto = new AutoGraphics();
@@ -205,8 +204,8 @@ async function boot() {
   }
   // Controls whose name is not worth saying (owner, 2026-12-20: "turning music on and off feels unnecessary to announce",
   // then all of the suggested list): on/off switches and the rest of Settings (but not the terrain and scenery names), the
-  // pan arrows (held, so they repeat), the marble count's + and -, GO, Pause and Stop, closing buttons, and Read it to me.
-  const QUIET = '#settings button:not(.land button, .scenery button), #move-pad button, #less, #more, #go, #pause, #demo-pause, #reset';
+  // pan arrows (held, so they repeat), GO, Pause and Stop, closing buttons, and Read it to me.
+  const QUIET = '#settings button:not(.land button, .scenery button), #move-pad button, #go, #demo-pause, #reset, .mp-start';
   const QUIET_NAMES = new Set(['Close', 'Done', 'Cancel', 'OK', 'Back', '🔊 Read it to me', 'Read it to me']);
   document.addEventListener('click', e => {
     const b = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('button, [role="button"], [role="tab"]');
@@ -232,9 +231,9 @@ async function boot() {
   let hintTimer = 0;
   /** Whether the run is at a dead end (see refreshPalette). */
   let stuck = false;
-  const NOTHING_FITS = 'Nothing fits here. Tap Delete to remove the last piece and try something new.';
+  const NOTHING_FITS = 'Nothing fits here. Tap Remove to take off the last piece and try something new.';
   // In a tunnel or cutting (tunnels.ts): every piece laid there leaves a way out, so this should not happen; if it does, back out.
-  const NOTHING_FITS_UNDER = 'No way out of the hill from here. Tap Delete to back the track out of the hill.';
+  const NOTHING_FITS_UNDER = 'No way out of the hill from here. Tap Remove to back the track out of the hill.';
   const UNDER_WHY = 'No way out of the hill that way. Try another piece.';
   /** Is the run's end in a tunnel or cutting? */
   const underground = () => { const tn = tunnelsOf(run); return !!tn && tn.kind[run.onLine && tn.total > tn.n ? tn.total - 1 : tn.n - 1] !== 0; };
@@ -293,7 +292,7 @@ async function boot() {
 
   /* The piece menu: category tabs over the strip (src/pieceMenu.ts) */
   const palette = $('palette');
-  const menu = new PieceMenu(palette, $('tabs'), icon, { pick: addPiece, say, shake: b => shake(b), refresh: () => refreshPalette(), surprise: () => surprise(), finish: () => finishIt() }), cards = menu.cards;
+  const menu = new PieceMenu(palette, $('tabs'), icon, { pick: addPiece, say, shake: b => shake(b), refresh: () => refreshPalette(), surprise: () => surprise(), finish: () => void finishIt() }), cards = menu.cards;
   function addPiece(id: string, b: HTMLButtonElement) {
     if (mode !== 'add' && sel >= 0) { tryEdit(id, b); return; }
     const ids = run.ids.slice(), colors = run.colors.slice();
@@ -306,7 +305,7 @@ async function boot() {
       const slow = run.ids[run.ids.length - 1] === 'chute' ? 'Still too slow. Add another chute.' : WHY.slow;
       say(why === 'slow' && run.onLine === 'coaster' ? WHY_COASTER_SLOW : early(id, why) ? STATION_FIRST[pieceDef(id)?.line ?? 'rail'] : why === 'slow' ? slow : (why === 'hill' || why === 'low') && underground() ? UNDER_WHY : WHY[why], why === 'ended' ? 4200 : undefined);
       shake(b);
-      // A finished run: choose the finish, so its Delete button is right there.
+      // A finished run: choose the finish, so its Remove button is right there.
       if (why === 'ended') select(run.ids.length - 1);
       // Point at the piece that cures it, if it would go on now.
       const cure = why === 'low' || why === 'hill' ? 'lift' : why === 'slow' && run.onLine !== 'coaster' ? 'chute' : null;
@@ -322,7 +321,7 @@ async function boot() {
     fresh = run.ids.length - 1; clearTimeout(freshTimer); freshTimer = window.setTimeout(() => { fresh = -1; showPots(); }, 5000); showPots();
   }
   /**
-   * Help for the smallest builders (core/assist.ts): Surprise me adds a random piece that fits; Finish it adds the fewest
+   * Help for the smallest builders (core/assist.ts): Random piece adds one that fits; Finish it for me adds the fewest
    * pieces to end in a Finish. Both add like the strip does (Undo takes them back) and are free play only.
    */
   function addMany(ids: string[]) {
@@ -338,17 +337,21 @@ async function boot() {
     if (!id) { say(run.ended ? 'Your run is finished. Press GO!' : 'Nothing fits here. Try Undo.'); bot.play('ask'); return; }
     addMany([id]); say(`Surprise! ${pieceDef(id)?.name ?? id}!`, 2500);
   }
-  function finishIt() {
+  async function finishIt() {
+    const was = run, len = run.ids.length;
     if (run.ended) { say('Your run is finished. Press GO!'); return; }
     const ids = finishPieces(run);
     if (!ids) { say('I could not find a way to finish from here. Try Undo.'); bot.play('ask'); return; }
+    // It may add several pieces, so it asks first (owner, 2026-12-21).
+    if (!(await ask('Shall Marblebot finish the run for you? Undo takes it back.', 'Finish it for me'))) return;
+    if (run !== was || run.ids.length !== len) return;               // changed while asking
     addMany(ids); say(ids.length === 1 ? 'There! A Finish. Press GO!' : 'There! I added a few pieces and a Finish. Press GO!', 3500);
   }
   /** Whether a piece would go on the end now (tried and taken off again). */
   function fits(id: string): boolean { if (!run.append(id).ok) return false; run.undo(); return true; }
   /** A line's piece off a line: the rules call it unknown; the menu shows it, waiting for its station. */
   const early = (id: string, why: string) => why === 'unknown' && pieceDef(id)?.role === 'rail' && !run.onLine;
-  const STATION_FIRST: Record<string, string> = { rail: 'Start with a station.', coaster: 'Start with a coaster station.' };
+  const STATION_FIRST: Record<string, string> = { rail: 'Start with a train station.', coaster: 'Start with a coaster station.' };
   const shake = (b: HTMLElement) => { b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); bot.play('ask'); };   // (a refusal: Marblebot tilts its head, then has an idea)
   function tag(b: HTMLElement, text: string) {
     b.querySelector('.why')?.remove();
@@ -359,7 +362,7 @@ async function boot() {
     palette.classList.remove('choosing');
     // While a line (a railway or the coaster) is unfinished the menu holds that line's tab only (the others are locked).
     const level = ch?.level ?? null, left = level ? level.coins - spent(run.ids) : 0;
-    // The Ideas tab: a few pieces that fit now (not in a level, on a line, or once the run is finished).
+    // The Suggestions tab: a few pieces that fit now (not in a level, on a line, or once the run is finished).
     menu.setIdeas(level || run.onLine || run.ended ? null : ideaPieces(run));
     menu.toEnd(run.onLine);
     for (const [id, b] of cards) {
@@ -386,8 +389,8 @@ async function boot() {
   }
 
   /*
-   * Changing a piece in the middle. Tap a piece to choose it (it glows); a bar offers Delete, Swap, Add after, Paint
-   * and Done. Swap and Add after turn the strip into the pieces that could go there, each tagged with whether it fits.
+   * Changing a piece in the middle. Tap a piece to choose it (it gets a glowing outline); a bar offers Remove, Replace,
+   * Insert piece after, Paint and Done (Delete, Swap and Add after until 2026-12-21). Replace and Insert turn the strip into the pieces that could go there, each tagged with whether it fits.
    * The rest of the run is re-laid by the same rules as adding; if a later piece no longer fits, nothing changes and
    * the hint says which piece and why.
    */
@@ -461,7 +464,7 @@ async function boot() {
     say(refusal(r, t), 3200);
     if (b) shake(b);
     const old = r.at < t.i + t.add ? sel : r.at - t.add + t.del;      // where that piece is in the run as it stands
-    view.mark('warn', run.centerOf(old));
+    view.mark('warn', [old]);
   }
   function tryEdit(id: string, b?: HTMLElement) {
     const r = attempt(id), t: Tried = mode === 'swap' ? { i: sel, del: 1, add: 1 } : { i: sel + 1, del: 0, add: 1 };
@@ -470,7 +473,7 @@ async function boot() {
   }
   function select(ix: number) {
     sel = ix >= 0 && ix < run.ids.length ? ix : -1; mode = 'add'; asking = false; verdictJob++;
-    view.mark('sel', sel >= 0 ? run.centerOf(sel) : []);
+    view.mark('sel', sel >= 0 ? [sel] : []);
     drawBar(); refreshPalette();
   }
   function setMode(m: typeof mode) { mode = m; asking = false; drawBar(); if (m === 'add') { verdictJob++; refreshPalette(); } else startVerdicts(); palette.scrollLeft = 0; }
@@ -496,29 +499,27 @@ async function boot() {
     const what = document.createElement('span'); what.className = 'what';
     const items: HTMLElement[] = [what];
     if (asking) {
-      what.textContent = `Delete the whole ${def?.line === 'coaster' ? 'coaster' : 'railway'}?`;
-      items.push(button('ed-yes', 'Yes, delete', deleteSelected, 'danger'), button('ed-no', 'No', () => select(sel)));
+      what.textContent = `Remove the whole ${def?.line === 'coaster' ? 'coaster' : 'railway'}?`;
+      items.push(button('ed-yes', 'Yes, remove', deleteSelected, 'danger'), button('ed-no', 'No', () => select(sel)));
     } else if (mode !== 'add') {
-      what.textContent = mode === 'swap' ? `Swap the ${nameOf(id)} for:` : `Add after the ${nameOf(id)}:`;
+      what.textContent = mode === 'swap' ? `Replace the ${nameOf(id)} with:` : `Insert after the ${nameOf(id)}:`;
       items.push(button('ed-back', 'Back', () => setMode('add'), 'done'));
     } else {
       what.textContent = def?.name ?? id;
-      if (span) items.push(button('ed-delete', 'Delete', () => {
+      if (span) items.push(button('ed-delete', 'Remove', () => {
         if (span[1] - span[0] <= 1) { deleteSelected(); return; }
         // A whole line goes: show all of it, and ask first.
         asking = true; drawBar();
-        const all: number[][] = [];
-        for (let k = span[0]; k < span[1]; k++) all.push(...run.centerOf(k));
-        view.mark('sel', all);
+        view.mark('sel', Array.from({ length: span[1] - span[0] }, (_, k) => span[0] + k));
       }));
       // The start moves up or down; everything after it moves with it.
       // In a challenge the start stays put: the rings and the circle are placed from it.
       if (sel === 0 && !inLevel) items.push(button('ed-higher', '▲ Higher', () => moveStart(START_STEP)), button('ed-lower', '▼ Lower', () => moveStart(-START_STEP)));
-      // Swap and Add after are always there (owner, 2026-12-21: unclear why some pieces had Swap and others not); where
+      // Replace and Insert piece after are always there (owner, 2026-12-21: unclear why some pieces had Swap and others not); where
       // they cannot be used they are greyed, and a tap says why.
       const noSwap = swapRefusal(sel), noAdd = run.insertChoices(sel).length ? null : sel === run.ids.length - 1 ? 'To add after the last piece, tap a piece below.' : 'Nothing can go in here.';
-      items.push(button('ed-swap', 'Swap', () => noSwap ? (say(noSwap, 3500), shake($('ed-swap'))) : setMode('swap'), noSwap ? 'off' : ''));
-      items.push(button('ed-add', 'Add after', () => noAdd ? (say(noAdd, 3500), shake($('ed-add'))) : setMode('insert'), noAdd ? 'off' : ''));
+      items.push(button('ed-swap', 'Replace', () => noSwap ? (say(noSwap, 3500), shake($('ed-swap'))) : setMode('swap'), noSwap ? 'off' : ''));
+      items.push(button('ed-add', 'Insert piece after', () => noAdd ? (say(noAdd, 3500), shake($('ed-add'))) : setMode('insert'), noAdd ? 'off' : ''));
       const pb = button('ed-paint', 'Paint', () => paintPiece(sel, paint)), sw = document.createElement('i');
       sw.className = 'swatch' + (paint === null ? ' rainbow' : ''); if (paint !== null) sw.style.background = hex(paint);
       pb.prepend(sw); items.push(pb);
@@ -531,8 +532,8 @@ async function boot() {
     if (run.swapChoices(ix).length) return null;
     const def = pieceDef(run.ids[ix]), line = def?.line === 'coaster' ? 'coaster' : 'railway';
     if (ix === 0) return inLevel ? 'The start stays where it is.' : 'The start stays. Use Higher or Lower to move it.';
-    if (def?.role === 'station') return `A station cannot be swapped. Delete it to take the whole ${line} away.`;
-    if (def?.ends) return `The end of the ${line} cannot be swapped. Delete it, then finish the ${line} another way.`;
+    if (def?.role === 'station') return `A station cannot be replaced. Remove it to take the whole ${line} away.`;
+    if (def?.ends) return `The end of the ${line} cannot be replaced. Remove it, then finish the ${line} another way.`;
     return 'Nothing can go in its place.';
   }
   /** Moves the start (and so the whole run) up or down, if every piece still fits there. */
@@ -543,14 +544,14 @@ async function boot() {
     if (next.ids.length < run.ids.length) {
       const k = next.ids.length;
       say(`The ${nameOf(run.ids[k])} would be too ${by > 0 ? 'high' : 'low'}.`);
-      view.mark('warn', run.centerOf(k));
+      view.mark('warn', [k]);
       return;
     }
     commit(next, { sel: 0 });
   }
   function paintPiece(ix: number, color: number | null) {
     const ids = run.ids.slice(), colors = run.colors.slice();
-    if (run.paint(ix, color)) { commit(run, { ids, colors, sel: ix }); view.quietSel(); }
+    if (run.paint(ix, color)) { commit(run, { ids, colors, sel: ix }); }
   }
 
   /* Undo: one step back for any change to the run (adding, deleting, swapping, painting, clearing, opening a save). */
@@ -614,37 +615,25 @@ async function boot() {
     applyGravity(settings.skin); view.setWorld(PLAY.look);
     document.querySelectorAll<HTMLElement>('.world').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.world === name)));
   }
-  function setCount(n: number) { count = Math.min(10, Math.max(1, Math.round(n) || 1)); $('count').textContent = String(count); drawPick(); }
-  /** A dot per racer under the count: tap one to pick it as yours, tap it again to not pick any. */
-  function drawPick() {
-    if (myMarble >= count) setMine(-1);
-    const specs = lineup();
-    $('pick').replaceChildren(...RACERS.slice(0, count).map((r, i) => {
-      const b = document.createElement('button');
-      b.type = 'button'; b.append(ballFor(specs[i]));
-      b.setAttribute('aria-label', `${r.name} is mine`); b.setAttribute('aria-pressed', String(i === myMarble));
-      b.addEventListener('click', () => {
-        setMine(i === myMarble ? -1 : i); drawPick();
-        if (myMarble >= 0) say(`Go, ${r.name}! The camera follows ${r.name}.`);
-      });
-      return b;
-    }));
-  }
+  function setCount(n: number) { count = Math.min(10, Math.max(1, Math.round(n) || 1)); if (myMarble >= count) setMine(-1); }
   function setMine(i: number) { myMarble = i; board.mine = i; localStorage.setItem('marblemoose.mine', String(i)); }
-  /** Select marbles: the lineup and each racer's design, color and material (src/marblePicker.ts). */
+  /**
+   * Select marbles: how many race, and each racer's design, color and material (src/marblePicker.ts). It is the step
+   * after GO (owner, 2026-12-21, to clear the screen: it was a box of its own beside GO), and its Start drops them.
+   */
   const picker = new MarblePicker({
-    count: () => count, setCount: n => setCount(n),
-    mine: () => myMarble, setMine: i => { setMine(i); drawPick(); },
-    changed: () => { view.racersChanged(); drawPick(); },
+    count: () => count, setCount: n => { setCount(n); persist(); },
+    mine: () => myMarble, setMine,
+    changed: () => view.racersChanged(),
+    start: () => startRace(),
   });
-  $('pick-open').addEventListener('click', () => picker.open());
   /** A prize just won goes on the player's racer (the first one if none is theirs yet), and that racer becomes theirs. */
   function raceWith(id: string) {
     const specs = lineup(), i = myMarble >= 0 && myMarble < specs.length ? myMarble : 0;
     const was = specs[i], now = withPrize(was, id), j = specs.findIndex((s, k) => k !== i && racerName(s) === racerName(now));
     specs[i] = now;
     if (j >= 0) specs[j] = was;          // a racer already had that name: the two swap looks rather than clash
-    setLineup(specs); saveLineup(); view.racersChanged(); setMine(i); drawPick();
+    setLineup(specs); saveLineup(); view.racersChanged(); setMine(i);
   }
   /** A secret prize won in free play: kept, and Marblebot says where to find it. */
   function secretWon(id: string) {
@@ -687,8 +676,6 @@ async function boot() {
     load(['start'], world, count, [], terrain, NEW_START_HEIGHT);
     say('Add a piece.', 0);
   });
-  $('less').addEventListener('click', () => { setCount(count - 1); persist(); });
-  $('more').addEventListener('click', () => { setCount(count + 1); persist(); });
   document.querySelectorAll<HTMLElement>('.world').forEach(b => b.addEventListener('click', () => { setWorld(b.dataset.world as WorldName); persist(); }));
   // Pan: arrow buttons that slide the view while held (for anyone who does not know the two-finger drag).
   const pad = $('move-pad');
@@ -731,7 +718,7 @@ async function boot() {
     return best;
   }
 
-  /* Disasters: one button opens the picker; Rebuild lays the track again and takes the marbles off, ready for GO. */
+  /* Disasters (in the Menu; not in a challenge level): the picker; Rebuild lays the track again and takes the marbles off, ready for GO. */
   const pick = $('disaster-pick'), pickList = $('disaster-list');
   const pickButtons = DISASTERS.map(d => {
     const b = document.createElement('button');
@@ -848,7 +835,7 @@ async function boot() {
   panel.choices(camSet, 'One finger', [{ id: 'turn', label: 'One finger turns' }, { id: 'move', label: 'One finger pans' }], settings.oneFinger, id => { settings.oneFinger = id as 'turn' | 'move'; keep(); }, true);
   panel.choices(camSet, 'Follow', [{ id: 'side', label: 'Follow from the side' }, { id: 'behind', label: 'Follow from behind' }], settings.followCam, id => { settings.followCam = id as 'side' | 'behind'; keep(); }, true);
   const camNote = document.createElement('p'); camNote.className = 'set-note';
-  camNote.textContent = 'Turns: one finger swings around the run, two fingers pan the view, pinch zooms. Pans: one finger slides the view like a map, two fingers swing around it, pinch zooms. Whole run brings the view back; Pan shows arrows. Follow rides along on a coaster and through a tunnel; Follow from behind rides behind the leading marble all the way.';
+  camNote.textContent = 'Turns: one finger swings around the run, two fingers pan the view, pinch zooms. Pans: one finger slides the view like a map, two fingers swing around it, pinch zooms. Reset brings the whole run back into view; Pan shows arrows. Follow rides along on a coaster and through a tunnel; Follow from behind rides behind the leading marble all the way.';
   camSet.appendChild(camNote);
   const gfx = panel.section('graphics', 'Graphics');
   panel.choices(gfx, 'Graphics', [{ id: 'auto', label: 'Auto' }, { id: 'simple', label: 'Simple' }, { id: 'nice', label: 'Nice' }, { id: 'best', label: 'Best' }], settings.graphics, id => {
@@ -963,9 +950,8 @@ async function boot() {
   let paused = false;
   function setPaused(on: boolean) {
     paused = on;
-    for (const b of [$('pause'), $('demo-pause')]) { b.setAttribute('aria-pressed', String(on)); b.textContent = on ? 'Resume' : 'Pause'; }
+    const b = $('demo-pause'); b.setAttribute('aria-pressed', String(on)); b.textContent = on ? 'Resume' : 'Pause';
   }
-  $('pause').addEventListener('click', () => setPaused(!paused));
   function resetRace() { ch?.cancelRace(); dropAllMarbles(); sim.home = 0; sim.finished = []; results.length = 0; showResults(); setPaused(false); }
   $('reset').addEventListener('click', () => { if (playing) stopReplay(); else resetRace(); });
   $('replay').addEventListener('click', () => {
@@ -974,17 +960,47 @@ async function boot() {
     playing = { t: replay.start, meshes: new Map() };
     showParked(false);
   });
-  // GO lines the racers up in the start's pen; the light counts them down and the gate lets them go together.
+  /**
+   * GO is one green play and pause button (owner, 2026-12-21). With no race on it opens Select marbles, whose Start
+   * begins the race (a challenge level has its own ten marbles, so there it starts at once); in a race it pauses and
+   * goes on. The red square beside it stops the race.
+   */
+  const racingNow = () => sim.marbles.length > 0 || queue.length > 0;
   $('go').addEventListener('click', () => {
-    if (run.ids.length < 2) { say('Add a piece first.'); return; }
+    if (paused) { setPaused(false); return; }
+    if (racingNow()) { setPaused(true); return; }
+    if (!canStart()) return;
+    if (ch?.level) startRace(); else picker.open();
+  });
+  /** What the GO button shows: play or pause. */
+  let goShows = '';
+  function drawGo() {
+    const now = paused ? 'resume' : racingNow() ? 'pause' : 'go';
+    if (now === goShows) return;
+    goShows = now;
+    const b = $('go');
+    b.classList.toggle('pausing', now === 'pause');
+    b.setAttribute('aria-label', now === 'go' ? 'Go: drop the marbles' : now === 'pause' ? 'Pause' : 'Resume');
+    b.querySelector('span')!.textContent = now === 'go' ? 'GO' : now === 'pause' ? 'Pause' : 'Resume';
+  }
+  /** Whether a race can start now; if not, says why. */
+  function canStart(): boolean {
+    if (run.ids.length < 2) { say('Add a piece first.'); return false; }
+    const gate = sim.machines.find(m => m instanceof Gate) as Gate | undefined;
+    if (!gate) return false;
+    if (!gate.ready(sim)) { say('Wait for this race to start.'); return false; }
+    return true;
+  }
+  /** Lines the racers up in the start's pen; the light counts them down and the gate lets them go together. */
+  function startRace() {
+    if (!canStart()) return;
     hint.hidden = true;
     setPaused(false);
-    const gate = sim.machines.find(m => m instanceof Gate) as Gate | undefined;
-    if (!gate) return;
-    if (!gate.ready(sim)) { say('Wait for this race to start.'); return; }
+    const gate = sim.machines.find(m => m instanceof Gate) as Gate;
     if (ch && !ch.go()) return;
     const n = Math.min(count, MAX_MARBLES - sim.marbles.length);
     if (n <= 0) { say('Wait for some marbles to finish.'); return; }
+    document.dispatchEvent(new Event('race-start'));                 // a shared run counts its plays (src/cloud)
     if (!sim.marbles.length) {
       // A fresh race: clear the finishing order, follow the leader, close in.
       clearParked(); sim.home = 0; sim.finished = []; total = 0; results.length = 0; showResults(); board.clear(); forgetReplay(); dramaReset(); secrets.newRace();
@@ -994,7 +1010,7 @@ async function boot() {
     for (const m of field) looks.set(m, { mesh: view.addMarble(m.racer), shrink: 1, vx: 0, vy: 0, vz: 0 });
     board.add(field.map(m => m.racer)); drama.add(field.map(m => m.racer));
     total += n;
-  });
+  }
 
   /* The finishing order: a colored dot and a place for each racer home, and a cheer for the winner. */
   const results: number[] = [];
@@ -1234,8 +1250,8 @@ async function boot() {
     tests.begin();
     const real = (now - last) / 1000 || 0, dt = Math.min(0.05, real); last = now;
     const going = sim.marbles.length > 0 || queue.length > 0;
-    $('pause').hidden = !going && !paused; $('reset').hidden = !going && !paused && !playing;
-    // While a race (or its replay) runs, almost every control steps aside so it can be watched; Pause and Stop take GO's place.
+    drawGo(); $('go').hidden = !!playing; $('reset').hidden = !going && !paused && !playing;
+    // While a race (or its replay) runs, almost every control steps aside so it can be watched; GO turns into Pause, with Stop beside it.
     document.body.classList.toggle('racing', (going || paused || !!playing) && sel < 0 && !testing);
     const canReplay = !going && !playing && replay.ready && !testing && !ch?.level;
     if (shownReplay !== canReplay) { shownReplay = canReplay; $('replay').hidden = !canReplay; }
@@ -1590,7 +1606,7 @@ async function boot() {
       applyGravity(settings.skin);
       say('Back to your own run.');
     },
-    go: () => $('go').click(),
+    go: () => startRace(),
     racing: () => sim.marbles.length > 0 || queue.length > 0,
     follow: on => setFollow(on),
     say, view,

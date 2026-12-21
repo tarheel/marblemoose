@@ -6,6 +6,9 @@
  * selected racer: a big preview and three rows, Design, Color and Made of. Each row shows only the current pick; tapping
  * it opens all the options, and picking one closes it again. One row is open at a time. Locked prizes show as dark
  * shapes; tapping one says how to win it. Every change is kept at once (no Save button).
+ *
+ * It opens when GO is pressed in free play (owner, 2026-12-21): Start, the big green button, drops the marbles; Back (or a
+ * tap outside) goes back to building.
  */
 import './marbles.css';
 import { COLORS, DESIGNS, MATERIALS, racerName, setLineup, saveLineup, lineup, type Spec, type DesignGroup } from './core/marbles';
@@ -17,6 +20,8 @@ export type PickerHost = {
   mine(): number; setMine(i: number): void;
   /** The lineup changed: redraw the marbles and the pick dots. */
   changed(): void;
+  /** Start the race with this lineup. */
+  start(): void;
 };
 
 const TABS: [DesignGroup, string][] = [['classic', 'Classic'], ['patterns', 'Patterns'], ['faces', 'Faces'], ['animals', 'Animals'], ['silly', 'Silly'], ['prizes', 'Prizes']];
@@ -133,8 +138,10 @@ export class MarblePicker {
     const top = el('div', 'mp-top');
     const title = el('h2', '', 'Select marbles');
     const surprise = btn('toy', 'Surprise me', () => this.surprise()); surprise.textContent = 'Surprise me';
-    const done = btn('toy done', 'Done', () => this.close()); done.textContent = 'Done';
-    top.append(title, surprise, done);
+    const back = btn('toy', 'Back', () => this.close()); back.textContent = 'Back';
+    const start = btn('toy mp-start', 'Start the race', () => { this.close(); this.host.start(); });
+    start.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>Start';
+    top.append(title, surprise, back, start);
 
     const tray = el('div', 'mp-tray'); tray.setAttribute('role', 'group'); tray.setAttribute('aria-label', 'Racing today');
     for (let i = 0; i < n; i++) {

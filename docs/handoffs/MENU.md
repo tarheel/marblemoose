@@ -2,6 +2,8 @@
 
 Stream: branch `claude/project-thread-fxgziz`, 2026-12-17. Statements are facts unless marked **(speculation)**.
 
+2026-12-21: the first tab, Ideas, is now Suggestions; Swap and Add after are Replace and Insert piece after; helpers (Random piece, Finish it for me) come last, past a divider.
+
 ## What was built
 
 - Six tabs in a row directly over the piece strip: Track, Thrills, Lifts, Toys, Trains, Coaster, each with a line drawing and its name. Only the chosen tab's cards show. It starts on Track, and the chosen tab stays chosen while adding pieces. Tapping a tab scrolls the strip back to its start.

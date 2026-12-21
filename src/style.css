@@ -1,6 +1,6 @@
 /* The 3D world fills the screen. Chunky sticker-toy controls sit on top of it; pieces live in a strip along the bottom. */
 :root{
-  --ink:#1b2238; --paper:#fffdf6; --go:#ff4d2e; --sun:#ffd23f; --mute:#566078;
+  --ink:#1b2238; --paper:#fffdf6; --go:#ff4d2e; --play:#1f9d45; --stop:#e0291c; --sun:#ffd23f; --mute:#566078;
   --display:"Lilita One","Arial Rounded MT Bold",ui-rounded,system-ui,sans-serif;
   --body:"Andika",ui-rounded,"Arial Rounded MT Bold",system-ui,sans-serif;
   /* The piece strip's cards, the tabs over them, and both together: --strip is what everything else stays clear of.
@@ -38,7 +38,7 @@ button.toy[aria-pressed="true"]{background:var(--sun)}
 #back svg,#menu-open svg{width:24px;height:24px;fill:none;stroke:var(--ink);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
 #back[aria-disabled="true"]{opacity:.45}
 .hud.launch[hidden]{display:none}
-/* A chosen piece's Swap or Add after where it cannot be used: greyed, and a tap says why. */
+/* A chosen piece's Replace or Insert piece after where it cannot be used: greyed, and a tap says why. */
 button.toy.off{opacity:.45}
 /* The Menu: everything that is not building or racing, one big button each. */
 .menu-panel{width:min(380px,100%)}
@@ -87,21 +87,18 @@ button.toy.off{opacity:.45}
 .p-moon{background:radial-gradient(circle at 34% 30%,#8c93a2 0 11%,transparent 12%),radial-gradient(circle at 63% 58%,#8c93a2 0 15%,transparent 16%),radial-gradient(circle at 30% 72%,#8c93a2 0 8%,transparent 9%),#cdd2dc}
 .p-jupiter{background:radial-gradient(ellipse at 68% 63%,#c2452d 0 10%,transparent 11%),linear-gradient(#ecd0a8 0 18%,#c98d5a 18% 30%,#f2dfc4 30% 46%,#b9774a 46% 58%,#ecd3b0 58% 74%,#c98d5a 74% 86%,#e9c9a0 86%)}
 
-.stepper{display:grid;grid-template-columns:auto auto auto;align-items:center;justify-items:center;gap:0 6px;padding:5px 10px 3px}
-.stepper button{width:46px;height:46px;border-radius:50%;border:3px solid var(--ink);background:var(--paper);font-family:var(--display);font-size:28px;line-height:1;padding:0}
-.stepper button:active{background:var(--sun)}
-.stepper output{font-family:var(--display);font-size:40px;line-height:1;min-width:1.3em;text-align:center;font-variant-numeric:tabular-nums}
-.stepper span{grid-column:1/-1;font-weight:700;font-size:15px}
-/* Pick your marble: a dot per racer under the count; yours gets a ring and a star, and the camera follows it. */
-.pick{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:center;gap:5px;max-width:170px;padding:4px 0 3px}
-.pick button{width:22px;height:22px;border-radius:50%;border:2px solid var(--ink);padding:0;position:relative}
-.pick button[aria-pressed="true"]{box-shadow:0 0 0 3px var(--paper),0 0 0 5px var(--ink);transform:scale(1.12)}
-.pick button[aria-pressed="true"]::after{content:"★";position:absolute;inset:0;display:grid;place-items:center;font-size:13px;line-height:1;color:var(--ink);text-shadow:0 0 2px #fff}
-.stepper .pick-label{font-size:12px;font-weight:700;opacity:.75}
 .board li.mine span::after{content:" ★"}
-#go{width:104px;height:104px;border-radius:50%;border:4px solid var(--ink);background:var(--go);color:#fff;font-family:var(--display);font-size:42px;
-  letter-spacing:.02em;box-shadow:0 7px 0 var(--ink);transition:transform .06s,box-shadow .06s}
-#go:active{transform:translateY(6px);box-shadow:0 1px 0 var(--ink)}
+/* GO: one round green play and pause button; the round red square beside it stops the race (owner, 2026-12-21). */
+#go,#reset{flex:none;border-radius:50%;border:4px solid var(--ink);color:#fff;font-family:var(--display);letter-spacing:.02em;line-height:1;padding:0;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;box-shadow:0 7px 0 var(--ink);transition:transform .06s,box-shadow .06s}
+#go{width:104px;height:104px;background:var(--play);font-size:22px}
+#reset{width:84px;height:84px;background:var(--stop);font-size:18px}
+#go[hidden],#reset[hidden]{display:none}
+#go svg,#reset svg{fill:#fff;stroke:var(--ink);stroke-width:1.6;stroke-linejoin:round;overflow:visible}
+#go svg{width:50px;height:50px}#reset svg{width:38px;height:38px}
+#go span,#reset span{text-shadow:0 2px 0 rgba(0,0,0,.35)}
+#go.pausing .play,#go:not(.pausing) .hold{display:none}
+#go:active,#reset:active{transform:translateY(6px);box-shadow:0 1px 0 var(--ink)}
 
 /* Paint pots up the left edge, standing on the Paint button. The chosen pot colors new pieces, and any piece that is tapped. */
 .paints-wrap{position:fixed;left:max(14px,env(safe-area-inset-left));top:86px;bottom:calc(var(--strip) + 12px + env(safe-area-inset-bottom));
@@ -121,7 +118,7 @@ button.toy.off{opacity:.45}
 .piece{position:relative;flex:none;width:86px;height:92px;padding:4px 2px 2px;border:3px solid var(--ink);border-radius:16px;background:var(--paper);
   display:grid;justify-items:center;align-content:space-between;font-weight:700;font-size:13px;line-height:1.05;box-shadow:0 4px 0 #000;transition:transform .06s}
 .piece:active{transform:translateY(3px)}
-.piece svg{width:56px;height:56px;display:block}
+.piece svg{width:50px;height:50px;display:block}
 .piece svg .line{fill:none;stroke:var(--ink);stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
 .piece svg .dot{fill:var(--go);stroke:none}
 .piece svg .tub{fill:var(--sun);stroke:var(--ink);stroke-width:3}
@@ -129,7 +126,7 @@ button.toy.off{opacity:.45}
 .piece.no{background:#c9ccd6;color:var(--mute)}
 .piece.no svg{opacity:.4}
 .piece .why{position:absolute;top:-9px;right:-6px;background:var(--ink);color:var(--paper);font-size:11px;padding:1px 6px;border-radius:9px;white-space:nowrap}
-/* Swap and Add after: the strip shows what could go there; a tag that names a later piece may take two lines. */
+/* Replace and Insert: the strip shows what could go there; a tag that names a later piece may take two lines. */
 .palette.choosing{background:rgba(120,84,10,.9)}
 .palette.choosing .why{white-space:normal;max-width:80px;right:-2px;text-align:center;line-height:1.05;font-size:10.5px}
 .piece.wait{opacity:.7}
@@ -149,12 +146,15 @@ button.toy.off{opacity:.45}
   background:rgba(27,34,56,.86);border-top:3px solid var(--ink);z-index:1}
 .piece-tools button.toy{min-height:46px;padding:0 12px;font-size:17px;border-width:3px;box-shadow:0 4px 0 #000;white-space:nowrap}
 .piece-tools button.toy:active{box-shadow:0 1px 0 #000}
-/* Surprise piece and Finish it, the Ideas tab's first cards: sunny, so they read as helpers rather than pieces. */
+/* Random piece and Finish it for me, the Suggestions tab's last cards: sunny and past a divider, so they read as helpers
+   rather than pieces. */
 .piece.helper{background:#fff3b0}
 .piece.helper svg .flag{fill:var(--paper);stroke:var(--ink);stroke-width:3;stroke-linejoin:round}
 .piece.helper svg .chk{fill:var(--ink)}
 .piece.helper svg .tub{fill:var(--go)}
-.piece.helper + .piece:not(.helper){margin-left:10px}
+.piece.helper{width:100px}
+#help-surprise{margin-left:34px}
+#help-surprise::before{content:"";position:absolute;left:-24px;top:4px;bottom:4px;border-left:4px dotted rgba(255,255,255,.6)}
 .tab{position:relative;flex:1 0 auto;min-width:96px;height:54px;display:flex;align-items:center;justify-content:center;gap:4px;padding:0 8px 0 6px;
   border:3px solid var(--ink);border-bottom:0;border-radius:16px 16px 0 0;background:#dfe6f5;color:var(--ink);
   font-family:var(--display);font-size:21px;letter-spacing:.01em;transition:transform .06s}
@@ -174,12 +174,13 @@ button.toy.off{opacity:.45}
 .tab .count[hidden]{display:none}
 .tab.shake{animation:shake .3s}
 .tabs.choosing{background:rgba(120,84,10,.9)}
-/* In Swap and Add after, a tab's count of pieces that fit takes the place of its drawing, so the row stays as wide. */
+/* In Replace and Insert, a tab's count of pieces that fit takes the place of its drawing, so the row stays as wide. */
 .tab .count:not([hidden]){order:-1;margin:0 4px 0 2px}
 .tabs.choosing .tab:has(.count:not([hidden])) svg{display:none}
 
 .sheet{position:fixed;inset:0;background:rgba(27,34,56,.55);display:grid;place-items:center;padding:16px}
 .sheet[hidden]{display:none}
+#menu,#disaster-pick{z-index:32}   /* over Marblebot's speech bubble */
 .panel{width:min(460px,100%);max-height:86%;overflow:auto;padding:16px 18px 20px}
 .panel h2{margin:0 0 10px;font-family:var(--display);font-weight:400;font-size:30px}
 .panel ul{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:8px}
@@ -247,6 +248,10 @@ button.done{min-width:120px;justify-content:center;background:var(--sun)}
 .panel.results{width:min(700px,100%)}
 .report{margin:0 0 12px;padding:12px;border-radius:10px;background:#f1eee4;font:14px/1.4 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
 
+/* All seven tabs fit an iPad held sideways. */
+@media (min-width:641px) and (max-width:1180px){.tabs{gap:5px;padding-right:8px}.tab{min-width:0;font-size:18px;gap:3px;padding:0 6px 0 4px}.tab svg{width:27px;height:27px}
+  .bar{gap:7px;padding:8px}.bar .what{font-size:22px;padding:0 5px}.bar button.toy{padding:0 14px;font-size:18px}}
+@media (min-width:641px) and (max-width:900px){.bar{gap:5px}.bar .what{font-size:18px;padding:0 3px}.bar button.toy{padding:0 9px;font-size:16px;min-height:56px;gap:5px}.bar .swatch{width:22px;height:22px}}
 @media (max-width:640px){
   :root{--cards:98px;--tabs:56px;--strip:154px}
   .tab{min-width:92px;height:46px;font-size:18px;padding:0 8px 0 6px}.tab[aria-selected="true"]{height:48px}.tab svg{width:28px;height:28px}
@@ -254,9 +259,8 @@ button.done{min-width:120px;justify-content:center;background:var(--sun)}
   button.toy{min-height:44px;padding:0 10px}
   .world{width:56px;font-size:12px}.planet{width:34px;height:34px}.world .label{min-width:54px}.world .label b{font-size:16px}
   .score b{font-size:28px}.score{padding:4px 12px}
-  #go{width:82px;height:82px;font-size:32px}
-  .stepper button{width:38px;height:38px}.stepper output{font-size:30px}
-  .piece{width:74px;height:80px;font-size:12px}.piece svg{width:46px;height:46px}
+  #go{width:82px;height:82px;font-size:20px}#go svg{width:38px;height:38px}#reset{width:70px;height:70px;font-size:16px}#reset svg{width:30px;height:30px}
+  .piece{width:74px;height:80px;font-size:12px}.piece svg{width:40px;height:40px}
   .hint{top:124px;font-size:18px}
   .pot{width:34px;height:34px}
   :root{--tools:116px}.piece-tools{gap:6px;padding-left:max(10px,env(safe-area-inset-left))}
@@ -277,10 +281,10 @@ button.done{min-width:120px;justify-content:center;background:var(--sun)}
 
 
 /* Race screen (2026-12-18, owner and play-test): while a race runs almost every control steps aside so it can be watched,
-   and Pause and Stop take GO's place. The live race order stands at the top right. Paint pots come out only when wanted. */
-body.racing .hud.top .group,body.racing .paints-wrap,body.racing .piece-tools,body.racing .tabs,body.racing .palette,body.racing .stepper,body.racing #go{display:none}
-body.racing #pause,body.racing #reset{min-height:72px;padding:0 26px;font-size:24px}
-body.racing #reset{background:var(--go);color:#fff}
+   and GO turns into Pause, with Stop beside it. The live race order stands at the top right. Paint pots come out only when wanted. */
+body.challenge.racing .hud.top .group,body.racing .paints-wrap,body.racing .piece-tools,body.racing .tabs,body.racing .palette{display:none}
+/* Menu stays in free play, for a disaster in the middle of a race; it offers only that and Settings then. */
+body.racing .menu-list button:not(#disasters,#settings-open){display:none!important}
 .set .row[hidden],.set-note[hidden]{display:none}
 .round{width:52px;padding:0!important;justify-content:center}
 .board{margin:0;padding:6px 10px;list-style:none;display:flex;flex-direction:column;gap:3px;min-width:150px}
@@ -322,7 +326,7 @@ body.racing #reset{background:var(--go);color:#fff}
 /* Sound off: the music and volume controls grey out. */
 .switch[aria-disabled="true"]{opacity:.4}
 .slide.off,.set-label.off,.choices.off{opacity:.4}
-/* The camera's buttons in one labeled group: Whole run (the reset), Pan, Follow. */
+/* The camera's buttons in one labeled group: Reset (the whole run in view), Pan, Follow. */
 .cam-group{display:flex;align-items:center;gap:6px;padding:4px 6px 4px 10px;background:rgba(255,253,245,.85)}
 .cam-group .cam-label{font-weight:700;font-size:13px;color:var(--mute);writing-mode:vertical-rl;transform:rotate(180deg);letter-spacing:.04em}
 .cam-group button.toy{min-height:44px;padding:0 12px;border-width:2px;box-shadow:0 3px 0 var(--ink)}

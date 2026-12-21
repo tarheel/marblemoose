@@ -12,7 +12,7 @@ export interface Placement { geom: PieceGeom; at: Pose; from: number; to: number
 export type Verdict = { ok: true } | { ok: false; why: 'ended' | 'low' | 'high' | 'blocked' | 'slow' | 'rails' | 'coaster' | 'short' | 'unknown' | 'hill' | 'wet' };
 
 export const WHY: Record<string, string> = {
-  ended: 'Finished! To keep building, delete the finish.',
+  ended: 'Finished! To keep building, remove the finish.',
   low: 'Too low. Add a lift.',
   high: 'Too high.',
   blocked: 'No room. Try a turn.',

@@ -123,8 +123,8 @@ class Visitor {
     this.bar.append(this.label, this.plus,
       button('Back', () => this.back()));
     document.body.append(this.bar);
-    // A play counts at the first GO.
-    document.getElementById('go')?.addEventListener('click', () => {
+    // A play counts at the first race (main.ts tells of each).
+    document.addEventListener('race-start', () => {
       if (this.build && !this.played) { this.played = true; void gql(`mutation($b: ID!) { recordPlay(buildId: $b) { error } }`, { b: this.build.id }); }
     });
   }

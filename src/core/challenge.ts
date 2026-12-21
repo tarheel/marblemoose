@@ -58,7 +58,7 @@ export type Point = { card: string } | { tab: Cat } | { button: 'go' | 'exit' | 
 export type Until = { has: string; n?: number } | { race: true } | { home: number } | { next: string } | { goals: true } | { look: Look }
   /** Free play (Marblebot's first hello, onboard.ts): the run has this many pieces besides the start, or has a finish. */
   | { built: number } | { ended: true }
-  /** A button pressed (its id), such as the camera's Whole run. */
+  /** A button pressed (its id), such as the camera's Reset. */
   | { tapped: string };
 /** The camera gestures a guide step can ask for: turn (orbit or twist), slide (pan) and zoom (pinch). */
 export type Look = 'around' | 'zoom' | 'slide';
@@ -170,7 +170,7 @@ export const LEVELS: Level[] = [
     guide: [
       { say: 'This one is up to you! Two rings, then the circle. Tap a goal at the top any time to see what it means.', until: { next: 'I can do it!' } },
       { say: 'Go for it! I am watching.', until: { goals: true }, cheer: 'You did it!' },
-      { say: 'Big runs are hard to see. Tap Whole run to see all of it at once.', point: { button: 'view-all' }, until: { tapped: 'view-all' }, cheer: 'There it all is!' },
+      { say: 'Big runs are hard to see. Tap Reset to see all of it at once.', point: { button: 'view-all' }, until: { tapped: 'view-all' }, cheer: 'There it all is!' },
       { say: 'Press GO!', point: { button: 'go' }, until: { race: true } },
     ],
     hint: 'Turn left first. The first ring is on a Long.',
@@ -315,7 +315,7 @@ export function missReason(l: Level, g: Goal): string {
 
 /**
  * One change to a finished run that misses a goal which would meet every goal about the build: swap a piece for another
- * on the strip, delete one, or add one after it (the edit bar's Swap, Delete and Add after). Changes near the finish come
+ * on the strip, delete one, or add one after it (the edit bar's Replace, Remove and Insert piece after). Changes near the finish come
  * first, as they are the easiest to see. Null when no single change does it.
  */
 export interface NearMiss { at: number; how: 'swap' | 'delete' | 'add'; id?: string }
@@ -336,8 +336,8 @@ export function nearMiss(l: Level, run: Run): NearMiss | null {
 export const aName = (id: string) => { const n = pieceDef(id)?.name ?? id; return /s$/.test(n) ? n : (/^[AEIO]/i.test(n) ? 'an ' : 'a ') + n; };
 /** Marblebot's words for a near miss; the hand points at the piece. */
 export function tipText(m: NearMiss): string {
-  return m.how === 'swap' ? `So close! Tap this piece and swap it for ${aName(m.id!)}.`
-    : m.how === 'delete' ? 'So close! Tap this piece and delete it.'
+  return m.how === 'swap' ? `So close! Tap this piece and replace it with ${aName(m.id!)}.`
+    : m.how === 'delete' ? 'So close! Tap this piece and remove it.'
     : `So close! Tap this piece and add ${aName(m.id!)} after it.`;
 }
 /** Every near-miss line a level can say (for recording). */

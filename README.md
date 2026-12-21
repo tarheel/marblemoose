@@ -1,6 +1,6 @@
 # marblemoose
 
-A 3D marble run builder for the browser. Pick a piece from the strip and it snaps onto the end of the run. Tap a built piece to delete it, swap it, or add a piece after it. Press GO to drop marbles, and switch between Earth, Moon, and Jupiter gravity.
+A 3D marble run builder for the browser. Pick a piece from the strip and it snaps onto the end of the run. Tap a built piece to delete it, swap it, or add a piece after it. Press GO, choose the marbles and press Start to drop them, and switch between Earth, Moon, and Jupiter gravity.
 
 Status: early. Tested a little on an iPad.
 
@@ -24,7 +24,7 @@ Two promises, kept by different parts of the code:
 
 - **Every piece just works.** A piece never needs its angle or position tuned. The track generator banks and covers each stretch for the speed a marble will have there, and `test/pieces.test.ts` proves it: every piece, after every kind of lead-in (slow start, fast chutes, lift, spiral, Ferris wheel, toilet, drum set), under all three gravities, must account for every marble. So must 30 random runs built only from allowed moves (which may include whole coaster lines).
 - **Connecting takes thought.** A piece can only go on if the rules in `src/core/run.ts` allow it. The strip dims what does not fit and says why.
-- **The piece menu has two steps.** Six tabs over the strip (Track, Thrills, Lifts, Toys, Trains, Coaster) each show one group of cards; the chosen tab stays chosen while adding. Lifts are the pieces that leave higher than they came in. While a railway or coaster is unfinished its tab is chosen and the others are locked ("Finish the train first."). Off a line, the Trains and Coaster tabs show their whole set, the line pieces dimmed and tagged "station first". In Swap and Add after, tabs with no choices are dimmed and the others count the choices that fit. Each piece's tab is its `cat` in `src/core/pieces.ts`. A first tab, **Ideas**, shows up to five pieces that fit now, the Finish first once it fits and from varied kinds (`ideaPieces` in `src/core/assist.ts`); hidden on a line, in Swap or Add after, in a challenge level and on a finished run.
+- **The piece menu has two steps.** Six tabs over the strip (Track, Thrills, Lifts, Toys, Trains, Coaster) each show one group of cards; the chosen tab stays chosen while adding. Lifts are the pieces that leave higher than they came in. While a railway or coaster is unfinished its tab is chosen and the others are locked ("Finish the train first."). Off a line, the Trains and Coaster tabs show their whole set, the line pieces dimmed and tagged "station first". In Replace and Insert, tabs with no choices are dimmed and the others count the choices that fit. Each piece's tab is its `cat` in `src/core/pieces.ts`. A first tab, **Suggestions**, shows up to five pieces that fit now, the Finish first once it fits and from varied kinds (`ideaPieces` in `src/core/assist.ts`); hidden on a line, in Replace or Insert, in a challenge level and on a finished run.
 
 | Rule | Tag on the piece | What the player does about it |
 |---|---|---|
@@ -36,26 +36,26 @@ Two promises, kept by different parts of the code:
 
 ## Changing a piece in the middle
 
-Tap a piece to choose it. It glows yellow and the camera stays put. Only a short press that hardly moves chooses; a drag turns the camera as before. A bar takes the place of GO with big buttons for that piece:
+Tap a piece to choose it. It gets a glowing outline (`src/outline.ts`). Only a short press that hardly moves chooses; a drag turns the camera as before. A bar takes the place of GO with big buttons for that piece:
 
-- **Delete** takes it out, and everything after it moves up to join the piece before.
-- **Swap** turns the strip into the pieces that could take its place. Each is tagged before it is tapped: no tag means it fits; "too low" means it does not fit there itself; "loop too slow" means it fits, but a later piece (here, a loop) would not. Choosing one puts it in that piece's place, in that piece's paint.
-- **Add after** does the same for a new piece after it (in the chosen pot's paint).
+- **Remove** takes it out, and everything after it moves up to join the piece before.
+- **Replace** turns the strip into the pieces that could take its place. Each is tagged before it is tapped: no tag means it fits; "too low" means it does not fit there itself; "loop too slow" means it fits, but a later piece (here, a loop) would not. Choosing one puts it in that piece's place, in that piece's paint.
+- **Insert piece after** does the same for a new piece after it (in the chosen pot's paint).
 - **Paint** paints it with the chosen pot. Tapping a pot while a piece is chosen does the same.
 - **Done**, or a tap on empty ground, lets go of it.
 
-Everything after the change is laid again by the same rules as adding. If a later piece no longer fits, nothing changes: the hint names it ("The loop after it would be too slow.") and it blinks red.
+Everything after the change is laid again by the same rules as adding. If a later piece no longer fits, nothing changes: the hint names it ("The loop after it would be too slow.") and its outline blinks red.
 
 Rules, kept few:
 
-| Piece | Delete | Swap | Add after |
+| Piece | Remove | Replace | Insert piece after |
 |---|---|---|---|
 | Start | no | no | yes |
 | Ordinary piece, Finish | yes | for any ordinary piece or the Finish | ordinary pieces |
-| Station (either end of a railway or coaster) | the whole line goes, after "Delete the whole railway?" (or coaster) | no | that line's pieces (after the first station), ordinary pieces (after the last) |
+| Station (either end of a railway or coaster) | the whole line goes, after "Remove the whole railway?" (or coaster) | no | that line's pieces (after the first station), ordinary pieces (after the last) |
 | Rail or coaster piece | yes | for another piece of the same line | that line's pieces |
 
-Deleting the Finish leaves the run unfinished. Tapping a piece card on a finished run chooses the Finish, so its Delete is right there. **Undo** goes back one step for any change: adding, deleting, swapping, painting, Clear, opening a save (up to 50 steps, not saved).
+Deleting the Finish leaves the run unfinished. Tapping a piece card on a finished run chooses the Finish, so its Remove is right there. **Undo** goes back one step for any change: adding, deleting, swapping, painting, Clear, opening a save (up to 50 steps, not saved).
 
 Marbles: a change in the middle during a race sends every marble back to the start (as Stop does), and the mechanisms start afresh, because everything after the change has moved. Adding to or deleting from the end keeps marbles and mechanisms going, as before. Saves are unchanged: a run is its list of pieces and colors, and paint stays with its piece. (Pieces left on the automatic rainbow take their color from their place in the run, so their color changes when they move up.)
 
@@ -131,10 +131,10 @@ To try it locally: run the server (server/README.md), then `VITE_API_URL=http://
 ## Race screen and buttons
 
 - The top bar holds Undo, **My runs** (a sheet with the saved runs, Save this run, Gallery and **New run**, which asks first in a dialog), Challenges, a music-note button (music on or off, the same switch as in Settings) and the gear.
-- While a race runs, almost everything else steps aside so it can be watched: the top bar's buttons, the paint pots, the piece tabs and strip, the marble count and GO. **Pause** and **Stop** (takes every marble off) take GO's place; Disasters and the Camera group stay. The Camera group holds **Whole run** (back to a view of the whole run: the camera's reset), **Move** (four arrows, held to slide the view), **Follow** and **Ride**. Two fingers slide the view (a pinch or twist joins in once the fingers clearly spread or turn); on a desktop, right-drag or Shift-drag. Settings > Camera chooses whether one finger turns the camera (the default) or slides the view. Choosing a piece mid-race brings the controls back.
+- While a race runs, almost everything else steps aside so it can be watched: the top bar's buttons, the paint pots, the piece tabs and strip, and all of the Menu but Disasters and Settings. The green GO turns into **Pause**, with a red **Stop** (takes every marble off) beside it; the Camera group stays. It holds **Reset** (back to a view of the whole run: the camera's reset), **Move** (four arrows, held to slide the view), **Follow** and **Ride**. Two fingers slide the view (a pinch or twist joins in once the fingers clearly spread or turn); on a desktop, right-drag or Shift-drag. Settings > Camera chooses whether one finger turns the camera (the default) or slides the view. Choosing a piece mid-race brings the controls back.
 - **Replay finish** (`src/replay.ts`): every race keeps the last 3.5 s before the winner got home and 1.5 s after; once the race is over a Replay finish button plays it back at 0.35 speed, the camera close on the winner (Stop ends it).
 - **Railway paint:** a painted rail piece colors the piers under it, a painted station its house walls, and the first station's paint goes on that line's engines (rails3d.ts). Unpainted pieces keep the traditional look.
-- **Race order** (top right, `src/raceBoard.ts`): a row per racer with its place, color and name. Rows follow how far along the run each marble is; one home keeps its place (1st, 2nd...), one that falls out goes to the bottom, faded. The final order stays until the next GO or Stop. **Pick yours** (dots under the marble count, before GO): the camera follows that marble, the race order stars it, and it gets its own cheer home. Trees and rocks between the camera and the marble it follows step aside while they are in the way.
+- **Race order** (top right, `src/raceBoard.ts`): a row per racer with its place, color and name. Rows follow how far along the run each marble is; one home keeps its place (1st, 2nd...), one that falls out goes to the bottom, faded. The final order stays until the next GO or Stop. **Pick yours** (the star on a marble in Select marbles, which opens after GO): the camera follows that marble, the race order stars it, and it gets its own cheer home. Trees and rocks between the camera and the marble it follows step aside while they are in the way.
 - Debug tools (Show frame rate, Test scenes, What costs what, Scenery parts) show in Settings only with `?debug` in the address.
 
 ## Paint
@@ -184,7 +184,7 @@ The Challenges button opens a map of levels. Each level sets the land, the piece
 
 ## Disasters
 
-The Disasters button opens a picker of nine: meteor, lightning, earthquake, tornado, flood, hailstorm, beavers, wildfire (on the Meadow and Desert looks only) and tsunami (on the Island only). Tapping one starts it at once, even mid-race. Design and the owner's decisions: [docs/handoffs/DISASTERS-DESIGN.md](docs/handoffs/DISASTERS-DESIGN.md).
+Disasters, in the Menu (free play only), opens a picker of nine: meteor, lightning, earthquake, tornado, flood, hailstorm, beavers, wildfire (on the Meadow and Desert looks only) and tsunami (on the Island only). Tapping one starts it at once, even mid-race. Design and the owner's decisions: [docs/handoffs/DISASTERS-DESIGN.md](docs/handoffs/DISASTERS-DESIGN.md).
 
 - A disaster picks a piece to hit at random and builds itself round it, so something is always hit. The start and the finish never break. A hit on any piece of a railway or coaster line wrecks the whole line.
 - A broken piece stops being solid: its stretch of track, its covers and its mechanism go, it comes down whole (see Falling; drawing only, it never touches a marble), and marbles on it drop. A race carries on for whoever survives.

@@ -309,7 +309,7 @@ export class Challenges {
   refusal(next: Run, before: readonly string[]): { tag: string; say: string } | null {
     if (!this.level) return null;
     const r = refuse(this.level, next, before);
-    if (r === 'coins') return { tag: 'coins', say: 'Not enough coins. Delete a piece to get coins back.' };
+    if (r === 'coins') return { tag: 'coins', say: 'Not enough coins. Remove a piece to get coins back.' };
     if (r === 'keep') return { tag: 'tree', say: 'The tree is in the way. Try a turn.' };
     return null;
   }

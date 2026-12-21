@@ -147,7 +147,7 @@ export class Guide {
     if (!p) return null;
     if ('card' in p) { const c = g.card(p.card); if (!c) return null; const cat = c.dataset.cat as Cat; return g.tab() === cat ? c : g.tabEl(cat); }
     if ('tab' in p) return g.tabEl(p.tab);
-    if ('button' in p) return $(p.button === 'go' ? '#go' : p.button === 'view-all' ? '#view-all' : '#ch-exit');
+    if ('button' in p) return $(p.button === 'go' ? (document.querySelector('.mp-sheet:not([hidden]) .mp-start') ? '.mp-start' : '#go') : p.button === 'view-all' ? '#view-all' : '#ch-exit');
     return g.spot(p);
   }
 
@@ -187,6 +187,8 @@ export class Guide {
     const size = 68, down = y > innerHeight * 0.45, gap = rect ? rect.height / 2 + 4 : 10;
     const top = down ? y - gap - size : y + gap;
     this.hand.hidden = false;
+    // Select marbles (after GO) covers the page: pointing at its Start, the hand and ring come in front of it.
+    this.hand.style.zIndex = this.ring.style.zIndex = t instanceof HTMLElement && t.closest('.mp-sheet') ? '36' : '';
     this.hand.style.transform = `translate(${x - size / 2}px, ${top}px)${down ? ' rotate(180deg)' : ''}`;
     if (rect) {
       const pad = 6;

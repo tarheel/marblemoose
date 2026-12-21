@@ -8,7 +8,9 @@
 .mp-top{display:flex;align-items:center;gap:10px}
 .mp-top h2{flex:1;margin:0}
 .mp-top button{min-height:48px;padding:0 18px;font-family:var(--display);font-size:20px}
-.mp-top .done{background:var(--sun)}
+.mp-top .mp-start{background:var(--play);color:#fff;min-height:60px;padding:0 26px;font-size:26px;box-shadow:0 5px 0 var(--ink)}
+.mp-start svg{width:28px;height:28px;fill:#fff}
+@media (max-width:640px){.mp-top{flex-wrap:wrap}.mp-top h2{flex-basis:100%}.mp-start{margin-left:auto}}
 .mp-traybox{border:3px solid var(--ink);border-radius:16px;padding:8px 10px;background:#f4f7fc}
 .mp-traylabel{font-family:var(--display);font-size:18px;margin:0 0 6px}
 .mp-tray{display:grid;grid-template-columns:repeat(auto-fill,minmax(86px,1fr));gap:8px}
@@ -71,6 +73,3 @@
 .mp-lock p{margin:0;font-size:18px}
 .mp-kind{font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;background:var(--sun);border:2px solid var(--ink);border-radius:999px;padding:3px 12px}
 .mp-ok{background:var(--sun);min-height:48px;padding:0 26px;font-family:var(--display);font-size:20px;margin-top:6px}
-/* The pick dots under the marble count: tiny marbles; the button under them opens the picker. */
-.pick button .mball{position:absolute;inset:0;width:100%}
-.stepper .pick-open{grid-column:1/-1;width:auto;height:auto;min-height:34px;border-radius:12px;font-family:var(--body);font-size:14px;font-weight:700;padding:4px 12px;margin:2px 0 4px}

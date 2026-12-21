@@ -12,7 +12,8 @@
 .splash-how .card-ico{background:#e7ebf5;border:3px solid var(--ink);border-radius:12px}
 .splash-how .card-ico svg{width:40px;height:40px;fill:none;stroke:#566078;stroke-width:5;stroke-linecap:round}
 .splash-how .card-ico circle{fill:#ff8a70;stroke:none}
-.splash-how .go-ico{border-radius:50%;border:3px solid var(--ink);background:var(--go);color:#fff;font-family:var(--display);font-size:20px}
+.splash-how .go-ico{border-radius:50%;border:3px solid var(--ink);background:var(--play)}
+.splash-how .go-ico svg{width:60%;height:60%;fill:#fff}
 .splash-how .tap-ico svg{width:46px;height:46px}
 .splash-buttons{display:flex;gap:14px;justify-content:center;align-items:center;flex-wrap:wrap}
 .splash-buttons .toy{font-size:22px;min-height:64px;padding:0 24px}

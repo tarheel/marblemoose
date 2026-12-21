@@ -62,7 +62,7 @@ export class GestureCard {
     box.className = 'sheet gestures-sheet'; box.hidden = true;
     box.innerHTML = `<div class="toy panel" role="dialog" aria-label="Moving the view"><h2>Moving the view</h2>
       <div class="gestures"></div>
-      <p class="g-more">On a computer: drag to look around, right-drag or Shift-drag to move, and the wheel zooms. The Camera buttons help too: Whole run shows all of it, and Follow keeps up with the leader.</p>
+      <p class="g-more">On a computer: drag to look around, right-drag or Shift-drag to move, and the wheel zooms. The Camera buttons help too: Reset shows the whole run, and Follow keeps up with the leader.</p>
       <div class="row end"><button type="button" class="toy done">Got it</button></div></div>`;
     this.grid = box.querySelector('.gestures')!;
     box.querySelector('.done')!.addEventListener('click', () => this.close());
