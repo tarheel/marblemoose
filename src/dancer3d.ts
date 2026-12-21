@@ -356,24 +356,30 @@ function ape(id: 'bigfoot' | 'yeti'): Creature {
   const skull = push(orb(headR, headR * (yeti ? 1.05 : 1.15), headR * 1.02, 32, 24).translate(0, yeti ? 0.02 : 0.04, -0.02), F(5, face));
   const crest = yeti ? null : bit(push(orb(0.09, 0.14, 0.2, 12, 10), F(6)), paint, [0, 0.27, -0.06]);
   const faceSkin = bit(orb(0.17, 0.16, 0.08, 18, 12), (p) => mixHex(skin, skinHi, 0.5 + 0.5 * wob(p.x * 9, p.y * 9, 0, 1)), [0, -0.02, 0.19]);
-  const brow = bit(orb(yeti ? 0.165 : 0.15, yeti ? 0.04 : 0.045, yeti ? 0.075 : 0.06, 16, 8), skin, [0, yeti ? 0.082 : 0.08, yeti ? 0.245 : 0.24]);
+  // (Bigfoot glowers: a heavy brow in two ridges that slope down to a knot over the nose and hood the eyes.)
+  const brow = yeti ? bit(orb(0.165, 0.04, 0.075, 16, 8), skin, [0, 0.082, 0.245])
+    : join([bit(orb(0.15, 0.04, 0.06, 16, 8), skin, [0, 0.085, 0.235]),
+      ...[1, -1].map(s => bit(orb(0.075, 0.03, 0.05, 14, 8), skin, [s * 0.072, 0.058, 0.262], [0.25, 0, s * 0.42])),
+      bit(orb(0.035, 0.03, 0.04, 10, 6), skin, [0, 0.045, 0.285])]);
   const muzzle = bit(orb(0.11, 0.075, 0.08, 16, 10), skinHi, [0, -0.07, 0.25]);
   const nose = bit(yeti ? orb(0.045, 0.03, 0.035, 10, 6) : orb(0.06, 0.032, 0.04, 12, 8), yeti ? 0x3f4f63 : 0x221812, [0, -0.025, 0.31]);
   // (Bigfoot: a wide flat nose with nostrils, cheekbones.)
   const nostrils = yeti ? [] : [1, -1].map(s => bit(orb(0.016, 0.012, 0.01, 8, 6), 0x0d0805, [s * 0.028, -0.04, 0.345]));
-  const cheeks = yeti ? [] : [1, -1].map(s => bit(orb(0.06, 0.04, 0.04, 12, 8), skinHi, [s * 0.1, -0.03, 0.24]));
+  const cheeks = yeti ? [] : [1, -1].map(s => bit(orb(0.05, 0.03, 0.03, 12, 8), skin, [s * 0.11, -0.02, 0.235], [0, 0, s * 0.3]));
   const ears = [1, -1].map(s => bit(orb(0.045, 0.06, 0.03, 10, 6), skin, [s * 0.22, 0.02, 0.02], [0, s * 0.4, 0]));
-  const headEyes = eyes({ x: 0.068, y: 0.03, z: 0.262, r: yeti ? 0.034 : 0.03, white: yeti ? 0xf2efe6 : 0xe8dcc6, iris: yeti ? 0x4f8fd8 : 0x8a4f16, pupil: 0x101010 });
+  const headEyes = eyes({ x: 0.068, y: yeti ? 0.03 : 0.025, z: 0.262, r: yeti ? 0.034 : 0.027, white: yeti ? 0xf2efe6 : 0xb89c6c, iris: yeti ? 0x4f8fd8 : 0x5a2e0c, pupil: 0x101010, squash: yeti ? 1 : 0.8 });
   // The jaw: lower lip and chin; the mouth's dark inside and teeth show when it opens.
   const jaw = [bit(orb(0.1, 0.045, 0.07, 14, 8), skinHi, [0, -0.13, 0.22]), bit(orb(0.085, 0.03, 0.04, 12, 6), 0x3a1518, [0, -0.11, 0.24])];
   const teeth = [-1, 1].map(s => bit(cone(0.012, 0.03, 6), 0xfbf6e8, [s * 0.045, -0.105, 0.27], [0, 0, 0]));
+  // (Bigfoot: mouth corners turned down, so the closed mouth reads as a scowl, not a grin.)
+  const scowl = yeti ? [] : [1, -1].map(s => bit(orb(0.032, 0.008, 0.012, 8, 6), 0x1a0c0a, [s * 0.072, -0.122, 0.27], [0, s * 0.35, -s * 0.5]));
   return {
     id, build: b, rough: 0.92,
     bones: {
       pelvis: { matte: shaggy(bit(pelvis, paint, [0, 0.05, 0]), 3, 0.098, 1, tip) },
       belly: { matte: shaggy(bit(belly, paint, [0, 0.2, 0.03]), 3, 0.083, 2, tip) },
       chest: { matte: join([shaggy(bit(chest, paint, [0, 0.24, 0]), 3, 0.098, 3, tip), shaggy(bit(traps, paint, [0, b.chest - 0.1, -0.08]), 2, 0.112, 4, tip)]) },
-      head: { matte: up(join([shaggy(bit(skull, paint), 2, 0.068, 5, tip), crest, faceSkin, brow, muzzle, ...cheeks, ...ears]), 0.19, 0.07), gloss: up(join([nose, ...nostrils, ...headEyes]), 0.19, 0.07) },
+      head: { matte: up(join([shaggy(bit(skull, paint), 2, 0.068, 5, tip), crest, faceSkin, brow, muzzle, ...cheeks, ...ears]), 0.19, 0.07), gloss: up(join([nose, ...nostrils, ...headEyes, ...scowl]), 0.19, 0.07) },
       jaw: { matte: up(join([jaw[0]]), 0.19, 0.07), gloss: up(join([jaw[1], ...teeth]), 0.19, 0.07) },
       uarmL: { matte: shaggy(bit(push(limb(0.15, 0.12, b.uarm, 1, 22, 8), F(7)), paint), 2, 0.098, 7, tip) }, uarmR: { matte: shaggy(bit(push(limb(0.15, 0.12, b.uarm, 1, 22, 8), F(8)), paint), 2, 0.098, 8, tip) },
       farmL: { matte: shaggy(bit(push(limb(0.13, 0.1, b.farm, 1, 22, 8), F(9)), paint), 2, 0.105, 9, tip) }, farmR: { matte: shaggy(bit(push(limb(0.13, 0.1, b.farm, 1, 22, 8), F(10)), paint), 2, 0.105, 10, tip) },
