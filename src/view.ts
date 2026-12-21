@@ -109,6 +109,8 @@ export class View {
   private runGround: Terrain = FLAT;
   /** The scenery skin (a look: palette and props, see core/scenery.ts), the world look it goes with, its props, and the run they make way for. */
   private skin: SkinId = DEFAULT_SKIN;
+  /** The scenery skin showing. */
+  get skinId(): SkinId { return this.skin; }
   private world: WorldName = 'earth';
   readonly scenery = new SceneryView();
   /** The sky: a gradient dome, the sun, and far things in it per skin (sky3d.ts). `sky.setStorm(0..1)` grays it; nothing calls that today. */
@@ -721,7 +723,13 @@ export class View {
     this.machineViews = machines.map(m => buildMachineView(m, m instanceof Coaster ? run.colors[m.piece] ?? COASTER_PAINT.cars : run.colorOf(m.piece), ground));
     for (const v of this.machineViews) this.machineGroup.add(v.group);
     this.vehicles = this.machineViews.flatMap(v => v.vehicles ?? []);
+    this.onMachines?.(machines, run);
   }
+  /** Told each time the mechanisms are drawn again (the toys' secrets decorate them). */
+  onMachines: ((machines: Machine[], run: Run) => void) | null = null;
+
+  /** The mechanisms' drawings, in the order of the machines given to setMachines (the toys' secrets decorate them). */
+  get machineViewList(): readonly MachineView[] { return this.machineViews; }
 
   /** Which piece is under this point on the screen? -1 if none. */
   pick(clientX: number, clientY: number): number {

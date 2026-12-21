@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Run } from './core/run';
 import { layTracks, Loop, type Line } from './core/rails';
 import { SIGHT_OF, SIGHT, SIGHT_LEN, XING_TIME, passesOf, shut, short, signalClear, type Pass, type Span, type SightKind } from './core/railSights';
+import { overlaps } from './core/railSights';
 import { plastic, paint, steel, wood, roundedBox, post, lathe, ball, merged, kept, part, type Piece } from './looks';
 
 /*
@@ -17,7 +18,7 @@ type Animate = (trains: Span[], L: number, clock: number) => void;
 const animators = new Map<number, Animate[]>();
 
 /** Sounds the sights make; main.ts plugs the game's sound in. */
-export const sightSound: { bell: (() => void) | null } = { bell: null };
+export const sightSound: { bell: (() => void) | null; troll?: (() => void) | null; found?: ((id: string) => void) | null } = { bell: null };
 
 /** Called by a line's trains each frame: moves that line's sights. `from` is the line's first station. */
 export function animateSights(from: number, trains: Span[], L: number, clock: number) {
@@ -79,7 +80,7 @@ const BUILD: Record<SightKind, (g: THREE.Group, below: Below, seed: number) => M
   wigwag: (g, below, seed) => wigwag(g, below, seed),
   signal: g => signals(g),
   tower: (g, below) => tower(g, below),
-  bridge: g => { bridge(g); return null; },
+  bridge: g => { bridge(g); return troll(g); },
 };
 
 /** A cream pier with green ends (as the railway's) from `top` down to the ground, if there is a gap. */
@@ -447,4 +448,42 @@ function bridge(g: THREE.Group) {
     for (const s of [-1, 1]) for (const x of xs) for (const y of [top, low]) out.push({ geo: roundedBox(0.22, 0.22, 0.03, 0.02, 1), at: [x, y, s * (S.side + 0.07)] });
     return out;
   }), paint(0x7a2a20)));
+}
+
+/**
+ * Toys with secrets (src/core/secrets.ts, 'bridge-troll'): a troll lives under the bridge. When a train starts across, one
+ * time in three, he peeks out from under the deck on one side, says "heh", and ducks back. Drawing only.
+ */
+function troll(g: THREE.Group): Move {
+  const S = SIGHT.bridge, skin = new THREE.MeshStandardMaterial({ color: 0x7d9a6a, roughness: 0.85 }), dark = new THREE.MeshStandardMaterial({ color: 0x222018, roughness: 0.4 });
+  const white = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 }), hair = new THREE.MeshStandardMaterial({ color: 0x8a5a2b, roughness: 1 });
+  const ball = (r: number, m: THREE.Material, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1) => { const b = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), m); b.position.set(x, y, z); b.scale.set(sx, sy, sz); return b; };
+  const who = new THREE.Group(), head = new THREE.Group(); who.add(head);
+  head.add(ball(0.38, skin, 0, 0, 0, 1, 0.9, 1));
+  head.add(ball(0.13, skin, 0, -0.04, 0.38, 0.8, 0.8, 1.5));                                       // the big nose
+  for (const x of [-1, 1]) {
+    head.add(ball(0.08, white, x * 0.14, 0.12, 0.3)); head.add(ball(0.04, dark, x * 0.14, 0.12, 0.37));
+    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.3, 8), skin); ear.position.set(x * 0.4, 0.1, 0); ear.rotation.z = -x * 1.2; head.add(ear);
+    who.add(ball(0.11, skin, x * 0.34, 0.42, 0.12, 1.2, 0.7, 1));                                 // hands on the deck's edge
+  }
+  for (let k = 0; k < 5; k++) head.add(ball(0.07, hair, (k - 2) * 0.06, 0.36, -0.02 + (k % 2) * 0.05, 1, 1.6, 1));
+  const grin = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.025, 6, 12, Math.PI), dark); grin.position.set(0, -0.17, 0.32); grin.rotation.z = Math.PI; head.add(grin);
+  who.visible = false; g.add(who);
+  let side = 1, peek = -1, was = false, last = -1, said = false;
+  return (trains, passes, L, clock) => {
+    const dt = last < 0 ? 0 : Math.min(0.1, Math.max(0, clock - last)); last = clock;
+    const on = trains.some(t => passes.some(p => overlaps(t, p.a, p.b, L)));
+    if (on && !was && peek < 0 && Math.random() < 1 / 3) { peek = 0; side = Math.random() < 0.5 ? -1 : 1; said = false; }
+    was = on;
+    if (peek < 0) { who.visible = false; return; }
+    peek += dt;
+    const out = peek < 0.6 ? peek / 0.6 : peek < 2.6 ? 1 : Math.max(0, 1 - (peek - 2.6) / 0.5), e = out * out * (3 - 2 * out);
+    who.visible = e > 0.01;
+    // Up from under the deck's edge, facing out; his head turns to watch the train go by.
+    who.position.set(0.3, -0.47 - 0.75 + 0.55 * e, side * (S.side + 0.05));
+    who.rotation.y = side > 0 ? 0 : Math.PI;
+    head.rotation.y = 0.5 * Math.sin(peek * 1.4);
+    if (!said && peek > 0.7) { said = true; sightSound.troll?.(); sightSound.found?.('bridge-troll'); }
+    if (peek > 3.1) peek = -1;
+  };
 }

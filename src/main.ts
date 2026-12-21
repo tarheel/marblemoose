@@ -56,6 +56,10 @@ import { voice as guideVoice, readAloud } from './guide';
 import { levelTerrain, spent, price } from './core/challenge';
 import { surprisePiece, finishPieces } from './core/assist';
 import { GestureCard, GhostHand, HELLO, gestureOf, seen, markSeen } from './onboard';
+import { SecretsView } from './secrets3d';
+import { SecretSounds } from './secretSounds';
+import { SecretsBook } from './secretsBook';
+import { SecretLog } from './core/secrets';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const MAX_MARBLES = 60;
@@ -99,6 +103,19 @@ async function boot() {
   const clearFor = (b: { x: number; z: number; r: number } | null) => { if (b) view.scenery.standAside(view.scenery.props().filter(p => Math.hypot(p.x - b.x, p.z - b.z) < b.r + p.r).map(p => p.id)); };
   const standBot = () => clearFor(bot.place(run, run.terrain));
   view.water.onSplash = s => sound.splash(s);
+  // Toys with secrets (secrets3d.ts): hidden things the pieces do now and then, and the Secrets book of the ones found.
+  const secretLog = new SecretLog(), book = new SecretsBook(secretLog);
+  let secretShot: { id: string; at: THREE.Vector3 } | null = null;
+  const secretSounds = new SecretSounds(sound);
+  const secretFound = (id: string) => { if (secretLog.find(id)) { book.found(id, sim.marbles.length > 0); sound.botBeep('wow'); } };
+  const secrets = new SecretsView({
+    sound: secretSounds, log: secretLog, now: () => new Date(), skin: () => view.skinId,
+    found: secretFound,
+    photo: (id, at) => { secretShot = { id, at }; },
+  });
+  view.scene.add(secrets.group);
+  view.onMachines = (ms, r) => secrets.setRun(r, ms, view.machineViewList);
+  sightSound.troll = () => secretSounds.troll(); sightSound.found = id => secretFound(id);
   // Disasters (core/disasters.ts): the one happening now, if any, and its drawing. Rebuild shows while anything is broken.
   const fx = new DisasterView(view);
   let disaster: Disaster | null = null;
@@ -107,7 +124,7 @@ async function boot() {
   function endDisaster() { disaster?.dispose(sim); disaster = null; fx.clear(); $('rebuild').hidden = true; if (sim.terrain !== run.terrain) { sim.setTerrain(run.terrain); view.setGround(run.terrain); } }
   /** How long the swap strip's verdicts took last time (for checking on a slow device). */
   const stats = { verdictMs: 0, verdicts: 0, slices: 0 };
-  if (import.meta.env.DEV) (window as unknown as { marblemoose: unknown }).marblemoose = { view, sim, sound, stats, bot, get run() { return run; }, select: (i: number) => select(i), get fx() { return fx; }, startDisaster, get tests() { return tests; }, get drama() { return drama; }, get photo() { return photo; }, get board() { return board; } };      // for poking at it while developing; not in the built site
+  if (import.meta.env.DEV) (window as unknown as { marblemoose: unknown }).marblemoose = { view, sim, sound, stats, bot, get run() { return run; }, select: (i: number) => select(i), get fx() { return fx; }, startDisaster, get tests() { return tests; }, get drama() { return drama; }, get photo() { return photo; }, get board() { return board; }, get secrets() { return secrets; }, get secretLog() { return secretLog; } };      // for poking at it while developing; not in the built site
   const settings = loadSettings();
   // Graphics (Settings): Auto draws at 'nice' until the first seconds of a race show this device is slow (see AutoGraphics).
   const auto = new AutoGraphics();
@@ -905,7 +922,7 @@ async function boot() {
     if (n <= 0) { say('Wait for some marbles to finish.'); return; }
     if (!sim.marbles.length) {
       // A fresh race: clear the finishing order, follow the leader, close in.
-      sim.home = 0; sim.finished = []; total = 0; results.length = 0; showResults(); board.clear(); dramaReset();
+      sim.home = 0; sim.finished = []; total = 0; results.length = 0; showResults(); board.clear(); dramaReset(); secrets.newRace();
       setFollow(true); view.zoomTo(Math.min(view.cam.radius, 13));
     }
     const field = gate.race(sim, n, Gate.randomSpots(gate.spec.spots.length));
@@ -1120,6 +1137,16 @@ async function boot() {
     }
   }
 
+  /** A ride photo (toys' secrets): a 4:3 crop of what was just drawn, around `at`, with a flash; null if it is off the picture. */
+  function ridePhoto(at: THREE.Vector3): HTMLCanvasElement | null {
+    const c = view.renderer.domElement, p = at.clone().project(view.camera);
+    if (Math.abs(p.x) > 0.95 || Math.abs(p.y) > 0.95 || p.z > 1) return null;
+    const h = Math.max(60, c.height * 0.4), w = Math.min(c.width, h * 4 / 3), x = Math.max(0, Math.min(c.width - w, (p.x + 1) / 2 * c.width - w / 2)), y = Math.max(0, Math.min(c.height - h, (1 - p.y) / 2 * c.height - h / 2));
+    const out = document.createElement('canvas'); out.width = 320; out.height = 240;
+    try { out.getContext('2d')?.drawImage(c, x, y, w, h, 0, 0, 320, 240); } catch { return null; }
+    const flash = document.createElement('div'); flash.className = 'ride-flash'; document.body.appendChild(flash); window.setTimeout(() => flash.remove(), 400);
+    return out;
+  }
   /** The finish-line picture: a crop of what was just drawn, around the winner (photoFinish.ts). */
   const snapAt = new THREE.Vector3();
   function snapWinner(m: Marble) {
@@ -1139,6 +1166,7 @@ async function boot() {
     // While a race runs, almost every control steps aside so the race can be watched; Pause and Stop take GO's place.
     document.body.classList.toggle('racing', (going || paused) && sel < 0 && !testing);
     // A race that ends with nobody home: say why, if it is the missing finish.
+    if (wasGoing && !going) { book.flush(); book.showPhoto(); }
     if (wasGoing && !going && !paused && !testing && !ch?.level && sim.home === 0 && !run.ids.includes('finish')) say('No one got home. Add a Finish at the end so the marbles can get home!', 4500);
     wasGoing = going;
     board.draw(real);
@@ -1246,6 +1274,7 @@ async function boot() {
       else if (e.type === 'whistle') sound.whistle(e.which);
       else sound.ding();
     }
+    secrets.hear(sim.events);
     sim.events.length = 0;
 
     let lead: Marble | null = null, inside: Marble | null = null, leadFar = -Infinity, rolling = 0, clacks = 0;
@@ -1356,8 +1385,10 @@ async function boot() {
     if (away && !botIdle) { botIdle = true; bot.setIdle(true); botSays((['idle', 'idle', 'joke', 'chip'] as const)[Math.floor(Math.random() * 4)]); }
     bot.update(paused ? 0 : dt, view.camera.position);
     bubble.update(view.camera, botTop.copy(bot.group.position).setY(bot.group.position.y + 5.2));
+    secrets.update(paused ? 0 : dt, sim);
     view.render(dt, sim.clock);
     if (snapOf) snapWinner(snapOf);
+    if (secretShot) { const { id, at } = secretShot, shot = ridePhoto(at); secretShot = null; if (shot) { book.photo(shot); secretFound(id); } }
     const tEnd = performance.now(), drawMs = tEnd - tDraw;
     // Once a second while a test plays: how long the graphics chip takes over this picture (see TestScenes.gpu).
     if (tests.active && tests.gpuDue) { const gl = view.renderer.getContext(), t = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, onePixel); tests.gpu(performance.now() - t); }

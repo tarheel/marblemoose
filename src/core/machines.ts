@@ -1743,6 +1743,8 @@ export class Duck implements Machine {
   readonly piece: number;
   /** 'dock' (waiting under the feeder), 'out' (paddling forward), 'wobble', 'back'. */
   phase: 'dock' | 'out' | 'wobble' | 'back' = 'dock';
+  /** Marbles in its hollow, as of the last step (drawing only: the toys' secrets listen for a full duck). */
+  riders = 0;
   /** How far forward it is (0 at the dock), how far it leans over to its left, and its bob, for drawing. */
   along = 0; roll = 0; bob = 0;
   /** Seconds (Earth) of paddling, for drawing its feet. */
@@ -1809,6 +1811,7 @@ export class Duck implements Machine {
     for (const m of sim.marbles) if (m.at >= 0 && m.at < s.out && sim.pieceOf(m.at) === s.piece) m.held = true;
     const ease = (u: number) => { const t = Math.min(1, Math.max(0, u)); return t * t * (3 - 2 * t); };
     const { n, falling, settling } = this.aboard(sim);
+    this.riders = n;
     const ready = this.feed.update(sim, dt);
     this.clock += e;
     if (this.phase === 'dock') {
