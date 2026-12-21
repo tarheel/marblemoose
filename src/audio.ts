@@ -7,7 +7,7 @@ import { WALTZ, SONGS, DRUM_SOUNDS, isInstPart, readPart, type Song, type Voice,
 export { WALTZ, readPart } from './music';
 import { STUDIO_SONGS, LAND_SONG, CAROUSELS, jackSong, landPlaylist, landStyle, raceThemes } from './studio/songs';
 import { StudioPlayer, bufferJobs, recLoads } from './studio/engine';
-import { SfxBank, type PlayOpts } from './sfx';
+import { SfxBank, type PlayOpts, type Playing } from './sfx';
 
 /** How loud a tune plays, before the player's music volume: the ambient tunes sit under the sound effects; the Ferris wheel's waltz is a feature. */
 const AMBIENT_LEVEL = 0.6, WALTZ_LEVEL = 1, OLD_WALTZ_LEVEL = 0.35;
@@ -404,6 +404,10 @@ export class Sound {
   private landKey = '';
   private landIx = Math.floor(Math.random() * 64);
   private raceList: string[] = [];
+  private landSkin = 'meadow';
+  private landMap = '';
+  private isNight = false;                     // after dark the land plays its calmer night playlist
+  private pendingList: string[] | null = null; // the other playlist, waiting for the song playing now to end
   private style = 'meadow';                    // the land's style: the Ferris wheel and the jack-in-the-box play in it
   private raceIx = 0;                         // races take the themes in turn
   private race: StudioPlayer | null = null;   // the race theme, while marbles race
@@ -411,8 +415,46 @@ export class Sound {
   /** Tells the music which land is showing (skin and map ids); a new playlist starts from its best song. */
   setLand(skin: string, map: string) {
     const key = skin + '/' + map; if (key === this.landKey) return;
-    this.landKey = key; this.landList = landPlaylist(skin, map); this.landIx = 0; this.raceList = raceThemes(skin, map);
+    this.landKey = key; this.landSkin = skin; this.landMap = map; this.pendingList = null;
+    this.landList = landPlaylist(skin, map, this.isNight); this.landIx = 0; this.raceList = raceThemes(skin, map);
     this.style = landStyle(skin, map); this.readyJack();
+  }
+
+  /** Night sounds for each land style: a loop that fades in after dark, and a call now and then. Space has no air, so none. */
+  private static readonly NIGHT: Record<string, { loop: string; vol: number; call?: string; callVol?: number }> = {
+    meadow: { loop: 'night-meadow', vol: 0.35, call: 'owl', callVol: 0.45 },
+    desert: { loop: 'night-crickets', vol: 0.3, call: 'coyote', callVol: 0.35 },
+    candy: { loop: 'night-crickets', vol: 0.22 },
+    snow: { loop: 'night-snow', vol: 0.35, call: 'owl', callVol: 0.4 },
+    island: { loop: 'night-island', vol: 0.3 },
+  };
+  private nightLoop: { name: string; p: Playing } | null = null;
+  private nightCallIn = 20;
+  /**
+   * How dark it is (0 day, 1 night; view.day.night). Night sounds fade in as it gets dark, and once it is properly
+   * night the land's music turns to its night playlist (when the song playing now ends). Call every frame.
+   */
+  night(level: number, dt: number) {
+    const was = this.isNight;
+    if (!this.isNight && level > 0.65) this.isNight = true;
+    else if (this.isNight && level < 0.35) this.isNight = false;
+    if (was !== this.isNight && this.landKey) {
+      const list = landPlaylist(this.landSkin, this.landMap, this.isNight);
+      if (this.ambient) this.pendingList = list; else { this.landList = list; this.landIx = 0; }
+    }
+    const ctx = this.ctx; if (!ctx || !this.master || !this.recorded) return;
+    const spec = Sound.NIGHT[this.style], k = Math.max(0, Math.min(1, (level - 0.3) / 0.6)), t = ctx.currentTime;
+    const want = spec && k > 0 && this.bank.has(spec.loop) ? spec.loop : null;
+    if (this.nightLoop && this.nightLoop.name !== want) {
+      const old = this.nightLoop; old.p.gain.gain.setTargetAtTime(0, t, 0.6); old.p.src.stop(t + 4); this.nightLoop = null;
+    }
+    if (want && !this.nightLoop) this.nightLoop = { name: want, p: this.bank.play(ctx, this.master, want, { loop: true, exact: true, vol: 0 })! };
+    if (this.nightLoop && spec) this.nightLoop.p.gain.gain.setTargetAtTime(this.bank.gain(want!) * spec.vol * k, t, 0.8);
+    this.nightCallIn -= dt;
+    if (this.nightCallIn <= 0) {
+      this.nightCallIn = 25 + Math.random() * 45;
+      if (spec?.call && k > 0.8) this.bank.play(ctx, this.master, spec.call, { vol: (spec.callVol ?? 0.4) * (0.6 + 0.4 * Math.random()) });
+    }
   }
 
   /** level 0..1: how much rolling is going on. */
@@ -1180,7 +1222,9 @@ export class Sound {
     const ctx = this.ctx, rig = this.rig; if (!ctx || !rig || !this.musicBus) return;
     // While building, the land's playlist: each song once, then the next, a little quieter than the race.
     const byLand = this.songId === LAND_SONG && this.landList.length > 0;
-    if (byLand && this.ambient instanceof StudioPlayer && this.ambient.ended) this.landIx++;
+    if (byLand && this.ambient instanceof StudioPlayer && this.ambient.ended) {
+      if (this.pendingList) { this.landList = this.pendingList; this.pendingList = null; this.landIx = 0; } else this.landIx++;
+    }
     const want = byLand ? this.landList[this.landIx % this.landList.length] : this.songId;
     if (this.ambient?.song.id !== want || (this.ambient instanceof StudioPlayer && this.ambient.ended)) {
       if (this.ambient) this.leaving.push(this.ambient);

@@ -72,8 +72,23 @@ export const ISLAND_SONGS = ['bossa', 'lagoon', 'yacht', 'reggae', 'slackkey', '
 const RACE_STYLES = ['meadow', 'desert', 'snow', 'moon', 'jupiter', 'candy', 'island'];
 export const RACE_THEMES: Record<string, string[]> = Object.fromEntries(RACE_STYLES.map(k => [k, [`race-${k}`, `turca-${k}`, `chase-${k}`, `king-${k}`]]));
 
-/** The building playlist for a scenery skin on a terrain (map id). */
-export function landPlaylist(skin: string, map: string): string[] {
+/** After dark (Settings "Time of day", or the real clock), each scenery plays calmer songs: these, best first. */
+export const NIGHT_PLAYLISTS: Record<string, string[]> = {
+  meadow: ['gymnopedie', 'fireflies', 'lofi'],
+  desert: ['campfire', 'mirage'],
+  snow: ['snowfall', 'winter'],
+  moon: ['clair', 'lunar'],
+  jupiter: ['io', 'drift'],
+  candy: ['gumdrops'],
+};
+export const ISLAND_NIGHT_SONGS = ['lagoon', 'slackkey', 'bossa'];
+
+/** The building playlist for a scenery skin on a terrain (map id), by day or (`night`) after dark. */
+export function landPlaylist(skin: string, map: string, night = false): string[] {
+  if (night) {
+    const core = NIGHT_PLAYLISTS[skin] ?? NIGHT_PLAYLISTS.meadow;
+    return map === 'island' ? [...ISLAND_NIGHT_SONGS, ...core] : core;
+  }
   const core = PLAYLISTS[skin] ?? PLAYLISTS.meadow;
   return map === 'island' ? [...ISLAND_SONGS, ...core] : core;
 }

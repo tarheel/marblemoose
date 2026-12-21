@@ -1335,6 +1335,7 @@ async function boot() {
     for (const m of sim.machines) if (m instanceof Coaster) roar = Math.max(roar, ears.update(m, sim.clock, 1 / slow, sound));
     sound.roar(paused ? 0 : roar);
     // The Ferris wheel has its own tune, which plays while marbles ride it and a little after.
+    sound.night(view.day.night, dt);
     sound.setLand(demoSkin ?? settings.skin, terrain.id);
     sound.music(!paused && sim.machines.some(m => m instanceof Wheel && m.busy && m.spec.look !== 'hamster'), dt, 1 / slow, !paused && (sim.marbles.length > 0 || queue.length > 0));
     // A busy hamster squeaks now and then.
