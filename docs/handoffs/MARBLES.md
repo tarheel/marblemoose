@@ -33,9 +33,25 @@ https://claude.ai/artifact/XG9MnuZcixL2srX8bGNyPF.
 
 ## Still to do
 
-- Step 4: award prizes from challenges (chapter finished, three stars), the result card's "Race with it", the account
-  copy of unlocks, prize effects (glow, trail, sparkles).
-- Voice: racer names other than the default ten have no recordings, so lines like "Orange Cat wins!" stay quiet.
-  Recording every name and line is too many clips; split commentary into a name clip plus a phrase clip.
+- Prizes from secrets still unwired: Slime ("get really, really stuck") and Mud ("lose a race to a storm") need a
+  hook for a stuck marble and for a disaster race lost. Chapters 3 to 8 prizes come with those chapters.
+- Account copy of unlocks (and of challenge stars and the lineup, which are not in the account either): needs a
+  profile field and mutation on the server, then a deploy. Not built.
+- Comet trail and sparkles (prize effects beyond glow, metal and see-through).
 - Own clack recordings for wood, stone, slime and mud. A wide race check per new material before they matter in
   challenges (weights are inside the range the pieces were checked for).
+
+## Step 4 (2026-12-21)
+
+- `earnedPrizes(stars, LEVELS)` in src/core/marbles.ts: chapter finished = every level of it has a star; `stars` = three
+  on every level of the chapter; `starsOn` = that many levels at three stars; Mini Marblebot = three stars everywhere.
+  A chapter with no levels earns nothing. ChallengePanel gives earned prizes silently on start (old progress counts),
+  and after a race shows each new one on the result card with "Race with it" (`ChallengeGame.raceWith` in main.ts:
+  `withPrize` on the player's racer, or the first racer; a racer already holding the new name swaps looks).
+- Secrets won in free play (main.ts, first home is the player's marble, not in a level, a test or Watch): Jupiter on
+  the Jupiter scenery, Cheese on the Moon, Ghost when the sky is dark (`View.isNight`).
+- Looks (view.ts `prizeLook`): glow, lava, comet, hologram, galaxy glow from their picture (emissiveMap); gold and
+  disco are metal; ghost is see-through.
+- Voice: src/voice.ts `clipsFor` says a line with a racer's name as before-words + name + after-words when the whole
+  line has no recording. tools/voice/lines.test.ts adds every possible racer name and the phrase pieces; 465 new clips.
+
