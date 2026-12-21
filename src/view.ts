@@ -15,12 +15,13 @@ import { EYE_CLEAR, groundHit, zoomAbout } from './core/vantage';
 import { buildGround } from './terrain3d';
 import { skinOf, DEFAULT_SKIN, type SkinId } from './core/scenery';
 import { SceneryView, SHADOW_ONLY } from './scenery3d';
-import { SkyView } from './sky3d';
+import { SkyView, SKY_LOOKS } from './sky3d';
 import { LifeView } from './life3d';
 import { RareView } from './rare3d';
 import type { Quality } from './perf';
 import { setLooksLevel, setLooksEnv, relook, plastic, lathe, ball, merged, kept, type Piece } from './looks';
 import { RealLook } from './real3d';
+import { DayClock, dayLook, dayKind, lightFrom, newDayLook, sunDrawnAt, type DayBase, type DayKind, type SkyTime } from './daylight';
 import { TOWER, planSupports, towerBeams, type Plan, type Support, type V3 } from './towers';
 import { tunnelsOf, type Tunnels } from './core/tunnels';
 import { tunnelMeshes, portalPatches, keepOut, ghostBroken, MarbleGhosts, VehicleGhosts, GROUND_ORDER, TUNNEL3D, type VehicleGhost } from './tunnels3d';
@@ -113,6 +114,20 @@ export class View {
   /** The sky: a gradient dome, the sun, and far things in it per skin (sky3d.ts). `sky.setStorm(0..1)` grays it; nothing calls that today. */
   readonly sky = new SkyView();
   private skyLook = new THREE.Vector3();
+  /**
+   * Day and night (daylight.ts): the clock the sky follows (its `mode` is Settings "Time of day"), the sky shown (eased
+   * toward the clock's, so a change plays a quick sunrise or sunset), the land's day colors it blends from, and how the
+   * land looks now (`day.night` is how dark it is, for glows).
+   */
+  readonly clock = new DayClock();
+  private skyShown: SkyTime | null = null;
+  private dayBase: DayBase = { top: new THREE.Color(), horizon: new THREE.Color(), fog: new THREE.Color(), sun: new THREE.Color(), hemi: new THREE.Color(), bounce: new THREE.Color() };
+  private dayKind: DayKind = 'earth';
+  private dayStars = false;
+  readonly day = newDayLook();
+  /** Where the light comes from now (an offset from what it lights) and where the sun is drawn. */
+  private lightAt = new THREE.Vector3();
+  private sunDrawn = new THREE.Vector3();
   /** Passers-by: animals and figures that wander past, never touching the run (life3d.ts, core/wander.ts). */
   readonly life = new LifeView();
   /** The rare dancing creature (src/rare3d.ts), 2026-12-20. */
@@ -300,6 +315,43 @@ export class View {
     if (env) { fog.color.copy(env.horizon); this.sun.color.copy(env.sunColor); }
     fog.near = rf?.near ?? 140; fog.far = rf?.far ?? 560; if (rf?.color !== undefined) fog.color.setHex(rf.color);
     if (this.realOn && this.real.hidesStars()) this.stars.visible = false;
+    // The day colors the time of day blends from (daylight.ts); it sets these every frame.
+    const B = this.dayBase;
+    B.top.copy(this.sky.base.top); B.horizon.copy(this.sky.base.horizon); B.fog.copy(fog.color);
+    B.sun.copy(this.sun.color); B.hemi.copy(this.hemi.color); B.bounce.copy(this.hemi.groundColor);
+    this.dayKind = dayKind(this.skin, name); this.dayStars = this.stars.visible;
+  }
+
+  /** Shows the clock's sky at once on the next frame, with no easing (after a test, or for pictures). */
+  daySnap() { this.skyShown = null; }
+
+  /**
+   * The time of day, each frame: eases the sky shown toward the clock's (`snap` jumps straight there), then sets the
+   * lights' colors, the fog, the stars and the sky from it. The lights' strengths are set in render, as parts of these.
+   */
+  private applyDay(dt: number, snap = false) {
+    const want = this.clock.sky();
+    let S = this.skyShown;
+    if (!S || snap) S = this.skyShown = { sun: { ...want.sun }, moon: { ...want.moon }, noonEl: want.noonEl };
+    else {
+      const k = 1 - Math.exp(-dt * 1.4), turn = (a: number, b: number) => a + (((b - a + 3 * Math.PI) % (2 * Math.PI)) - Math.PI) * k;
+      S.sun.el += (want.sun.el - S.sun.el) * k; S.sun.az = turn(S.sun.az, want.sun.az);
+      S.moon.el += (want.moon.el - S.moon.el) * k; S.moon.az = turn(S.moon.az, want.moon.az);
+      S.moon.lit = want.moon.lit; S.moon.phase = want.moon.phase; S.noonEl = want.noonEl;
+    }
+    const D = dayLook(this.dayKind, S.sun.el * 180 / Math.PI, S.moon.lit, this.dayBase, this.day), south = this.clock.place.lat < 0;
+    const design = this.sky.sunAt;
+    lightFrom(S, design, D.sunLit, south, this.lightAt);
+    sunDrawnAt(S, design, SKY_LOOKS[this.skin]?.sunUp ?? 0.16, south, this.sunDrawn);
+    (this.scene.fog as THREE.Fog).color.copy(D.fog);
+    this.hemi.color.copy(D.hemi); this.hemi.groundColor.copy(D.bounce); this.sun.color.copy(D.sunColor);
+    const starsOn = this.dayStars || (D.stars > 0.01 && this.dayKind !== 'moon'), sm = this.stars.material as THREE.PointsMaterial;
+    this.stars.visible = starsOn;
+    const op = this.dayStars ? 1 : D.stars;
+    if (sm.opacity !== op) { sm.opacity = op; sm.transparent = op < 1; }
+    // The surrounding light (a sky photo's, made with the sun where the skin's light comes from) turns with the sun.
+    this.scene.environmentRotation.y = Math.atan2(design.z, design.x) - Math.atan2(this.lightAt.z, this.lightAt.x);
+    this.sky.setDay(D, this.sunDrawn, this.lightAt);
   }
 
   /**
@@ -885,13 +937,14 @@ export class View {
     const near = this.ride || this.rideBlend > 0 ? 0.1 : clamp(radius * 0.012, 0.1, 2);
     if (Math.abs(near - this.camera.near) > 0.02 * this.camera.near) { this.camera.near = near; this.camera.updateProjectionMatrix(); }
     // A storm darkens the sky light, the sun and the environment alike; lightning lights them up for a moment.
-    const L = LIGHT[this.quality];
-    this.hemi.intensity = L.hemi * (1 - 0.65 * this.dark) + 3 * this.flash;
-    this.sun.intensity = L.sun * (1 - 0.8 * this.dark) + 2 * this.flash;
-    if (L.env) this.scene.environmentIntensity = L.env * (1 - 0.65 * this.dark) + 0.3 * this.flash;
+    const L = LIGHT[this.quality], D = this.day;
+    this.applyDay(dt);
+    this.hemi.intensity = L.hemi * D.hemiK * (1 - 0.65 * this.dark) + 3 * this.flash;
+    this.sun.intensity = L.sun * D.sunK * (1 - 0.8 * this.dark) + 2 * this.flash;
+    if (L.env) this.scene.environmentIntensity = L.env * D.envK * (1 - 0.65 * this.dark) + 0.3 * this.flash;
     if (this.shake > 0) { const k = this.shake; this.camera.position.x += (Math.random() - 0.5) * k; this.camera.position.y += (Math.random() - 0.5) * k; this.camera.position.z += (Math.random() - 0.5) * k; }
     const shade = this.rideView(dt);
-    const sa = this.sky.sunAt;
+    const sa = this.lightAt;
     // The shadow map covers a square of ground round what the camera looks at: smaller from close up (crisper shadows,
     // fewer things drawn into it), 55 each way from far off as it always was, in a few fixed sizes so it does not change
     // all through a zoom. Its middle moves only by whole shadow-map pixels, seen from the sun, so shadows' edges do not

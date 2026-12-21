@@ -18,6 +18,7 @@ import { Sound } from './audio';
 import { SONGS } from './music';
 import { STUDIO_SONGS, LAND_SONG } from './studio/songs';
 import { loadSettings, saveSettings } from './settings';
+import { TIMES_OF_DAY, type TimeOfDay } from './daylight';
 import { SettingsPanel } from './settingsPanel';
 import { CoasterSounds, rideEye, rideEyeBuf } from './coasterRide';
 import { tunnelsOf } from './core/tunnels';
@@ -636,6 +637,15 @@ async function boot() {
     if (SKIN_WORLD[id] === 'moon') say('Moon gravity: everything moves slowly.');
     else if (SKIN_WORLD[id] === 'jupiter') say('Jupiter gravity: everything moves fast!');
   });
+  // Time of day (daylight.ts): the sky follows the real clock where the player is, or holds a chosen time of today.
+  view.clock.mode = settings.timeOfDay;
+  const timeSet = panel.section('time', 'Time of day');
+  panel.choices(timeSet, 'Time of day', TIMES_OF_DAY, settings.timeOfDay, id => {
+    settings.timeOfDay = id as TimeOfDay; view.clock.mode = settings.timeOfDay; view.clock.setFast(0); keep();
+  }, true);
+  const timeNote = document.createElement('p'); timeNote.className = 'set-note';
+  timeNote.textContent = 'Real time follows the sun and moon where you are: sunrise, day, sunset and a moonlit night. The others keep the sky at that time.';
+  timeSet.appendChild(timeNote);
   // Graphics: for a grown-up. The level, a frame rate readout, and test scenes that measure how well this device draws.
   /** Draws at the level now wanted, and redraws the mechanisms so their toy looks (looks.ts) match it. */
   function applyQuality() {
@@ -680,6 +690,10 @@ async function boot() {
   let rareMove = 0;
   rareButton.addEventListener('click', () => { const id = DANCE_IDS[rareMove++ % DANCE_IDS.length]; view.rare.summon(id); rareButton.textContent = `Dancer coming: ${DANCES[id].name}`; });
   gfxRow.appendChild(rareButton);
+  // A whole day and night in a minute (daylight.ts), to see sunrise and sunset without waiting; press again to stop.
+  const fastDay = document.createElement('button'); fastDay.type = 'button'; fastDay.className = 'toy'; fastDay.id = 'fast-day'; fastDay.textContent = 'Fast day';
+  fastDay.addEventListener('click', () => { const on = !view.clock.fastOn; view.clock.setFast(on ? 60 : 0); fastDay.textContent = on ? 'Fast day: on' : 'Fast day'; });
+  gfxRow.appendChild(fastDay);
   const testNote = document.createElement('p'); testNote.className = 'set-note';
   // The frame rate readout and the test scenes are for finding out how well a device draws: shown only with ?debug in the address.
   // Which build this is, to tell whether a change has reached the device yet (date and commit).

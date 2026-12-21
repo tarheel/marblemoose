@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { SkinId } from './core/scenery';
 import type { RealSkyPhoto, SkyExtra } from './real/types';
+import type { DayLook } from './daylight';
 
 /**
  * Skies per scenery skin: a gradient dome with the sun drawn into it, and a few far things in it (clouds, birds, a
@@ -111,6 +112,10 @@ export class SkyView {
   private skin: SkinId = 'meadow';
   /** Extras the look hides (they stay hidden while it is on). */
   private hides = new Set<SkyExtra>();
+  /** The skin's day colors for the top and the horizon of the dome (daylight.ts blends from them). */
+  readonly base = { top: new THREE.Color(), horizon: new THREE.Color() };
+  /** The clouds' tint for the time of day (daylight.ts), under the storm's gray. */
+  private cloudTint = new THREE.Color(1, 1, 1);
 
   constructor() {
     // The dome: a gradient from the horizon (the fog's color) to the top, the sun and its glow drawn in. Drawn first,
@@ -132,7 +137,7 @@ export class SkyView {
           float show = sunShow * (1.0 - storm);
           col += sun * glow * show * pow(max(s, 0.0), glowSpread * 8.0);
           col += sun * glow * show * 0.25 * pow(max(s, 0.0), glowSpread);
-          float disc = smoothstep(sunCos - 0.00025, sunCos + 0.00025, s);
+          float disc = smoothstep(sunCos - 0.00025, sunCos + 0.00025, s) * smoothstep(-0.004, 0.0, d.y);
           col = mix(col, sun, disc * show);
           float grey = dot(col, vec3(0.3, 0.55, 0.15));
           col = mix(col, vec3(grey * 0.7), storm * 0.6);
@@ -267,6 +272,7 @@ export class SkyView {
     this.skin = id;
     if (this.photo && this.photo.skin !== id) this.setPhoto(null);
     (u.top.value as THREE.Color).setHex(L.top); (u.horizon.value as THREE.Color).setHex(horizon); u.curve.value = L.curve;
+    this.base.top.setHex(L.top); this.base.horizon.setHex(horizon);
     const az = Math.atan2(L.sunAt[2], L.sunAt[0]);
     (u.sunDir.value as THREE.Vector3).set(Math.cos(az) * Math.cos(L.sunUp), Math.sin(L.sunUp), Math.sin(az) * Math.cos(L.sunUp)); (u.sun.value as THREE.Color).setHex(L.sun);
     u.sunCos.value = Math.cos(L.sunR); u.sunShow.value = L.sunShow; u.glow.value = L.glow; u.glowSpread.value = L.glowSpread;
@@ -342,7 +348,34 @@ export class SkyView {
   setStorm(k: number) {
     this.storm = Math.max(0, Math.min(1, k));
     this.domeMat.uniforms.storm.value = this.storm; if (this.photo?.mat) this.photo.mat.uniforms.storm.value = this.storm;
-    this.cloudMat.color.setRGB(1 - 0.45 * this.storm, 1 - 0.43 * this.storm, 1 - 0.4 * this.storm);
+    this.cloudMat.color.setRGB(1 - 0.45 * this.storm, 1 - 0.43 * this.storm, 1 - 0.4 * this.storm).multiply(this.cloudTint);
+  }
+
+  /**
+   * The time of day (daylight.ts): the dome's colors, the drawn sun (`sunDir`, a unit direction) and its glow, the
+   * clouds' tint, the planet lit from the light's side (`lightAt`, the light's offset), and a photographed sky turned to
+   * the sun's compass direction, tinted, and veiled toward the dome's colors as night falls. Every frame; allocates nothing.
+   */
+  setDay(D: DayLook, sunDir: THREE.Vector3, lightAt: THREE.Vector3) {
+    const L = this.look, u = this.domeMat.uniforms;
+    (u.top.value as THREE.Color).copy(D.top); (u.horizon.value as THREE.Color).copy(D.horizon);
+    (u.sunDir.value as THREE.Vector3).copy(sunDir);
+    const low = (D.glowK - 1) / 1.6, sunCol = u.sun.value as THREE.Color;
+    sunCol.setHex(L.sun).lerp(D.sunColor, Math.min(1, low * 1.5 + D.night));
+    u.sunShow.value = L.sunShow * D.sunShow; u.glow.value = L.glow * D.glowK; u.glowSpread.value = L.glowSpread * D.spreadK;
+    ((this.planet.material as THREE.ShaderMaterial).uniforms.sunDir.value as THREE.Vector3).copy(lightAt).normalize();
+    if (!this.cloudTint.equals(D.cloud)) { this.cloudTint.copy(D.cloud); this.setStorm(this.storm); }
+    // A rainbow needs the sun: it fades away at dusk.
+    (this.rainbow.material as THREE.MeshBasicMaterial).opacity = 0.42 * (1 - D.night);
+    const P = this.photo;
+    if (P?.mat && P.photo) {
+      const pu = P.mat.uniforms;
+      pu.turn.value = Math.atan2(lightAt.z, lightAt.x);
+      (pu.tint.value as THREE.Color).copy(D.tint); pu.veil.value = D.veil;
+      (pu.veilTop.value as THREE.Color).copy(D.top); (pu.veilHorizon.value as THREE.Color).copy(D.horizon);
+      (pu.sunDir.value as THREE.Vector3).copy(sunDir);
+      (pu.glowColor.value as THREE.Color).copy(sunCol).multiplyScalar(low * 0.6 * D.sunShow);
+    }
   }
 
   /** Scatters the skin's clouds in a ring far round the camera: each a few blobs, flattened by the skin's `flat`. */
@@ -523,10 +556,16 @@ function planetTexture(): THREE.Texture {
 export function photoSkyMaterial(mode: 'dome' | 'env', photo: RealSkyPhoto, horizon: number, ground: number): THREE.ShaderMaterial {
   const a = photo.rows.toFixed(4);
   return new THREE.ShaderMaterial({
-    uniforms: { map: { value: null }, turn: { value: 0 }, drift: { value: 0 }, horizon: { value: new THREE.Color(horizon) }, storm: { value: 0 }, ground: { value: new THREE.Color(ground) }, gain: { value: 1 } },
+    uniforms: {
+      map: { value: null }, turn: { value: 0 }, drift: { value: 0 }, horizon: { value: new THREE.Color(horizon) }, storm: { value: 0 }, ground: { value: new THREE.Color(ground) }, gain: { value: 1 },
+      // The time of day (SkyView.setDay; the dome only): a tint, a veil toward drawn colors, and a sunset glow round the sun.
+      tint: { value: new THREE.Color(1, 1, 1) }, veil: { value: 0 }, veilTop: { value: new THREE.Color() }, veilHorizon: { value: new THREE.Color() },
+      sunDir: { value: new THREE.Vector3(0, 1, 0) }, glowColor: { value: new THREE.Color(0, 0, 0) },
+    },
     vertexShader: `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
       uniform sampler2D map; uniform float turn; uniform float drift; uniform vec3 horizon; uniform float storm; uniform vec3 ground; uniform float gain; varying vec3 vDir;
+      uniform vec3 tint; uniform float veil; uniform vec3 veilTop; uniform vec3 veilHorizon; uniform vec3 sunDir; uniform vec3 glowColor;
       void main() {
         vec3 d = normalize(vDir);
         float el = asin(clamp(d.y, -1.0, 1.0)) / 1.5707963, A = ${a};
@@ -538,7 +577,9 @@ export function photoSkyMaterial(mode: 'dome' | 'env', photo: RealSkyPhoto, hori
         // The photo is magnified (texels larger than pixels), so no mipmaps: none of the seam they would draw where u wraps.
         vec3 col = texture2D(map, vec2(u, clamp(t, 0.002, 0.998))).rgb;
         ${mode === 'dome'
-          ? 'col = mix(horizon, col, smoothstep(0.0, 0.035, el));'
+          ? `col = mix(horizon, col, smoothstep(0.0, 0.035, el));
+        float s = max(dot(d, sunDir), 0.0);
+        col = mix(col * tint, mix(veilHorizon, veilTop, pow(max(d.y, 0.0), 0.5)), veil) + glowColor * (pow(s, 6.0) + 0.5 * pow(s, 60.0));`
           : 'col = el >= 0.0 ? mix(horizon, col, smoothstep(0.0, 0.03, el)) : mix(horizon, ground, smoothstep(0.0, 0.12, -el));'}
         float grey = dot(col, vec3(0.3, 0.55, 0.15));
         col = mix(col, vec3(grey * 0.7), storm * 0.6) * gain;
