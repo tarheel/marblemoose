@@ -12,7 +12,8 @@ import { PieceMenu } from './pieceMenu';
 import { Rocket } from './core/machines';
 import { WORLDS, WorldName, G0, PAINTS, RACERS, START_HEIGHT, NEW_START_HEIGHT, START_MIN, START_MAX, START_STEP } from './core/constants';
 import { View } from './view';
-import { loadLineup, lineup } from './core/marbles';
+import { loadLineup, lineup, setLineup, saveLineup, withPrize, racerName, prizes } from './core/marbles';
+import { unlock } from './unlocks';
 import { MarblePicker } from './marblePicker';
 import { ballFor } from './marbleBall';
 import { blocked, pickVantage, eyeAt } from './core/vantage';
@@ -598,6 +599,20 @@ async function boot() {
     changed: () => { view.racersChanged(); drawPick(); },
   });
   $('pick-open').addEventListener('click', () => picker.open());
+  /** A prize just won goes on the player's racer (the first one if none is theirs yet), and that racer becomes theirs. */
+  function raceWith(id: string) {
+    const specs = lineup(), i = myMarble >= 0 && myMarble < specs.length ? myMarble : 0;
+    const was = specs[i], now = withPrize(was, id), j = specs.findIndex((s, k) => k !== i && racerName(s) === racerName(now));
+    specs[i] = now;
+    if (j >= 0) specs[j] = was;          // a racer already had that name: the two swap looks rather than clash
+    setLineup(specs); saveLineup(); view.racersChanged(); setMine(i); drawPick();
+  }
+  /** A secret prize won in free play: kept, and Marblebot says where to find it. */
+  function secretWon(id: string) {
+    if (!unlock(id)) return;
+    const x = prizes().find(p => p.id === id);
+    if (x) say(`You found a secret marble: ${x.name}! It's in Select marbles now.`, 5000);
+  }
   function dropAllMarbles() {
     for (const [, l] of looks) view.removeMarble(l.mesh);
     looks.clear(); sim.clearMarbles(); queue.length = 0; total = 0; board.clear(); dramaReset();
@@ -1205,6 +1220,12 @@ async function boot() {
       if (results.length === 1) {
         bot.cheer(RACERS[m.racer % RACERS.length].color); sound.fanfare(); ch?.firstHome(sim.clock); const p = m.body.translation(); view.life.gawk(p.x, p.z);
         if (drama.slowing || soonest < 0.4) snapOf = m;              // a close finish: take the finish-line picture
+        // Secrets: your marble wins in the heaviest place (Jupiter), on the Moon (cheese), or at night (ghost).
+        if (m.racer === myMarble && !inLevel && !testing && !document.body.classList.contains('watching')) {
+          const w = SKIN_WORLD[settings.skin];
+          if (w === 'jupiter') secretWon('jupiter'); else if (w === 'moon') secretWon('cheese');
+          if (view.isNight()) secretWon('ghost');
+        }
       }
       // The winner's cheer waits until it is decided whether this was a photo finish (onDrama, 'won').
       for (const e of drama.home(m.racer)) onDrama(e);
@@ -1448,6 +1469,7 @@ async function boot() {
     },
     say, scene: view.scene,
     ghost: look => ghostHand.show(gestureOf(look)),
+    raceWith,
   });
   $('challenges-open').addEventListener('click', () => ch!.openMap());
 

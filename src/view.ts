@@ -323,6 +323,8 @@ export class View {
 
   /** Shows the clock's sky at once on the next frame, with no easing (after a test, or for pictures). */
   daySnap() { this.skyShown = null; }
+  /** Whether the sky shown is dark: the sun more than 6 degrees below the horizon. */
+  isNight() { return !!this.skyShown && this.skyShown.sun.el < -6 * Math.PI / 180; }
 
   /**
    * The time of day, each frame: eases the sky shown toward the clock's (`snap` jumps straight there), then sets the
@@ -798,7 +800,19 @@ export class View {
    * (src/core/marbles.ts) borrow the nearest of those until their own drawings come: wood, stone, cheese and mud are
    * matte, diamond, ice and slime clear.
    */
-  private marbleMat(r: Racer): THREE.MeshStandardMaterial {
+  private marbleMat(r: Racer): THREE.MeshStandardMaterial { return this.prizeLook(r, this.plainMat(r)); }
+
+  /** What a prize design does on top of its picture: glow (in tunnels too), shine like metal, or let the light through. */
+  private prizeLook(r: Racer, m: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+    const env = this.quality === 'simple' || !this.env ? this.room : this.env;
+    const glow = ({ glow: 1.1, lava: 0.9, comet: 0.6, hologram: 0.45, galaxy: 0.3 } as Record<string, number>)[r.design ?? ''];
+    if (glow && m.map) { m.emissive.set(0xffffff); m.emissiveMap = m.map; m.emissiveIntensity = glow; }
+    if (r.design === 'gold' || r.design === 'disco') Object.assign(m, { metalness: 0.9, roughness: r.design === 'disco' ? 0.08 : 0.22, envMap: env, envMapIntensity: 1.6 });
+    if (r.design === 'ghost') Object.assign(m, { transparent: true, opacity: Math.min(m.opacity, 0.45), depthWrite: false });
+    return m;
+  }
+
+  private plainMat(r: Racer): THREE.MeshStandardMaterial {
     const { kind } = r, env = this.quality === 'simple' || !this.env ? this.room : this.env;
     // A design (a face, a cat, a pattern) is a picture wrapped round the ball, its color already in it (marbleTexture.ts).
     const map = hasPicture(r) ? marbleTexture(r) : null, color = map ? 0xffffff : r.color;

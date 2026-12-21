@@ -1,4 +1,5 @@
 import { voiceKey, voiceHash } from './voiceKey';
+import { allRacerNames } from './core/marbles';
 
 /**
  * Marblebot's voice. Lines are recorded ahead of time (tools/voice: the Kokoro voice "Alice" with a light "little robot"
@@ -138,21 +139,25 @@ export class Voice {
     const o = this.out.voiceOut(it.asked); if (!o) return;       // no sound before the first touch
     await this.load();
     if (g !== this.gen) return;
-    const h = voiceHash(voiceKey(it.text));
-    if (!this.clips || !(h in this.clips)) {
+    const hs = this.clips ? clipsFor(voiceKey(it.text), this.clips) : null;
+    if (!hs) {
       this.missing.add(it.text);
       if (it.kind === 'guide' && this.clips) return this.fallback(it.text, g);
       return;
     }
-    const buf = await this.clip(o.ctx, h);
-    if (!buf || g !== this.gen) return;
-    const src = o.ctx.createBufferSource(); src.buffer = buf; src.connect(o.bus);
-    this.src = src; this.out.duck(true); this.onTalk(buf.duration);
-    await new Promise<void>(done => {
-      const t = setTimeout(done, buf.duration * 1000 + 1000);      // in case "ended" never comes
-      src.onended = () => { clearTimeout(t); if (this.src === src) this.src = null; done(); };
-      src.start();
-    });
+    const bufs = await Promise.all(hs.map(h => this.clip(o.ctx, h)));
+    if (bufs.some(b => !b) || g !== this.gen) return;
+    this.out.duck(true); this.onTalk(bufs.reduce((n, b) => n + b!.duration, 0));
+    for (const buf of bufs) {
+      if (g !== this.gen) return;
+      const src = o.ctx.createBufferSource(); src.buffer = buf; src.connect(o.bus);
+      this.src = src;
+      await new Promise<void>(done => {
+        const t = setTimeout(done, buf!.duration * 1000 + 1000);      // in case "ended" never comes
+        src.onended = () => { clearTimeout(t); if (this.src === src) this.src = null; done(); };
+        src.start();
+      });
+    }
   }
 
   private cut() {
@@ -189,6 +194,27 @@ export class Voice {
       if (g === this.gen) synth.speak(u); else end();
     });
   }
+}
+
+/** Racer names as keys, longest first (so "red cat" is found before "red"). */
+let nameKeys: string[] | null = null;
+
+/**
+ * The clips that say a line: its own recording, or, for a line with a racer's name in it ("Orange Cat wins!"), the
+ * words before the name, the name, and the words after, each recorded on its own (a lineup can hold hundreds of names,
+ * too many to record every line with each). Null if the line cannot be said.
+ */
+export function clipsFor(key: string, clips: Record<string, number>): string[] | null {
+  const whole = voiceHash(key);
+  if (whole in clips) return [whole];
+  nameKeys ??= allRacerNames().map(voiceKey).filter(Boolean).sort((a, b) => b.length - a.length);
+  for (const n of nameKeys) {
+    const at = (' ' + key + ' ').indexOf(' ' + n + ' ');
+    if (at < 0) continue;
+    const parts = [key.slice(0, at).trim(), n, key.slice(at + n.length).trim()].filter(Boolean).map(voiceHash);
+    return parts.every(h => h in clips) ? parts : null;
+  }
+  return null;
 }
 
 /** What a tapped control is called, most specific first: its own label, then its visible words. */

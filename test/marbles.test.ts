@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { rapier } from './helpers';
 import { Sim } from '../src/core/sim';
 import { RACERS, MARBLE_KINDS } from '../src/core/constants';
-import { COLORS, DESIGNS, MATERIALS, DEFAULT_LINEUP, racerName, fullLineup, setLineup, lineup, saveLineup, loadLineup, type Spec } from '../src/core/marbles';
+import { COLORS, DESIGNS, MATERIALS, DEFAULT_LINEUP, racerName, fullLineup, earnedPrizes, withPrize, prizeSpec, setLineup, lineup, saveLineup, loadLineup, type Spec } from '../src/core/marbles';
 
 const TODAY = ['Red', 'Blue', 'Yellow', 'Green', 'Pink', 'Silver', 'Purple', 'Orange', 'Black', 'Teal'];
 
@@ -71,5 +71,27 @@ describe('marble catalog and lineup', () => {
     setLineup([{ design: 'cat', color: 'orange', material: 'stone' }, { design: 'smiley', color: 'yellow', material: 'wood' }, { design: 'swirl', color: 'blue', material: 'steel' }]);
     const hefts = [0, 1, 2].map(i => sim.spawnAt({ x: i * 3, y: 5, z: 0 }, i).heft);
     expect(hefts).toEqual([MARBLE_KINDS.stone.heft, MARBLE_KINDS.wood.heft, MARBLE_KINDS.steel.heft]);
+  });
+
+  test('challenge progress earns prizes', () => {
+    const levels = [{ id: '1-1', chapter: 1 }, { id: '1-2', chapter: 1 }, { id: '2-1', chapter: 2 }];
+    expect(earnedPrizes({}, levels)).toEqual([]);
+    expect(earnedPrizes({ '1-1': 1 }, levels)).toEqual([]);
+    expect(earnedPrizes({ '1-1': 1, '1-2': 2 }, levels)).toEqual(['earth']);
+    expect(earnedPrizes({ '1-1': 3, '1-2': 3 }, levels).sort()).toEqual(['diamond', 'earth']);
+    // Every level at three stars: chapters 1 and 2, their star prizes, and Mini Marblebot. Silver wants five, there are three.
+    expect(earnedPrizes({ '1-1': 3, '1-2': 3, '2-1': 3 }, levels).sort()).toEqual(['comet', 'diamond', 'earth', 'glow', 'marblebot']);
+    // A chapter with no levels yet earns nothing.
+    expect(earnedPrizes({ '1-1': 3 }, [{ id: '1-1', chapter: 1 }])).not.toContain('lava');
+  });
+
+  test('a prize goes on a racer', () => {
+    const red: Spec = { design: 'cat', color: 'red', material: 'glass' };
+    expect(withPrize(red, 'earth')).toEqual({ ...red, design: 'earth' });
+    expect(withPrize(red, 'silver')).toEqual({ ...red, color: 'silver' });
+    expect(withPrize({ ...red, design: 'poop' }, 'silver')).toEqual({ design: 'swirl', color: 'silver', material: 'glass' });
+    expect(withPrize(red, 'diamond')).toEqual({ ...red, material: 'diamond' });
+    expect(racerName(prizeSpec('earth'))).toBe('Earth');
+    expect(prizeSpec('ice').material).toBe('ice');
   });
 });

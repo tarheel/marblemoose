@@ -154,3 +154,53 @@ export function loadLineup(store: Store | undefined = globalThis.localStorage): 
   try { saved = JSON.parse(store?.getItem(KEY) ?? 'null'); } catch { saved = null; }
   return setLineup(Array.isArray(saved) ? saved : []);
 }
+
+/** Every prize in the catalog: its id, where it sits (design, color or material) and how it is won. */
+export function prizes(): { id: string; name: string; what: 'design' | 'color' | 'material'; prize: Prize }[] {
+  return [
+    ...DESIGNS.filter(d => d.prize).map(d => ({ id: d.id, name: d.name, what: 'design' as const, prize: d.prize! })),
+    ...COLORS.filter(c => c.prize).map(c => ({ id: c.id, name: c.name, what: 'color' as const, prize: c.prize! })),
+    ...MATERIALS.filter(m => m.prize).map(m => ({ id: m.id, name: m.name, what: 'material' as const, prize: m.prize! })),
+  ];
+}
+
+/**
+ * The prizes a challenge record has earned (best stars per level id). A chapter is finished when every one of its levels
+ * has a star; `stars` wants three on every level of the chapter. A chapter with no levels yet earns nothing. Of the
+ * secrets only Mini Marblebot is earned here (three stars on every level); the others are won in free play.
+ */
+export function earnedPrizes(stars: Record<string, number>, levels: readonly { id: string; chapter: number }[]): string[] {
+  const got = (id: string) => stars[id] ?? 0;
+  const of = (n: number) => levels.filter(l => l.chapter === n);
+  const all = (n: number, min: number) => of(n).length > 0 && of(n).every(l => got(l.id) >= min);
+  const threes = levels.filter(l => got(l.id) >= 3).length;
+  return prizes().filter(({ id, prize: p }) =>
+    'chapter' in p ? all(p.chapter, 1)
+      : 'stars' in p ? all(p.stars, 3)
+        : 'starsOn' in p ? threes >= p.starsOn
+          : id === 'marblebot' && levels.length > 0 && threes === levels.length).map(x => x.id);
+}
+
+/** A racer showing off a prize: the prize on the player's racer, keeping what does not clash. */
+export function withPrize(s: Spec, id: string): Spec {
+  const p = prizes().find(x => x.id === id);
+  if (!p) return s;
+  if (p.what === 'design') return { ...s, design: id };
+  if (p.what === 'color') return { ...s, color: id, design: designOf(s.design)?.own !== undefined ? 'swirl' : s.design };
+  return { ...s, material: id as MarbleKind };
+}
+
+/** How a prize is shown on its own: a prize design on red glass, a prize color as a steel swirl, a prize material as a white swirl. */
+export function prizeSpec(id: string): Spec {
+  const what = prizes().find(x => x.id === id)?.what;
+  if (what === 'color') return { design: 'swirl', color: id, material: 'steel' };
+  if (what === 'material') return { design: 'swirl', color: 'white', material: id as MarbleKind };
+  return { design: id, color: 'red', material: 'glass' };
+}
+
+/** Every name a racer can have (Marblebot has each one recorded on its own, to say before or after a phrase). */
+export function allRacerNames(): string[] {
+  const out = new Set<string>();
+  for (const d of DESIGNS) for (const c of COLORS) out.add(racerName({ design: d.id, color: c.id, material: 'glass' }));
+  return [...out];
+}
