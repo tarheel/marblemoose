@@ -968,5 +968,85 @@
   "source": [
    735062
   ]
+ },
+ "sirenTornado": {
+  "files": [
+   "sirenTornado.mp3"
+  ],
+  "gain": 0.0764,
+  "secs": 7.0,
+  "source": [
+   72831
+  ]
+ },
+ "sirenTsunami": {
+  "files": [
+   "sirenTsunami.mp3"
+  ],
+  "gain": 0.0808,
+  "secs": 8.0,
+  "source": [
+   22370
+  ]
+ },
+ "sirenVolcano": {
+  "files": [
+   "sirenVolcano.mp3"
+  ],
+  "gain": 0.0832,
+  "secs": 8.0,
+  "source": [
+   54084
+  ]
+ },
+ "sirenFire": {
+  "files": [
+   "sirenFire.mp3"
+  ],
+  "gain": 0.0895,
+  "secs": 8.5,
+  "source": [
+   337099
+  ]
+ },
+ "alertQuake": {
+  "files": [
+   "alertQuake.mp3"
+  ],
+  "gain": 0.0598,
+  "secs": 6.0,
+  "source": [
+   188012
+  ]
+ },
+ "alertStorm": {
+  "files": [
+   "alertStorm.mp3"
+  ],
+  "gain": 0.0504,
+  "secs": 5.0,
+  "source": [
+   370184
+  ]
+ },
+ "alertHail": {
+  "files": [
+   "alertHail.mp3"
+  ],
+  "gain": 0.0696,
+  "secs": 6.0,
+  "source": [
+   372251
+  ]
+ },
+ "klaxon": {
+  "files": [
+   "klaxon.mp3"
+  ],
+  "gain": 0.09,
+  "secs": 6.0,
+  "source": [
+   32089
+  ]
  }
 }

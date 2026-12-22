@@ -623,6 +623,23 @@ export class Sound {
     src.connect(f).connect(g).connect(this.master); src.start(t); src.stop(t + 2.3);
   }
 
+  /** Disasters: the warning siren or alarm now sounding (core/disasters.ts SIRENS), so a Rebuild can stop it. */
+  private sirenOn: Playing | null = null;
+  /** Disasters: sounds the warning `name` (a recording; there is no made-up one), fading in and out over its length. */
+  siren(name: string) {
+    this.stopSiren();
+    if (!this.recorded || !this.ctx || !this.master || this.muted) return;
+    const secs = this.bank.secs(name); if (!secs) return;
+    this.sirenOn = this.bank.play(this.ctx, this.master, name, { exact: true, fadeIn: 0.3, fadeOut: 1.5, dur: secs });
+  }
+  stopSiren() {
+    const p = this.sirenOn; this.sirenOn = null;
+    if (!p || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    p.gain.gain.cancelScheduledValues(t); p.gain.gain.setTargetAtTime(0, t, 0.15);
+    try { p.src.stop(t + 0.6); } catch { /* already stopped */ }
+  }
+
   /** Disasters: thunder far away, a soft low roll with no crack. */
   thunderFar() {
     if (this.rec('thunderFar', { vol: 2.5 })) return;

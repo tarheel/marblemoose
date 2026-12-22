@@ -36,6 +36,16 @@ export const DISASTERS: { id: DisasterKind; name: string; breaks: boolean; aims:
   { id: 'candy', name: 'Candy storm', breaks: true, aims: true },
 ];
 
+/**
+ * The warning each disaster brings (owner, 2026-12-22: a siren or alarm that matches the disaster type), as the name of a
+ * recorded sound (public/sfx): the real warning for it where there is one. Kinds not listed bring none (animals, sweets,
+ * and creatures that make their own warning).
+ */
+export const SIRENS: Partial<Record<DisasterKind, string>> = {
+  meteor: 'klaxon', lightning: 'alertStorm', earthquake: 'alertQuake', tornado: 'sirenTornado', hail: 'alertHail',
+  wildfire: 'sirenFire', tsunami: 'sirenTsunami', eruption: 'sirenVolcano',
+};
+
 /** Where a disaster can happen at all: fire needs something to burn, a tsunami a sea, an eruption a mountain or an island. */
 export function offered(id: DisasterKind, terrain: MapId, skin: string): boolean {
   if (id === 'flood') return false;
