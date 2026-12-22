@@ -17,8 +17,10 @@ import { cutCrater, cutTrench, type MapId, type Terrain } from './terrain';
 import { candyStorm } from './candyStorm';
 import { tunnelsOf } from './tunnels';
 import { CREATURES, creatureAt, makeCreature, type Creature, type CreatureDid, type CreatureKind } from './creatures';
+import { WORLD_DISASTERS, isWorld, worldOffered, type WorldEvent, type WorldKind } from './world/list';
+import { startWorld } from './world';
 
-export type DisasterKind = 'meteor' | 'lightning' | 'earthquake' | 'tornado' | 'flood' | 'hail' | 'beavers' | 'wildfire' | 'tsunami' | 'eruption' | 'candy' | CreatureKind;
+export type DisasterKind = 'meteor' | 'lightning' | 'earthquake' | 'tornado' | 'flood' | 'hail' | 'beavers' | 'wildfire' | 'tsunami' | 'eruption' | 'candy' | CreatureKind | WorldKind;
 
 /**
  * The picker's list, in the order shown. `breaks`: it needs something to hit; `aims`: the player may tap the piece it
@@ -36,6 +38,7 @@ export const DISASTERS: { id: DisasterKind; name: string; breaks: boolean; aims:
   { id: 'eruption', name: 'Eruption', breaks: true, aims: true },
   { id: 'candy', name: 'Candy storm', breaks: true, aims: true },
   ...CREATURES.map(c => ({ id: c.id, name: c.name, breaks: true, aims: true })),
+  ...WORLD_DISASTERS,
 ];
 
 /**
@@ -46,6 +49,7 @@ export const DISASTERS: { id: DisasterKind; name: string; breaks: boolean; aims:
 export const SIRENS: Partial<Record<DisasterKind, string>> = {
   meteor: 'klaxon', lightning: 'alertStorm', earthquake: 'alertQuake', tornado: 'sirenTornado', hail: 'alertHail',
   wildfire: 'sirenFire', tsunami: 'sirenTsunami', eruption: 'sirenVolcano',
+  ufo: 'sirenTornado', avalanche: 'sirenVolcano', sandstorm: 'alertStorm', redstorm: 'alertHail', sinkhole: 'alertQuake',
 };
 
 /** Where a disaster can happen at all: fire needs something to burn, a tsunami a sea, an eruption a mountain or an island. */
@@ -53,6 +57,7 @@ export function offered(id: DisasterKind, terrain: MapId, skin: string): boolean
   if (id === 'flood') return false;
   if (id === 'candy') return skin === 'candy';
   const creature = creatureAt(id); if (creature) return !creature.skin || creature.skin === skin;
+  if (isWorld(id)) return worldOffered(id, terrain, skin);
   if (id === 'wildfire') return skin === 'meadow' || skin === 'desert';
   if (id === 'tsunami') return terrain === 'island';
   if (id === 'eruption') return terrain === 'island' || terrain === 'summit' || terrain === 'mountain';
@@ -61,6 +66,7 @@ export function offered(id: DisasterKind, terrain: MapId, skin: string): boolean
 
 /** What a disaster did, for the drawing and the sounds. Emptied by the game every frame. */
 export type DisasterEvent =
+  | WorldEvent                                                         // one of the world disasters' own (world/list.ts)
   | { type: 'fall'; x: number; y: number; z: number }                 // the meteor appears
   | { type: 'impact'; x: number; y: number; z: number; r: number }    // and lands (r: the blast's reach)
   | { type: 'break'; piece: number; wave?: number; toward?: number }  // wave 0: hit; 1 to 3: fell after, that many beats later, toward the broken piece `toward`
@@ -1074,6 +1080,7 @@ export class CreatureAttack extends Disaster {
 /** Starts a disaster. `aim`: the piece the player tapped for it to hit (-1, or one it cannot hit: its own random choice). */
 export function startDisaster(kind: DisasterKind, run: Run, seed = (Math.random() * 2 ** 32) >>> 0, broken?: ReadonlySet<number>, aim = -1): Disaster {
   const random = rng(seed);
+  if (isWorld(kind)) return startWorld(kind, run, random, broken, aim);
   switch (kind) {
     case 'meteor': return new Meteor(run, random, broken, aim);
     case 'lightning': return new Lightning(run, random, broken, aim);

@@ -41,7 +41,7 @@ export const DISASTER_BASE = 'No disaster';
 export function disasterScene(kind: DisasterKind): TestScene {
   const M = TEST_SCENES[1];
   if (kind === 'tsunami') return DISASTER_ISLAND;
-  if (kind === 'eruption') return { ...M, about: 'ten machines on the Mountain', map: 'mountain' };
+  if (kind === 'eruption' || kind === 'avalanche') return { ...M, about: 'ten machines on the Mountain', map: 'mountain' };
   return M;
 }
 /** The disasters the test plays on this scenery (Flood is no longer offered anywhere), and those it leaves out. */
@@ -61,7 +61,7 @@ export function formatDisasters(rows: DisasterRow[], skipped: string[], info: Re
     lines.push(`${pad(r.name, 13)}${pad(String(Math.round(r.fps)), 5)}${pad(lowestSec < 0 ? '-' : String(lowestSec), 10)}${pad(String(Math.round(r.low1)), 8)}${pad(Math.round(r.worstMs) + ' ms', 9)}${pad(ms1(r.physMs), 6)}${pad(ms1(r.drawMs), 6)}${pad(String(Math.round(r.calls)), 7)}${thousands(r.tris)}`);
   }
   if (skipped.length) lines.push(...wrap(`Not offered on this scenery, so not measured: ${skipped.join(', ')}.`, 66));
-  lines.push(...wrap(`How to read it: each disaster starts one second into a race of ten and is measured for ${DISASTER_SECS} seconds, with the camera doing what the game does. fps is the average; lowest s is the fewest frames drawn in any one second; 1% low is the frame rate of the slowest 1% of frames; slowest is the longest single frame. phys and draw are average ms per frame for the physics and for drawing. "${DISASTER_BASE}" is the same race with nothing happening, to compare with. The tsunami plays on the Island and the eruption on the Mountain.`, 66));
+  lines.push(...wrap(`How to read it: each disaster starts one second into a race of ten and is measured for ${DISASTER_SECS} seconds, with the camera doing what the game does. fps is the average; lowest s is the fewest frames drawn in any one second; 1% low is the frame rate of the slowest 1% of frames; slowest is the longest single frame. phys and draw are average ms per frame for the physics and for drawing. "${DISASTER_BASE}" is the same race with nothing happening, to compare with. The tsunami plays on the Island and the eruption and the avalanche on the Mountain.`, 66));
   const stalls = rows.filter(r => r.result.stalls?.length);
   lines.push('', 'Stalls (frames over 100 ms; the longest of each)');
   if (!stalls.length) lines.push('None.');

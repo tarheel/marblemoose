@@ -99,6 +99,8 @@ export class View {
   /** How dark a storm has made the sky, 0 to 1 (set every frame by the disasters' drawing); `flash` lights it up for a moment. */
   dark = 0;
   flash = 0;
+  /** Dust in the air (a sandstorm): how thick, 0 to 1, its color, and where it starts and swallows everything at its thickest. */
+  readonly haze = { k: 0, color: new THREE.Color(0xa8662c), near: 4, far: 90 };
   private props: { mesh: THREE.InstancedMesh; piece: number[]; mats: THREE.Matrix4[] }[] = [];
   /** What each support post (props[0]) is drawn as: a post of some thickness or a tower (towers.ts). */
   private postPlan: Plan[] = [];
@@ -1035,6 +1037,19 @@ export class View {
   }
   private photoCam: THREE.PerspectiveCamera | null = null;
 
+  /** Lays the haze over the fog, the sky light and the sunlight (applyDay sets their colors afresh every frame); the fog's own reach comes back with k at 0. */
+  private hazed: { near: number; far: number } | null = null;
+  private applyHaze() {
+    const H = this.haze, fog = this.scene.fog as THREE.Fog, k = H.k;
+    if (k <= 0) { if (this.hazed) { fog.near = this.hazed.near; fog.far = this.hazed.far; this.hazed = null; } return; }
+    this.hazed ??= { near: fog.near, far: fog.far };
+    const lit = Math.max(0.12, 1 - 0.8 * this.day.night), c = this.hazeColor.copy(H.color).multiplyScalar(lit);
+    fog.color.lerp(c, Math.min(1, k * 1.5));
+    fog.near = this.hazed.near + (H.near - this.hazed.near) * Math.min(1, k * 1.5); fog.far = H.far + (this.hazed.far - H.far) * (1 - k) ** 3;
+    this.hemi.color.lerp(H.color, 0.7 * k); this.hemi.groundColor.lerp(H.color, 0.5 * k); this.sun.color.lerp(H.color, 0.6 * k);
+  }
+  private hazeColor = new THREE.Color();
+
   render(dt: number, simClock = 0) {
     this.time += dt;
     for (const v of this.machineViews) v.update(simClock);
@@ -1064,6 +1079,7 @@ export class View {
     this.sun.intensity = L.sun * D.sunK * (1 - 0.8 * this.dark) + 2 * this.flash;
     if (L.env) this.scene.environmentIntensity = L.env * D.envK * (1 - 0.65 * this.dark) + 0.3 * this.flash;
     this.shineByDay(Math.max(0.12, D.envK * D.envK * (1 - 0.65 * this.dark)));
+    this.applyHaze();
     // At Nice and Best (tone mapped), the eye adapts to the dark: a night is shown a little brighter, so it stays easy to build in.
     this.renderer.toneMappingExposure = this.quality === 'simple' ? 1 : 1 + 0.6 * D.night;
     if (this.shake > 0) { const k = this.shake; this.camera.position.x += (Math.random() - 0.5) * k; this.camera.position.y += (Math.random() - 0.5) * k; this.camera.position.z += (Math.random() - 0.5) * k; }
