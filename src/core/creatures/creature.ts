@@ -56,6 +56,8 @@ export abstract class Creature {
   /** Where it is: its middle on the ground, the way it faces (an angle: forward is cos, sin), how far it is sunk, and tipped. */
   x = 0; y = 0; z = 0; heading = 0; sunk = 0;
   speed = 0;
+  /** Turned this far from the way it is going (a crab goes sideways). */
+  crabwise = 0;
   /** Off the ground (a hop or a leap), and squashed (-1) or stretched (1). */
   air = 0; squash = 0;
   visible = false;
@@ -113,7 +115,14 @@ export abstract class Creature {
     if (!this.eyeAt) this.eyeAt = want; else this.eyeAt = lerp3(this.eyeAt, want, 1 - Math.exp(-this.dt * 1.2));
     return this.eyeAt;
   }
-  get radius() { return 30 + this.build.tall; }
+  get radius() { return 27 + this.build.tall * 0.8; }
+  /** Its way in: the least and most it walks, and how near it comes; worked out once. */
+  protected coming: [near: number, wide: number, reach?: number] = [14, 22];
+  private route: { from: XZ; way: XZ[] } | null = null;
+  get lead() { return (this.route ??= this.plan()); }
+  protected plan(): { from: XZ; way: XZ[] } { return this.entrance(...this.coming); }
+  /** Where the camera should look toward as it starts: where it comes from, a little to one side so the run is not in the way. */
+  get toward(): XZ { const f = this.lead.from, dx = f.x - this.at.x, dz = f.z - this.at.z, c = Math.cos(0.6), s = Math.sin(0.6); return { x: this.at.x + dx * c - dz * s, z: this.at.z + dx * s + dz * c }; }
 
   /* ---------- Small beats ---------- */
   protected begin(act: string) { this.act = act; this.actK = 0; this.actT = 0; }
@@ -134,8 +143,8 @@ export abstract class Creature {
     for (let t = 0; i < way.length && t < 4 + (2 * lengths) / speed; t += this.dt) {
       let p = way[i]; while (i < way.length - 1 && Math.hypot(p.x - this.x, p.z - this.z) < 1.6) p = way[++i];
       const left = Math.hypot(end.x - this.x, end.z - this.z); if (left < 0.35) break;
-      const a = this.angleTo(p), off = Math.abs(Math.atan2(Math.sin(a - this.heading), Math.cos(a - this.heading)));
-      this.heading = turnTo(this.heading, a, (1.6 + speed * 0.12) * this.dt);
+      const a = this.angleTo(p), turned = a - this.crabwise, off = Math.abs(Math.atan2(Math.sin(turned - this.heading), Math.cos(turned - this.heading)));
+      this.heading = turnTo(this.heading, turned, (1.6 + speed * 0.12) * this.dt);
       const want = speed * clamp(1.25 - off, 0.12) * clamp(left / 3, 0.25);
       this.speed += (want - this.speed) * Math.min(1, this.dt * 4);
       this.x += Math.cos(a) * this.speed * this.dt; this.z += Math.sin(a) * this.speed * this.dt;
@@ -167,7 +176,7 @@ export abstract class Creature {
     this.feet.forEach((f, i) => {
       if (f.own) { low += this.ground(f.x, f.z); return; }
       const [hf, hr] = b.feet[i], lead = clamp(this.speed / b.speed, 0, 1.3) * b.stride * 0.55;
-      const hx = this.x + c * (hf + lead) - s * hr, hz = this.z + s * (hf + lead) + c * hr;
+      const go = this.heading + this.crabwise, hx = this.x + c * hf - s * hr + Math.cos(go) * lead, hz = this.z + s * hf + c * hr + Math.sin(go) * lead;
       if (f.k < 1) {
         f.k = Math.min(1, f.k + this.dt / (b.swing / clamp(0.55 + 0.45 * this.speed / b.speed, 0.55, 1.6)));
         f.to = { x: f.to.x + (hx - f.to.x) * this.dt * 6, y: 0, z: f.to.z + (hz - f.to.z) * this.dt * 6 }; f.to.y = this.ground(f.to.x, f.to.z);
@@ -286,7 +295,7 @@ export abstract class Creature {
   }
 
   /* ---------- Getting about ---------- */
-  protected nav() { return new Nav(this.run, this.sim.broken, this.build.girth, this.build.tall); }
+  protected nav() { return new Nav(this.run, this.sim?.broken ?? this.host.broken ?? new Set(), this.build.girth, this.build.tall); }
   /** The best place to stand to reach `p`, and the way there from where it is (or, with no `here`, from anywhere). */
   protected spot(p: P3, here: XZ | null, reach = this.build.reach): { nav: Nav; cell: number; way: XZ[] } {
     const nav = this.nav(), f = here ? nav.from(here) : null; let best = -1, low = Infinity;

@@ -114,6 +114,8 @@ export class View {
   private runGround: Terrain = FLAT;
   /** The scenery skin (a look: palette and props, see core/scenery.ts), the world look it goes with, its props, and the run they make way for. */
   private skin: SkinId = DEFAULT_SKIN;
+  /** The scenery skin being drawn. */
+  get skinShown(): SkinId { return this.skin; }
   /** The scenery skin showing. */
   get skinId(): SkinId { return this.skin; }
   private world: WorldName = 'earth';

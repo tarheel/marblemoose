@@ -1046,7 +1046,7 @@ export class CreatureAttack extends Disaster {
   }
   override get quiet() { return true; }
   override get focus(): P3 | null { return this.done ? null : this.creature.focus; }
-  override get shot() { return { radius: this.creature.radius, phi: 1.3 }; }
+  override get shot() { return { radius: this.creature.radius, phi: 1.3, toward: this.creature.toward }; }
   step(sim: Sim, dt: number) { this.t += dt; this.creature.step(sim, dt); this.done = this.creature.done; }
   override dispose(sim: Sim) { this.creature.dispose(sim); }
 }

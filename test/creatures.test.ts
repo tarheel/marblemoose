@@ -41,7 +41,7 @@ describe('giant creatures', () => {
     for (const [k, r] of RUNS.entries()) for (const aim of [1, r.ids.length - 2]) {
       const a = await attack(id, k, aim, 3 + k), where = `${id} on ${r.land}, piece ${aim}`;
       (SHOW as ((...a: unknown[]) => void) | null)?.(where, a.t.toFixed(1), 'first', a.first.toFixed(1), 'worst ms', a.worst.toFixed(1), a.slow, [...a.did].join(' '), a.log.join(' '));
-      expect(a.d.hit, where).toContain(aim); expect(a.t, where).toBeLessThan(40); expect(a.first, where).toBeLessThan(22);
+      expect(a.d.hit, where).toContain(aim); expect(a.t, where).toBeLessThan(40); expect(a.worst, `${where}: slowest step (${a.slow})`).toBeLessThan(1500); expect(a.first, where).toBeLessThan(22);
       expect(a.sim.broken.has(0) || a.sim.broken.has(r.ids.length - 1), where).toBe(false);
       expect(a.left, `${where}: bodies left`).toBe(0); expect(a.same, where).toBe(true); expect(a.d.held.size === 0 || [...a.d.held.values()].every(h => h.v), `${where}: every piece let go`).toBe(true);
       a.d.dispose(a.sim);

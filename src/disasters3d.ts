@@ -11,6 +11,7 @@ import type { Terrain } from './core/terrain';
 import { plastic } from './looks';
 import { towerGeometry } from './towers';
 import { CandyStormView } from './candyStorm3d';
+import { CreatureView } from './creatures/view';
 import { Particles, Puff, funnelGeometry, funnelMaterial, furTexture, lumpy, rippleNormals, scaleTexture, softDisc, volcanoMesh } from './fx3d';
 
 /** Rubble stays until Rebuild; past this many chunks the oldest go. */
@@ -111,6 +112,10 @@ export class DisasterView {
   constructor(private view: View) {
     view.scene.add(this.group);
     this.group.add(this.candy.group);
+    this.creatures = new CreatureView({
+      view, group: this.group, dust: (...a) => this.dust(...a), clod: (...a) => this.clod(...a), spark: p => this.fire.emit(p), shake: k => { this.shake = Math.max(this.shake, k); },
+      flash: (x, y, z, k) => { this.flash.position.set(x, y, z); this.flash.intensity = Math.max(this.flash.intensity, k); }, ground: (x, z) => (this.run ? groundAt(this.run, x, z) : 0), water: () => this.run?.terrain.water ?? -Infinity,
+    });
     this.chunkMesh = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ roughness: 0.6, flatShading: true }), MAX_CHUNKS);
     this.chunkMesh.count = 0; this.chunkMesh.castShadow = true; this.chunkMesh.frustumCulled = false;
     this.group.add(this.chunkMesh);
@@ -192,12 +197,16 @@ export class DisasterView {
   /** Reacts to what the disaster just did. */
   private run: Run | null = null;
   private candy = new CandyStormView();
+  /** The giant creatures (src/creatures). */
+  private creatures: CreatureView;
   /** The ground an earthquake has cut (null: the run's own), and the fault lines drawn racing across it. */
   private cut: Terrain | null = null;
   private faults: { mesh: THREE.Mesh; t: number; n: number }[] = [];
   handle(e: DisasterEvent, run: Run, d: Disaster | null = null) {
     this.run = this.cut ? Object.create(run, { terrain: { value: this.cut } }) as Run : run;
     run = this.run;
+    if (e.type === 'dent') { this.cut = e.ground; this.run = Object.create(run, { terrain: { value: e.ground } }) as Run; this.view.setGround(e.ground); }
+    this.creatures.handle(e, d);
     if (e.type === 'break') this.broke(run, e.piece, e.wave ?? 0, e.toward ?? -1, d);
     else if (e.type === 'dark') { this.darkFor = e.secs; this.darkT = 0; this.stormClouds(e.secs); }
     else if (e.type === 'strike') { this.strike(e.x, e.y, e.z); this.shake = Math.max(this.shake, 0.6); this.flash.position.set(e.x, e.y + 3, e.z); this.flash.intensity = 500; }
@@ -961,6 +970,7 @@ export class DisasterView {
   /** Moves everything on by `dt` seconds of screen time. */
   update(dt: number, d: Disaster | null) {
     this.candy.update(dt, d);
+    this.creatures.update(dt, d);
     // The meteor, while it is falling.
     const falling = d instanceof Meteor && d.t < METEOR.fall;
     this.rock.visible = this.trail.visible = falling;
@@ -1129,6 +1139,7 @@ export class DisasterView {
   /** Takes everything away (Rebuild, or the run changed). */
   clear() {
     this.candy.clear();
+    this.creatures.clear();
     this.chunks = []; this.chunkMesh.count = 0;
     for (const f of this.fallers) { this.group.remove(f.group); for (const m of f.mats) m.dispose(); for (const g of f.geos ?? []) g.dispose(); }
     this.fallers = [];

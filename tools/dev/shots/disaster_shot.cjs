@@ -3,8 +3,8 @@
 // level, starts the disaster with a fixed seed and steps physics, disaster and drawing by hand (as main.ts's frame loop
 // does), taking a picture at each of `times` seconds.
 // Usage: node disaster_shot.cjs '<json jobs>' [scale]
-// job: {tag, ids, start (height), map:{id,seed}, skin, quality, disaster, seed, aim (piece index), times:[s...], theta, phi, radius, useShot (the camera the game moves to), focus:[x,y,z]|'start'|'end'|'mid'|'disaster'|'beaver'|'tunnel' (the first tunnel's middle), w, h, outDir,
-//   rebuild (one more picture after Rebuild, as the game does it: ground back, the button pressed), port}
+// job: {tag, time ('day' unless given), ids, start (height), map:{id,seed}, skin, quality, disaster, seed, aim (piece index), times:[s...], theta, phi, radius, useShot (the camera the game moves to), focus:[x,y,z]|'start'|'end'|'mid'|'disaster'|'beaver'|'tunnel' (the first tunnel's middle), w, h, outDir,
+//   settle (ms to wait after it starts, for a creature's body to load: 1500), rebuild (one more picture after Rebuild, as the game does it: ground back, the button pressed), port}
 const { chromium } = require('playwright');
 const fs = require('fs');
 const jobs = JSON.parse(process.argv[2]), scale = +(process.argv[3] || 1);
@@ -19,7 +19,7 @@ const jobs = JSON.parse(process.argv[2]), scale = +(process.argv[3] || 1);
     if (j.start) cur.start = j.start;
     const store = { v: 2, next: 1, current: cur, slots: [] };
     const q = j.quality || 'nice';
-    const sett = { v: 1, sound: false, music: 'off', musicVol: 0.5, sfxVol: 1, skin: j.skin || 'meadow', graphics: q, showFps: false };
+    const sett = { v: 1, sound: false, music: 'off', musicVol: 0.5, sfxVol: 1, skin: j.skin || 'meadow', graphics: q, showFps: false, timeOfDay: j.time || 'day' };
     await pg.addInitScript(([s, t]) => {
       const real = requestAnimationFrame.bind(window); window.__cb = null; window.__man = false;
       window.requestAnimationFrame = f => { if (window.__man) { window.__cb = f; return 0; } return real(f); };
@@ -39,6 +39,7 @@ const jobs = JSON.parse(process.argv[2]), scale = +(process.argv[3] || 1);
       await v.warm();
       // The game's own startDisaster (an import here can be a second copy of the module after a reload: instanceof fails).
       const d = M.startDisaster(j.disaster, run, j.seed ?? 7, sim.broken, j.aim ?? -1);
+      if (j.settle) { fx.update(0, d); await new Promise(r => setTimeout(r, j.settle)); await v.warm(); }   // a giant creature's body is fetched when it starts
       if (j.useShot) { const f = d.focus, s = d.shot; j.radius = s.radius; j.phi = s.phi; if (s.toward && f) j.theta = Math.atan2(f.x - s.toward.x, f.z - s.toward.z); }
       const P = i => [sw.P[3 * i], sw.P[3 * i + 1], sw.P[3 * i + 2]];
       v.goal = null; v.radiusGoal = null; v.cam.theta = j.theta ?? 0.65; v.cam.phi = j.phi ?? 1.05; v.cam.radius = j.radius ?? 34;

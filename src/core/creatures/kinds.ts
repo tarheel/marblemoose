@@ -13,10 +13,11 @@ const ENOUGH = 21;
 /** Meadow: Mossback, a giant of boulders and moss. Stamps, pounds, sweeps an arm across, and tosses a piece over its shoulder. */
 export class Mossback extends Creature {
   readonly kind = 'mossback';
+  protected override coming: [number, number, number?] = [14, 22];
   constructor(h: Host, aim: number) { super(h, { tall: 16, girth: 4.2, speed: 6.5, feet: [[0.5, -2.25], [0.5, 2.25]], footR: 1.5, hands: [[2, 3.4, -6.2], [2, 3.4, 6.2]], handR: 1.4, reach: 7, high: 17, stride: 4.4, swing: 0.62, weight: 1 }, aim); }
   private mouthAt = () => this.own(5.4, 12.9, 0);
   protected *play(): Beat {
-    const { from, way } = this.entrance(14, 22); yield* this.warning(from); yield* this.rise(from, Math.atan2(this.at.z - from.z, this.at.x - from.x)); yield* this.roar();
+    const { from, way } = this.lead; yield* this.warning(from); yield* this.rise(from, Math.atan2(this.at.z - from.z, this.at.x - from.x)); yield* this.roar();
     this.begin('walk'); yield* this.walk(way); yield* this.approach(this.target); yield* this.smash(this.target, true, 2.6);
     let p = this.next(this, 24); if (p >= 0) { yield* this.approach(p); yield* this.munch(p, this.mouthAt); }
     if (this.t < ENOUGH && (p = this.next(this, 24)) >= 0) { yield* this.approach(p); if (openMiddleOf(this.run, p).y - this.ground(this.at.x, this.at.z) < 5) yield* this.stomp(p); else yield* this.sweep(p); }
@@ -27,13 +28,18 @@ export class Mossback extends Creature {
 /** Snow: a giant crab of ice. Scuttles sideways, snips posts through, and flings what it catches. */
 export class IceCrab extends Creature {
   readonly kind = 'icecrab';
+  protected override coming: [number, number, number?] = [14, 22];
   constructor(h: Host, aim: number) {
     const feet: [number, number][] = []; for (const f of [4.4, 1.4, -1.8, -4.7]) feet.push([f, -11.2], [f, 11.2]);
     super(h, { tall: 9, girth: 7.5, speed: 8, feet, footR: 0.55, hands: [[13, 4.6, -5.4], [13, 4.6, 5.4]], handR: 1.3, reach: 13, high: 13, stride: 3.2, swing: 0.3, weight: 0.35 }, aim);
   }
   protected override group(i: number) { return ((i >> 1) + i) % 2; }
+  /** Sideways, whichever side is nearer to leading. */
+  protected override *walk(way: XZ[], speed = this.build.speed): Beat {
+    const p = way[Math.min(way.length - 1, 4)], d = Math.sin(Math.atan2(p.z - this.z, p.x - this.x) - this.heading); this.crabwise = (d >= 0 ? 1 : -1) * 1.25; yield* super.walk(way, speed);
+  }
   protected *play(): Beat {
-    const { from, way } = this.entrance(14, 22); yield* this.warning(from); yield* this.rise(from, Math.atan2(this.at.z - from.z, this.at.x - from.x), 1.8); yield* this.roar(1.6);
+    const { from, way } = this.lead; yield* this.warning(from); yield* this.rise(from, Math.atan2(this.at.z - from.z, this.at.x - from.x), 1.8); yield* this.roar(1.6);
     this.begin('walk'); yield* this.walk(way); yield* this.approach(this.target); yield* this.snip(this.target);
     let p = this.next(this, 26); if (p >= 0) { yield* this.approach(p); yield* this.fling(p); }
     if (this.t < ENOUGH && (p = this.next(this, 26)) >= 0) { yield* this.approach(p); yield* this.smash(p, true, 2.2); }
@@ -58,6 +64,7 @@ export class IceCrab extends Creature {
 /** Desert: a sand serpent. Bursts up, leaps through the run like a dolphin, bites a piece off and flings it. */
 export class Serpent extends Creature {
   readonly kind = 'serpent';
+  protected override coming: [number, number, number?] = [16, 24, 12];
   /** The way its head has gone (its body follows along it), how far along it is at each point, and how far its head is. */
   readonly path: P3[] = []; private cum: number[] = []; s = 0;
   static readonly LONG = 45;
@@ -93,7 +100,7 @@ export class Serpent extends Creature {
     }
   }
   private under(p: P3) { return p.y < this.ground(p.x, p.z) - 0.3; }
-  private rearTop(p: XZ, face: number): P3 { return { x: p.x + Math.cos(face) * 2, y: this.ground(p.x, p.z) + 12.5, z: p.z + Math.sin(face) * 2 }; }
+  private rearTop(p: XZ, face: number): P3 { return { x: p.x + Math.cos(face) * 4.6, y: this.ground(p.x, p.z) + 12.9, z: p.z + Math.sin(face) * 4.6 }; }
   /** Where a leap through a piece goes in and out: the heading that keeps furthest from the start and the finish. */
   private leap(piece: number, from: P3): P3[] {
     const p = this.strike(piece), safe = this.run.placements.flatMap((q, i) => (q.geom.def.role === 'start' || q.geom.def.role === 'finish' ? pointsOf(this.run, i) : [])); let best: P3[] = [], top = -Infinity;
@@ -107,11 +114,11 @@ export class Serpent extends Creature {
     return [{ x: i.x - c * 4, y: i.y - 7, z: i.z - s * 4 }, i, best[1], best[2], best[3], o, { x: o.x + c * 4, y: o.y - 7, z: o.z + s * 4 }];
   }
   private *rear(p: XZ, face: number): Beat {
-    const g = this.ground(p.x, p.z); this.through([{ x: p.x, y: g - 9, z: p.z }, { x: p.x, y: g, z: p.z }, { x: p.x - Math.cos(face), y: g + 7, z: p.z - Math.sin(face) }, this.rearTop(p, face)]);
+    const g = this.ground(p.x, p.z); this.through([{ x: p.x, y: g - 9, z: p.z }, { x: p.x, y: g, z: p.z }, { x: p.x - Math.cos(face), y: g + 7, z: p.z - Math.sin(face) }, { x: p.x + Math.cos(face) * 0.9, y: g + 11.9, z: p.z + Math.sin(face) * 0.9 }, this.rearTop(p, face)]);
     this.x = p.x; this.z = p.z; this.y = g; this.heading = face; yield* this.go(15, false); this.x = p.x; this.z = p.z;
   }
   protected *play(): Beat {
-    const { from, way } = this.entrance(16, 24, 12), stand = way[way.length - 1], face = Math.atan2(this.at.z - stand.z, this.at.x - stand.x), g0 = this.ground(from.x, from.z);
+    const { from, way } = this.lead, stand = way[way.length - 1], face = Math.atan2(this.at.z - stand.z, this.at.x - stand.x), g0 = this.ground(from.x, from.z);
     // A swelling in the sand runs in from far off.
     this.begin('warning'); this.x = from.x; this.z = from.z; this.y = g0; this.look = this.at; let n = 0;
     yield* this.wait(3, k => { const i = k * (way.length - 1), a = way[Math.floor(i)], b = way[Math.min(way.length - 1, Math.floor(i) + 1)], u = i % 1; this.x = a.x + (b.x - a.x) * u; this.z = a.z + (b.z - a.z) * u; this.y = this.ground(this.x, this.z); if (n++ % 50 === 0) this.say('thump', this, 0.3 + 0.7 * k); });
@@ -140,6 +147,7 @@ export class Serpent extends Creature {
 /** Moon: the crater beast. It never leaves its crater: six long arms do the reaching, and it breathes marbles in. */
 export class CraterBeast extends Creature {
   readonly kind = 'crater';
+  protected override plan() { const { nav, cell } = this.spot(this.at, null, 12), p = nav.at(cell); return { from: p, way: [p] }; }
   static readonly ARMS = [0.5, -0.5, 1.45, -1.45, 2.55, -2.55];
   constructor(h: Host, aim: number) { super(h, { tall: 9, girth: 6.5, speed: 1, feet: [], footR: 0, hands: CraterBeast.ARMS.map((a, i) => [Math.cos(a) * 10, 8.5 + (i % 3), Math.sin(a) * 10] as [number, number, number]), handR: 0.8, reach: 13, high: 15, stride: 1, swing: 1, weight: 1 }, aim); }
   /** Where an arm grows out of the ground round its head. */
@@ -148,7 +156,7 @@ export class CraterBeast extends Creature {
   protected override *approach(piece: number): Beat { this.look = this.strike(piece); yield* this.wait(0.15); }
   private mouthAt = () => this.own(6, 2.6, 0);
   protected *play(): Beat {
-    const { nav, cell } = this.spot(this.at, null, 12), p = nav.at(cell), h = Math.atan2(this.at.z - p.z, this.at.x - p.x); this.heading = h; yield* this.warning(p);
+    const p = this.lead.from, h = Math.atan2(this.at.z - p.z, this.at.x - p.x); this.heading = h; yield* this.warning(p);
     this.dent(p, 17, 2.6); this.dents = 1; yield* this.rise(p, h, 2.4); yield* this.roar(1.8); yield* this.lash(this.target);
     let q = this.next(this, 19); if (q >= 0) { yield* this.approach(q); yield* this.wield(q); }
     if (this.sim.marbles.some(m => !m.home && far(m.body.translation(), this.mouthAt()) < 24)) { yield* this.slurp(this.mouthAt, () => this.own(0, 2, 0), 24, 2.2, 4); yield* this.wait(0.7); yield* this.burp(this.mouthAt); }
@@ -172,6 +180,7 @@ export class CraterBeast extends Creature {
 /** Jupiter: a storm jellyfish as big as a house, drifting over the run: it draws marbles up under it, shocks and lifts pieces. */
 export class StormJelly extends Creature {
   readonly kind = 'jelly';
+  protected override plan() { const a = this.rnd(0, 6.28), from = { x: this.at.x + Math.cos(a) * 26, z: this.at.z + Math.sin(a) * 26 }; return { from, way: [from] }; }
   /** How high its bell floats over the ground, how strongly it is drawing marbles up, and how charged it is. */
   pull = 0; charge = 0;
   constructor(h: Host, aim: number) { super(h, { tall: 26, girth: 7, speed: 7, feet: [], footR: 0, hands: [0, 1, 2, 3, 4, 5].map(i => [Math.cos(i * 1.047 + 0.5) * 4, -13 - (i % 2) * 1.5, Math.sin(i * 1.047 + 0.5) * 4] as [number, number, number]), handR: 0.6, reach: 1, high: 60, stride: 1, swing: 1, weight: 0 }, aim); }
@@ -185,7 +194,7 @@ export class StormJelly extends Creature {
     yield* this.wait(secs, k => { const e = smooth(k); this.x = a.x + (p.x - a.x) * e; this.z = a.z + (p.z - a.z) * e; this.air = a.y + (p.y + high - this.y - a.y) * e; });
   }
   protected *play(): Beat {
-    const a = this.rnd(0, 6.28), g = this.ground(this.at.x, this.at.z), off = (r: number) => ({ x: this.at.x + Math.cos(a) * r, y: this.at.y, z: this.at.z + Math.sin(a) * r }); this.host.events.push({ type: 'dark', secs: 27 });
+    const a = Math.atan2(this.lead.from.z - this.at.z, this.lead.from.x - this.at.x), g = this.ground(this.at.x, this.at.z), off = (r: number) => ({ x: this.at.x + Math.cos(a) * r, y: this.at.y, z: this.at.z + Math.sin(a) * r }); this.host.events.push({ type: 'dark', secs: 27 });
     yield* this.warning(off(26), 2.6, 4); const p0 = off(38); this.arrive(p0, a + Math.PI); this.y = g; this.air = 48; yield* this.drift(off(9), 3.6, 17);
     this.begin('roar'); this.say('roar', this.own(0, 2, 0)); yield* this.wait(1.8, k => { this.charge = Math.sin(Math.PI * k); this.roaring = this.charge; }); this.roaring = 0;
     yield* this.shock(this.target); let p = this.next(this.at, 24);
@@ -220,6 +229,7 @@ export class StormJelly extends Creature {
 /** Candy: a giant gummy bear. Bounces in, flops onto the run, and slurps marbles you can see rolling round inside it. */
 export class GummyBear extends Creature {
   readonly kind = 'gummy';
+  protected override coming: [number, number, number?] = [18, 27];
   constructor(h: Host, aim: number) { super(h, { tall: 16, girth: 4, speed: 7, feet: [[1.3, -2.35], [1.3, 2.35]], footR: 1.4, hands: [[4.8, 6.4, -3.6], [4.8, 6.4, 3.6]], handR: 1.2, reach: 7, high: 17, stride: 3, swing: 0.4, weight: 0.8 }, aim); }
   private mouthAt = () => this.own(4.6, 11.8, 0);
   /** One bounce to a place. */
@@ -234,7 +244,7 @@ export class GummyBear extends Creature {
     const step = 7; let from = 0, len = 0; for (let i = 1; i < way.length; i++) { len += Math.hypot(way[i].x - way[i - 1].x, way[i].z - way[i - 1].z); if (len - from >= step || i === way.length - 1) { from = len; yield* this.hop(way[i], 3.5, 0.55); } }
   }
   protected *play(): Beat {
-    const { from, way } = this.entrance(18, 27); yield* this.warning(from, 2.2, 4); this.arrive(from, Math.atan2(way[1].z - from.z, way[1].x - from.x)); this.begin('hop'); yield* this.walk(way.slice(0, Math.ceil(way.length * 0.6)));
+    const { from, way } = this.lead; yield* this.warning(from, 2.2, 4); this.arrive(from, Math.atan2(way[1].z - from.z, way[1].x - from.x)); this.begin('hop'); yield* this.walk(way.slice(0, Math.ceil(way.length * 0.6)));
     yield* this.face(this.at, 4); yield* this.roar(1.6); this.begin('hop'); yield* this.walk(way.slice(Math.ceil(way.length * 0.6))); const nav = this.nav();
     if (Number.isFinite(nav.cost[nav.cell(this.at)])) { yield* this.face(this.at, 4); this.begin('flop'); yield* this.hop(this.at, 11, 1.15); this.wreck({ ...this.at, y: this.y + 2 }, 3.4, this.target); this.say('slam', this); this.dent(this, 7, 1.2); } else { yield* this.approach(this.target); yield* this.stomp(this.target); }
     if (!this.sim.broken.has(this.target)) this.wreck(this.at, 2, this.target);
@@ -248,6 +258,7 @@ export class GummyBear extends Creature {
 /** Everywhere: a house cat the size of a house. Bats marbles off the track, and pushes a piece over while looking right at you. */
 export class GiantCat extends Creature {
   readonly kind = 'cat';
+  protected override coming: [number, number, number?] = [22, 32];
   /** Looking at the player; sitting (0 to 1); how high its tail is. */
   stare = false; sit = 0; tail = 1;
   constructor(h: Host, aim: number) { super(h, { tall: 16, girth: 3.4, speed: 8.5, feet: [[5.3, -1.64], [5.3, 1.64], [-6.8, -1.8], [-6.8, 1.8]], footR: 1, hands: [], handR: 1, reach: 11, high: 12, stride: 4.6, swing: 0.36, weight: 0.16 }, aim); }
@@ -258,7 +269,7 @@ export class GiantCat extends Creature {
   private *paw(i: number, to: () => P3, secs: number, arc = 0): Beat { const f = this.feet[i], from = { x: f.x, y: f.y, z: f.z }; f.own = true; yield* this.wait(secs, k => { const e = smooth(k), q = lerp3(from, to(), e); q.y += Math.sin(Math.PI * e) * arc; f.x = q.x; f.y = q.y; f.z = q.z; }); }
   private *down(i: number): Beat { const [a, b] = this.build.feet[i], q = this.own(a, 0, b); q.y = this.ground(q.x, q.z); yield* this.paw(i, () => q, 0.3, 1.2); const f = this.feet[i]; f.own = false; f.k = 1; }
   protected *play(): Beat {
-    const { from, way } = this.entrance(22, 32); yield* this.warning(from, 1.8, 4); this.arrive(from, Math.atan2(way[1].z - from.z, way[1].x - from.x)); this.begin('walk'); this.look = this.at; yield* this.walk(way); yield* this.face(this.at);
+    const { from, way } = this.lead; yield* this.warning(from, 1.8, 4); this.arrive(from, Math.atan2(way[1].z - from.z, way[1].x - from.x)); this.begin('walk'); this.look = this.at; yield* this.walk(way); yield* this.face(this.at);
     yield* this.seat(true); this.stare = true; this.begin('meow'); yield* this.wait(0.35); this.say('meow', this.own(12, 13, 0)); yield* this.wait(1.1, k => { this.mouth = Math.sin(Math.PI * k) ** 0.6; }); this.mouth = 0; this.stare = false; this.look = this.at; yield* this.wait(0.3);
     yield* this.nudge(this.target); for (let n = 0; n < 2; n++) yield* this.bat();
     let p = this.next(this, 24); if (p >= 0 && this.t < ENOUGH) { yield* this.seat(false); yield* this.approach(p); yield* this.swipe(p); }
@@ -291,6 +302,7 @@ export class GiantCat extends Creature {
 /** Everywhere: Marblebot's grumpy rival, an old sorting robot. It lifts pieces out one by one and lays them in a tidy row. */
 export class RivalRobot extends Creature {
   readonly kind = 'robot';
+  protected override coming: [number, number, number?] = [20, 30];
   /** How far its treads have gone (left, right), and whether it is cross (red lamp) or pleased. */
   tread = [0, 0]; mood: 'grumpy' | 'scan' | 'happy' | 'cross' = 'grumpy';
   private row: { p: XZ; a: number; n: number } | null = null;
@@ -298,7 +310,7 @@ export class RivalRobot extends Creature {
   protected override stand() { const x = this.x, z = this.z; super.stand(); const c = Math.cos(this.heading), s = Math.sin(this.heading), on = (x - this.lastAt.x) * c + (z - this.lastAt.z) * s, da = Math.atan2(Math.sin(this.heading - this.lastAt.a), Math.cos(this.heading - this.lastAt.a)); if (Math.abs(on) < 2) { this.tread[0] += on + da * 3; this.tread[1] += on - da * 3; } this.lastAt = { x, z, a: this.heading }; }
   private lastAt = { x: 0, z: 0, a: 0 };
   protected *play(): Beat {
-    const { from, way } = this.entrance(20, 30); yield* this.warning(from, 2, 5); this.arrive(from, Math.atan2(way[1].z - from.z, way[1].x - from.x)); this.lastAt = { x: this.x, z: this.z, a: this.heading }; for (const s of [-2.6, 2.6]) this.solid(() => this.own(0, 2, s), 2);
+    const { from, way } = this.lead; yield* this.warning(from, 2, 5); this.arrive(from, Math.atan2(way[1].z - from.z, way[1].x - from.x)); this.lastAt = { x: this.x, z: this.z, a: this.heading }; for (const s of [-2.6, 2.6]) this.solid(() => this.own(0, 2, s), 2);
     this.begin('walk'); this.look = this.at; yield* this.walk(way); yield* this.face(this.at); this.mood = 'scan'; this.begin('scan'); this.say('beep'); yield* this.wait(1.1); this.mood = 'cross'; this.say('buzz', this.own(3, 12, 0)); this.shove(this.at, 25, 0.8, 1); this.begin('roar'); yield* this.wait(1.1, k => { this.roaring = Math.sin(Math.PI * k); }); this.roaring = 0; this.mood = 'grumpy';
     yield* this.sort(this.target); for (let n = 0; n < 3 && this.t < ENOUGH + 1; n++) { const p = this.next(this, 26); if (p < 0) break; yield* this.sort(p); }
     if (this.row) yield* this.face(this.row.p, 3); this.mood = 'happy'; this.begin('happy'); this.look = this.row ? { ...this.row.p, y: this.y } : this.at; this.say('happy', this.own(2, 12, 0)); this.busy = 9; yield* this.wait(1.2, () => { for (const i of [0, 1]) this.hands[i] = lerp3(this.hands[i], this.own(2, 13.5 + Math.sin(this.actT * 12 + i * 3) * 1.2, i ? 5 : -5), 0.08); }); this.busy = -1;

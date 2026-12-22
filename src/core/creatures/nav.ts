@@ -8,6 +8,8 @@ import { groundAt, pointsOf } from '../disasters';
 
 export interface XZ { x: number; z: number }
 const CELL = 2, PAD = 46;
+/** What the bare ground costs, kept while the land and the run's size stay the same (working it out is the slow part). */
+const bare = new WeakMap<object, { key: string; cost: Float32Array }>();
 
 export class Nav {
   readonly n: number; readonly m: number;
@@ -25,13 +27,15 @@ export class Nav {
     const xs = spots.map(s => s.x), zs = spots.map(s => s.z);
     this.x0 = Math.min(...xs) - PAD; this.z0 = Math.min(...zs) - PAD;
     this.n = Math.ceil((Math.max(...xs) + PAD - this.x0) / CELL) + 1; this.m = Math.ceil((Math.max(...zs) + PAD - this.z0) / CELL) + 1;
-    this.cost = new Float32Array(this.n * this.m); this.crowd = new Float32Array(this.n * this.m);
+    const key = `${this.x0} ${this.z0} ${this.n} ${this.m}`, kept = bare.get(run.terrain);
+    this.cost = kept?.key === key ? kept.cost.slice() : new Float32Array(this.n * this.m); this.crowd = new Float32Array(this.n * this.m);
     const water = run.terrain.water;
-    for (let j = 0; j < this.m; j++) for (let i = 0; i < this.n; i++) {
+    if (kept?.key !== key) for (let j = 0; j < this.m; j++) for (let i = 0; i < this.n; i++) {
       const { x, z } = this.at(j * this.n + i), g = groundAt(run, x, z);
       const steep = Math.max(Math.abs(groundAt(run, x + 3, z) - g), Math.abs(groundAt(run, x, z + 3) - g), Math.abs(groundAt(run, x - 3, z) - g), Math.abs(groundAt(run, x, z - 3) - g)) / 3;
       this.cost[j * this.n + i] = 1 + (steep > 0.35 ? (steep - 0.35) * 14 : 0) + (water - g > 7 ? 12 : 0);
     }
+    if (kept?.key !== key) bare.set(run.terrain, { key, cost: this.cost.slice() });
     for (const s of spots) {
       if (s.y - groundAt(run, s.x, s.z) > tall + 1) continue;                     // it walks under
       const r = s.fixed ? girth + 1.5 : girth + 0.8, k = Math.ceil(r / CELL), ci = Math.round((s.x - this.x0) / CELL), cj = Math.round((s.z - this.z0) / CELL);
@@ -48,8 +52,9 @@ export class Nav {
     return j * this.n + i;
   }
   /** Shortest ways from a place to everywhere: how costly each cell is to reach, and the cell before it. */
-  from(p: XZ): { far: Float32Array; back: Int32Array } {
-    const N = this.cost.length, far = new Float32Array(N).fill(Infinity), back = new Int32Array(N).fill(-1), start = this.cell(p);
+  from(p: XZ): { far: Float64Array; back: Int32Array } {
+    // Full precision: with the costs rounded to 32 bits the same cells are "improved" for ever.
+    const N = this.cost.length, far = new Float64Array(N).fill(Infinity), back = new Int32Array(N).fill(-1), start = this.cell(p);
     const heap: [number, number][] = [[0, start]]; far[start] = 0;
     const down = () => {                                                // a small binary heap
       const top = heap[0], last = heap.pop()!;
