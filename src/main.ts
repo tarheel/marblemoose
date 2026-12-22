@@ -807,7 +807,7 @@ async function boot() {
     b.addEventListener('click', () => {
       if (b.getAttribute('aria-disabled') === 'true') { say(breakable(run).length ? 'Nothing left standing. Press Rebuild.' : 'Build some track first.'); return; }
       pick.hidden = true;
-      if (d.aims) { aiming = d.id; $('aim-text').textContent = `Tap a piece for the ${d.name.toLowerCase()} to hit`; $('aim-bar').hidden = false; }
+      if (d.aims) { aiming = d.id; $('aim-text').textContent = d.id === 'ufo' ? 'Tap a piece for the UFO to beam up' : `Tap a piece for the ${d.name.toLowerCase()} to hit`; $('aim-bar').hidden = false; }
       else launchDisaster(d.id);
     });
     pickList.appendChild(b);
