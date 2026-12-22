@@ -353,26 +353,7 @@ body.watching .hud.top .group,body.watching .paints-wrap,body.watching .piece-to
 @media (max-width:520px){.demo-label{display:none}.demo-bar button{font-size:17px;padding:0 14px}}
 
 
-/* Toys with secrets (src/secretsBook.ts): the book's button, the book, the "Secret found!" note and the ride photo. */
-.secrets-open svg{width:22px;height:22px;fill:none;stroke:var(--ink);stroke-width:2;stroke-linejoin:round}
-.secrets-open svg .star{fill:#ffd23f;stroke-width:1}
-.secrets-open.sparkle{animation:sb-sparkle .5s ease-in-out 4 alternate}
-@keyframes sb-sparkle{from{transform:scale(1)}to{transform:scale(1.18) rotate(-6deg);background:#fff3b0}}
-.secrets-book .sb-count{margin:-4px 0 10px;font-weight:700}
-.secrets-book .sb-list{display:grid;gap:12px;margin-bottom:12px}
-.secrets-book h3{margin:0 0 6px;font-family:var(--display);font-weight:400;font-size:21px}
-.secrets-book section{display:grid;gap:6px}
-.sb-card{display:grid;gap:2px;padding:8px 10px;border:2px dashed #9aa0b4;border-radius:12px;color:#6b7085}
-.sb-card b{letter-spacing:2px}
-.sb-card span{font-style:italic;font-size:15px}
-.sb-card.found{border:2px solid var(--ink);background:#fff8d6;color:var(--ink)}
-.sb-card.found b{letter-spacing:0}
-.sb-card.found span{font-style:normal}
-.secret-note{position:fixed;left:50%;top:86px;transform:translateX(-50%);padding:8px 16px;display:flex;flex-direction:column;align-items:center;cursor:pointer;
-  background:#fff3b0;animation:sn-in .35s cubic-bezier(.2,1.6,.4,1) both;z-index:30}
-.secret-note b{font-family:var(--display);font-weight:400;font-size:24px}
-.secret-note span{font-weight:700}
-@keyframes sn-in{from{transform:translateX(-50%) scale(.6);opacity:0}}
+/* Toys with secrets: the ride photo card (src/ridePhotoCard.ts) and the camera's flash. */
 .ride-photo{position:fixed;left:max(16px,env(safe-area-inset-left));top:150px;transform:rotate(-3deg);margin:0;padding:10px 10px 14px;background:#fffdf6;z-index:25;cursor:pointer}
 .ride-photo .rp-head{margin:0 0 6px;font-family:var(--display);font-size:24px;text-align:center}
 .ride-photo .rp-shot{width:min(260px,60vw);height:auto;display:block;border:3px solid var(--ink);border-radius:4px}
