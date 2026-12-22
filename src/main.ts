@@ -27,10 +27,11 @@ import { SettingsPanel } from './settingsPanel';
 import { CoasterSounds, rideEye, rideEyeBuf, type PhotoSpot } from './coasterRide';
 import { tunnelsOf } from './core/tunnels';
 import { tunnelEye, lineDeep } from './tunnels3d';
-import { DISASTERS, Disaster, DisasterKind, METEOR, SKY_PHI, TornadoStorm, breakable, offered, startDisaster } from './core/disasters';
+import { DISASTERS, Disaster, DisasterKind, METEOR, SIRENS, SKY_PHI, TornadoStorm, breakable, offered, startDisaster } from './core/disasters';
 import { DisasterView } from './disasters3d';
 import { WORLD_ICONS } from './core/world/list';
 import { worldSound } from './world3d/sounds';
+import { DisasterEnd, DisasterTape, destroyedWords } from './disasterEnd';
 import { startCloud, Cloud } from './cloud';
 import { parentCorner } from './parent/corner';
 import { Terrain, terrainOf, mapOf, MAPS } from './core/terrain';
@@ -132,7 +133,54 @@ async function boot() {
   let disaster: Disaster | null = null;
   /** Whether the camera is following a marble or watching a disaster this frame (then zooming keeps that in the middle). */
   let tracking = false;
-  function endDisaster() { disaster?.dispose(sim); disaster = null; fx.clear(); $('rebuild').hidden = true; if (sim.terrain !== run.terrain) { sim.setTerrain(run.terrain); view.setGround(run.terrain); } }
+  /**
+   * When a disaster is over (owner, 2026-12-22): a card says what it destroyed and offers See replay, Rebuild and Close
+   * (disasterEnd.ts). The replay lays the track again as it was when the disaster began and plays the same disaster again
+   * from the same seed, with the marbles as they were taped, from another side.
+   */
+  const tape = new DisasterTape();
+  /** How long Rebuild's backward play takes (seconds). */
+  const REWIND_SECS = 1.8;
+  let began: { kind: DisasterKind; seed: number; aim: number; before: number[]; ground: Terrain } | null = null;
+  let replaying: { meshes: Map<number, THREE.Mesh> } | null = null;
+  let endFor: Disaster | null = null, overFor = 0, tapeT = 0;
+  const endCard = new DisasterEnd({ replay: () => replayDisaster(), rebuild: () => $('rebuild').click() });
+  function stopGhosts() { if (replaying) for (const m of replaying.meshes.values()) view.removeMarble(m); replaying = null; }
+  function replayDisaster() {
+    const b = began; if (!b) return;
+    dropAllMarbles(); sim.home = 0; sim.finished = []; results.length = 0; showResults(); setPaused(false);
+    rebuilt(false);
+    if (b.before.length) { sim.breakPieces(b.before); view.setBroken(sim.broken); view.setMachines(sim.machines, run); }
+    if (b.ground !== run.terrain) { sim.setTerrain(b.ground); view.setGround(b.ground); }
+    replaying = { meshes: new Map() };
+    launchDisaster(b.kind, b.aim, b.seed);
+    // From another side than the first time.
+    view.goal = { theta: (view.goal ?? view.cam).theta + 1.3, phi: (view.goal ?? view.cam).phi };
+  }
+  /** Each frame while a disaster is on: tapes the marbles (or, in a replay, shows them as taped), and puts the card up once it is over. */
+  function disasterTape(dt: number) {
+    const d = disaster!;
+    tapeT += dt;
+    if (replaying) {
+      const now = tape.at(tapeT), seen = new Set<number>();
+      for (const [id, pose] of now) {
+        let mesh = replaying.meshes.get(id);
+        if (!mesh) { mesh = view.addMarble(pose.racer); replaying.meshes.set(id, mesh); }
+        mesh.position.set(pose.p.x, pose.p.y, pose.p.z); mesh.quaternion.set(pose.q.x, pose.q.y, pose.q.z, pose.q.w); mesh.visible = true;
+        seen.add(id);
+      }
+      for (const [id, mesh] of replaying.meshes) if (!seen.has(id)) mesh.visible = false;
+    } else if (endFor !== d) tape.record(tapeT, sim.marbles);
+    if (!d.done || endFor === d) return;
+    overFor += dt;
+    if (overFor < 1.5 || (replaying && tapeT < tape.end)) return;
+    endFor = d;
+    const wasReplay = !!replaying;
+    stopGhosts();
+    if (testing || demo?.on || ch?.level) return;
+    endCard.show(DISASTERS.find(k => k.id === d.kind)?.name ?? 'disaster', destroyedWords(run.ids, [...d.hit, ...d.fell]), !!began && (wasReplay || tape.length > 0));
+  }
+  function endDisaster() { endCard.hide(); stopGhosts(); endFor = null; if (disaster) sound.stopSiren(); disaster?.dispose(sim); disaster = null; fx.clear(); $('rebuild').hidden = true; if (sim.terrain !== run.terrain) { sim.setTerrain(run.terrain); view.setGround(run.terrain); } }
   /** How long the swap strip's verdicts took last time (for checking on a slow device). */
   const stats = { verdictMs: 0, verdicts: 0, slices: 0 };
   if (import.meta.env.DEV) (window as unknown as { marblemoose: unknown }).marblemoose = { view, sim, sound, stats, bot, go: () => startRace(), get run() { return run; }, select: (i: number) => select(i), get fx() { return fx; }, startDisaster, get tests() { return tests; }, get drama() { return drama; }, get photo() { return photo; }, get board() { return board; }, get secrets() { return secrets; }, get secretLog() { return secretLog; } };      // for poking at it while developing; not in the built site
@@ -767,14 +815,20 @@ async function boot() {
   });
   /** Aiming: the disaster chosen waits for a tap on a piece (or Anywhere, for its own random choice). */
   let aiming: DisasterKind | null = null;
-  function launchDisaster(id: DisasterKind, aim = -1) {
+  function launchDisaster(id: DisasterKind, aim = -1, seed?: number) {
     aiming = null; $('aim-bar').hidden = true;
     clearParked();                                                  // a disaster may throw the Finish about
-    disaster = startDisaster(id, run, undefined, sim.broken, aim);
-    bot.disaster(); botSays('disaster', 'uhoh');
+    seed ??= (Math.random() * 2 ** 32) >>> 0;
+    endCard.hide(); endFor = null; overFor = 0; tapeT = 0;
+    if (!replaying) { tape.clear(); began = { kind: id, seed, aim, before: [...sim.broken], ground: sim.terrain }; }
+    disaster = startDisaster(id, run, seed, sim.broken, aim);
+    const siren = SIRENS[id]; if (siren) sound.siren(siren);
+    if (!replaying) { bot.disaster(); botSays('disaster', 'uhoh'); }
     $('rebuild').hidden = false;
     // Move the camera to a good view of it: its own distance and height, and for some, looking toward where it comes from.
     const f = disaster.focus, shot = disaster.shot;
+    // The world reacts, a little: birds burst out of the trees near it, and walkers stop to look, then hurry on.
+    { const at = f ?? view.focus; fx.flush(at.x, at.z); view.life.scare(at.x, at.z); }
     if (f) {
       view.focus.set(f.x, f.y, f.z);
       if (shot.toward) view.goal = { theta: Math.atan2(f.x - shot.toward.x, f.z - shot.toward.z), phi: shot.phi };
@@ -796,8 +850,12 @@ async function boot() {
   pick.addEventListener('click', e => { if (e.target === pick) pick.hidden = true; });
   // Rebuild needs no question: nothing the player made is lost (the run never changes), only the marbles come off.
   $('rebuild').addEventListener('click', () => {
+    if (fx.rewinding) return;
     dropAllMarbles(); sim.home = 0; sim.finished = []; results.length = 0; showResults(); setPaused(false);
-    rebuilt(false);
+    // Played backward first (owner, 2026-12-22): what fell flies back into place, then the track is laid again.
+    endCard.hide(); stopGhosts(); sound.stopSiren();
+    if (fx.wreckage && !testing) { disaster?.dispose(sim); disaster = null; fx.rewind(REWIND_SECS); sound.rewind(REWIND_SECS); }
+    else rebuilt(false);
   });
 
   /* Settings: things not needed mid-build or mid-race. Add a section for each new kind of setting. */
@@ -894,6 +952,9 @@ async function boot() {
   gfxRow.appendChild(steadyButton);
   const chipButton = document.createElement('button'); chipButton.type = 'button'; chipButton.className = 'toy'; chipButton.id = 'test-chip'; chipButton.textContent = 'Chip timing';
   gfxRow.appendChild(chipButton);
+  // Every disaster this scenery offers, mid-race, one after another (testScenes.ts, startDisasters).
+  const disasterTest = document.createElement('button'); disasterTest.type = 'button'; disasterTest.className = 'toy'; disasterTest.id = 'test-disasters'; disasterTest.textContent = 'Disaster test';
+  gfxRow.appendChild(disasterTest);
   // The rare dancing creature (src/rare3d.ts), brought at once to try it: each press picks the next move.
   const rareButton = document.createElement('button'); rareButton.type = 'button'; rareButton.className = 'toy'; rareButton.id = 'test-rare'; rareButton.textContent = 'Bring the dancer';
   let rareMove = 0;
@@ -909,7 +970,7 @@ async function boot() {
   const verNote = document.createElement('p'); verNote.className = 'set-note'; verNote.id = 'game-version'; verNote.textContent = `Version ${GAME_VERSION}`;
   gfx.insertBefore(verNote, gfxRow);
   if (!new URLSearchParams(location.search).has('debug')) { gfxRow.hidden = true; testNote.hidden = true; verNote.hidden = true; }
-  testNote.textContent = 'Test scenes plays three races for 20 seconds each and shows how smoothly they ran, ready to copy or screenshot. What costs what plays one short race fifteen times, two minutes in all, leaving one thing out of the picture every other time, to show what slows this device down. Scenery parts does the same with the first race at Nice, changing one part of the realistic scenery every other time, about three minutes (on the scenery shown, or Meadow if it has no realistic look). Steady test holds one still picture for 45 seconds at each of three sharpness levels, to show whether this device slows down by itself. Chip timing draws two still pictures in short bursts with rests between, about a minute, and shows how long the graphics chip takes over each part of them. Every test plays on the scenery shown. Your own run comes back afterward.';
+  testNote.textContent = 'Test scenes plays three races for 20 seconds each and shows how smoothly they ran, ready to copy or screenshot. What costs what plays one short race fifteen times, two minutes in all, leaving one thing out of the picture every other time, to show what slows this device down. Scenery parts does the same with the first race at Nice, changing one part of the realistic scenery every other time, about three minutes (on the scenery shown, or Meadow if it has no realistic look). Steady test holds one still picture for 45 seconds at each of three sharpness levels, to show whether this device slows down by itself. Chip timing draws two still pictures in short bursts with rests between, about a minute, and shows how long the graphics chip takes over each part of them. Disaster test starts every disaster this scenery has during a race, 18 seconds each, about three minutes, and shows how smoothly each ran. Every test plays on the scenery shown. Your own run comes back afterward.';
   gfx.appendChild(testNote);
   /** What was showing before the test scenes, to put back afterward. */
   let before: { ids: string[]; colors: (number | null)[]; terrain: Terrain; cam: typeof view.cam; focus: THREE.Vector3; target: THREE.Vector3; follow: boolean } | null = null;
@@ -961,8 +1022,10 @@ async function boot() {
         sound: `${settings.sound ? 'on' : 'off'}, music: ${tuneName(settings.music)}`,
       };
     },
+    disaster(kind, seed) { launchDisaster(kind, -1, seed); },
+    skin() { return testSkin; },
   });
-  const startTests = (costs: boolean, parts = false, steady = false, chip = false) => {
+  const startTests = (costs: boolean, parts = false, steady = false, chip = false, disasters = false) => {
     before = { ids: run.ids.slice(), colors: run.colors.slice(), terrain, cam: { ...view.cam }, focus: view.focus.clone(), target: view.target.clone(), follow };
     // Every test plays on the scenery shown (Louis, 2026-12-18: each skin's frame rate is measured on that skin). Scenery parts needs a
     // realistic look, so it falls back to Meadow on a skin without one.
@@ -973,7 +1036,7 @@ async function boot() {
     // A measurement at a fixed level, and the two that leave things out, draw at the level's own sharpness, not at one
     // Auto has lowered (only Test scenes on Auto shows Auto's sharpness at work).
     if (settings.graphics !== 'auto' || costs || parts || steady || chip) { sharpNext = null; view.setSharpness(view.sharpest); view.lean = false; }
-    if (chip) tests.startChip(); else if (steady) tests.startSteady(); else if (parts) tests.startParts(skin); else tests.start(costs);
+    if (disasters) tests.startDisasters(); else if (chip) tests.startChip(); else if (steady) tests.startSteady(); else if (parts) tests.startParts(skin); else tests.start(costs);
     if (parts) view.setSharpness(view.sharpest);          // Scenery parts plays at Nice whatever the setting
   };
   testButton.addEventListener('click', () => startTests(false));
@@ -981,6 +1044,7 @@ async function boot() {
   partsButton.addEventListener('click', () => startTests(false, true));
   steadyButton.addEventListener('click', () => startTests(false, false, true));
   chipButton.addEventListener('click', () => startTests(false, false, false, true));
+  disasterTest.addEventListener('click', () => startTests(false, false, false, false, true));
   // Pause stops time: the physics, the marbles waiting to drop, and the sounds of rolling. Reset takes every marble off, ready for GO.
   let paused = false;
   function setPaused(on: boolean) {
@@ -1353,7 +1417,10 @@ async function boot() {
       disaster.events.length = 0;
       if (broke) { sound.crumble(); view.setBroken(sim.broken); view.setMachines(sim.machines, run); }
     }
+    const wasRewinding = fx.rewinding;
     fx.update(paused ? 0 : dt, disaster);
+    if (wasRewinding && !fx.rewinding) rebuilt(false);
+    if (disaster && !paused) disasterTape(dt);
     const capped = steps === 8;
     if (capped) acc = 0;
 

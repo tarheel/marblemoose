@@ -689,6 +689,8 @@ export class LifeView {
 
   /** Something loud or exciting happened here: walkers nearby stop and look (see Wander.gawk). */
   gawk(x: number, z: number, reach?: number, secs?: number) { this.wander.gawk(x, z, reach, secs); }
+  /** A disaster here: walkers near it look, then hurry on (see Wander.scare). */
+  scare(x: number, z: number, reach?: number, secs?: number) { this.wander.scare(x, z, reach, secs); }
 
   private build(skin: SkinId) {
     for (const k of this.kinds) k.meshes.forEach((m, i) => { this.group.remove(m); k.own[i].geo.dispose(); k.own[i].mat.dispose(); m.dispose(); });

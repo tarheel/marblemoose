@@ -15,6 +15,7 @@ It then sets each file's loudness to match the sound the game made before (recor
 weighed as the ear hears it; kept in tools/sfx/levels.json), so the mix stays as it was (as a gain in the manifest), and writes public/sfx/manifest.json.
 
 Needs python3 with numpy, ffmpeg and curl. Run from the repository root: python3 tools/sfx/build.py
+With names after it (python3 tools/sfx/build.py klaxon sirenFire) it builds only those and keeps every other file and entry.
 """
 import json, os, re, subprocess, sys
 import numpy as np
@@ -102,6 +103,17 @@ SOUNDS = {
     'beamIn':       ('span', (0.0, 1.2), [735062]),
     'lane':         ('hits', 0.6, [72571]),
     'jackpot':      ('whole', 3.0, [72571]),
+    # Disasters round 6 (2026-12-22, owner: "a siren or alarm sound, especially if it matches the disaster type"): the real
+    # warning each would bring. Outdoor sirens for the tornado, tsunami and volcano; fire engines far off for a wildfire; a
+    # phone's earthquake early warning; the broadcast alert tone for a thunderstorm; the severe weather signal for hail; a klaxon for a meteor.
+    'sirenTornado': ('span', (1.0, 8.0), [72831]),
+    'sirenTsunami': ('span', (2.5, 10.5), [22370]),
+    'sirenVolcano': ('span', (1.0, 9.0), [54084]),
+    'sirenFire':    ('span', (17.5, 26.0), [337099]),
+    'alertQuake':   ('span', (1.0, 7.0), [188012]),
+    'alertStorm':   ('span', (7.0, 12.0), [370184]),
+    'alertHail':    ('span', (0.0, 6.0), [372251]),
+    'klaxon':       ('span', (0.0, 6.0), [32089]),
 }
 
 
@@ -211,10 +223,17 @@ def main():
         json.dump(levels, open(lpath, 'w'), indent=1)
     levels = json.load(open(lpath))
     os.makedirs(OUT, exist_ok=True)
-    for f in os.listdir(OUT):
-        if f.endswith(('.mp3', '.wav')): os.remove(os.path.join(OUT, f))
-    manifest = {}
+    only = sys.argv[1:]
+    if only:
+        manifest = json.load(open(os.path.join(OUT, 'manifest.json')))
+        for name in only:
+            for f in manifest.pop(name, {'files': []})['files']: os.remove(os.path.join(OUT, f))
+    else:
+        for f in os.listdir(OUT):
+            if f.endswith(('.mp3', '.wav')): os.remove(os.path.join(OUT, f))
+        manifest = {}
     for name, (kind, secs, ids) in SOUNDS.items():
+        if only and name not in only: continue
         span = secs if kind == 'span' else None
         clips = cut(kind, 0 if span else int(secs * SR), [preview(i) for i in ids], span)
         # Files peak at 0.9; the manifest's gain makes them as loud as the made-up sound was (both go through the same faders).
