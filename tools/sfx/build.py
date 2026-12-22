@@ -102,6 +102,36 @@ SOUNDS = {
     'beamIn':       ('span', (0.0, 1.2), [735062]),
     'lane':         ('hits', 0.6, [72571]),
     'jackpot':      ('whole', 3.0, [72571]),
+    # The giant creatures (2026-12-22, docs/handoffs/CREATURES.md); levels set by hand in levels.json. Built alone with: build.py cr-
+    'cr-roar-mossback': ('one', 3.2, [469123]),
+    'cr-roar-icecrab':  ('one', 2.4, [565024]),
+    'cr-roar-serpent':  ('one', 3.0, [320345]),
+    'cr-roar-crater':   ('one', 3.0, [803044]),
+    'cr-roar-jelly':    ('one', 4.0, [684188]),
+    'cr-roar-gummy':    ('one', 2.4, [147527]),
+    'cr-step':      ('hits', 1.2, [622737]),
+    'cr-thump':     ('one', 1.5, [721601]),
+    'cr-burst':     ('one', 3.5, [222521]),
+    'cr-rocks':     ('one', 2.0, [162674]),
+    'cr-ice':       ('hits', 0.7, [342546]),
+    'cr-snip':      ('one', 1.0, [422623]),
+    'cr-hiss':      ('one', 2.2, [540162]),
+    'cr-squelch':   ('one', 0.9, [360942]),
+    'cr-swing':     ('one', 1.2, [475135]),
+    'cr-toss':      ('one', 2.0, [517877]),
+    'cr-slam':      ('one', 2.5, [430977]),
+    'cr-crunch':    ('one', 0.9, [392883]),
+    'cr-slurp':     ('whole', 2.2, [344593]),
+    'cr-burp':      ('one', 1.6, [132717]),
+    'cr-wobble':    ('one', 1.3, [882278]),
+    'cr-meow':      ('one', 1.5, [110011]),
+    'cr-purr':      ('loop', 4.0, [130968]),
+    'cr-zap':       ('one', 1.4, [160421]),
+    'cr-servo':     ('one', 1.2, [160719]),
+    'cr-clank':     ('one', 0.6, [151624]),
+    'cr-treads':    ('loop', 2.0, [425271]),
+    'cr-chatter':   ('one', 1.6, [883516]),
+    'cr-buzz':      ('one', 1.1, [493163]),
 }
 
 
@@ -110,7 +140,9 @@ def preview(i):
     os.makedirs(CACHE, exist_ok=True)
     path = os.path.join(CACHE, f'{i}.mp3')
     if not os.path.exists(path):
-        page = subprocess.run(['curl', '-sL', '-m', '30', '-A', 'Mozilla/5.0', f'https://freesound.org/s/{i}/'], capture_output=True, text=True).stdout
+        for _ in range(4):                                       # a dropped connection is not a changed license
+            page = subprocess.run(['curl', '-sL', '-m', '30', '-A', 'Mozilla/5.0', f'https://freesound.org/s/{i}/'], capture_output=True, text=True).stdout
+            if 'data-mp3' in page: break
         if 'publicdomain/zero' not in page: sys.exit(f'{i} is not CC0 any more')
         url = re.search(r'data-mp3="([^"]+)"', page)[1].replace('-lq.mp3', '-hq.mp3')
         subprocess.run(['curl', '-s', '-m', '60', '-o', path, url], check=True)
@@ -211,10 +243,18 @@ def main():
         json.dump(levels, open(lpath, 'w'), indent=1)
     levels = json.load(open(lpath))
     os.makedirs(OUT, exist_ok=True)
-    for f in os.listdir(OUT):
-        if f.endswith(('.mp3', '.wav')): os.remove(os.path.join(OUT, f))
+    # Given the start of some names, only those are built and the rest are left as they are.
+    want = tuple(sys.argv[1:]) or ('',); mpath = os.path.join(OUT, 'manifest.json')
+    old = json.load(open(mpath)) if os.path.exists(mpath) else {}
+    # Sounds made by other tools (not in SOUNDS) always stay.
+    keep = {n: m for n, m in old.items() if n not in SOUNDS or not n.startswith(want)}
+    for n, m in old.items():
+        if n not in keep:
+            for f in m['files']:
+                if os.path.exists(os.path.join(OUT, f)): os.remove(os.path.join(OUT, f))
     manifest = {}
     for name, (kind, secs, ids) in SOUNDS.items():
+        if name in keep: manifest[name] = keep.pop(name); continue
         span = secs if kind == 'span' else None
         clips = cut(kind, 0 if span else int(secs * SR), [preview(i) for i in ids], span)
         # Files peak at 0.9; the manifest's gain makes them as loud as the made-up sound was (both go through the same faders).
@@ -230,6 +270,7 @@ def main():
             files.append(fn)
         manifest[name] = {'files': files, 'gain': round(float(gain), 4), 'secs': round(max(len(c) for c in clips) / SR, 3), 'source': ids}
         print(f'{name:13} {kind:5} {len(files)} file(s) {manifest[name]["secs"]:5.2f}s gain {gain:.3f}')
+    manifest.update(keep)
     json.dump(manifest, open(os.path.join(OUT, 'manifest.json'), 'w'), indent=1)
     size = sum(os.path.getsize(os.path.join(OUT, f)) for f in os.listdir(OUT))
     print(f'{len(manifest)} sounds, {size / 1e6:.1f} MB')

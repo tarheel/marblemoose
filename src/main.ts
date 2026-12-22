@@ -29,7 +29,8 @@ import { tunnelsOf } from './core/tunnels';
 import { tunnelEye, lineDeep } from './tunnels3d';
 import { DISASTERS, Disaster, DisasterKind, METEOR, SKY_PHI, TornadoStorm, breakable, offered, startDisaster } from './core/disasters';
 import { DisasterView } from './disasters3d';
-import { creatureAt } from './core/creatures';
+import { CREATURES, creatureAt } from './core/creatures';
+import { CreatureView } from './creatures/view';
 import { startCloud, Cloud } from './cloud';
 import { parentCorner } from './parent/corner';
 import { Terrain, terrainOf, mapOf, MAPS } from './core/terrain';
@@ -788,6 +789,7 @@ async function boot() {
     for (const { b, d } of pickButtons) b.setAttribute('aria-disabled', String(d.breaks && nothing));
     // Some disasters only happen where they could: nothing burns on snow, the Moon or candy.
     for (const { b, d } of pickButtons) b.hidden = !offered(d.id, run.terrain.id, settings.skin);
+    CreatureView.fetch(CREATURES.map(c => c.id).filter(id => offered(id, run.terrain.id, settings.skin)));   // so it is ready when it is chosen
     pick.hidden = false;
   });
   $('disaster-close').addEventListener('click', () => { pick.hidden = true; });
@@ -1330,6 +1332,7 @@ async function boot() {
         if (e.type === 'fall') sound.whoosh(METEOR.fall);
         else if (e.type === 'impact') { sound.boom(); bot.impact(e.x, e.z, e.r); view.life.gawk(e.x, e.z, 40); }
         else if (e.type === 'strike') sound.thunder();
+        else if (e.type === 'creature') sound.creature(disaster.kind, e.what, e.k);
         else if (e.type === 'far') sound.thunderFar();
         else if (e.type === 'quake') sound.rumble(e.secs, 0.3, 2);           // heard from the first jolt
         else if (e.type === 'open') sound.boom();

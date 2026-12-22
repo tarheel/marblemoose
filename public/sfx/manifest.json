@@ -707,6 +707,26 @@
    385928
   ]
  },
+ "beamOut": {
+  "files": [
+   "beamOut.mp3"
+  ],
+  "gain": 0.3996,
+  "secs": 1.6,
+  "source": [
+   453390
+  ]
+ },
+ "beamIn": {
+  "files": [
+   "beamIn.mp3"
+  ],
+  "gain": 0.4751,
+  "secs": 1.2,
+  "source": [
+   735062
+  ]
+ },
  "lane": {
   "files": [
    "lane-1.mp3",
@@ -727,6 +747,300 @@
   "secs": 3.0,
   "source": [
    72571
+  ]
+ },
+ "cr-roar-mossback": {
+  "files": [
+   "cr-roar-mossback.mp3"
+  ],
+  "gain": 0.6143,
+  "secs": 3.2,
+  "source": [
+   469123
+  ]
+ },
+ "cr-roar-icecrab": {
+  "files": [
+   "cr-roar-icecrab.mp3"
+  ],
+  "gain": 0.9092,
+  "secs": 2.4,
+  "source": [
+   565024
+  ]
+ },
+ "cr-roar-serpent": {
+  "files": [
+   "cr-roar-serpent.mp3"
+  ],
+  "gain": 0.766,
+  "secs": 2.61,
+  "source": [
+   320345
+  ]
+ },
+ "cr-roar-crater": {
+  "files": [
+   "cr-roar-crater.mp3"
+  ],
+  "gain": 0.5173,
+  "secs": 3.0,
+  "source": [
+   803044
+  ]
+ },
+ "cr-roar-jelly": {
+  "files": [
+   "cr-roar-jelly.mp3"
+  ],
+  "gain": 0.4406,
+  "secs": 4.0,
+  "source": [
+   684188
+  ]
+ },
+ "cr-roar-gummy": {
+  "files": [
+   "cr-roar-gummy.mp3"
+  ],
+  "gain": 0.5349,
+  "secs": 2.4,
+  "source": [
+   147527
+  ]
+ },
+ "cr-step": {
+  "files": [
+   "cr-step-1.mp3",
+   "cr-step-2.mp3",
+   "cr-step-3.mp3"
+  ],
+  "gain": 0.4053,
+  "secs": 1.2,
+  "source": [
+   622737
+  ]
+ },
+ "cr-thump": {
+  "files": [
+   "cr-thump.mp3"
+  ],
+  "gain": 0.5408,
+  "secs": 0.82,
+  "source": [
+   721601
+  ]
+ },
+ "cr-burst": {
+  "files": [
+   "cr-burst.mp3"
+  ],
+  "gain": 0.9919,
+  "secs": 3.5,
+  "source": [
+   222521
+  ]
+ },
+ "cr-rocks": {
+  "files": [
+   "cr-rocks.mp3"
+  ],
+  "gain": 0.8438,
+  "secs": 2.0,
+  "source": [
+   162674
+  ]
+ },
+ "cr-ice": {
+  "files": [
+   "cr-ice-1.mp3",
+   "cr-ice-2.mp3",
+   "cr-ice-3.mp3"
+  ],
+  "gain": 0.3262,
+  "secs": 0.489,
+  "source": [
+   342546
+  ]
+ },
+ "cr-snip": {
+  "files": [
+   "cr-snip.mp3"
+  ],
+  "gain": 2.3598,
+  "secs": 0.509,
+  "source": [
+   422623
+  ]
+ },
+ "cr-hiss": {
+  "files": [
+   "cr-hiss.mp3"
+  ],
+  "gain": 0.232,
+  "secs": 2.031,
+  "source": [
+   540162
+  ]
+ },
+ "cr-squelch": {
+  "files": [
+   "cr-squelch.mp3"
+  ],
+  "gain": 0.551,
+  "secs": 0.42,
+  "source": [
+   360942
+  ]
+ },
+ "cr-swing": {
+  "files": [
+   "cr-swing.mp3"
+  ],
+  "gain": 0.3352,
+  "secs": 0.85,
+  "source": [
+   475135
+  ]
+ },
+ "cr-toss": {
+  "files": [
+   "cr-toss.mp3"
+  ],
+  "gain": 0.3842,
+  "secs": 0.52,
+  "source": [
+   517877
+  ]
+ },
+ "cr-slam": {
+  "files": [
+   "cr-slam.mp3"
+  ],
+  "gain": 0.7265,
+  "secs": 2.5,
+  "source": [
+   430977
+  ]
+ },
+ "cr-crunch": {
+  "files": [
+   "cr-crunch.mp3"
+  ],
+  "gain": 1.129,
+  "secs": 0.79,
+  "source": [
+   392883
+  ]
+ },
+ "cr-slurp": {
+  "files": [
+   "cr-slurp.mp3"
+  ],
+  "gain": 0.521,
+  "secs": 2.2,
+  "source": [
+   344593
+  ]
+ },
+ "cr-burp": {
+  "files": [
+   "cr-burp.mp3"
+  ],
+  "gain": 0.6218,
+  "secs": 1.52,
+  "source": [
+   132717
+  ]
+ },
+ "cr-wobble": {
+  "files": [
+   "cr-wobble.mp3"
+  ],
+  "gain": 0.2529,
+  "secs": 1.23,
+  "source": [
+   882278
+  ]
+ },
+ "cr-meow": {
+  "files": [
+   "cr-meow.mp3"
+  ],
+  "gain": 0.2729,
+  "secs": 1.385,
+  "source": [
+   110011
+  ]
+ },
+ "cr-purr": {
+  "files": [
+   "cr-purr.wav"
+  ],
+  "gain": 0.8878,
+  "secs": 4.0,
+  "source": [
+   130968
+  ]
+ },
+ "cr-zap": {
+  "files": [
+   "cr-zap.mp3"
+  ],
+  "gain": 0.3627,
+  "secs": 1.4,
+  "source": [
+   160421
+  ]
+ },
+ "cr-servo": {
+  "files": [
+   "cr-servo.mp3"
+  ],
+  "gain": 0.1776,
+  "secs": 1.2,
+  "source": [
+   160719
+  ]
+ },
+ "cr-clank": {
+  "files": [
+   "cr-clank.mp3"
+  ],
+  "gain": 0.3545,
+  "secs": 0.54,
+  "source": [
+   151624
+  ]
+ },
+ "cr-treads": {
+  "files": [
+   "cr-treads.wav"
+  ],
+  "gain": 0.1723,
+  "secs": 2.0,
+  "source": [
+   425271
+  ]
+ },
+ "cr-chatter": {
+  "files": [
+   "cr-chatter.mp3"
+  ],
+  "gain": 0.2668,
+  "secs": 1.6,
+  "source": [
+   883516
+  ]
+ },
+ "cr-buzz": {
+  "files": [
+   "cr-buzz.mp3"
+  ],
+  "gain": 0.1938,
+  "secs": 1.1,
+  "source": [
+   493163
   ]
  },
  "secret-moo": {
@@ -947,26 +1261,6 @@
   "secs": 1.5,
   "source": [
    173932
-  ]
- },
- "beamOut": {
-  "files": [
-   "beamOut.mp3"
-  ],
-  "gain": 0.3996,
-  "secs": 1.6,
-  "source": [
-   453390
-  ]
- },
- "beamIn": {
-  "files": [
-   "beamIn.mp3"
-  ],
-  "gain": 0.4751,
-  "secs": 1.2,
-  "source": [
-   735062
   ]
  }
 }
