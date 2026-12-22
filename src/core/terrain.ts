@@ -159,6 +159,26 @@ export function cutTrench(terrain: Terrain, points: { x: number; z: number }[], 
   return gridTerrain(terrain.id, terrain.seed, terrain.outer, terrain.water, h, terrain.snow);
 }
 
+/**
+ * A new ground with a meteor's crater at (x, z) (added by the disasters thread, 2026-12-22): a bowl `r` across at the
+ * top, `depth` deep in the middle, with a raised rim (`rim` high, fading out by 1.6 r). Like cutTrench, never on the
+ * start's pad, and the ground passed in is not changed.
+ */
+export function cutCrater(terrain: Terrain, x: number, z: number, r: number, depth: number, rim: number): Terrain {
+  const n = 2 * REACH / CELL + 1, src = terrain.grid, T = TRENCH, out = r * 1.6;
+  const h = src ? Float32Array.from(src.h) : new Float32Array(n * n).fill(terrain.outer);
+  const i0 = Math.max(0, Math.floor((x - out + REACH) / CELL)), i1 = Math.min(n - 1, Math.ceil((x + out + REACH) / CELL));
+  const j0 = Math.max(0, Math.floor((z - out + REACH) / CELL)), j1 = Math.min(n - 1, Math.ceil((z + out + REACH) / CELL));
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const gx = -REACH + i * CELL, gz = -REACH + j * CELL, d = Math.hypot(gx - x, gz - z);
+    if (d >= out) continue;
+    // A bowl inside r (deepest in the middle), a rim just outside it falling away to nothing.
+    const dh = d < r ? -depth * (1 - (d / r) ** 2) + rim * (d / r) ** 4 : rim * (1 - smooth(r, out, d));
+    h[j * n + i] += dh * smooth(T.pad, T.padOut, Math.sqrt(gx * gx + gz * gz));
+  }
+  return gridTerrain(terrain.id, terrain.seed, terrain.outer, terrain.water, h, terrain.snow);
+}
+
 /** The dice's check (see `roll`): ground ahead of the start this far out, and how high it may rise above the pad. */
 export const ROOMY = { reach: 40, rise: 2.5 };
 

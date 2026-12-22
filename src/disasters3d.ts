@@ -152,7 +152,7 @@ export class DisasterView {
       jolt: k => { this.shake = Math.max(this.shake, k); }, crack: (points, wide) => { if (this.run) this.faultLine(this.run, points, wide); },
       uncrack: () => { for (const f of this.faults) { this.group.remove(f.mesh); f.mesh.geometry.dispose(); (f.mesh.material as THREE.Material).dispose(); } this.faults = []; },
       ground: g => { this.cut = g; this.run = Object.create(this.run!, { terrain: { value: g } }) as Run; this.view.setGround(g); },
-      height: (x, z) => (this.run ? groundAt(this.run, x, z) : 0), lit: () => this.light(),
+      height: (x, z) => (this.run ? groundAt(this.run, x, z) : 0), lit: () => this.light(), undo: () => (this.rew ? this.rew.t / this.rew.secs : 0),
     });
 
     this.funnel = new THREE.Group();
@@ -221,6 +221,7 @@ export class DisasterView {
   private cut: Terrain | null = null;
   private faults: { mesh: THREE.Mesh; t: number; n: number }[] = [];
   handle(e: DisasterEvent, run: Run, d: Disaster | null = null) {
+    if (e.type === 'ground') { this.cut = e.ground; this.view.setGround(e.ground); }      // a meteor's crater: the ground is cut now
     this.run = this.cut ? Object.create(run, { terrain: { value: this.cut } }) as Run : run;
     run = this.run;
     if (e.type === 'world') this.world.handle(e, d);
@@ -310,7 +311,7 @@ export class DisasterView {
       this.flash.position.set(e.x, e.y + 2, e.z); this.flash.intensity = 400;
       this.shake = 1.2;
       if (d?.kind === 'candy') this.candy.burst(e.x, e.y, e.z, y, e.r);   // a jawbreaker shatters: no crater
-      else { this.blast(e.x, Math.max(y, e.y - 0.5), e.z, e.r); this.crater(run, e.x, e.z, e.r + 0.8); }
+      else { this.blast(e.x, Math.max(y, e.y - 0.5), e.z, e.r); this.crater(run, e.x, e.z, e.r + 0.8); this.shock(e.x, y, e.z); }
       // Trees in the blast are knocked flat, away from the crater; anything small in it is gone.
       for (const pr of this.view.scenery.props()) {
         const dx = pr.x - e.x, dz = pr.z - e.z, dist = Math.hypot(dx, dz);
@@ -359,6 +360,32 @@ export class DisasterView {
       this.dust(x + Math.cos(a) * r * 0.6, y + 0.4, z + Math.sin(a) * r * 0.6, 0xa08d74, 1.5, 4 + Math.random() * 2, new THREE.Vector3(Math.cos(a), 0.12, Math.sin(a)).multiplyScalar(14 + Math.random() * 5), 2.4 + Math.random(), 0.7, 0, { drag: 2.2 });
     }
     for (let i = 0; i < 16 * k; i++) this.clod(x + (Math.random() - 0.5) * r, y, z + (Math.random() - 0.5) * r, i % 2 ? 0x4e4036 : 0x6b6158, 1.6);
+  }
+
+  /**
+   * The shock wave of a big impact: a pale ring of pressed air and dust racing out over the ground, fast, fading as it
+   * goes (owner, 2026-12-22). One at a time; drawn on the ground, rising a little with it.
+   */
+  private shockRing: THREE.Mesh | null = null;
+  private shockT = -1;
+  private shock(x: number, y: number, z: number) {
+    if (!this.shockRing) {
+      // Soft on both edges: three rows of points, see-through at the inner and outer ones.
+      const geo = new THREE.RingGeometry(0.8, 1, 72, 2).rotateX(-Math.PI / 2), pos = geo.getAttribute('position'), col: number[] = [];
+      for (let i = 0; i < pos.count; i++) { const r = Math.hypot(pos.getX(i), pos.getZ(i)); col.push(1, 1, 1, r > 0.85 && r < 0.95 ? 1 : 0); }
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+      this.shockRing = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xe8dcc4, vertexColors: true, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+      this.shockRing.frustumCulled = false; this.group.add(this.shockRing);
+    }
+    this.shockRing.position.set(x, y + 0.25, z); this.shockT = 0; this.shockRing.visible = true;
+  }
+  private moveShock(dt: number) {
+    const m = this.shockRing; if (!m || this.shockT < 0) return;
+    this.shockT += dt;
+    const t = this.shockT, R = 2 + 40 * (1 - Math.exp(-t * 3.2));
+    m.scale.set(R, 1, R);
+    (m.material as THREE.MeshBasicMaterial).opacity = 0.3 * Math.max(0, 1 - t / 0.9) * this.light();
+    if (t > 0.9) { m.visible = false; this.shockT = -1; }
   }
 
   /** Dark storm clouds gathering low over the run for `secs`: wide soft puffs drifting slowly round. */
@@ -1047,6 +1074,7 @@ export class DisasterView {
     if (this.rew) this.rewindStep(dt); else this.fall(dt, d);
     this.flyBirds(dt);
     this.view.dark = Math.max(this.view.dark, this.world.dark);
+    this.moveShock(dt);
     this.view.sky?.setStorm(this.view.dark);
     // A tornado's chunks circle its funnel, closing in and climbing, then are flung out to fall.
     let k = 0;
@@ -1241,7 +1269,7 @@ export class DisasterView {
 
   /** Takes everything away (Rebuild, or the run changed). */
   clear() {
-    this.rew = null; this.birds = []; this.birdMesh.count = 0;
+    this.rew = null; this.birds = []; this.birdMesh.count = 0; this.shockT = -1; if (this.shockRing) this.shockRing.visible = false;
     this.candy.clear(); this.world.clear();
     this.chunks = []; this.chunkMesh.count = 0;
     for (const f of this.fallers) { this.group.remove(f.group); for (const m of f.mats) m.dispose(); for (const g of f.geos ?? []) g.dispose(); }

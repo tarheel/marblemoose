@@ -111,7 +111,7 @@ export class AvalancheView implements WorldView {
       const s = Math.min(plate ? -b.lag + front * (0.9 + 0.1 * Math.sin(b.ph)) : s0, b.stop), o = at(s, b.lat), rest = s >= b.stop || L.speed <= 0, y = this.s.height(o.x, o.z);
       const deep = this.settled ? 0 : L.depthAt(s, b.lat * L.halfAt(s)), roll = moving ? s * (plate ? 0.35 : 0.9) + b.ph * (plate ? 0 : 1) : 0, hop = rest || !moving ? 0 : Math.abs(Math.sin(s * 0.8 + b.ph)) * (plate ? 0.3 : 1);
       e.set(roll * o.uz * Math.min(1, s * 0.1), b.ph, -roll * o.ux * Math.min(1, s * 0.1)); q.setFromEuler(e);
-      const z = b.size * (plate ? Math.max(0.55, 1 - Math.max(0, s - 8) * 0.012) : 1);
+      const z = Math.max(0.001, 1 - this.s.undo()) * b.size * (plate ? Math.max(0.55, 1 - Math.max(0, s - 8) * 0.012) : 1);
       m.compose(p.set(o.x, y + deep * 0.85 + z * (plate && !moving ? 0.02 : 0.25) + hop, o.z), q, sc.set(z * 1.1, z * b.flat, z));
       this.blocks.setMatrixAt(n++, m);
     });

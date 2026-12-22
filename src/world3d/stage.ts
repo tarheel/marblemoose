@@ -29,6 +29,8 @@ export interface Stage {
   ground(g: Terrain): void;
   /** The ground's height as drawn now. */
   height(x: number, z: number): number;
+  /** How far a Rebuild has played the wreckage backward, 0 to 1 (0 when none is). */
+  undo(): number;
   /** How lit the scene is, for things with their own shader. */
   lit(): number;
 }
