@@ -74,6 +74,7 @@ export type DisasterEvent =
   | { type: 'fire'; secs: number }                                    // a wildfire starts; it burns about this long
   | { type: 'ignite'; piece: number; burn: number }                  // a piece catches fire, and breaks `burn` seconds on
   | { type: 'chomp'; x: number; y: number; z: number }               // a beaver bites
+  | { type: 'timber'; id: number; x: number; z: number; dx: number; dz: number; h: number }  // a gnawed tree falls toward (dx, dz)
   | { type: 'slap'; x: number; y: number; z: number }                // a beaver's tail slaps a marble up
   | { type: 'crack'; points: { x: number; z: number }[] }             // a fault line races across the ground
   | { type: 'rise'; x: number; y: number; z: number; base: number; foot: number; secs: number }  // a volcano pushes up out of the ground (or sea) here: its top at y, its foot at height base, `foot` wide (radius)
@@ -832,8 +833,23 @@ export class Hail extends Disaster {
  * waddles off. Drawn only, but a marble rolling on the ground next to one gets its tail slapped and pops up.
  */
 export const BEAVERS = { most: 8, eat: 8, speed: 2.6, bite: 1, bites: 3, from: 24, start: 0.5, leave: 14, slap: 3.5, near: 1.6, secs: 30 };
+/**
+ * Round 6 (owner, 2026-12-22). A baby follows the first beaver about, `behind` back, and eats nothing. Now and then
+ * (`chance`) the first beaver fells a tree instead of its first piece: only a tree tall enough to reach a piece
+ * (its height at least `reach` times the distance) and no nearer than `close`. It takes `bites` bites and falls toward
+ * that piece, bringing down whatever stands within `width` of where it lies.
+ */
+export const BEAVER_TREE = { behind: 1.1, chance: 0.25, reach: 1.15, close: 2.5, bites: 5, width: 1.2 };
+/** A tree the game shows (scenery is drawing only, so the game hands the beavers its trees: Beavers.setTrees). */
+export interface StandingTree { id: number; x: number; z: number; h: number }
 
-export interface Beaver { x: number; y: number; z: number; heading: number; state: 'wait' | 'walk' | 'chew' | 'leave' | 'gone'; job: number; to: { x: number; z: number }; t: number; bites: number }
+export interface Beaver {
+  x: number; y: number; z: number; heading: number; state: 'wait' | 'walk' | 'chew' | 'leave' | 'gone'; job: number; to: { x: number; z: number }; t: number; bites: number;
+  /** The baby: follows the first beaver, smaller, and eats nothing. */
+  baby?: boolean;
+  /** A tree it is felling instead of a piece: which, and where it will lie (from its foot, `h` long toward the piece). */
+  tree?: { id: number; x: number; z: number; h: number; dx: number; dz: number };
+}
 
 export class Beavers extends Disaster {
   readonly kind = 'beavers';
@@ -844,8 +860,10 @@ export class Beavers extends Disaster {
   private readonly cap: number;
   private readonly middle: P3;
   private slapped = new Map<unknown, number>();
+  private brokenAtStart?: ReadonlySet<number>;
   constructor(run: Run, random: () => number, broken?: ReadonlySet<number>, aim = -1) {
     super(run, random);
+    this.brokenAtStart = broken;
     const pool = exposed(run, broken), sw = run.swept, B = BEAVERS;
     const spots: { piece: number; x: number; z: number }[] = [];
     for (const p of pool) {
@@ -878,7 +896,33 @@ export class Beavers extends Disaster {
       const x = job.x + ax * B.from, z = job.z + az * B.from;
       this.beavers.push({ x, y: groundAt(run, x, z), z, heading: Math.atan2(-az, -ax), state: 'wait', job: job.piece, to: { x: job.x, z: job.z }, t: -i * B.start, bites: 0 });
     }
-    if (!n) this.done = true;
+    if (!n) { this.done = true; return; }
+    const mum = this.beavers[0], h = mum.heading;
+    this.beavers.push({ x: mum.x - Math.cos(h) * BEAVER_TREE.behind, y: mum.y, z: mum.z - Math.sin(h) * BEAVER_TREE.behind, heading: h, state: 'wait', job: -1, to: { x: mum.x, z: mum.z }, t: mum.t - 0.3, bites: 0, baby: true });
+    this.treeRoll = random();
+  }
+  private treeRoll = 1;
+  /**
+   * The trees standing round the run (call once, before the first step). Sometimes the first beaver goes for one of them
+   * instead of its piece: a tree that would reach a piece if it fell, the nearest such one to where that beaver comes in.
+   */
+  setTrees(trees: StandingTree[]) {
+    const T = BEAVER_TREE, b = this.beavers.find(o => !o.baby);
+    if (!b || b.tree || this.treeRoll >= T.chance) return;
+    let best: { tree: StandingTree; piece: number; q: P3; k: number } | null = null;
+    for (const tree of trees) {
+      for (const p of exposed(this.run, this.brokenAtStart)) for (const q of openPointsOf(this.run, p)) {
+        const d = Math.hypot(q.x - tree.x, q.z - tree.z);
+        if (d < T.close || tree.h < T.reach * d) continue;
+        const k = Math.hypot(tree.x - b.x, tree.z - b.z);
+        if (!best || k < best.k) best = { tree, piece: p, q, k };
+      }
+    }
+    if (!best) return;
+    const { tree, q } = best, L = Math.hypot(q.x - tree.x, q.z - tree.z);
+    b.tree = { id: tree.id, x: tree.x, z: tree.z, h: tree.h, dx: (q.x - tree.x) / L, dz: (q.z - tree.z) / L };
+    // It gnaws from the side away from where the tree will fall.
+    b.job = best.piece; b.to = { x: tree.x - b.tree.dx * 0.7, z: tree.z - b.tree.dz * 0.7 };
   }
   /** Halfway between where they are heading and where they are, so the beavers walking in are in the picture too. */
   get focus(): P3 | null {
@@ -893,7 +937,7 @@ export class Beavers extends Disaster {
   /** Sends a beaver on to the next piece still standing, or away when enough is eaten. */
   private next(b: Beaver, sim: Sim) {
     while (this.jobs.length && sim.broken.has(this.jobs[0].piece)) this.jobs.shift();
-    const busy = this.eaten + this.beavers.filter(o => o !== b && (o.state === 'walk' || o.state === 'chew')).length;
+    const busy = this.eaten + this.beavers.filter(o => o !== b && !o.baby && (o.state === 'walk' || o.state === 'chew')).length;
     const job = busy < this.cap && this.t < BEAVERS.secs - 8 ? this.jobs.shift() : undefined;
     if (job) { b.job = job.piece; b.to = { x: job.x, z: job.z }; b.state = 'walk'; return; }
     let ax = b.x - this.middle.x, az = b.z - this.middle.z;
@@ -908,8 +952,17 @@ export class Beavers extends Disaster {
       b.t += dt;
       if (b.state === 'wait') { if (b.t >= 0) b.state = 'walk'; continue; }
       if (b.state === 'gone') continue;
+      if (b.baby) {
+        // Trots after its mother, a little behind; sits by her while she gnaws (nodding along), and goes when she goes.
+        const mum = this.beavers[0];
+        if (mum.state === 'gone') { b.state = 'gone'; continue; }
+        const tx = mum.x - Math.cos(mum.heading) * BEAVER_TREE.behind, tz = mum.z - Math.sin(mum.heading) * BEAVER_TREE.behind, dx = tx - b.x, dz = tz - b.z, L = Math.hypot(dx, dz), go = B.speed * 1.3 * dt;
+        if (L > 0.15) { b.heading = Math.atan2(dz, dx); const k = Math.min(1, go / L); b.x += dx * k; b.z += dz * k; b.y = groundAt(this.run, b.x, b.z); b.state = mum.state === 'leave' ? 'leave' : 'walk'; }
+        else { b.heading = mum.heading; b.state = mum.state === 'chew' ? 'chew' : mum.state; }
+        continue;
+      }
       if (b.state === 'walk' || b.state === 'leave') {
-        if (b.state === 'walk' && sim.broken.has(b.job)) { this.next(b, sim); continue; }
+        if (b.state === 'walk' && !b.tree && sim.broken.has(b.job)) { this.next(b, sim); continue; }
         const dx = b.to.x - b.x, dz = b.to.z - b.z, L = Math.hypot(dx, dz), go = B.speed * dt;
         if (L > 1e-6) b.heading = Math.atan2(dz, dx);
         if (L <= go + 0.9) {
@@ -917,6 +970,22 @@ export class Beavers extends Disaster {
           b.state = 'chew'; b.t = 0; b.bites = 0; continue;
         }
         b.x += (dx / L) * go; b.z += (dz / L) * go; b.y = groundAt(this.run, b.x, b.z);
+        continue;
+      }
+      // Felling a tree: more bites, then it falls toward the piece and brings down what it lands on.
+      if (b.tree) {
+        const tr = b.tree;
+        if (b.t >= B.bite * (b.bites + 1)) {
+          b.bites++;
+          this.events.push({ type: 'chomp', x: b.to.x, y: b.y, z: b.to.z });
+          if (b.bites >= BEAVER_TREE.bites) {
+            this.events.push({ type: 'timber', id: tr.id, x: tr.x, z: tr.z, dx: tr.dx, dz: tr.dz, h: tr.h });
+            const line = [{ x: tr.x, z: tr.z }, { x: tr.x + tr.dx * tr.h, z: tr.z + tr.dz * tr.h }];
+            const under = exposed(this.run, sim.broken).filter(p => openPointsOf(this.run, p).some(q => q.y - groundAt(this.run, q.x, q.z) < tr.h * 0.6 && nearLine(line, q.x, q.z, BEAVER_TREE.width)));
+            if (under.length) { this.eaten += under.length; this.breakNow(sim, under); }
+            b.tree = undefined; this.next(b, sim);
+          }
+        }
         continue;
       }
       // Chewing: a bite a second; the last one brings the piece down.

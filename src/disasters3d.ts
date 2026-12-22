@@ -190,7 +190,7 @@ export class DisasterView {
     // webbed feet and a flat, scaly, black paddle of a tail.
     const fur = furTexture(), scales = scaleTexture();
     const part = (geo: THREE.BufferGeometry, color: number, per = 1, rough = 0.8, map: THREE.Texture | null = null, bump = 0) => {
-      const im = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color, roughness: rough, map, bumpMap: bump ? map : null, bumpScale: bump }), BEAVERS.most * per);
+      const im = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color, roughness: rough, map, bumpMap: bump ? map : null, bumpScale: bump }), (BEAVERS.most + 1) * per);
       im.count = 0; im.frustumCulled = false; im.castShadow = true; this.group.add(im); this.beaverParts.push(im);
     };
     part(new THREE.SphereGeometry(1, 24, 18), 0x5b3a22, 1, 0.95, fur, 0.6);      // body
@@ -250,6 +250,12 @@ export class DisasterView {
     else if (e.type === 'crack') this.faultLine(run, e.points);
     else if (e.type === 'ignite') this.ignite(run, e.piece, e.burn);
     else if (e.type === 'fire') this.fireT = 0;
+    else if (e.type === 'timber') {
+      // A gnawed tree falls toward the run.
+      this.knock(e.id, new THREE.Vector3(e.dx, 0, e.dz), 0, 0.6);
+      const y = run ? groundAt(run, e.x + e.dx * e.h, e.z + e.dz * e.h) : 0;
+      for (let k = 0; k < 8; k++) this.dust(e.x + e.dx * e.h * (0.4 + 0.6 * Math.random()), y + 0.3, e.z + e.dz * e.h * (0.4 + 0.6 * Math.random()), 0x9a8a72, 1, 3, new THREE.Vector3((Math.random() - 0.5) * 2, 0.6, (Math.random() - 0.5) * 2), 2, 0.4, 0.9);
+    }
     else if (e.type === 'chomp') {
       // Wood chips fly from the bite.
       for (let i = 0; i < 4; i++) {
@@ -790,6 +796,18 @@ export class DisasterView {
    * The beavers: round brown bodies with a big head, two white teeth, a flat tail, waddling (a bob and a roll) as they
    * walk, nodding fast while they chew, and carrying a stick as they leave.
    */
+  /** Tail slaps so far (the game plays the sound for each new one), and each beaver's: seconds since its last, and since the camera came near. */
+  slaps = 0;
+  private slapT: number[] = [];
+  /** How far up its tail is (0 down, 1 raised), slapping when the camera comes within 9 of a grown beaver, at most every 4 s. */
+  private tailSlap(i: number, b: { x: number; y: number; z: number; baby?: boolean }, dt: number): number {
+    const c = this.view.camera.position, t = (this.slapT[i] ?? 99) + dt;
+    this.slapT[i] = t;
+    if (t > 4 && !b.baby && Math.hypot(c.x - b.x, c.y - b.y, c.z - b.z) < 9) { this.slapT[i] = 0; return 0; }
+    if (t < 0.35) return t / 0.35;                                  // up
+    if (t < 0.45) { if (t - dt < 0.35) this.slaps++; return 1 - (t - 0.35) / 0.1; }   // and down, hard
+    return 0;
+  }
   private drawBeavers(dt: number, d: Beavers | null) {
     this.bt += dt;
     const list = d ? d.beavers.filter(b => b.state !== 'gone' && b.state !== 'wait') : [];
@@ -804,15 +822,18 @@ export class DisasterView {
       const bob = walking ? Math.abs(Math.sin(ph)) * 0.06 : 0, roll = walking ? Math.sin(ph) * 0.12 : 0;
       // The beaver's own frame: +x is where it faces.
       q.setFromEuler(e.set(roll, -b.heading, 0, 'YXZ'));
-      base.compose(v.set(b.x, b.y + bob, b.z), q, sc.set(1.6, 1.6, 1.6));
+      const size = b.baby ? 0.85 : 1.6;
+      base.compose(v.set(b.x, b.y + bob, b.z), q, sc.set(size, size, size));
       const nod = chew ? Math.sin(this.bt * 18) * 0.25 : 0;
+      // A tail slap (owner, 2026-12-22): one that sees the camera come close lifts its tail and brings it down hard.
+      const slapK = this.tailSlap(i, b, dt);
       // A hunched, pear-shaped body (rump high and round, sloping to the shoulders), the head low in front of it.
       put(body, i, -0.05, 0.36, 0, 0.52, 0.36, 0.36, 0, 0, -0.18);
       put(head, i, 0.44, 0.38 - nod * 0.3, 0, 0.22, 0.2, 0.21, 0, 0, -0.15 - nod);
       put(muzzle, i, 0.6, 0.33 - nod * 0.33, 0, 0.12, 0.1, 0.13, 0, 0, -nod);
       put(ears, 2 * i, 0.4, 0.56 - nod * 0.3, 0.14, 0.04, 0.05, 0.03);
       put(ears, 2 * i + 1, 0.4, 0.56 - nod * 0.3, -0.14, 0.04, 0.05, 0.03);
-      put(tail, i, -0.72, 0.06, 0, 0.36, 0.035, 0.18, 0, 0, walking ? Math.sin(ph * 0.5) * 0.15 : 0.06);
+      put(tail, i, -0.72, 0.06 + 0.25 * slapK, 0, 0.36, 0.035, 0.18, 0, 0, (walking ? Math.sin(ph * 0.5) * 0.15 : 0.06) - 1.1 * slapK);
       put(teeth, i, 0.68, 0.24 - nod * 0.36, 0, 0.025, 0.07, 0.06);
       put(eyes, 2 * i, 0.56, 0.45 - nod * 0.3, 0.12, 0.03, 0.03, 0.03);
       put(eyes, 2 * i + 1, 0.56, 0.45 - nod * 0.3, -0.12, 0.03, 0.03, 0.03);

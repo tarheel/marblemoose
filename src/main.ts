@@ -27,7 +27,7 @@ import { SettingsPanel } from './settingsPanel';
 import { CoasterSounds, rideEye, rideEyeBuf, type PhotoSpot } from './coasterRide';
 import { tunnelsOf } from './core/tunnels';
 import { tunnelEye, lineDeep } from './tunnels3d';
-import { DISASTERS, Disaster, DisasterKind, METEOR, SIRENS, SKY_PHI, TornadoStorm, breakable, offered, startDisaster } from './core/disasters';
+import { Beavers, DISASTERS, Disaster, DisasterKind, METEOR, SIRENS, SKY_PHI, TornadoStorm, breakable, offered, startDisaster } from './core/disasters';
 import { DisasterView } from './disasters3d';
 import { DisasterEnd, DisasterTape, destroyedWords } from './disasterEnd';
 import { startCloud, Cloud } from './cloud';
@@ -128,6 +128,7 @@ async function boot() {
   Object.assign(sightSound, { chirp: () => secretSounds.chirp(), steam: () => secretSounds.steam(), honk: () => secretSounds.carHonk(), iceCream: () => secretSounds.iceCream(), moo: () => secretSounds.moo2(), count: (k: string) => secretLog.add(k, 1) });
   // Disasters (core/disasters.ts): the one happening now, if any, and its drawing. Rebuild shows while anything is broken.
   const fx = new DisasterView(view);
+  let heardSlaps = 0;
   let disaster: Disaster | null = null;
   /** Whether the camera is following a marble or watching a disaster this frame (then zooming keeps that in the middle). */
   let tracking = false;
@@ -822,6 +823,7 @@ async function boot() {
     endCard.hide(); endFor = null; overFor = 0; tapeT = 0;
     if (!replaying) { tape.clear(); began = { kind: id, seed, aim, before: [...sim.broken], ground: sim.terrain }; }
     disaster = startDisaster(id, run, seed, sim.broken, aim);
+    { const d0: Disaster = disaster; if (d0 instanceof Beavers) d0.setTrees(view.scenery.props().filter(p => p.group === 'tree').map(p => ({ id: p.id, x: p.x, z: p.z, h: p.h }))); }
     const siren = SIRENS[id]; if (siren) sound.siren(siren);
     if (!replaying) { bot.disaster(); botSays('disaster', 'uhoh'); }
     $('rebuild').hidden = false;
@@ -1408,6 +1410,7 @@ async function boot() {
         else if (e.type === 'fire') sound.fire(e.secs);
         else if (e.type === 'wave') { sound.rumble(3, 1, 2); sound.flood(e.secs); }
         else if (e.type === 'slap') sound.slap();
+        else if (e.type === 'timber') sound.crumble();
         else if (e.type === 'funnel') { /* its roar is the wind, below */ }
         else if (e.type === 'flood') sound.flood(e.secs);
         else if (e.type === 'rise') sound.rumble(e.secs, 0.5, 2);
@@ -1423,6 +1426,7 @@ async function boot() {
     }
     const wasRewinding = fx.rewinding;
     fx.update(paused ? 0 : dt, disaster);
+    if (fx.slaps > heardSlaps) { heardSlaps = fx.slaps; sound.slap(); }
     if (wasRewinding && !fx.rewinding) rebuilt(false);
     if (disaster && !paused) disasterTape(dt);
     const capped = steps === 8;
