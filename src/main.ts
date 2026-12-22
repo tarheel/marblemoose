@@ -29,6 +29,7 @@ import { tunnelsOf } from './core/tunnels';
 import { tunnelEye, lineDeep } from './tunnels3d';
 import { DISASTERS, Disaster, DisasterKind, METEOR, SIRENS, SKY_PHI, TornadoStorm, breakable, offered, startDisaster } from './core/disasters';
 import { DisasterView } from './disasters3d';
+import { DisasterEnd, DisasterTape, destroyedWords } from './disasterEnd';
 import { startCloud, Cloud } from './cloud';
 import { parentCorner } from './parent/corner';
 import { Terrain, terrainOf, mapOf, MAPS } from './core/terrain';
@@ -129,7 +130,52 @@ async function boot() {
   let disaster: Disaster | null = null;
   /** Whether the camera is following a marble or watching a disaster this frame (then zooming keeps that in the middle). */
   let tracking = false;
-  function endDisaster() { if (disaster) sound.stopSiren(); disaster?.dispose(sim); disaster = null; fx.clear(); $('rebuild').hidden = true; if (sim.terrain !== run.terrain) { sim.setTerrain(run.terrain); view.setGround(run.terrain); } }
+  /**
+   * When a disaster is over (owner, 2026-12-22): a card says what it destroyed and offers See replay, Rebuild and Close
+   * (disasterEnd.ts). The replay lays the track again as it was when the disaster began and plays the same disaster again
+   * from the same seed, with the marbles as they were taped, from another side.
+   */
+  const tape = new DisasterTape();
+  let began: { kind: DisasterKind; seed: number; aim: number; before: number[]; ground: Terrain } | null = null;
+  let replaying: { meshes: Map<number, THREE.Mesh> } | null = null;
+  let endFor: Disaster | null = null, overFor = 0, tapeT = 0;
+  const endCard = new DisasterEnd({ replay: () => replayDisaster(), rebuild: () => $('rebuild').click() });
+  function stopGhosts() { if (replaying) for (const m of replaying.meshes.values()) view.removeMarble(m); replaying = null; }
+  function replayDisaster() {
+    const b = began; if (!b) return;
+    dropAllMarbles(); sim.home = 0; sim.finished = []; results.length = 0; showResults(); setPaused(false);
+    rebuilt(false);
+    if (b.before.length) { sim.breakPieces(b.before); view.setBroken(sim.broken); view.setMachines(sim.machines, run); }
+    if (b.ground !== run.terrain) { sim.setTerrain(b.ground); view.setGround(b.ground); }
+    replaying = { meshes: new Map() };
+    launchDisaster(b.kind, b.aim, b.seed);
+    // From another side than the first time.
+    view.goal = { theta: (view.goal ?? view.cam).theta + 1.3, phi: (view.goal ?? view.cam).phi };
+  }
+  /** Each frame while a disaster is on: tapes the marbles (or, in a replay, shows them as taped), and puts the card up once it is over. */
+  function disasterTape(dt: number) {
+    const d = disaster!;
+    tapeT += dt;
+    if (replaying) {
+      const now = tape.at(tapeT), seen = new Set<number>();
+      for (const [id, pose] of now) {
+        let mesh = replaying.meshes.get(id);
+        if (!mesh) { mesh = view.addMarble(pose.racer); replaying.meshes.set(id, mesh); }
+        mesh.position.set(pose.p.x, pose.p.y, pose.p.z); mesh.quaternion.set(pose.q.x, pose.q.y, pose.q.z, pose.q.w); mesh.visible = true;
+        seen.add(id);
+      }
+      for (const [id, mesh] of replaying.meshes) if (!seen.has(id)) mesh.visible = false;
+    } else if (endFor !== d) tape.record(tapeT, sim.marbles);
+    if (!d.done || endFor === d) return;
+    overFor += dt;
+    if (overFor < 1.5 || (replaying && tapeT < tape.end)) return;
+    endFor = d;
+    const wasReplay = !!replaying;
+    stopGhosts();
+    if (testing || demo?.on || ch?.level) return;
+    endCard.show(DISASTERS.find(k => k.id === d.kind)?.name ?? 'disaster', destroyedWords(run.ids, [...d.hit, ...d.fell]), !!began && (wasReplay || tape.length > 0));
+  }
+  function endDisaster() { endCard.hide(); stopGhosts(); endFor = null; if (disaster) sound.stopSiren(); disaster?.dispose(sim); disaster = null; fx.clear(); $('rebuild').hidden = true; if (sim.terrain !== run.terrain) { sim.setTerrain(run.terrain); view.setGround(run.terrain); } }
   /** How long the swap strip's verdicts took last time (for checking on a slow device). */
   const stats = { verdictMs: 0, verdicts: 0, slices: 0 };
   if (import.meta.env.DEV) (window as unknown as { marblemoose: unknown }).marblemoose = { view, sim, sound, stats, bot, go: () => startRace(), get run() { return run; }, select: (i: number) => select(i), get fx() { return fx; }, startDisaster, get tests() { return tests; }, get drama() { return drama; }, get photo() { return photo; }, get board() { return board; }, get secrets() { return secrets; }, get secretLog() { return secretLog; } };      // for poking at it while developing; not in the built site
@@ -767,9 +813,12 @@ async function boot() {
   function launchDisaster(id: DisasterKind, aim = -1, seed?: number) {
     aiming = null; $('aim-bar').hidden = true;
     clearParked();                                                  // a disaster may throw the Finish about
+    seed ??= (Math.random() * 2 ** 32) >>> 0;
+    endCard.hide(); endFor = null; overFor = 0; tapeT = 0;
+    if (!replaying) { tape.clear(); began = { kind: id, seed, aim, before: [...sim.broken], ground: sim.terrain }; }
     disaster = startDisaster(id, run, seed, sim.broken, aim);
     const siren = SIRENS[id]; if (siren) sound.siren(siren);
-    bot.disaster(); botSays('disaster', 'uhoh');
+    if (!replaying) { bot.disaster(); botSays('disaster', 'uhoh'); }
     $('rebuild').hidden = false;
     // Move the camera to a good view of it: its own distance and height, and for some, looking toward where it comes from.
     const f = disaster.focus, shot = disaster.shot;
@@ -1357,6 +1406,7 @@ async function boot() {
       if (broke) { sound.crumble(); view.setBroken(sim.broken); view.setMachines(sim.machines, run); }
     }
     fx.update(paused ? 0 : dt, disaster);
+    if (disaster && !paused) disasterTape(dt);
     const capped = steps === 8;
     if (capped) acc = 0;
 
