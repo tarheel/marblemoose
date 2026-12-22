@@ -62,7 +62,8 @@ export type DisasterEvent =
   | { type: 'impact'; x: number; y: number; z: number; r: number }    // and lands (r: the blast's reach)
   | { type: 'break'; piece: number; wave?: number; toward?: number }  // wave 0: hit; 1 to 3: fell after, that many beats later, toward the broken piece `toward`
   | { type: 'dark'; secs: number }                                     // the sky darkens for `secs`
-  | { type: 'strike'; x: number; y: number; z: number }               // a lightning bolt hits here
+  | { type: 'strike'; x: number; y: number; z: number; piece?: number; far?: boolean }   // a lightning bolt hits here (a piece, the ground, or far off)
+  | { type: 'rain'; secs: number }                                     // rain for `secs`
   | { type: 'far' }                                                    // distant thunder and a flicker in the clouds
   | { type: 'quake'; secs: number }                                    // the ground starts shaking for `secs`
   | { type: 'funnel'; secs: number }                                   // a tornado comes down and starts across
@@ -351,41 +352,80 @@ export class Meteor extends Disaster {
  * Lightning: the sky darkens, thunder rolls in the distance with a flicker in the clouds, and after LIGHTNING.wait seconds a bolt strikes one of the three highest pieces (by their
  * highest point) and shatters it. Marbles near the strike are jolted (a small impulse, up and away).
  */
-export const LIGHTNING = { wait: 2.4, far: 0.5, dark: 4.2, jolt: 4, reach: 3 };
+/**
+ * Lightning (owner, 2026-12-22: a rolling storm): the sky darkens and the rain comes, then three to five strikes walk
+ * across the run from the target, `every` seconds apart, each `walk` further on in roughly one direction. The first hits
+ * the target; each later one hits the highest piece in the open near where it lands, or about half the time the ground
+ * (a tree there may catch fire, drawn). A strike jolts marbles near it, and every marble on the piece it hits hops (the
+ * charge runs along it). Bolts far off in the distance flash too, their thunder late by the distance (drawn and heard only).
+ */
+export const LIGHTNING = { wait: 2.4, far: 0.5, jolt: 4, reach: 3, hop: 2.2, strikes: 3, more: 3, every: 0.9, spread: 0.7, walk: 4, step: 8, near: 5, distant: 3, away: 120, wide: 180, tail: 1.8 };
+
+export interface Strike { t: number; at: P3; piece: number; far: boolean; done?: boolean }
 
 export class Lightning extends Disaster {
   readonly kind = 'lightning';
   readonly target: number;
   readonly at: P3;
-  private struck = false;
+  /** Every strike, in time order, near and far. */
+  readonly strikes: Strike[] = [];
+  readonly secs: number;
   private far = false;
   constructor(run: Run, random: () => number, broken?: ReadonlySet<number>, aim = -1) {
     super(run, random);
-    const top = (i: number) => openPointsOf(run, i).reduce((a, q) => (q.y > a.y ? q : a));
+    const L = LIGHTNING, top = (i: number) => openPointsOf(run, i).reduce((a, q) => (q.y > a.y ? q : a));
     const all = exposed(run, broken), pool = [...all].sort((a, b) => top(b).y - top(a).y).slice(0, 3);
     this.target = choose(pool, random, aim, all);
     this.at = this.target >= 0 ? top(this.target) : { x: run.end.x, y: 0, z: run.end.z };
-    this.events.push({ type: 'dark', secs: LIGHTNING.dark });
+    // The storm walks on from the target, wandering a little.
+    const n = L.strikes + Math.floor(random() * L.more), used = new Set([this.target]);
+    let t = L.wait, heading = random() * 2 * Math.PI, x = this.at.x, z = this.at.z;
+    this.strikes.push({ t, at: this.at, piece: this.target, far: false });
+    for (let k = 1; k < n; k++) {
+      heading += (random() - 0.5) * 1.0;
+      const d = L.walk + random() * L.step;
+      x += Math.cos(heading) * d; z += Math.sin(heading) * d; t += L.every + random() * L.spread;
+      const near = all.filter(i => !used.has(i) && Math.hypot(top(i).x - x, top(i).z - z) < L.near).sort((a, b) => top(b).y - top(a).y);
+      if (near.length && random() < 0.5) { used.add(near[0]); this.strikes.push({ t, at: top(near[0]), piece: near[0], far: false }); }
+      else this.strikes.push({ t, at: { x, y: groundAt(run, x, z), z }, piece: -1, far: false });
+    }
+    const last = t;
+    // Far bolts, never within 0.6 s of a near one (one bolt is drawn at a time).
+    for (let k = 0; k < L.distant; k++) {
+      const tf = 0.8 + random() * (last - 0.4), a = random() * 2 * Math.PI, r = L.away + random() * L.wide;
+      if (this.strikes.some(q => Math.abs(q.t - tf) < 0.6)) continue;
+      const fx = this.at.x + Math.cos(a) * r, fz = this.at.z + Math.sin(a) * r;
+      this.strikes.push({ t: tf, at: { x: fx, y: groundAt(run, fx, fz), z: fz }, piece: -1, far: true });
+    }
+    this.strikes.sort((a, b) => a.t - b.t);
+    this.secs = last + L.tail;
+    this.events.push({ type: 'dark', secs: this.secs }, { type: 'rain', secs: this.secs });
   }
   get focus(): P3 | null { return this.done ? null : this.at; }
-  get shot() { return { radius: 30, phi: SKY_PHI }; }
+  get shot() { return { radius: 34, phi: SKY_PHI }; }
   step(sim: Sim, dt: number) {
     this.t += dt;
-    if (!this.far && this.t >= LIGHTNING.far) { this.far = true; this.events.push({ type: 'far' }); }
-    if (!this.struck && this.t >= LIGHTNING.wait) {
-      this.struck = true;
-      this.events.push({ type: 'strike', ...this.at });
-      if (this.target >= 0) this.breakNow(sim, [this.target]);
-      const c = this.at, k = Math.sqrt(sim.g / G0);
+    const L = LIGHTNING;
+    if (!this.far && this.t >= L.far) { this.far = true; this.events.push({ type: 'far' }); }
+    for (const st of this.strikes) {
+      if (st.done || this.t < st.t) continue;
+      st.done = true;
+      this.events.push({ type: 'strike', ...st.at, piece: st.piece, far: st.far });
+      if (st.far) continue;
+      if (st.piece >= 0) this.breakNow(sim, [st.piece]);
+      const c = st.at, k = Math.sqrt(sim.g / G0);
       for (const m of sim.marbles) {
         if (m.home) continue;
         const p = m.body.translation(), d = Math.hypot(p.x - c.x, p.y - c.y, p.z - c.z);
-        if (d > LIGHTNING.reach || sheltered(this.run, p)) continue;
-        const s = LIGHTNING.jolt * k * (1 - d / LIGHTNING.reach) * m.body.mass(), h = Math.hypot(p.x - c.x, p.z - c.z) || 1;
+        if (sheltered(this.run, p)) continue;
+        // Marbles on the piece it hit hop as the charge runs along it.
+        if (st.piece >= 0 && m.at >= 0 && sim.pieceOf(m.at) === st.piece && d >= L.reach) { m.body.applyImpulse({ x: 0, y: L.hop * k * m.body.mass(), z: 0 }, true); continue; }
+        if (d > L.reach) continue;
+        const s = L.jolt * k * (1 - d / L.reach) * m.body.mass(), h = Math.hypot(p.x - c.x, p.z - c.z) || 1;
         m.body.applyImpulse({ x: ((p.x - c.x) / h) * s * 0.5, y: s, z: ((p.z - c.z) / h) * s * 0.5 }, true);
       }
     }
-    if (this.t >= LIGHTNING.dark) this.done = true;
+    if (this.t >= this.secs) this.done = true;
   }
 }
 

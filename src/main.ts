@@ -1393,7 +1393,12 @@ async function boot() {
         fx.handle(e, run, disaster);
         if (e.type === 'fall') sound.whoosh(METEOR.fall);
         else if (e.type === 'impact') { sound.boom(); bot.impact(e.x, e.z, e.r); view.life.gawk(e.x, e.z, 40); }
-        else if (e.type === 'strike') sound.thunder();
+        else if (e.type === 'strike') {
+          // Thunder comes late by the distance (sound goes about 343 m a second; the scene is in meters).
+          const late = Math.hypot(e.x - view.camera.position.x, e.y - view.camera.position.y, e.z - view.camera.position.z) / 343;
+          if (e.far) sound.thunderFar(late); else sound.thunder(late);
+        }
+        else if (e.type === 'rain') sound.rain(e.secs);
         else if (e.type === 'far') sound.thunderFar();
         else if (e.type === 'quake') sound.rumble(e.secs, 0.3, 2);           // heard from the first jolt
         else if (e.type === 'open') sound.boom();

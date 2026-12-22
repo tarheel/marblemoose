@@ -651,9 +651,12 @@ export class Sound {
     try { p.src.stop(t + 0.6); } catch { /* already stopped */ }
   }
 
+  /** Disasters: rain for `secs` (the lightning storm), easing in and out. */
+  rain(secs: number) { this.rec('rain', { loop: true, exact: true, dur: secs, fadeIn: 1.5, fadeOut: 2 }); }
+
   /** Disasters: thunder far away, a soft low roll with no crack. */
-  thunderFar() {
-    if (this.rec('thunderFar', { vol: 2.5 })) return;
+  thunderFar(delay = 0) {
+    if (this.rec('thunderFar', { vol: 2.5, at: (this.ctx?.currentTime ?? 0) + delay })) return;
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
     const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     src.buffer = this.noise; src.loop = true; f.type = 'lowpass'; f.frequency.value = 160; f.Q.value = 0.7;
@@ -663,8 +666,8 @@ export class Sound {
   }
 
   /** Disasters: lightning right here: a tearing crackle, a deafening crack, then a heavy boom that rolls away. */
-  thunder() {
-    if (this.rec('thunder')) return;
+  thunder(delay = 0) {
+    if (this.rec('thunder', { at: (this.ctx?.currentTime ?? 0) + delay })) return;
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
     for (let i = 0; i < 7; i++) {
       const t0 = ctx.currentTime + i * 0.018 + Math.random() * 0.01, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
