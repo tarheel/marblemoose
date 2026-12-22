@@ -35,7 +35,9 @@ const FALL = 18;
  */
 interface Faller {
   group: THREE.Group; pts: THREE.Vector3[]; axis: THREE.Vector3; mats: THREE.Material[]; geos?: THREE.BufferGeometry[];
-  phase: 'wait' | 'lift' | 'fly' | 'settle' | 'rest'; wait: number;
+  phase: 'wait' | 'lift' | 'held' | 'fly' | 'settle' | 'rest'; wait: number;
+  /** Carried by something (Disaster.held): who carries it, where it was from the carrier's point when taken, and for how long so far. */
+  hold?: { by: Disaster; piece: number; off: THREE.Vector3 | null; t: number };
   v: THREE.Vector3; w: THREE.Vector3; dir: THREE.Vector3;
   qFrom: THREE.Quaternion; qTo: THREE.Quaternion; pFrom: THREE.Vector3; pTo: THREE.Vector3; k: number;
   whirl: number; orbit: number; at: number;
@@ -360,6 +362,7 @@ export class DisasterView {
     dir.normalize();
     const lift = wave === 0 && d instanceof TornadoStorm ? d : null;
     const made = this.whole(piece, dir, wave, lift, wave === 0 ? (d instanceof Meteor ? 4 : 1.5) : 0.6);
+    if (made && wave === 0 && d?.held.has(piece)) { const f = this.fallers[this.fallers.length - 1]; f.phase = 'held'; f.hold = { by: d, piece, off: null, t: 0 }; }
     if (!made) { if (lift) this.lifted(run, piece, lift); else this.debris(run, piece); return; }
     for (const post of this.view.postsOf(piece)) {
       // A tower comes down whole (its legs and braces as one shape, towers.ts), a post as a post of its thickness.
@@ -373,7 +376,7 @@ export class DisasterView {
       this.addFaller(g, pts, new THREE.Vector3(0, 1, 0), [], dir, wave, lift, 0.3);
       if (geo) this.fallers[this.fallers.length - 1].geos = [geo];
     }
-    if (d && !(d instanceof Meteor) && wave === 0 && !lift) this.debris(run, piece, 4);
+    if (d && !(d instanceof Meteor) && wave === 0 && !lift && !d.held.has(piece)) this.debris(run, piece, 4);
   }
 
   /** The fault line racing out across the ground from the middle: a dark jagged ribbon that grows for half a second. */
@@ -719,6 +722,21 @@ export class DisasterView {
     for (const f of this.fallers) {
       const g = f.group;
       if (f.phase === 'wait') { if ((f.wait -= dt) <= 0) f.phase = 'fly'; continue; }
+      if (f.phase === 'held') {
+        const o = f.hold!, h = o.by.held.get(o.piece);
+        if (!h || h.v) {                                              // let go
+          if (h?.v) f.v.set(h.v.x, h.v.y, h.v.z); else f.v.set(0, 0, 0);
+          if (h?.spin) f.w.set(h.spin.x, h.spin.y, h.spin.z); else f.w.multiplyScalar(h?.v && f.v.lengthSq() > 1 ? 1 : 0.1);
+          if (f.v.x || f.v.z) f.dir.set(f.v.x, 0, f.v.z).normalize();
+          f.phase = 'fly'; continue;
+        }
+        // Drawn in to the carrier's point over the first moments, so nothing jumps when it is taken.
+        o.off ??= new THREE.Vector3(g.position.x - h.x, g.position.y - h.y, g.position.z - h.z);
+        o.t += dt;
+        g.position.set(h.x, h.y, h.z).addScaledVector(o.off, Math.max(0, 1 - o.t / 0.5) ** 2);
+        if (h.turn) g.quaternion.slerp(q.set(h.turn[0], h.turn[1], h.turn[2], h.turn[3]), Math.min(1, dt * 8));
+        continue;
+      }
       if (f.phase === 'lift') {
         if (!base || (f.whirl -= dt) <= 0) {
           const t = new THREE.Vector3(-Math.sin(f.at), 0, Math.cos(f.at)), out = new THREE.Vector3(Math.cos(f.at), 0, Math.sin(f.at));
