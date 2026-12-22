@@ -4,6 +4,7 @@
 // does), taking a picture at each of `times` seconds.
 // Usage: node disaster_shot.cjs '<json jobs>' [scale]
 // job: {tag, ids, start (height), map:{id,seed}, skin, quality, disaster, seed, aim (piece index), times:[s...], theta, phi, radius, useShot (the camera the game moves to), focus:[x,y,z]|'start'|'end'|'mid'|'disaster'|'beaver'|'tunnel' (the first tunnel's middle), w, h, outDir,
+//   race (seconds of a race with ten marbles before it starts), time ('day' unless given; 'night', 'sunset'...),
 //   rebuild (one more picture after Rebuild, as the game does it: ground back, the button pressed), port}
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -19,7 +20,7 @@ const jobs = JSON.parse(process.argv[2]), scale = +(process.argv[3] || 1);
     if (j.start) cur.start = j.start;
     const store = { v: 2, next: 1, current: cur, slots: [] };
     const q = j.quality || 'nice';
-    const sett = { v: 1, sound: false, music: 'off', musicVol: 0.5, sfxVol: 1, skin: j.skin || 'meadow', graphics: q, showFps: false };
+    const sett = { v: 1, sound: false, music: 'off', musicVol: 0.5, sfxVol: 1, skin: j.skin || 'meadow', graphics: q, showFps: false, timeOfDay: j.time || 'day' };
     await pg.addInitScript(([s, t]) => {
       const real = requestAnimationFrame.bind(window); window.__cb = null; window.__man = false;
       window.requestAnimationFrame = f => { if (window.__man) { window.__cb = f; return 0; } return real(f); };
@@ -37,13 +38,19 @@ const jobs = JSON.parse(process.argv[2]), scale = +(process.argv[3] || 1);
       const S = await import('/marblemoose/src/core/sim.ts');
       const STEP = S.STEP;
       await v.warm();
+      const balls = new Map();
+      const roll = () => { for (const m of sim.marbles) { const b = balls.get(m); if (!b) continue; const p = m.body.translation(), r = m.body.rotation(); b.position.set(p.x, p.y, p.z); b.quaternion.set(r.x, r.y, r.z, r.w); } };
+      if (j.race) {
+        for (const m of sim.machines.find(m => m.race).race(sim, 10)) balls.set(m, v.addMarble(m.racer));
+        for (let t = 0; t < j.race; t += STEP) { sim.step(); sim.events.length = 0; }
+      }
       // The game's own startDisaster (an import here can be a second copy of the module after a reload: instanceof fails).
       const d = M.startDisaster(j.disaster, run, j.seed ?? 7, sim.broken, j.aim ?? -1);
       if (d.setTrees) d.setTrees(v.scenery.props().filter(p => p.group === 'tree').map(p => ({ id: p.id, x: p.x, z: p.z, h: p.h })));
       if (j.useShot) { const f = d.focus, s = d.shot; j.radius = s.radius; j.phi = s.phi; if (s.toward && f) j.theta = Math.atan2(f.x - s.toward.x, f.z - s.toward.z); }
       const P = i => [sw.P[3 * i], sw.P[3 * i + 1], sw.P[3 * i + 2]];
       v.goal = null; v.radiusGoal = null; v.cam.theta = j.theta ?? 0.65; v.cam.phi = j.phi ?? 1.05; v.cam.radius = j.radius ?? 34;
-      const shots = []; let t = 0;
+      const shots = []; let t = 0, last = null;
       for (const T of j.times) {
         while (t < T) {
           sim.step(); if (!d.done) d.step(sim, STEP);
@@ -54,14 +61,15 @@ const jobs = JSON.parse(process.argv[2]), scale = +(process.argv[3] || 1);
           fx.update(STEP, d);
           if (v.advance) v.advance(STEP);
           t += STEP;
+          if (d.focus) { v.target.set(d.focus.x, d.focus.y, d.focus.z); }   // drawing that follows the camera follows the disaster
         }
         let f = j.focus || 'disaster';
         if (f === 'beaver') { const bv = d.beavers.find(b => b.state === 'chew') || d.beavers.find(b => b.state !== 'gone' && b.state !== 'wait'); f = bv ? [bv.x, bv.y + 0.4, bv.z] : 'disaster'; }
-        if (f === 'disaster') { const w = d.focus; f = w ? [w.x, w.y, w.z] : P(Math.floor(sw.n / 2)); }
+        if (f === 'disaster') { const w = d.focus || last; last = w; f = w ? [w.x, w.y, w.z] : P(Math.floor(sw.n / 2)); }
         else if (f === 'tunnel') { const tn = v.tunnels, a = tn.portals[0].at, b = tn.portals[1].at, k = Math.round((a + b) / 2); f = [tn.P[3 * k], tn.P[3 * k + 1], tn.P[3 * k + 2]]; }
         else if (f === 'start') f = P(0); else if (f === 'end') f = P(sw.n - 1); else if (f === 'mid') f = P(Math.floor(sw.n / 2));
         v.focus.set(f[0], f[1], f[2]); v.target.copy(v.focus);
-        v.render(0.001, 0); v.render(0.001, 0);
+        roll(); v.render(0.001, 0); v.render(0.001, 0);
         const ri = v.renderer.info.render;
         shots.push({ t: T, url: document.querySelector('canvas').toDataURL('image/jpeg', 0.9), calls: ri.calls, tris: ri.triangles });
       }

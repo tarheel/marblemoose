@@ -70,7 +70,7 @@ test('collect lines', () => {
     for (const piece of sentence.split(N)) add(piece.trim());
   }
   for (const x of prizes()) { add(`New marble: ${x.name}!`); if ('secret' in x.prize) add(`You found a secret marble: ${x.name}! It's in Select marbles now.`); }
-  for (const d of DISASTERS) { add(d.name); add(`Tap a piece for the ${d.name.toLowerCase()} to hit`); }
+  for (const d of DISASTERS) { add(d.name); add(d.id === 'ufo' ? 'Tap a piece for the UFO to beam up' : `Tap a piece for the ${d.name.toLowerCase()} to hit`); }
   for (const c of CHAPTERS) { add(c.name); add(c.blurb); }
   for (const l of LEVELS) {
     add(l.name); add(l.blurb); add(levelTitle(l)); add(`${levelTitle(l)} passed.`); add(`You have ${l.coins} coins.`);

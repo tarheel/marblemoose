@@ -29,6 +29,8 @@ import { tunnelsOf } from './core/tunnels';
 import { tunnelEye, lineDeep } from './tunnels3d';
 import { Beavers, DISASTERS, Disaster, DisasterKind, METEOR, SIRENS, SKY_PHI, TornadoStorm, breakable, offered, startDisaster } from './core/disasters';
 import { DisasterView } from './disasters3d';
+import { WORLD_ICONS } from './core/world/list';
+import { worldSound } from './world3d/sounds';
 import { DisasterEnd, DisasterTape, destroyedWords } from './disasterEnd';
 import { startCloud, Cloud } from './cloud';
 import { parentCorner } from './parent/corner';
@@ -804,11 +806,11 @@ async function boot() {
   const pickButtons = DISASTERS.map(d => {
     const b = document.createElement('button');
     b.className = 'toy'; b.type = 'button';
-    b.innerHTML = `<span class="big" aria-hidden="true">${{ meteor: '☄️', lightning: '⚡', earthquake: '🫨', tornado: '🌪️', flood: '🌊', hail: '🧊', beavers: '🦫', wildfire: '🔥', tsunami: '🏄', eruption: '🌋', candy: '🍭' }[d.id]}</span>${d.name}`;
+    b.innerHTML = `<span class="big" aria-hidden="true">${{ meteor: '☄️', lightning: '⚡', earthquake: '🫨', tornado: '🌪️', flood: '🌊', hail: '🧊', beavers: '🦫', wildfire: '🔥', tsunami: '🏄', eruption: '🌋', candy: '🍭', ...WORLD_ICONS }[d.id]}</span>${d.name}`;
     b.addEventListener('click', () => {
       if (b.getAttribute('aria-disabled') === 'true') { say(breakable(run).length ? 'Nothing left standing. Press Rebuild.' : 'Build some track first.'); return; }
       pick.hidden = true;
-      if (d.aims) { aiming = d.id; $('aim-text').textContent = `Tap a piece for the ${d.name.toLowerCase()} to hit`; $('aim-bar').hidden = false; }
+      if (d.aims) { aiming = d.id; $('aim-text').textContent = d.id === 'ufo' ? 'Tap a piece for the UFO to beam up' : `Tap a piece for the ${d.name.toLowerCase()} to hit`; $('aim-bar').hidden = false; }
       else launchDisaster(d.id);
     });
     pickList.appendChild(b);
@@ -1395,7 +1397,8 @@ async function boot() {
       let broke = false, hailNoise = 0;
       for (const e of disaster.events) {
         fx.handle(e, run, disaster);
-        if (e.type === 'fall') sound.whoosh(METEOR.fall);
+        if (e.type === 'world') worldSound(sound, e);
+        else if (e.type === 'fall') sound.whoosh(METEOR.fall);
         else if (e.type === 'impact') { sound.boom(); bot.impact(e.x, e.z, e.r); view.life.gawk(e.x, e.z, 40); }
         else if (e.type === 'strike') {
           // Thunder comes late by the distance (sound goes about 343 m a second; the scene is in meters).

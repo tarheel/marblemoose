@@ -42,9 +42,10 @@ describe('test scenes', () => {
     expect(island.ended).toBe(true);
     const mountain = new Run(disasterScene('eruption').ids, undefined, [], makeTerrain(disasterScene('eruption').map));
     expect(mountain.ended).toBe(true);
-    // On the Meadow every disaster but the Candy storm is offered; on Candy the storm is, and fire is not.
+    // On the Meadow every disaster but those of other worlds is offered; on Candy the storm is, and fire is not.
     const meadow = disasterKinds('meadow');
-    expect(meadow.skip).toEqual(['candy']);
+    expect([...meadow.skip].sort()).toEqual(['avalanche', 'candy', 'redstorm', 'sandstorm', 'ufo']);
+    for (const [skin, k] of [['moon', 'ufo'], ['snow', 'avalanche'], ['desert', 'sandstorm'], ['jupiter', 'redstorm']] as const) expect(disasterKinds(skin).play, skin).toContain(k);
     expect(meadow.play).toContain('tsunami');
     expect(meadow.play).toContain('eruption');
     expect(meadow.play).not.toContain('flood');

@@ -12,6 +12,7 @@ import type { Terrain } from './core/terrain';
 import { plastic } from './looks';
 import { towerGeometry } from './towers';
 import { CandyStormView } from './candyStorm3d';
+import { WorldViews } from './world3d';
 import { Particles, Puff, funnelGeometry, funnelMaterial, furTexture, lumpy, rippleNormals, scaleTexture, softDisc, volcanoMesh } from './fx3d';
 
 /** Rubble stays until Rebuild; past this many chunks the oldest go. */
@@ -38,9 +39,11 @@ const MAX_BIRDS = 16;
  */
 interface Faller {
   group: THREE.Group; pts: THREE.Vector3[]; axis: THREE.Vector3; mats: THREE.Material[]; geos?: THREE.BufferGeometry[];
-  phase: 'wait' | 'lift' | 'carry' | 'fly' | 'settle' | 'rest'; wait: number;
+  phase: 'wait' | 'lift' | 'carry' | 'held' | 'fly' | 'settle' | 'rest'; wait: number;
   /** A piece the tornado carries whole and sets down upright (TornadoStorm.drop): where, and turned how far. */
   drop?: { x: number; z: number; yaw: number };
+  /** Carried by something (Disaster.held): who carries it, where it was from the carrier's point when taken, and for how long so far. */
+  hold?: { by: Disaster; piece: number; off: THREE.Vector3 | null; t: number };
   v: THREE.Vector3; w: THREE.Vector3; dir: THREE.Vector3;
   qFrom: THREE.Quaternion; qTo: THREE.Quaternion; pFrom: THREE.Vector3; pTo: THREE.Vector3; k: number;
   whirl: number; orbit: number; at: number;
@@ -148,7 +151,14 @@ export class DisasterView {
       new THREE.MeshBasicMaterial({ color: 0xff7a20, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
     this.rock.visible = this.trail.visible = false;
     this.group.add(this.rock, this.trail, this.flash);
-
+    this.world = new WorldViews({
+      view: this.view, group: this.group, smoke: this.smoke, fire: this.fire, light: this.flash,
+      dust: (...a) => this.dust(...a), clod: (...a) => this.clod(...a), knock: (id, dir, wave, push) => this.knock(id, dir, wave, push), vanish: id => this.vanish(id),
+      jolt: k => { this.shake = Math.max(this.shake, k); }, crack: (points, wide) => { if (this.run) this.faultLine(this.run, points, wide); },
+      uncrack: () => { for (const f of this.faults) { this.group.remove(f.mesh); f.mesh.geometry.dispose(); (f.mesh.material as THREE.Material).dispose(); } this.faults = []; },
+      ground: g => { this.cut = g; this.run = Object.create(this.run!, { terrain: { value: g } }) as Run; this.view.setGround(g); },
+      height: (x, z) => (this.run ? groundAt(this.run, x, z) : 0), lit: () => this.light(), undo: () => (this.rew ? this.rew.t / this.rew.secs : 0),
+    });
 
     this.funnel = new THREE.Group();
     {
@@ -210,6 +220,8 @@ export class DisasterView {
   /** Reacts to what the disaster just did. */
   private run: Run | null = null;
   private candy = new CandyStormView();
+  /** The world disasters' own drawing (world3d), and what it may use of this one's. */
+  private world: WorldViews;
   /** The ground an earthquake has cut (null: the run's own), and the fault lines drawn racing across it. */
   private cut: Terrain | null = null;
   private faults: { mesh: THREE.Mesh; t: number; n: number }[] = [];
@@ -217,7 +229,8 @@ export class DisasterView {
     if (e.type === 'ground') { this.cut = e.ground; this.view.setGround(e.ground); }      // a meteor's crater: the ground is cut now
     this.run = this.cut ? Object.create(run, { terrain: { value: this.cut } }) as Run : run;
     run = this.run;
-    if (e.type === 'break') this.broke(run, e.piece, e.wave ?? 0, e.toward ?? -1, d);
+    if (e.type === 'world') this.world.handle(e, d);
+    else if (e.type === 'break') this.broke(run, e.piece, e.wave ?? 0, e.toward ?? -1, d);
     else if (e.type === 'dark') { this.darkFor = e.secs; this.darkT = 0; this.stormClouds(e.secs); }
     else if (e.type === 'strike') {
       this.strike(e.x, e.y, e.z, !!e.far);
@@ -538,6 +551,7 @@ export class DisasterView {
     dir.normalize();
     const lift = wave === 0 && d instanceof TornadoStorm ? d : null;
     const made = this.whole(piece, dir, wave, lift, wave === 0 ? (d instanceof Meteor ? 4 : 1.5) : 0.6);
+    if (made && wave === 0 && d?.held.has(piece)) { const f = this.fallers[this.fallers.length - 1]; f.phase = 'held'; f.hold = { by: d, piece, off: null, t: 0 }; }
     if (!made) { if (lift) this.lifted(run, piece, lift); else this.debris(run, piece); return; }
     const carried = lift?.drop?.piece === piece ? lift.drop : null;
     if (carried) { const f = this.fallers[this.fallers.length - 1]; f.drop = { x: carried.x, z: carried.z, yaw: carried.yaw }; f.whirl = 2.2; }
@@ -553,7 +567,7 @@ export class DisasterView {
       this.addFaller(g, pts, new THREE.Vector3(0, 1, 0), [], dir, wave, lift, 0.3);
       if (geo) this.fallers[this.fallers.length - 1].geos = [geo];
     }
-    if (d && !(d instanceof Meteor) && wave === 0 && !lift) this.debris(run, piece, 4);
+    if (d && !(d instanceof Meteor) && wave === 0 && !lift && !d.held.has(piece)) this.debris(run, piece, 4);
   }
 
   /** The fault line racing out across the ground from the middle: a dark jagged ribbon that grows for half a second. */
@@ -991,6 +1005,21 @@ export class DisasterView {
     for (const f of this.fallers) {
       const g = f.group;
       if (f.phase === 'wait') { if ((f.wait -= dt) <= 0) f.phase = 'fly'; continue; }
+      if (f.phase === 'held') {
+        const o = f.hold!, h = o.by.held.get(o.piece);
+        if (!h || h.v) {                                              // let go
+          if (h?.v) f.v.set(h.v.x, h.v.y, h.v.z); else f.v.set(0, 0, 0);
+          if (h?.spin) f.w.set(h.spin.x, h.spin.y, h.spin.z); else f.w.multiplyScalar(h?.v && f.v.lengthSq() > 1 ? 1 : 0.1);
+          if (f.v.x || f.v.z) f.dir.set(f.v.x, 0, f.v.z).normalize();
+          f.phase = 'fly'; continue;
+        }
+        // Drawn in to the carrier's point over the first moments, so nothing jumps when it is taken.
+        o.off ??= new THREE.Vector3(g.position.x - h.x, g.position.y - h.y, g.position.z - h.z);
+        o.t += dt;
+        g.position.set(h.x, h.y, h.z).addScaledVector(o.off, Math.max(0, 1 - o.t / 0.5) ** 2);
+        if (h.turn) g.quaternion.slerp(q.set(h.turn[0], h.turn[1], h.turn[2], h.turn[3]), Math.min(1, dt * 8));
+        continue;
+      }
       if (f.phase === 'lift') {
         if (f.drop && (!base || (f.whirl -= dt) <= 0)) {
           // Carried off whole: it drifts out of the funnel to its spot, turning upright, and is set down there.
@@ -1240,6 +1269,7 @@ export class DisasterView {
   /** Moves everything on by `dt` seconds of screen time. */
   update(dt: number, d: Disaster | null) {
     this.candy.update(dt, d);
+    this.world.update(dt, d);
     // The meteor, while it is falling.
     const falling = d instanceof Meteor && d.t < METEOR.fall;
     this.rock.visible = this.trail.visible = falling;
@@ -1299,6 +1329,7 @@ export class DisasterView {
     this.drawWave(d instanceof Tsunami && !d.done ? d : null);
     if (this.rew) this.rewindStep(dt); else this.fall(dt, d);
     this.flyBirds(dt);
+    this.view.dark = Math.max(this.view.dark, this.world.dark);
     this.moveShock(dt);
     this.rainOn(dt);
     this.view.sky?.setStorm(this.view.dark);
@@ -1426,7 +1457,7 @@ export class DisasterView {
     this.quakeLooks(dt, d);
     this.shake *= Math.exp(-dt * 3);
     const quake = d instanceof Earthquake ? d.level * 0.7 : d instanceof TornadoStorm ? d.level * 0.12 : d instanceof Eruption && !d.done ? d.level * 0.5 : 0;
-    this.view.shake = Math.max(quake, this.shake > 0.02 ? this.shake : 0);
+    this.view.shake = Math.max(quake, this.world.shake, this.shake > 0.02 ? this.shake : 0);
   }
 
   /** Pieces drawn swaying just before they come down, with their pivot (the bottom of their middle). */
@@ -1583,7 +1614,7 @@ export class DisasterView {
   /** Takes everything away (Rebuild, or the run changed). */
   clear() {
     this.rew = null; this.birds = []; this.birdMesh.count = 0; this.rainFor = 0; this.dry = -1; this.puddles = []; if (this.rain) this.rain.geometry.setDrawRange(0, 0); if (this.puddleMesh) this.puddleMesh.count = 0; for (const p of this.rainAt) p.x = NaN; this.shockT = -1; if (this.shockRing) this.shockRing.visible = false;
-    this.candy.clear();
+    this.candy.clear(); this.world.clear();
     for (const sw of this.swaying.values()) for (const m of sw.meshes) { m.quaternion.identity(); m.position.set(0, 0, 0); m.updateMatrix(); }
     this.swaying.clear(); this.groundWave = null;
     for (const l of this.lavas) { this.group.remove(l.mesh); l.mesh.geometry.dispose(); }

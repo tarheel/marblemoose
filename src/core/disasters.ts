@@ -16,8 +16,10 @@ import { G0, MR, R, WALL } from './constants';
 import { cutCrater, cutTrench, type MapId, type Terrain } from './terrain';
 import { candyStorm } from './candyStorm';
 import { tunnelsOf } from './tunnels';
+import { WORLD_DISASTERS, isWorld, worldOffered, type WorldEvent, type WorldKind } from './world/list';
+import { startWorld } from './world';
 
-export type DisasterKind = 'meteor' | 'lightning' | 'earthquake' | 'tornado' | 'flood' | 'hail' | 'beavers' | 'wildfire' | 'tsunami' | 'eruption' | 'candy';
+export type DisasterKind = 'meteor' | 'lightning' | 'earthquake' | 'tornado' | 'flood' | 'hail' | 'beavers' | 'wildfire' | 'tsunami' | 'eruption' | 'candy' | WorldKind;
 
 /**
  * The picker's list, in the order shown. `breaks`: it needs something to hit; `aims`: the player may tap the piece it
@@ -34,6 +36,7 @@ export const DISASTERS: { id: DisasterKind; name: string; breaks: boolean; aims:
   { id: 'tsunami', name: 'Tsunami', breaks: true, aims: true },
   { id: 'eruption', name: 'Eruption', breaks: true, aims: true },
   { id: 'candy', name: 'Candy storm', breaks: true, aims: true },
+  ...WORLD_DISASTERS,
 ];
 
 /**
@@ -44,12 +47,14 @@ export const DISASTERS: { id: DisasterKind; name: string; breaks: boolean; aims:
 export const SIRENS: Partial<Record<DisasterKind, string>> = {
   meteor: 'klaxon', lightning: 'alertStorm', earthquake: 'alertQuake', tornado: 'sirenTornado', hail: 'alertHail',
   wildfire: 'sirenFire', tsunami: 'sirenTsunami', eruption: 'sirenVolcano',
+  ufo: 'sirenTornado', avalanche: 'sirenVolcano', sandstorm: 'alertStorm', redstorm: 'alertHail', sinkhole: 'alertQuake',
 };
 
 /** Where a disaster can happen at all: fire needs something to burn, a tsunami a sea, an eruption a mountain or an island. */
 export function offered(id: DisasterKind, terrain: MapId, skin: string): boolean {
   if (id === 'flood') return false;
   if (id === 'candy') return skin === 'candy';
+  if (isWorld(id)) return worldOffered(id, terrain, skin);
   if (id === 'wildfire') return skin === 'meadow' || skin === 'desert';
   if (id === 'tsunami') return terrain === 'island';
   if (id === 'eruption') return terrain === 'island' || terrain === 'summit' || terrain === 'mountain';
@@ -58,6 +63,7 @@ export function offered(id: DisasterKind, terrain: MapId, skin: string): boolean
 
 /** What a disaster did, for the drawing and the sounds. Emptied by the game every frame. */
 export type DisasterEvent =
+  | WorldEvent                                                         // one of the world disasters' own (world/list.ts)
   | { type: 'fall'; x: number; y: number; z: number }                 // the meteor appears
   | { type: 'impact'; x: number; y: number; z: number; r: number }    // and lands (r: the blast's reach)
   | { type: 'break'; piece: number; wave?: number; toward?: number }  // wave 0: hit; 1 to 3: fell after, that many beats later, toward the broken piece `toward`
@@ -248,6 +254,12 @@ export function fallsAfter(run: Run, before: ReadonlySet<number>, fresh: number[
   return out;
 }
 
+/**
+ * A broken piece something carries whole: where its middle is now (`turn`: how it is turned from the way it was built, a
+ * quaternion). Once `v` is set it is let go at that speed (and `spin`, radians a second) and falls like any other.
+ */
+export interface Held { x: number; y: number; z: number; turn?: readonly [number, number, number, number]; v?: P3; spin?: P3 }
+
 /** A disaster in progress. Step it with the physics (after `sim.step`); it is over when `done`. */
 export abstract class Disaster {
   abstract readonly kind: DisasterKind;
@@ -257,6 +269,10 @@ export abstract class Disaster {
   /** Every piece it has broken so far, and those that fell because of it (not in `hit`). */
   hit: number[] = [];
   fell: number[] = [];
+  /** Broken pieces being carried, by piece (several at once is fine). Set one before `breakNow` breaks it, or in the same step. */
+  readonly held = new Map<number, Held>();
+  /** Marblebot says nothing when it starts. */
+  get quiet(): boolean { return false; }
   constructor(protected run: Run, readonly random: () => number) {}
   abstract step(sim: Sim, dt: number): void;
   /** Takes out of the world anything it put there (hailstones). Call when it is dropped before it is done. */
@@ -1333,6 +1349,7 @@ export class Tsunami extends Disaster {
 /** Starts a disaster. `aim`: the piece the player tapped for it to hit (-1, or one it cannot hit: its own random choice). */
 export function startDisaster(kind: DisasterKind, run: Run, seed = (Math.random() * 2 ** 32) >>> 0, broken?: ReadonlySet<number>, aim = -1): Disaster {
   const random = rng(seed);
+  if (isWorld(kind)) return startWorld(kind, run, random, broken, aim);
   switch (kind) {
     case 'meteor': return new Meteor(run, random, broken, aim);
     case 'lightning': return new Lightning(run, random, broken, aim);
