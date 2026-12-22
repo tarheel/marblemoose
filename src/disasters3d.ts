@@ -250,6 +250,15 @@ export class DisasterView {
     else if (e.type === 'crack') this.faultLine(run, e.points);
     else if (e.type === 'ignite') this.ignite(run, e.piece, e.burn);
     else if (e.type === 'fire') this.fireT = 0;
+    else if (e.type === 'ember') {
+      // A stream of glowing embers blown across the gap, rising a little and drifting down onto the other piece.
+      const n = 22;
+      for (let k = 0; k < n; k++) this.later.push({ t: (k / n) * e.secs * 0.7, f: () => {
+        const life = e.secs * (0.8 + Math.random() * 0.4), j = () => (Math.random() - 0.5) * 0.8;
+        this.fire.emit({ p: new THREE.Vector3(e.from.x + j(), e.from.y + 1 + Math.random(), e.from.z + j()), v: new THREE.Vector3((e.to.x - e.from.x) / life + j(), (e.to.y - e.from.y - 0.5) / life + 0.4, (e.to.z - e.from.z) / life + j()),
+          size: 0.1 + Math.random() * 0.06, grow: 0.02, life, alpha: 1, color: 0xffd080, end: 0xff4010, drag: 0.05 });
+      } });
+    }
     else if (e.type === 'timber') {
       // A gnawed tree falls toward the run.
       this.knock(e.id, new THREE.Vector3(e.dx, 0, e.dz), 0, 0.6);
@@ -722,6 +731,16 @@ export class DisasterView {
       if (Math.random() < dt * 2.5 * k) this.fire.emit({ p: v.copy(f.p).setY(f.p.y + f.s), v: sc.set((Math.random() - 0.5) * 1.5 + 0.4, 2.5 + Math.random() * 2, (Math.random() - 0.5) * 1.5), size: 0.09, grow: 0.05, life: 1.2 + Math.random(), alpha: 1, color: 0xffd080, end: 0xff5010, drag: 0.4 });
     }
     void q; void Y_AXIS;
+    // The fire lights its surroundings: a flickering orange glow over what burns, strongest at night.
+    if (d instanceof Wildfire && !d.done) {
+      let n = 0; const c = v.set(0, 0, 0);
+      for (const f of this.flames) if (T >= f.from) { c.add(f.p); n++; }
+      if (n) {
+        c.multiplyScalar(1 / n);
+        const glow = Math.min(60, 12 + 4 * n) * (0.8 + 0.2 * Math.sin(T * 23) * Math.sin(T * 7.3)) * (this.view.isNight() ? 1.4 : 1);
+        if (glow > this.flash.intensity) { this.flash.position.set(c.x, c.y + 3, c.z); this.flash.intensity = glow; }
+      }
+    }
     this.patches.forEach((p, i) => { const r = 1.3 * Math.min(1, Math.max(0.01, (T - (this.patchFrom.get(p) ?? -9)) / 1.2)); this.m.compose(p, q.identity(), sc.set(r, 1, r)); this.patchMesh.setMatrixAt(i, this.m); });
     this.patchMesh.count = this.patches.length; this.patchMesh.instanceMatrix.needsUpdate = true;
     for (const c of this.charring) {

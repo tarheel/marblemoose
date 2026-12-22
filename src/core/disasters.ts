@@ -74,6 +74,7 @@ export type DisasterEvent =
   | { type: 'fire'; secs: number }                                    // a wildfire starts; it burns about this long
   | { type: 'ignite'; piece: number; burn: number }                  // a piece catches fire, and breaks `burn` seconds on
   | { type: 'chomp'; x: number; y: number; z: number }               // a beaver bites
+  | { type: 'ember'; from: P3; to: P3; secs: number }                  // embers fly from a burning piece to light another
   | { type: 'timber'; id: number; x: number; z: number; dx: number; dz: number; h: number }  // a gnawed tree falls toward (dx, dz)
   | { type: 'slap'; x: number; y: number; z: number }                // a beaver's tail slaps a marble up
   | { type: 'crack'; points: { x: number; z: number }[] }             // a fault line races across the ground
@@ -1102,6 +1103,12 @@ export class Eruption extends Disaster {
  * breaking in batches at most every `batch` seconds. Marbles are not touched.
  */
 export const WILDFIRE = { spark: 0.6, spread: 0.75, near: 2.5, catchMin: 1.2, catchMax: 2.2, burn: 2.5, batch: 0.5, most: 14, after: 2 };
+/**
+ * Round 6 (owner, 2026-12-22): embers blown off a burning piece can light one across a gap, up to `ember` away, with
+ * chance `jump` (they fly for `flight` seconds, drawn). Fire runs faster uphill: the wait before a higher piece catches
+ * shrinks by `up` for each meter it climbs (to at most half), and grows by `down` a meter downhill (to at most `slow` times).
+ */
+export const WILDFIRE_MORE = { ember: 7, jump: 0.3, flight: 0.9, up: 0.18, down: 0.08, slow: 1.4 };
 
 export class Wildfire extends Disaster {
   readonly kind = 'wildfire';
@@ -1111,6 +1118,9 @@ export class Wildfire extends Disaster {
   private lastBreak = -9;
   private due: number[] = [];
   readonly target: number;
+  /** Embers that jump a gap: from a burning piece to one not touching it, leaving at `at`. */
+  readonly embers: { from: number; to: number; at: number }[] = [];
+  private flown = 0;
   constructor(run: Run, random: () => number, broken?: ReadonlySet<number>, aim = -1) {
     super(run, random);
     // Fire needs air: it neither starts in nor spreads through a piece wholly in a tunnel (it can jump past one, as
@@ -1120,7 +1130,9 @@ export class Wildfire extends Disaster {
     if (this.target < 0) { this.done = true; return; }
     const pts = new Map(pool.map(p => [p, openPointsOf(run, p)]));
     const near = (a: number, b: number) => Math.abs(a - b) === 1 || pts.get(a)!.some(p => pts.get(b)!.some(q => (p.x - q.x) ** 2 + (p.y - q.y) ** 2 + (p.z - q.z) ** 2 < W.near * W.near));
-    const cap = Math.max(1, Math.floor(pool.length / 2)), at = new Map<number, number>([[this.target, W.spark]]);
+    const cap = Math.max(1, Math.floor(pool.length / 2)), at = new Map<number, number>([[this.target, W.spark]]), M = WILDFIRE_MORE;
+    const mid = new Map(pool.map(p => [p, openMiddleOf(run, p)]));
+    const within = (a: number, b: number, r: number) => pts.get(a)!.some(p => pts.get(b)!.some(q => (p.x - q.x) ** 2 + (p.y - q.y) ** 2 + (p.z - q.z) ** 2 < r * r));
     // Spread in time order, like a fire: always take the earliest burning piece not yet spread from.
     const spreadFrom = new Set<number>();
     while (at.size < cap) {
@@ -1129,12 +1141,18 @@ export class Wildfire extends Disaster {
       if (from < 0) break;
       spreadFrom.add(from);
       for (const q of pool) {
-        if (at.has(q) || at.size >= cap || !near(from, q) || random() >= W.spread) continue;
-        const when = t + W.catchMin + random() * (W.catchMax - W.catchMin);
-        if (when + W.burn <= W.most) at.set(q, when);
+        if (at.has(q) || at.size >= cap) continue;
+        const close = near(from, q), jump = !close && within(from, q, M.ember);
+        if (!close && !jump) continue;
+        if (random() >= (close ? W.spread : M.jump)) continue;
+        // Uphill it catches sooner, downhill later.
+        const dy = mid.get(q)!.y - mid.get(from)!.y, slope = dy > 0 ? Math.max(0.5, 1 - M.up * dy) : Math.min(M.slow, 1 - M.down * dy);
+        const when = t + (W.catchMin + random() * (W.catchMax - W.catchMin)) * slope + (jump ? M.flight : 0);
+        if (when + W.burn <= W.most) { at.set(q, when); if (jump) this.embers.push({ from, to: q, at: when - M.flight }); }
       }
     }
     this.plan = [...at].map(([piece, when]) => ({ piece, at: when })).sort((a, b) => a.at - b.at);
+    this.embers.sort((a, b) => a.at - b.at);
     this.events.push({ type: 'fire', secs: Math.min(W.most, this.plan[this.plan.length - 1].at + W.burn) + W.after });
     this.events.push({ type: 'dark', secs: Math.min(W.most, this.plan[this.plan.length - 1].at + W.burn) + W.after });
   }
@@ -1142,6 +1160,10 @@ export class Wildfire extends Disaster {
   step(sim: Sim, dt: number) {
     this.t += dt;
     const W = WILDFIRE;
+    while (this.flown < this.embers.length && this.embers[this.flown].at <= this.t) {
+      const e = this.embers[this.flown++];
+      if (!sim.broken.has(e.to)) this.events.push({ type: 'ember', from: openMiddleOf(this.run, e.from), to: openMiddleOf(this.run, e.to), secs: WILDFIRE_MORE.flight });
+    }
     while (this.lit < this.plan.length && this.plan[this.lit].at <= this.t) {
       const { piece } = this.plan[this.lit++];
       if (!sim.broken.has(piece)) { this.events.push({ type: 'ignite', piece, burn: W.burn }); this.due.push(piece); }
