@@ -8,15 +8,15 @@ import type { Run } from '../run';
 import type { Sim } from '../sim';
 import { MR } from '../constants';
 import { CELL, REACH, gridTerrain, type Terrain } from '../terrain';
-import { Disaster, breakable, choose, exposed, groundAt, openMiddleOf, openPointsOf, sheltered } from '../disasters';
+import { Disaster, breakable, choose, exposed, groundAt, openMiddleOf, openPointsOf, sheltered, supportsOf } from '../disasters';
 
 /**
  * crack: when the slab cracks loose; go: when it moves; speed and gain: how fast its front ends up and how quickly it
  * gets there; up, down: how far above and below the target it runs at most; halfTop, half: its half width where it starts
  * and lower down; deep: how deep the snow is at its front; body: how long the deep part is behind the front; left: how
- * deep the snow it leaves lies at the bottom; clear: kept this far from the start, and `finish` from the finish.
+ * deep the snow it leaves lies at the bottom; swept: how many pieces too high to touch it brings down by their posts; clear: kept this far from the start, and `finish` from the finish.
  */
-export const AVALANCHE = { crack: 0.6, go: 1.6, speed: 17, gain: 1.6, up: 46, down: 40, halfTop: 8, half: 14, deep: 3.4, body: 26, left: 1.7, clear: 17, finish: 7, carry: 0.8, drag: 5 };
+export const AVALANCHE = { crack: 0.6, go: 1.6, speed: 17, gain: 1.6, up: 46, down: 40, halfTop: 8, half: 14, deep: 3.4, body: 26, left: 1.7, swept: 3, clear: 17, finish: 7, carry: 0.8, drag: 5 };
 
 type P3 = { x: number; y: number; z: number };
 interface Step { x: number; z: number; ux: number; uz: number; y: number }
@@ -32,6 +32,10 @@ export interface Avalanche extends Disaster {
   /** When it stops, in seconds. */
   readonly stops: number;
   halfAt(s: number): number;
+  /** How hard the ground shakes, 0 to 1. */
+  readonly level: number;
+  /** Where a place is by the path: how far along and to the side, or null if it is off it. */
+  near(x: number, z: number): { s: number; lat: number } | null;
   /** How deep the snow is at `s` along and `lat` across, now. */
   depthAt(s: number, lat: number): number;
 }
@@ -81,9 +85,10 @@ function make() { return class extends Disaster implements Avalanche {
   constructor(run: Run, random: () => number, broken?: ReadonlySet<number>, aim = -1) {
     super(run, random);
     const A = AVALANCHE, pool = exposed(run, broken);
-    // Left to itself it goes for one of the pieces lowest over the ground, out on the slope.
+    // Left to itself it goes for a piece out on a good slope, one of the lowest over the ground there.
     const low = (i: number) => openPointsOf(run, i).reduce((a, q) => { const h = q.y - groundAt(run, q.x, q.z); return h < a.h ? { h, q } : a; }, { h: Infinity, q: null as P3 | null });
-    const out = pool.map(i => ({ i, ...low(i) })).filter(o => o.q && Math.hypot(o.q.x, o.q.z) > A.clear).sort((a, b) => a.h - b.h).slice(0, 4).map(o => o.i);
+    const out = pool.map(i => ({ i, ...low(i) })).filter(o => o.q && Math.hypot(o.q.x, o.q.z) > A.clear)
+      .map(o => { const g = uphill(run, o.q!.x, o.q!.z); return { i: o.i, h: o.h, steep: Math.hypot(g.x, g.z) > 0.28 }; }).sort((a, b) => +b.steep - +a.steep || a.h - b.h).slice(0, 4).map(o => o.i);
     this.target = choose(out.length ? out : pool, random, aim, pool);
     this.at = this.target >= 0 ? low(this.target).q ?? openMiddleOf(run, this.target) : { ...run.end };
     // The path goes through the target; a target up against the start (never touched) gets the slide just below it.
@@ -102,6 +107,7 @@ function make() { return class extends Disaster implements Avalanche {
       const a = pts[Math.max(0, i - 2)], b = pts[Math.min(pts.length - 1, i + 2)], L = Math.hypot(b.x - a.x, b.z - a.z) || 1;
       return { x: p.x, z: p.z, ux: (b.x - a.x) / L, uz: (b.z - a.z) / L, y: groundAt(run, p.x, p.z) };
     });
+    const high: { piece: number; s: number; lat: number }[] = [], posts = supportsOf(run);
     for (const i of pool) {
       let s = Infinity;
       for (const q of openPointsOf(run, i)) {
@@ -109,15 +115,19 @@ function make() { return class extends Disaster implements Avalanche {
         if (n && over < A.deep * this.across(n.s, n.lat) + 0.2) s = Math.min(s, n.s);
       }
       if (i === this.target && s === Infinity) s = this.near(this.at.x, this.at.z)?.s ?? 1;
-      if (s < Infinity) this.due.push({ piece: i, s });
+      if (s < Infinity) { this.due.push({ piece: i, s }); continue; }
+      // High over it, but its posts stand in it: swept from under the few nearest the middle of the slide.
+      const m = openMiddleOf(run, i), n = this.near(m.x, m.z);
+      if (n && posts[i].posts && !run.placements[i].geom.def.machine) high.push({ piece: i, s: n.s, lat: Math.abs(n.lat) });
     }
+    for (const o of high.sort((a, b) => a.lat - b.lat).slice(0, A.swept)) this.due.push({ piece: o.piece, s: o.s });
     this.due.sort((a, b) => a.s - b.s);
     const m = this.path[Math.floor(this.path.length * 0.55)];
     this.mid = { x: m.x, y: Math.max(m.y + 3, (m.y + this.at.y) / 2), z: m.z };
     if (this.target < 0) this.done = true;
   }
   /** The nearest point of the path: how far along, and how far to the side; null if it is off the sides or the ends. */
-  private near(x: number, z: number): { s: number; lat: number; ux: number; uz: number } | null {
+  near(x: number, z: number): { s: number; lat: number; ux: number; uz: number } | null {
     let best = -1, bd = Infinity;
     for (let i = 0; i < this.path.length; i++) { const p = this.path[i], d = (p.x - x) ** 2 + (p.z - z) ** 2; if (d < bd) { bd = d; best = i; } }
     if (best < 0) return null;

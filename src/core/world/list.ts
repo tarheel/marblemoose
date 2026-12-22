@@ -17,6 +17,8 @@ export const WORLD_DISASTERS: { id: WorldKind; name: string; icon: string; break
   { id: 'sinkhole', name: 'Sinkhole', icon: '🕳️', breaks: true, aims: true },
 ];
 
+export const WORLD_ICONS = Object.fromEntries(WORLD_DISASTERS.map(d => [d.id, d.icon])) as Record<WorldKind, string>;
+
 export const isWorld = (id: string): id is WorldKind => WORLD_DISASTERS.some(d => d.id === id);
 
 /** Where one can happen. An avalanche needs snow and a mountain's slopes (owner, 2026-12-22). */

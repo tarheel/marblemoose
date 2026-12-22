@@ -7,13 +7,14 @@
 import type { Run } from '../run';
 import type { Marble, Sim } from '../sim';
 import { Disaster, choose, exposed, groundAt, openMiddleOf, pointsOf, sheltered } from '../disasters';
+import { turned } from './turn';
 
 /**
  * come: seconds to fly in; beam: when the beam comes on; grab: when the piece tears loose; dump: when it lets go; leave
  * and gone: when it starts off and when it is out of sight. hover: how far over the run it stands. low, high: the beam's
- * radius at the ground and at the hatch. lift: how fast a marble rises (at Earth's gravity). most: marbles it has room for.
+ * radius at the ground and at the hatch. pet: where in the dome it keeps the marble it likes, from its middle. lift: seconds a marble takes from the ground to the hatch. most: marbles it has room for.
  */
-export const UFO = { come: 3, beam: 3.6, grab: 4.6, dump: 11, leave: 12.4, gone: 15.4, hover: 9, low: 4.4, high: 1.9, lift: 3.6, most: 12, from: 110, up: 45 };
+export const UFO = { come: 3, beam: 3.6, grab: 4.6, dump: 11, leave: 12.4, gone: 15.4, hover: 9, low: 4.4, high: 1.9, lift: 4, most: 12, from: 110, up: 45, pet: { x: 0.75, y: 1.35 } };
 
 type P3 = { x: number; y: number; z: number };
 
@@ -30,8 +31,6 @@ export interface Ufo extends Disaster {
   readonly aboard: Marble[];
   /** Whether it goes off with the piece, having caught no marble. */
   readonly keepsPiece: boolean;
-  /** Where the piece it took is, how far it has turned, or null when it is not holding it. */
-  carried(piece: number): (P3 & { turn: number; tip: number }) | null;
 }
 
 let made: (new (run: Run, random: () => number, broken?: ReadonlySet<number>, aim?: number) => Ufo) | null = null;
@@ -97,17 +96,17 @@ function make() { return class extends Disaster implements Ufo {
     return { x: this.at.x, y: this.at.y + (this.spot.y - this.at.y) * 0.45, z: this.at.z };
   }
   get shot() { return { radius: 34, phi: 1.4, toward: { x: this.at.x + this.come.x * 20, z: this.at.z + this.come.z * 20 } }; }
-  carried(piece: number) {
+  /** Where the piece it took is now. */
+  private get hung() {
     const U = UFO, t = this.t;
-    if (piece !== this.target || t < U.grab || (!this.keepsPiece && t >= U.dump + 0.5) || t > U.gone) return null;
     // Up the beam, slowly at first, turning and tipping; it hangs just under the hatch.
     const s = this.ship, m = this.at, k = ease((t - U.grab) / 4.2), hang = s.y - 3.4;
-    return { x: m.x + (s.x - m.x) * k, y: m.y + (Math.max(m.y + 1, hang) - m.y) * k + 0.15 * Math.sin(t * 3), z: m.z + (s.z - m.z) * k, turn: 0.55 * (t - U.grab) ** 1.3 * 0.7, tip: 0.35 * Math.sin((t - U.grab) * 0.9) };
+    return { x: m.x + (s.x - m.x) * k, y: m.y + (Math.max(m.y + 1, hang) - m.y) * k + 0.15 * Math.sin(t * 3), z: m.z + (s.z - m.z) * k, turn: turned(0.4 * (t - U.grab) ** 1.3, 0.35 * Math.sin((t - U.grab) * 0.9)) };
   }
   /** Where a marble aboard is kept: the first one up in the glass dome, the rest in a ring inside the hull. */
   private slot(i: number): P3 {
     const s = this.ship;
-    if (i === 0) return { x: s.x, y: s.y + 1.05, z: s.z };
+    if (i === 0) return { x: s.x + UFO.pet.x, y: s.y + UFO.pet.y, z: s.z };
     const a = i * 2.4;
     return { x: s.x + Math.cos(a) * 1.1, y: s.y - 0.1, z: s.z + Math.sin(a) * 1.1 };
   }
@@ -115,7 +114,13 @@ function make() { return class extends Disaster implements Ufo {
     this.t += dt;
     const U = UFO, t = this.t, s = this.ship;
     if (this.said === 0 && t >= U.beam) { this.said = 1; this.events.push({ type: 'world', what: 'beam', secs: U.dump - U.beam }); }
-    if (this.said === 1 && t >= U.grab) { this.said = 2; if (this.target >= 0) this.breakNow(sim, [this.target]); }
+    if (this.said === 1 && t >= U.grab) { this.said = 2; this.held.set(this.target, this.hung); this.breakNow(sim, [this.target]); }
+    // The piece hangs in the beam until it is let go: with the rest, or (kept) out of sight.
+    const held = this.held.get(this.target);
+    if (held && !held.v) {
+      Object.assign(held, this.hung);
+      if (this.keepsPiece ? t >= U.gone : t >= U.dump + 0.5) { held.v = { x: this.away.x * -1.5, y: -1, z: this.away.z * -1.5 }; held.spin = { x: 0.8, y: 0.5, z: 0.6 }; }
+    }
     if (!this.dumped && t >= U.dump) {
       this.dumped = true;
       this.keepsPiece = !this.aboard.length;
@@ -140,7 +145,7 @@ function make() { return class extends Disaster implements Ufo {
           if (this.aboard.length < U.most) { this.aboard.push(m); this.events.push({ type: 'world', what: 'caught', ...p }); }
           continue;
         }
-        const v = m.body.linvel(), w = U.lift * sim.scale * b;
+        const v = m.body.linvel(), w = Math.max(2.5, (s.y - this.foot) / U.lift) * b;
         m.body.setLinvel({ x: v.x + (dx * 1.6 - dz * 0.5 - v.x) * k * b, y: v.y + (w - v.y) * k * b + sim.g * dt * b, z: v.z + (dz * 1.6 + dx * 0.5 - v.z) * k * b }, true);
       }
     }
