@@ -824,6 +824,8 @@ async function boot() {
     $('rebuild').hidden = false;
     // Move the camera to a good view of it: its own distance and height, and for some, looking toward where it comes from.
     const f = disaster.focus, shot = disaster.shot;
+    // The world reacts, a little: birds burst out of the trees near it, and walkers stop to look, then hurry on.
+    { const at = f ?? view.focus; fx.flush(at.x, at.z); view.life.scare(at.x, at.z); }
     if (f) {
       view.focus.set(f.x, f.y, f.z);
       if (shot.toward) view.goal = { theta: Math.atan2(f.x - shot.toward.x, f.z - shot.toward.z), phi: shot.phi };

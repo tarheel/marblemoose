@@ -26,6 +26,8 @@ const Y_AXIS = new THREE.Vector3(0, 1, 0), Z_AXIS = new THREE.Vector3(0, 0, 1), 
 const STREAKS = 500, MAX_ICE = 500;
 /** Debris falls faster than it would on Earth, so a wreck reads quickly. */
 const FALL = 18;
+/** Birds a disaster can flush out of the trees at once. */
+const MAX_BIRDS = 16;
 
 /**
  * A broken piece coming down whole: a copy of its drawn meshes in a group turned about the piece's middle. It waits its
@@ -106,6 +108,8 @@ export class DisasterView {
   private iceMelt = -1;
   private boltT = 0;
   private sheetT = -1;
+  private birdMesh: THREE.InstancedMesh;
+  private birds: { p: THREE.Vector3; v: THREE.Vector3; t: number; wait: number; ph: number; s: number }[] = [];
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
   private col = new THREE.Color();
@@ -121,6 +125,13 @@ export class DisasterView {
     this.bombMesh = new THREE.InstancedMesh(lumpy(1, 1, 0.3), new THREE.MeshStandardMaterial({ color: 0x2a201c, emissive: 0xff5a14, emissiveIntensity: 1.4, roughness: 0.9, flatShading: true }), ERUPTION.bombs);
     this.bombMesh.count = 0; this.bombMesh.frustumCulled = false; this.bombMesh.castShadow = true;
     this.group.add(this.bombMesh);
+    // Birds flushed out of the trees when a disaster begins (see flush): a dark body and two wings each, instanced.
+    const bird = new THREE.BufferGeometry();
+    bird.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.16, -0.05, 0, -0.14, 0.05, 0, -0.14, 0, 0, 0.04, -0.34, 0.2, -0.04, 0, 0, -0.08, 0, 0, 0.04, 0.34, 0.2, -0.04, 0, 0, -0.08], 3));
+    bird.computeVertexNormals();
+    this.birdMesh = new THREE.InstancedMesh(bird, new THREE.MeshBasicMaterial({ color: 0x23211f, side: THREE.DoubleSide }), MAX_BIRDS);
+    this.birdMesh.count = 0; this.birdMesh.frustumCulled = false;
+    this.group.add(this.birdMesh);
     // Never drawn: a small volcano so the warm-up prepares its material's shader before one rises mid-race.
     const warm = volcanoMesh(6, 2); warm.visible = false; this.group.add(warm);
     // The meteor: a lumpy dark rock, its front white-hot, inside a soft glow; its fiery tail and smoke trail are particles.
@@ -1004,6 +1015,7 @@ export class DisasterView {
     this.burnOn(dt, d);
     this.drawWave(d instanceof Tsunami && !d.done ? d : null);
     if (this.rew) this.rewindStep(dt); else this.fall(dt, d);
+    this.flyBirds(dt);
     this.view.sky?.setStorm(this.view.dark);
     // A tornado's chunks circle its funnel, closing in and climbing, then are flung out to fall.
     let k = 0;
@@ -1156,9 +1168,49 @@ export class DisasterView {
     if (r.t >= r.secs) this.rew = null;
   }
 
+  /**
+   * A disaster begins at (x, z) (owner, 2026-12-22: the world reacts, subtly): a few birds burst out of the trees near it
+   * and fly off away from it, climbing. Only where there are trees with birds in them (not the Moon, Jupiter or Candy).
+   */
+  flush(x: number, z: number) {
+    const skin = this.view.skinId;
+    if (skin === 'moon' || skin === 'jupiter' || skin === 'candy') return;
+    const trees = this.view.scenery.props().filter(pr => pr.group === 'tree' && Math.hypot(pr.x - x, pr.z - z) < 35);
+    if (!trees.length) return;
+    const flocks = Math.min(3, trees.length);
+    for (let f = 0; f < flocks; f++) {
+      const tr = trees[Math.floor(Math.random() * trees.length)], away = Math.atan2(tr.z - z, tr.x - x) + (Math.random() - 0.5) * 0.8;
+      const n = 3 + Math.floor(Math.random() * 3), wait = f * 0.4 + Math.random() * 0.3;
+      for (let i = 0; i < n && this.birds.length < MAX_BIRDS; i++) {
+        const a = away + (Math.random() - 0.5) * 0.5, sp = 7 + Math.random() * 3;
+        this.birds.push({
+          p: new THREE.Vector3(tr.x + (Math.random() - 0.5) * tr.r, tr.y + tr.h * (0.6 + Math.random() * 0.3), tr.z + (Math.random() - 0.5) * tr.r),
+          v: new THREE.Vector3(Math.cos(a) * sp, 3 + Math.random() * 2, Math.sin(a) * sp), t: 0, wait: wait + Math.random() * 0.25, ph: Math.random() * 6, s: 1.3 + Math.random() * 0.6,
+        });
+      }
+    }
+  }
+  private flyBirds(dt: number) {
+    let n = 0;
+    const fwd = new THREE.Vector3(), sc = new THREE.Vector3();
+    this.birds = this.birds.filter(b => b.t < 9);
+    for (const b of this.birds) {
+      if (b.wait > 0) { b.wait -= dt; continue; }
+      b.t += dt;
+      b.v.y += (0.6 - b.v.y) * Math.min(1, dt * 0.6);            // climbing steeply at first, then levelling off
+      b.p.addScaledVector(b.v, dt);
+      fwd.copy(b.v).setY(0).normalize();
+      this.q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), fwd);
+      const flap = Math.sin(b.t * 22 + b.ph), fade = Math.min(1, Math.max(0, (9 - b.t) / 2));
+      sc.set(b.s * fade, b.s * fade * flap, b.s * fade);
+      this.m.compose(b.p, this.q, sc); this.birdMesh.setMatrixAt(n++, this.m);
+    }
+    this.birdMesh.count = n; this.birdMesh.instanceMatrix.needsUpdate = true;
+  }
+
   /** Takes everything away (Rebuild, or the run changed). */
   clear() {
-    this.rew = null;
+    this.rew = null; this.birds = []; this.birdMesh.count = 0;
     this.candy.clear();
     this.chunks = []; this.chunkMesh.count = 0;
     for (const f of this.fallers) { this.group.remove(f.group); for (const m of f.mats) m.dispose(); for (const g of f.geos ?? []) g.dispose(); }

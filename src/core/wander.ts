@@ -128,6 +128,8 @@ export interface Party {
   head: Float32Array; spin: Float32Array;
   /** Where it looks when it stops to look: a point of the run. */
   lookX: number; lookZ: number;
+  /** Seconds left hurrying on after a scare (a disaster nearby; see `scare`). */
+  rush?: number;
   /** For sharks: laps left, and the floating marble they are circling (NaN for none). */
   laps: number; lureX: number; lureZ: number; lureWait: number;
   /** Per-member sideways offset, and a seed for small differences between members. */
@@ -277,6 +279,20 @@ export class Wander {
     return n;
   }
 
+  /**
+   * A disaster here (owner, 2026-12-22: the world reacts, subtly): walkers near it stop for a moment to look, then hurry
+   * on their way for `secs`, faster than they stroll. Added by the disasters thread.
+   */
+  scare(x: number, z: number, reach = 45, secs = 7) {
+    for (const p of this.parties) {
+      if (!p.active || p.spec.medium !== 'land' || p.spec.speed <= 0) continue;
+      const here = this.at(p, p.s, this.scratch);
+      if (Math.hypot(here.x - x, here.z - z) > reach) continue;
+      p.rush = secs;
+      if (p.state === 'walk' && p.hold <= 0 && p.loopFrom < 0) { p.state = 'pause'; p.pauseKind = 'look'; p.timer = 0.8 + this.rnd() * 0.6; p.lookX = x; p.lookZ = z; }
+    }
+  }
+
   /** How many figures are out now (growing, walking or leaving). */
   get walkers() { let n = 0; for (const p of this.parties) if (p.active) n += p.members; return n; }
 
@@ -413,6 +429,7 @@ export class Wander {
     }
     // A deer group (or a unicorn) trots off at the end of its walk.
     if (S.hurry && p.dir > 0 && p.s > p.len[p.n - 1] * 0.7) want *= S.hurry;
+    if (p.rush) { p.rush = Math.max(0, p.rush - dt); if (p.state !== 'pause') want *= 1.8; }
     if (p.state === 'up') want = 0;
     if (p.state === 'pause') {
       // Slow to a stop, then ease into the pose; the pause's time runs once it is in it.
