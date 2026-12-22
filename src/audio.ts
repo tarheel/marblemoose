@@ -612,6 +612,17 @@ export class Sound {
     this.tone('sawtooth', 700, 120, 0.05, secs);
   }
 
+  /** Rebuild played backward: a whoosh rising over `secs` as the pieces fly back up, and a soft clunk as they click into place. */
+  rewind(secs = 1.8) {
+    const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
+    const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = this.noise; src.loop = true; f.type = 'bandpass'; f.Q.value = 1.4;
+    f.frequency.setValueAtTime(280, t); f.frequency.exponentialRampToValueAtTime(2600, t + secs);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.3, t + secs * 0.8); g.gain.exponentialRampToValueAtTime(0.001, t + secs + 0.05);
+    src.connect(f).connect(g).connect(this.master); src.start(t, Math.random()); src.stop(t + secs + 0.1);
+    if (!this.rec('clunk', { at: t + secs - 0.05, vol: 0.7 })) this.tone('sine', 300, 180, 0.3, 0.12, secs);
+  }
+
   /** Disasters: a big impact, a deep thud that drops away under a rumble of dirt. */
   boom() {
     if (this.rec('boom')) return;

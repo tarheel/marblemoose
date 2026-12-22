@@ -39,12 +39,16 @@ interface Faller {
   v: THREE.Vector3; w: THREE.Vector3; dir: THREE.Vector3;
   qFrom: THREE.Quaternion; qTo: THREE.Quaternion; pFrom: THREE.Vector3; pTo: THREE.Vector3; k: number;
   whirl: number; orbit: number; at: number;
+  /** Where it stood before it fell, for the rewind on Rebuild. */
+  home: { p: THREE.Vector3; q: THREE.Quaternion };
 }
 
 interface Chunk {
   p: THREE.Vector3; v: THREE.Vector3; axis: THREE.Vector3; spin: number; angle: number; size: number; life: number; landed: boolean; color: number;
   /** A tornado's: seconds left whirling up round the funnel, the radius and angle it circles at, and how long it is (a length of tube, not a lump). */
   whirl?: number; orbit?: number; at?: number; long?: number;
+  /** Where it was first drawn (the part of the piece it came from), for the rewind on Rebuild. */
+  from?: THREE.Vector3;
 }
 
 export class DisasterView {
@@ -491,6 +495,7 @@ export class DisasterView {
       group, pts, axis, mats, phase: lift ? 'lift' : 'wait', wait: wave * 0.35,
       v: dir.clone().multiplyScalar(push).setY(wave === 0 ? 1.5 : 0.3), w: new THREE.Vector3().crossVectors(up, dir).multiplyScalar(1.4 + Math.random() * 1.2 + (wave === 0 ? 1 : 0)),
       dir: dir.clone(), qFrom: new THREE.Quaternion(), qTo: new THREE.Quaternion(), pFrom: new THREE.Vector3(), pTo: new THREE.Vector3(), k: 0,
+      home: { p: group.position.clone(), q: group.quaternion.clone() },
       whirl: 2.5 + Math.random() * 2, orbit: b ? Math.hypot(group.position.x - b.x, group.position.z - b.z) : 0, at: b ? Math.atan2(group.position.z - b.z, group.position.x - b.x) : 0,
     });
   }
@@ -998,12 +1003,13 @@ export class DisasterView {
     this.drawEruption(dt, d instanceof Eruption ? d : null);
     this.burnOn(dt, d);
     this.drawWave(d instanceof Tsunami && !d.done ? d : null);
-    this.fall(dt, d);
+    if (this.rew) this.rewindStep(dt); else this.fall(dt, d);
     this.view.sky?.setStorm(this.view.dark);
     // A tornado's chunks circle its funnel, closing in and climbing, then are flung out to fall.
     let k = 0;
     const storm = d instanceof TornadoStorm && !d.done ? d : null, base = storm?.base;
-    for (const c of this.chunks) {
+    for (const c of this.chunks) if (!c.from) c.from = c.p.clone();
+    for (const c of this.rew ? [] : this.chunks) {
       if (!c.whirl) continue;
       c.whirl -= dt;
       if (!base || c.whirl <= 0) {
@@ -1017,7 +1023,7 @@ export class DisasterView {
       c.p.set(base.x + Math.cos(c.at!) * c.orbit!, Math.min(ground + top, c.p.y + dt * (3 + c.size * 4)), base.z + Math.sin(c.at!) * c.orbit!);
       c.angle += c.spin * 2 * dt;
     }
-    for (const c of this.chunks) {
+    for (const c of this.rew ? [] : this.chunks) {
       if (c.whirl) continue;
       c.life -= dt;
       const floor = (this.run ? groundAt(this.run, c.p.x, c.p.z) : 0) + c.size * 0.6;
@@ -1108,8 +1114,51 @@ export class DisasterView {
     this.view.shake = Math.max(quake, this.shake > 0.02 ? this.shake : 0);
   }
 
+  /**
+   * Rebuild played backward (owner, 2026-12-22): whatever fell flies back up to where it stood, rubble flies back into
+   * the pieces it came from, craters and cracks close, fire goes out. The game lays the track again once `rewinding`
+   * is over (then clear() takes the copies away and the real pieces are there in their place).
+   */
+  private rew: { t: number; secs: number; f: { p: THREE.Vector3; q: THREE.Quaternion }[]; c: { p: THREE.Vector3; size: number }[] } | null = null;
+  /** Whether anything a disaster left is lying about, worth playing backward on a Rebuild. */
+  get wreckage(): boolean { return this.fallers.length > 0 || this.chunks.length > 0 || this.craters.length > 0 || this.faults.length > 0 || !!this.volcano; }
+  get rewinding(): boolean { return !!this.rew; }
+  rewind(secs: number) {
+    this.rew = {
+      t: 0, secs,
+      f: this.fallers.map(f => ({ p: f.group.position.clone(), q: f.group.quaternion.clone() })),
+      c: this.chunks.map(c => ({ p: c.p.clone(), size: c.size })),
+    };
+    this.flames = []; this.later = [];
+    this.funnel.visible = false; this.water.visible = false; this.hail.count = 0; this.streaks.count = 0; this.clearBolt();
+  }
+  private rewindStep(dt: number) {
+    const r = this.rew!;
+    r.t = Math.min(r.secs, r.t + dt);
+    const k = r.t / r.secs;
+    this.fallers.forEach((f, i) => {
+      // Each starts a little after the last-fallen (the far ends of a long collapse first), and comes back up in an arc.
+      const lag = 0.3 * (1 - i / Math.max(1, this.fallers.length)), u = Math.min(1, Math.max(0, (k - lag) / (1 - lag)));
+      const e = u * u * (3 - 2 * u), from = r.f[i];
+      f.group.position.lerpVectors(from.p, f.home.p, e); f.group.position.y += Math.sin(Math.PI * e) * Math.min(1.2, 0.3 * from.p.distanceTo(f.home.p));
+      f.group.quaternion.slerpQuaternions(from.q, f.home.q, e);
+    });
+    this.chunks.forEach((c, i) => {
+      const from = r.c[i]; if (!from || !c.from) return;
+      const e = k * k * (3 - 2 * k);
+      c.p.lerpVectors(from.p, c.from, e); c.p.y += Math.sin(Math.PI * e) * Math.min(1.5, 0.3 * from.p.distanceTo(c.from));
+      c.size = from.size * (1 - 0.6 * e); c.angle -= c.spin * dt;
+    });
+    for (const c of this.craters) c.scale.setScalar(Math.max(0.001, 1 - k));
+    for (const f of this.faults) { const m = f.mesh.material as THREE.MeshBasicMaterial; m.transparent = true; m.opacity = 1 - k; }
+    if (this.volcano) this.volcano.mesh.position.y -= dt * this.volcano.tall / r.secs;
+    this.patchMesh.count = k < 0.5 ? this.patchMesh.count : 0;
+    if (r.t >= r.secs) this.rew = null;
+  }
+
   /** Takes everything away (Rebuild, or the run changed). */
   clear() {
+    this.rew = null;
     this.candy.clear();
     this.chunks = []; this.chunkMesh.count = 0;
     for (const f of this.fallers) { this.group.remove(f.group); for (const m of f.mats) m.dispose(); for (const g of f.geos ?? []) g.dispose(); }

@@ -136,6 +136,8 @@ async function boot() {
    * from the same seed, with the marbles as they were taped, from another side.
    */
   const tape = new DisasterTape();
+  /** How long Rebuild's backward play takes (seconds). */
+  const REWIND_SECS = 1.8;
   let began: { kind: DisasterKind; seed: number; aim: number; before: number[]; ground: Terrain } | null = null;
   let replaying: { meshes: Map<number, THREE.Mesh> } | null = null;
   let endFor: Disaster | null = null, overFor = 0, tapeT = 0;
@@ -843,8 +845,12 @@ async function boot() {
   pick.addEventListener('click', e => { if (e.target === pick) pick.hidden = true; });
   // Rebuild needs no question: nothing the player made is lost (the run never changes), only the marbles come off.
   $('rebuild').addEventListener('click', () => {
+    if (fx.rewinding) return;
     dropAllMarbles(); sim.home = 0; sim.finished = []; results.length = 0; showResults(); setPaused(false);
-    rebuilt(false);
+    // Played backward first (owner, 2026-12-22): what fell flies back into place, then the track is laid again.
+    endCard.hide(); stopGhosts(); sound.stopSiren();
+    if (fx.wreckage && !testing) { disaster?.dispose(sim); disaster = null; fx.rewind(REWIND_SECS); sound.rewind(REWIND_SECS); }
+    else rebuilt(false);
   });
 
   /* Settings: things not needed mid-build or mid-race. Add a section for each new kind of setting. */
@@ -1405,7 +1411,9 @@ async function boot() {
       disaster.events.length = 0;
       if (broke) { sound.crumble(); view.setBroken(sim.broken); view.setMachines(sim.machines, run); }
     }
+    const wasRewinding = fx.rewinding;
     fx.update(paused ? 0 : dt, disaster);
+    if (wasRewinding && !fx.rewinding) rebuilt(false);
     if (disaster && !paused) disasterTape(dt);
     const capped = steps === 8;
     if (capped) acc = 0;
