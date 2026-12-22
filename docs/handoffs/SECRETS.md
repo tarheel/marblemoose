@@ -3,7 +3,8 @@
 Owner's request, 2026-12-21 (game designer doc, then the brainstorm doc
 https://claude.ai/artifact/UFdmmE6FC8f5PkwfQsMipM, where he picked every idea but two: the wishing well's coins and the
 Lazy Susan's cookie). Hidden things the pieces do now and then, for a player to stumble on and try to make happen again,
-and a Secrets book that keeps the ones found.
+(A Secrets book of the ones found was built, then dropped on 2026-12-22: players missed the secrets, so a list to fill
+in did not work. Secrets are now quiet surprises.)
 
 ## Rules
 
@@ -11,8 +12,8 @@ and a Secrets book that keeps the ones found.
   mechanism's timing, so races, challenge levels and every physics test play exactly as before. (The doc's "Ride"
   secrets, the claw grabbing a toy and the pinball tilt, are done as drawing: the toy rides along beside the marble.)
 - Learnable triggers (three marbles at once, midnight) beat pure chance; chances stay rare (1 in 4 to 1 in 25).
-- Found, not announced: the book's button appears with the first find; a "Secret found!" note shows (held until the race
-  is over if one is on), and Marblebot beeps.
+- Quiet surprises (Louis, 2026-12-22): no Secrets book, no "found" notes. `SecretLog` still records which happened and
+  keeps the running counts (duck riders, train laps). The catalog's names and hints are kept for reference.
 
 ## Files
 
@@ -23,7 +24,7 @@ and a Secrets book that keeps the ones found.
 | `src/secretsToys.ts` | `ToySecrets` (batch 2, owned by SecretsView): the rest of the toys, including the ones a tap on a piece plays. |
 | `src/secretKit.ts` | Shared shapes, canvas textures, floating word signs. |
 | `src/secretSounds.ts` | The sounds, through `Sound.fx()` (a small accessor added to audio.ts). |
-| `src/secretsBook.ts` | The book (built in code, its button inserted after Watch), the found note, the ride photo card. |
+| `src/ridePhotoCard.ts` | The ride photo card, shown when the race is over. |
 | `tools/sfx/secrets.py` | Adds the `secret-*` recordings (CC0, Freesound) to public/sfx without rebuilding the others. |
 | `tools/dev/shots/secret_shot.cjs` | Pictures of secrets: builds a run, makes every chance come up, drives the game's own frame loop. |
 | `test/secrets.test.ts` | Catalog, log, words, scores. |

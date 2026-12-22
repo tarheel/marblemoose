@@ -64,7 +64,7 @@ import { surprisePiece, finishPieces, ideaPieces } from './core/assist';
 import { GestureCard, GhostHand, HELLO, gestureOf, seen, markSeen } from './onboard';
 import { SecretsView } from './secrets3d';
 import { SecretSounds } from './secretSounds';
-import { SecretsBook } from './secretsBook';
+import { RidePhotoCard } from './ridePhotoCard';
 import { SecretLog } from './core/secrets';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -110,10 +110,11 @@ async function boot() {
   const clearFor = (b: { x: number; z: number; r: number } | null) => { if (b) view.scenery.standAside(view.scenery.props().filter(p => Math.hypot(p.x - b.x, p.z - b.z) < b.r + p.r).map(p => p.id)); };
   const standBot = () => clearFor(bot.place(run, run.terrain));
   view.water.onSplash = s => sound.splash(s);
-  // Toys with secrets (secrets3d.ts): hidden things the pieces do now and then, and the Secrets book of the ones found.
-  const secretLog = new SecretLog(), book = new SecretsBook(secretLog);
+  // Toys with secrets (secrets3d.ts): hidden things the pieces do now and then, quiet surprises (no list of finds; the log keeps
+  // running counts, such as the duck's riders, and which have happened).
+  const secretLog = new SecretLog(), ridePhotos = new RidePhotoCard();
   const secretSounds = new SecretSounds(sound);
-  const secretFound = (id: string) => { if (secretLog.find(id)) { book.found(id, sim.marbles.length > 0); sound.botBeep('wow'); } };
+  const secretFound = (id: string) => { secretLog.find(id); };
   const secrets = new SecretsView({
     sound: secretSounds, log: secretLog, now: () => new Date(), skin: () => view.skinId,
     found: secretFound,
@@ -1342,7 +1343,7 @@ async function boot() {
     });
     const shot = spot && view.snapshot(spot.eye, spot.look, 640, 480);
     if (!shot) return false;
-    book.photo(shot);
+    ridePhotos.photo(shot);
     const flash = document.createElement('div'); flash.className = 'ride-flash'; document.body.appendChild(flash); window.setTimeout(() => flash.remove(), 400);
     return true;
   }
@@ -1368,7 +1369,7 @@ async function boot() {
     if (shownReplay !== canReplay) { shownReplay = canReplay; $('replay').hidden = !canReplay; }
     if (playing) playReplay(dt);
     // A race that ends with nobody home: say why, if it is the missing finish.
-    if (wasGoing && !going) { book.flush(); book.showPhoto(); }
+    if (wasGoing && !going) ridePhotos.show();
     if (wasGoing && !going && !paused && !testing && !ch?.level && sim.home === 0 && !run.ids.includes('finish')) say('No one got home. Add a Finish at the end so the marbles can get home!', 4500);
     wasGoing = going;
     board.draw(real);
