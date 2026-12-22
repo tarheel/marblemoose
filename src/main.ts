@@ -764,10 +764,10 @@ async function boot() {
   });
   /** Aiming: the disaster chosen waits for a tap on a piece (or Anywhere, for its own random choice). */
   let aiming: DisasterKind | null = null;
-  function launchDisaster(id: DisasterKind, aim = -1) {
+  function launchDisaster(id: DisasterKind, aim = -1, seed?: number) {
     aiming = null; $('aim-bar').hidden = true;
     clearParked();                                                  // a disaster may throw the Finish about
-    disaster = startDisaster(id, run, undefined, sim.broken, aim);
+    disaster = startDisaster(id, run, seed, sim.broken, aim);
     bot.disaster(); botSays('disaster', 'uhoh');
     $('rebuild').hidden = false;
     // Move the camera to a good view of it: its own distance and height, and for some, looking toward where it comes from.
@@ -891,6 +891,9 @@ async function boot() {
   gfxRow.appendChild(steadyButton);
   const chipButton = document.createElement('button'); chipButton.type = 'button'; chipButton.className = 'toy'; chipButton.id = 'test-chip'; chipButton.textContent = 'Chip timing';
   gfxRow.appendChild(chipButton);
+  // Every disaster this scenery offers, mid-race, one after another (testScenes.ts, startDisasters).
+  const disasterTest = document.createElement('button'); disasterTest.type = 'button'; disasterTest.className = 'toy'; disasterTest.id = 'test-disasters'; disasterTest.textContent = 'Disaster test';
+  gfxRow.appendChild(disasterTest);
   // The rare dancing creature (src/rare3d.ts), brought at once to try it: each press picks the next move.
   const rareButton = document.createElement('button'); rareButton.type = 'button'; rareButton.className = 'toy'; rareButton.id = 'test-rare'; rareButton.textContent = 'Bring the dancer';
   let rareMove = 0;
@@ -906,7 +909,7 @@ async function boot() {
   const verNote = document.createElement('p'); verNote.className = 'set-note'; verNote.id = 'game-version'; verNote.textContent = `Version ${GAME_VERSION}`;
   gfx.insertBefore(verNote, gfxRow);
   if (!new URLSearchParams(location.search).has('debug')) { gfxRow.hidden = true; testNote.hidden = true; verNote.hidden = true; }
-  testNote.textContent = 'Test scenes plays three races for 20 seconds each and shows how smoothly they ran, ready to copy or screenshot. What costs what plays one short race fifteen times, two minutes in all, leaving one thing out of the picture every other time, to show what slows this device down. Scenery parts does the same with the first race at Nice, changing one part of the realistic scenery every other time, about three minutes (on the scenery shown, or Meadow if it has no realistic look). Steady test holds one still picture for 45 seconds at each of three sharpness levels, to show whether this device slows down by itself. Chip timing draws two still pictures in short bursts with rests between, about a minute, and shows how long the graphics chip takes over each part of them. Every test plays on the scenery shown. Your own run comes back afterward.';
+  testNote.textContent = 'Test scenes plays three races for 20 seconds each and shows how smoothly they ran, ready to copy or screenshot. What costs what plays one short race fifteen times, two minutes in all, leaving one thing out of the picture every other time, to show what slows this device down. Scenery parts does the same with the first race at Nice, changing one part of the realistic scenery every other time, about three minutes (on the scenery shown, or Meadow if it has no realistic look). Steady test holds one still picture for 45 seconds at each of three sharpness levels, to show whether this device slows down by itself. Chip timing draws two still pictures in short bursts with rests between, about a minute, and shows how long the graphics chip takes over each part of them. Disaster test starts every disaster this scenery has during a race, 18 seconds each, about three minutes, and shows how smoothly each ran. Every test plays on the scenery shown. Your own run comes back afterward.';
   gfx.appendChild(testNote);
   /** What was showing before the test scenes, to put back afterward. */
   let before: { ids: string[]; colors: (number | null)[]; terrain: Terrain; cam: typeof view.cam; focus: THREE.Vector3; target: THREE.Vector3; follow: boolean } | null = null;
@@ -958,8 +961,10 @@ async function boot() {
         sound: `${settings.sound ? 'on' : 'off'}, music: ${tuneName(settings.music)}`,
       };
     },
+    disaster(kind, seed) { launchDisaster(kind, -1, seed); },
+    skin() { return testSkin; },
   });
-  const startTests = (costs: boolean, parts = false, steady = false, chip = false) => {
+  const startTests = (costs: boolean, parts = false, steady = false, chip = false, disasters = false) => {
     before = { ids: run.ids.slice(), colors: run.colors.slice(), terrain, cam: { ...view.cam }, focus: view.focus.clone(), target: view.target.clone(), follow };
     // Every test plays on the scenery shown (Louis, 2026-12-18: each skin's frame rate is measured on that skin). Scenery parts needs a
     // realistic look, so it falls back to Meadow on a skin without one.
@@ -970,7 +975,7 @@ async function boot() {
     // A measurement at a fixed level, and the two that leave things out, draw at the level's own sharpness, not at one
     // Auto has lowered (only Test scenes on Auto shows Auto's sharpness at work).
     if (settings.graphics !== 'auto' || costs || parts || steady || chip) { sharpNext = null; view.setSharpness(view.sharpest); view.lean = false; }
-    if (chip) tests.startChip(); else if (steady) tests.startSteady(); else if (parts) tests.startParts(skin); else tests.start(costs);
+    if (disasters) tests.startDisasters(); else if (chip) tests.startChip(); else if (steady) tests.startSteady(); else if (parts) tests.startParts(skin); else tests.start(costs);
     if (parts) view.setSharpness(view.sharpest);          // Scenery parts plays at Nice whatever the setting
   };
   testButton.addEventListener('click', () => startTests(false));
@@ -978,6 +983,7 @@ async function boot() {
   partsButton.addEventListener('click', () => startTests(false, true));
   steadyButton.addEventListener('click', () => startTests(false, false, true));
   chipButton.addEventListener('click', () => startTests(false, false, false, true));
+  disasterTest.addEventListener('click', () => startTests(false, false, false, false, true));
   // Pause stops time: the physics, the marbles waiting to drop, and the sounds of rolling. Reset takes every marble off, ready for GO.
   let paused = false;
   function setPaused(on: boolean) {

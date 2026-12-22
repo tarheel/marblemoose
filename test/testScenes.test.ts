@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { Run } from '../src/core/run';
 import { makeTerrain } from '../src/core/terrain';
-import { TEST_SCENES, cameraAt, SCENE_SECS } from '../src/testScenes';
+import { TEST_SCENES, cameraAt, SCENE_SECS, DISASTER_ISLAND, disasterScene, disasterKinds } from '../src/testScenes';
+import { offered } from '../src/core/disasters';
 
 describe('test scenes', () => {
   test('each scene builds in full, to a finish, on its own ground', () => {
@@ -33,5 +34,23 @@ describe('test scenes', () => {
       expect(c.radius).toBeGreaterThan(25); expect(c.radius).toBeLessThan(40);
     }
     expect(cameraAt(SCENE_SECS, 40).theta - cameraAt(0, 40).theta).toBeCloseTo(Math.PI, 6);
+  });
+
+  test('the disaster test plays each disaster on a scene that builds in full, on ground where it is offered', () => {
+    const island = new Run(DISASTER_ISLAND.ids, undefined, [], makeTerrain('island'));
+    expect(island.ids).toEqual(DISASTER_ISLAND.ids);
+    expect(island.ended).toBe(true);
+    const mountain = new Run(disasterScene('eruption').ids, undefined, [], makeTerrain(disasterScene('eruption').map));
+    expect(mountain.ended).toBe(true);
+    // On the Meadow every disaster but the Candy storm is offered; on Candy the storm is, and fire is not.
+    const meadow = disasterKinds('meadow');
+    expect(meadow.skip).toEqual(['candy']);
+    expect(meadow.play).toContain('tsunami');
+    expect(meadow.play).toContain('eruption');
+    expect(meadow.play).not.toContain('flood');
+    const candy = disasterKinds('candy');
+    expect(candy.play).toContain('candy');
+    expect(candy.skip).toContain('wildfire');
+    for (const k of meadow.play) expect(offered(k, disasterScene(k).map, 'meadow'), k).toBe(true);
   });
 });
