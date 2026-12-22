@@ -437,6 +437,12 @@ export class Lightning extends Disaster {
  */
 export const QUAKE = { secs: 4, hz: 3, strength: 0.28, share: 1 / 5, waves: [1, 2, 3] };
 /**
+ * Aftershocks (owner, 2026-12-22): one or two, `gap` (plus up to `spread`) after the quake and after each other, `secs`
+ * long at `k` of its strength. Each may bring down one piece left beside a gap (`chance`), `lean` seconds after it starts
+ * (the drawing wobbles it first). A piece is said to `wobble` for this long before any wave of the quake brings it down.
+ */
+export const AFTERSHOCK = { gap: 2, spread: 1.5, secs: 1.4, k: 0.5, chance: 0.75, lean: 0.8, wobble: 0.8 };
+/**
  * The earthquake's fault line: a zigzag of `points` corners `length` long through one target piece, each corner nudged
  * up to `wiggle` sideways. It races across at `crack` seconds and opens at `open`, `width` across and `depth` deep,
  * kept `fromStart` from the start and `fromEnd` from the finish. At most `most` cracks stand at once (till Rebuild).
@@ -462,8 +468,19 @@ export class Earthquake extends Disaster {
   readonly doomed: number[][];
   private wave = 0;
   private heading: number;
+  /** The aftershocks: when each starts (s), and the piece it brings down once chosen (-1 none, -2 not chosen yet). */
+  readonly after: { at: number; piece: number }[] = [];
+  /** Pieces about to come down and when (for the drawing's wobble). */
+  get leaning(): { piece: number; at: number }[] {
+    const out: { piece: number; at: number }[] = [];
+    this.doomed.forEach((w, k) => { for (const p of w) out.push({ piece: p, at: QUAKE.waves[k] }); });
+    for (const a of this.after) if (a.piece >= 0) out.push({ piece: a.piece, at: a.at + AFTERSHOCK.lean });
+    return out;
+  }
+  private rnd: () => number;
   constructor(run: Run, random: () => number, broken?: ReadonlySet<number>, aim = -1) {
     super(run, random);
+    this.rnd = random;
     // A piece wholly in a tunnel lies in the rock: the shaking does not bring it down (a crack through it does, below).
     const pool = exposed(run, broken);
     for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
@@ -473,6 +490,9 @@ export class Earthquake extends Disaster {
     this.heading = random() * Math.PI;
     this.fault = this.plan(random, broken, aim);
     this.events.push({ type: 'quake', secs: QUAKE.secs });
+    const A = AFTERSHOCK, n = 1 + (random() < 0.5 ? 1 : 0);
+    let t = QUAKE.secs;
+    for (let k = 0; k < n; k++) { t += A.gap + random() * A.spread; this.after.push({ at: t, piece: -2 }); t += A.secs; }
   }
   get focus(): P3 | null {
     const f = this.fault;
@@ -510,10 +530,26 @@ export class Earthquake extends Disaster {
     }
     return best;
   }
-  /** How hard the ground is shaking now, 0 to 1. */
-  get level() { const t = this.t, T = QUAKE.secs; return t >= T ? 0 : Math.min(1, t / 0.5) * Math.min(1, (T - t) / 1); }
+  /** How hard the ground is shaking now, 0 to 1 (the aftershocks weaker). */
+  get level() {
+    const t = this.t, T = QUAKE.secs, A = AFTERSHOCK;
+    let lv = t >= T ? 0 : Math.min(1, t / 0.5) * Math.min(1, (T - t) / 1);
+    for (const a of this.after) { const u = t - a.at; if (u > 0 && u < A.secs) lv = Math.max(lv, A.k * Math.min(1, u / 0.25) * Math.min(1, (A.secs - u) / 0.6)); }
+    return lv;
+  }
+  /** When it is over: after the last aftershock. */
+  get end() { const a = this.after[this.after.length - 1]; return a ? a.at + AFTERSHOCK.secs + 0.3 : QUAKE.secs + 0.5; }
   step(sim: Sim, dt: number) {
     this.t += dt;
+    // Aftershocks: each rumbles, and may bring down one piece left standing beside a gap (it wobbles first).
+    for (const a of this.after) {
+      if (a.piece === -2 && this.t >= a.at) {
+        this.events.push({ type: 'quake', secs: AFTERSHOCK.secs });
+        const pool = exposed(this.run, sim.broken).filter(i => sim.broken.has(i - 1) || sim.broken.has(i + 1));
+        a.piece = pool.length && this.rnd() < AFTERSHOCK.chance ? pool[Math.floor(this.rnd() * pool.length)] : -1;
+      }
+      if (a.piece >= 0 && this.t >= a.at + AFTERSHOCK.lean && !sim.broken.has(a.piece)) this.breakNow(sim, [a.piece]);
+    }
     while (this.wave < this.doomed.length && this.t >= QUAKE.waves[this.wave]) this.breakNow(sim, this.doomed[this.wave++]);
     const f = this.fault, F = FAULT;
     // A ground already cut carries how many cracks it has (cracksIn); past FAULT.most the quake only shakes.
@@ -540,7 +576,7 @@ export class Earthquake extends Disaster {
         m.body.setLinvel({ x: v.x - ax * dt, y: v.y, z: v.z - az * dt }, true);
       }
     }
-    if (this.t >= QUAKE.secs + 0.5) this.done = true;
+    if (this.t >= this.end) this.done = true;
   }
 }
 

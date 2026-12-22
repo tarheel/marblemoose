@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import type { Run } from './core/run';
-import { BEAVERS, Beavers, ERUPTION, Eruption, TSUNAMI, Tsunami, Wildfire, Disaster, DisasterEvent, Earthquake, Flood, HAIL, Hail, METEOR, Meteor, TORNADO_STORM, TornadoStorm, groundAt, middleOf, pointsOf } from './core/disasters';
+import { AFTERSHOCK, BEAVERS, Beavers, ERUPTION, Eruption, TSUNAMI, Tsunami, Wildfire, Disaster, DisasterEvent, Earthquake, Flood, HAIL, Hail, METEOR, Meteor, TORNADO_STORM, TornadoStorm, groundAt, middleOf, pointsOf } from './core/disasters';
 import type { View } from './view';
 import type { Terrain } from './core/terrain';
 import { plastic } from './looks';
@@ -1257,9 +1257,72 @@ export class DisasterView {
     this.iceOnGround.count = melt > 0 ? this.ice.length : 0; this.iceOnGround.instanceMatrix.needsUpdate = true;
     if (melt <= 0 && this.ice.length) { this.ice = []; this.iceMelt = -1; }
 
+    this.quakeLooks(dt, d);
     this.shake *= Math.exp(-dt * 3);
     const quake = d instanceof Earthquake ? d.level * 0.7 : d instanceof TornadoStorm ? d.level * 0.12 : d instanceof Eruption && !d.done ? d.level * 0.5 : 0;
     this.view.shake = Math.max(quake, this.shake > 0.02 ? this.shake : 0);
+  }
+
+  /** Pieces drawn swaying just before they come down, with their pivot (the bottom of their middle). */
+  private swaying = new Map<number, { meshes: THREE.Mesh[]; pivot: THREE.Vector3; axis: THREE.Vector3 }>();
+  /** The ground wave: where it started and how long ago (null: none running). */
+  private groundWave: { x: number; z: number; t: number } | null = null;
+  private seaRest: number | null = null;
+  private seaT = 0;
+  /**
+   * The earthquake as seen (owner, 2026-12-22): a piece about to come down sways on its base first; a wave runs out across
+   * the ground from the fault, raising a ring of dust; the sea sloshes up and down its shores and settles.
+   */
+  private quakeLooks(dt: number, d: Disaster | null) {
+    const q = d instanceof Earthquake && !d.done ? d : null;
+    // Sway: the last AFTERSHOCK.wobble seconds before each piece's fall, growing, back and forth at 2.5 a second.
+    const want = new Set<number>();
+    if (q) for (const l of q.leaning) {
+      const u = l.at - q.t;
+      if (u <= 0 || u > AFTERSHOCK.wobble) continue;
+      want.add(l.piece);
+      let s = this.swaying.get(l.piece);
+      if (!s) {
+        const meshes = this.view.meshesOf(l.piece);
+        if (!meshes.length) continue;
+        const box = new THREE.Box3();
+        for (const m of meshes) { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox!); }
+        const pivot = box.getCenter(new THREE.Vector3()); pivot.y = box.min.y;
+        const a = Math.random() * Math.PI * 2;
+        s = { meshes, pivot, axis: new THREE.Vector3(Math.cos(a), 0, Math.sin(a)) };
+        this.swaying.set(l.piece, s);
+      }
+      const k = 1 - u / AFTERSHOCK.wobble, ang = 0.06 * k * Math.sin(2 * Math.PI * 2.5 * q.t);
+      this.q.setFromAxisAngle(s.axis, ang);
+      const off = s.pivot.clone().sub(s.pivot.clone().applyQuaternion(this.q));
+      for (const m of s.meshes) { m.quaternion.copy(this.q); m.position.copy(off); m.updateMatrix(); }
+    }
+    for (const [piece, s] of this.swaying) if (!want.has(piece)) { for (const m of s.meshes) { m.quaternion.identity(); m.position.set(0, 0, 0); m.updateMatrix(); } this.swaying.delete(piece); }
+    // The ground wave: once, from the fault's middle as the main shock starts; a ring of dust running out at 14 m/s to 70.
+    if (q && q.t < 0.2 && !this.groundWave) { const f = q.focus ?? this.view.target; this.groundWave = { x: f.x, z: f.z, t: 0 }; }
+    if (!q) this.groundWave = null;
+    const w = this.groundWave;
+    if (w && this.run && w.t < 5) {
+      const r0 = w.t * 14; w.t += dt; const r1 = w.t * 14;
+      if (r1 > 4) {
+        const n = Math.round((r1 * r1 - r0 * r0) * 0.035) + (Math.random() < 0.5 ? 1 : 0);
+        for (let i = 0; i < n; i++) {
+          const a = Math.random() * 2 * Math.PI, r = r0 + Math.random() * (r1 - r0), x = w.x + Math.cos(a) * r, z = w.z + Math.sin(a) * r;
+          this.dust(x, groundAt(this.run, x, z) + 0.2, z, 0xa8977d, 1, 3.5, new THREE.Vector3(Math.cos(a) * 1.5, 1.4, Math.sin(a) * 1.5), 2.2, 0.28 * Math.max(0, 1 - r / 70));
+        }
+      }
+    }
+    // The sea sloshes: up and down its shores, every 3 s, dying away over 12 s from the first jolt.
+    const sea = this.view.scene.getObjectByName('sea');
+    if (sea) {
+      if (q && q.t < 0.2 && this.seaRest === null) { this.seaRest = sea.position.y; this.seaT = 0; }
+      if (this.seaRest !== null) {
+        this.seaT += dt;
+        const k = Math.min(1, this.seaT / 1.5) * Math.exp(-Math.max(0, this.seaT - 1.5) / 4);
+        sea.position.y = this.seaRest + 0.35 * k * Math.sin(2 * Math.PI * this.seaT / 3);
+        if (this.seaT > 16) { sea.position.y = this.seaRest; this.seaRest = null; }
+      }
+    }
   }
 
   /**
@@ -1348,6 +1411,11 @@ export class DisasterView {
   clear() {
     this.rew = null; this.birds = []; this.birdMesh.count = 0; this.rainFor = 0; this.dry = -1; this.puddles = []; if (this.rain) this.rain.geometry.setDrawRange(0, 0); if (this.puddleMesh) this.puddleMesh.count = 0; for (const p of this.rainAt) p.x = NaN; this.shockT = -1; if (this.shockRing) this.shockRing.visible = false;
     this.candy.clear();
+    for (const sw of this.swaying.values()) for (const m of sw.meshes) { m.quaternion.identity(); m.position.set(0, 0, 0); m.updateMatrix(); }
+    this.swaying.clear(); this.groundWave = null;
+    const sea = this.view.scene.getObjectByName('sea');
+    if (sea && this.seaRest !== null) sea.position.y = this.seaRest;
+    this.seaRest = null;
     this.chunks = []; this.chunkMesh.count = 0;
     for (const f of this.fallers) { this.group.remove(f.group); for (const m of f.mats) m.dispose(); for (const g of f.geos ?? []) g.dispose(); }
     this.fallers = [];
