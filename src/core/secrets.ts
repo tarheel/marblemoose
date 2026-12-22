@@ -1,14 +1,13 @@
 /**
  * Toys with secrets (owner, 2026-12-21; brainstorm doc https://claude.ai/artifact/UFdmmE6FC8f5PkwfQsMipM): hidden things
- * pieces do now and then, for a player to stumble on and try to make happen again, and the Secrets book that keeps the
- * ones found.
+ * pieces do now and then, for a player to stumble on. Quiet surprises: Louis dropped the Secrets book (2026-12-22).
  *
  * Rules (from the doc): a secret never changes who wins. Secrets are drawing and sound only: they never move a marble or
  * change a mechanism's timing, so races and challenge levels play exactly as before. Learnable triggers (three marbles at
  * once, midnight) beat pure chance; pure chance stays rare, about 1 in 20.
  *
  * This file is the catalog and the record of finds (pure, no drawing). src/secrets3d.ts watches the game and plays them,
- * src/secretsBook.ts is the book.
+ * src/ridePhotoCard.ts shows ride photos.
  */
 
 /** How a secret is set off (the doc's Trigger column). */

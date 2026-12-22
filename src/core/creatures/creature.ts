@@ -256,7 +256,7 @@ export abstract class Creature {
   protected dent(p: XZ, width: number, depth: number) {
     if (this.dents >= 3 || this.sim.terrain.water > this.ground(p.x, p.z)) return;
     const c = Math.cos(this.heading) * 0.8, s = Math.sin(this.heading) * 0.8, ground = cutTrench(this.sim.terrain, [{ x: p.x - c, z: p.z - s }, { x: p.x + c, z: p.z + s }], width, depth);
-    this.dents++; this.sim.setTerrain(ground); this.host.events.push({ type: 'dent', x: p.x, z: p.z, r: width / 2, ground });
+    this.dents++; this.sim.setTerrain(ground); this.host.events.push({ type: 'ground', ground }, { type: 'dent', x: p.x, z: p.z, r: width / 2 });
   }
 
   /** Marbles sucked in through its mouth: pulled over to it, then rolled about in its belly by a force until let out. */

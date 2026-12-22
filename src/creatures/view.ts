@@ -35,7 +35,7 @@ const SOIL: Record<string, { dust: number; clod: number[]; print: number; dark: 
 const MAX_PRINTS = 90, MAX_SHAKEN = 9, BIRDS = 16;
 
 /** A tree taken out of the scenery to be shaken or knocked over: rocked about its foot. */
-interface Shaken { id: number; pivot: THREE.Group; mesh: THREE.Mesh; axis: THREE.Vector3; a: number; v: number; down: boolean; h: number }
+interface Shaken { id: number; pivot: THREE.Group; mesh: THREE.Mesh; axis: THREE.Vector3; a: number; v: number; down: boolean; h: number; from?: number }
 
 export class CreatureView {
   private now: { d: CreatureAttack; puppet: Puppet | null } | null = null;
@@ -148,7 +148,8 @@ export class CreatureView {
     const p = this.now?.puppet;
     if (on && p) { const c = on.creature; p.group.visible = c.visible; if (c.visible) { p.update(c, dt, s.view.camera.position); this.through(on, dt); } else if (c.kind === 'serpent' && c.act === 'warning') this.furrow(c, dt); }
     for (const t of this.shaken) {
-      if (t.down) { if (t.a < 1.45) { t.v += (sin(max(0.12, t.a)) * 9 / max(1, t.h * 0.35)) * dt * 2; t.a = min(1.45, t.a + t.v * dt); if (t.a >= 1.45) { const e = new THREE.Vector3().crossVectors(t.axis, new THREE.Vector3(0, 1, 0)).multiplyScalar(t.h * 0.6).add(t.pivot.position); for (let i = 0; i < 6; i++) s.dust(e.x + (random() - 0.5) * 3, e.y + 0.3, e.z + (random() - 0.5) * 3, this.soil.dust, 1, 3.5, new THREE.Vector3((random() - 0.5) * 3, 0.8, (random() - 0.5) * 3), 1.6, 0.5); } } }
+      if (t.from !== undefined) { /* the rewind sets it */ }
+      else if (t.down) { if (t.a < 1.45) { t.v += (sin(max(0.12, t.a)) * 9 / max(1, t.h * 0.35)) * dt * 2; t.a = min(1.45, t.a + t.v * dt); if (t.a >= 1.45) { const e = new THREE.Vector3().crossVectors(t.axis, new THREE.Vector3(0, 1, 0)).multiplyScalar(t.h * 0.6).add(t.pivot.position); for (let i = 0; i < 6; i++) s.dust(e.x + (random() - 0.5) * 3, e.y + 0.3, e.z + (random() - 0.5) * 3, this.soil.dust, 1, 3.5, new THREE.Vector3((random() - 0.5) * 3, 0.8, (random() - 0.5) * 3), 1.6, 0.5); } } }
       else { const h = min(dt, 0.04); t.v += (-t.a * 90 - t.v * 2.2) * h; t.a += t.v * h; }
       t.pivot.quaternion.setFromAxisAngle(t.axis, t.a);
     }
@@ -177,6 +178,13 @@ export class CreatureView {
     this.print({ ...c, build: { ...c.build, footR: 1.6 }, heading: c.heading } as Creature, c.x, c.z);
   }
   private unbolt(m: THREE.Mesh) { this.s.group.remove(m); m.geometry.dispose(); (m.children[0] as THREE.Mesh).geometry.dispose(); }
+
+  /** Rebuild played backward, `k` of the way (0 to 1): trees stand up again and the footprints fade. */
+  rewind(k: number) {
+    if (this.now) this.drop(); this.flock = []; const e = k * k * (3 - 2 * k);
+    for (const t of this.shaken) { t.from ??= t.a; t.a = t.from * (1 - e); t.v = 0; }
+    (this.prints.material as THREE.MeshBasicMaterial).opacity = this.soil.dark * (1 - e);
+  }
 
   /** Takes it all away (Rebuild). The scenery puts its own trees back. */
   clear() {

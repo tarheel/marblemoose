@@ -15,6 +15,7 @@ It then sets each file's loudness to match the sound the game made before (recor
 weighed as the ear hears it; kept in tools/sfx/levels.json), so the mix stays as it was (as a gain in the manifest), and writes public/sfx/manifest.json.
 
 Needs python3 with numpy, ffmpeg and curl. Run from the repository root: python3 tools/sfx/build.py
+With names after it (python3 tools/sfx/build.py klaxon sirenFire) it builds only those and keeps every other file and entry.
 """
 import json, os, re, subprocess, sys
 import numpy as np
@@ -132,6 +133,17 @@ SOUNDS = {
     'cr-treads':    ('loop', 2.0, [425271]),
     'cr-chatter':   ('one', 1.6, [883516]),
     'cr-buzz':      ('one', 1.1, [493163]),
+    # Disasters round 6 (2026-12-22, owner: "a siren or alarm sound, especially if it matches the disaster type"): the real
+    # warning each would bring. Outdoor sirens for the tornado, tsunami and volcano; fire engines far off for a wildfire; a
+    # phone's earthquake early warning; the broadcast alert tone for a thunderstorm; the severe weather signal for hail; a klaxon for a meteor.
+    'sirenTornado': ('span', (1.0, 8.0), [72831]),
+    'sirenTsunami': ('span', (2.5, 10.5), [22370]),
+    'sirenVolcano': ('span', (1.0, 9.0), [54084]),
+    'sirenFire':    ('span', (17.5, 26.0), [337099]),
+    'alertQuake':   ('span', (1.0, 7.0), [188012]),
+    'alertStorm':   ('span', (7.0, 12.0), [370184]),
+    'alertHail':    ('span', (0.0, 6.0), [372251]),
+    'klaxon':       ('span', (0.0, 6.0), [32089]),
 }
 
 

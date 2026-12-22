@@ -13,7 +13,7 @@ import type { Run } from './run';
 import type { Sim } from './sim';
 import type { Blob } from './pieces';
 import { G0, MR, R, WALL } from './constants';
-import { cutTrench, type MapId, type Terrain } from './terrain';
+import { cutCrater, cutTrench, type MapId, type Terrain } from './terrain';
 import { candyStorm } from './candyStorm';
 import { tunnelsOf } from './tunnels';
 import { CREATURES, creatureAt, makeCreature, type Creature, type CreatureDid, type CreatureKind } from './creatures';
@@ -37,6 +37,16 @@ export const DISASTERS: { id: DisasterKind; name: string; breaks: boolean; aims:
   { id: 'candy', name: 'Candy storm', breaks: true, aims: true },
   ...CREATURES.map(c => ({ id: c.id, name: c.name, breaks: true, aims: true })),
 ];
+
+/**
+ * The warning each disaster brings (owner, 2026-12-22: a siren or alarm that matches the disaster type), as the name of a
+ * recorded sound (public/sfx): the real warning for it where there is one. Kinds not listed bring none (animals, sweets,
+ * and creatures that make their own warning).
+ */
+export const SIRENS: Partial<Record<DisasterKind, string>> = {
+  meteor: 'klaxon', lightning: 'alertStorm', earthquake: 'alertQuake', tornado: 'sirenTornado', hail: 'alertHail',
+  wildfire: 'sirenFire', tsunami: 'sirenTsunami', eruption: 'sirenVolcano',
+};
 
 /** Where a disaster can happen at all: fire needs something to burn, a tsunami a sea, an eruption a mountain or an island. */
 export function offered(id: DisasterKind, terrain: MapId, skin: string): boolean {
@@ -72,7 +82,8 @@ export type DisasterEvent =
   | { type: 'erupt'; x: number; y: number; z: number; secs: number }  // and blows: ash and fire from its top for `secs`
   | { type: 'bomb'; x: number; y: number; z: number; r: number }     // a lava bomb lands here (r: its blast's reach)
   | { type: 'creature'; what: CreatureDid; x: number; y: number; z: number; k: number }  // a giant creature did something (creatures/creature.ts); k: how big, 0 to 1
-  | { type: 'dent'; x: number; z: number; r: number; ground: Terrain }  // it left a dent: this is the ground now
+  | { type: 'dent'; x: number; z: number; r: number }                  // it left a dent here (a 'ground' event brings the ground)
+  | { type: 'ground'; ground: Terrain }                                // the ground changed under it (a crater): this is the ground now
   | { type: 'open'; points: { x: number; z: number }[]; ground: Terrain; width: number };  // and opens: this is the ground now                                    // a hailstorm starts
 
 /** Height of the ground under a run at a point. */
@@ -281,11 +292,13 @@ export abstract class Disaster {
 }
 
 /**
- * Meteor: a rock falls from high up on a slant onto the target and lands METEOR.fall seconds after it appears. It breaks
+ * Meteor: a rock comes in from far off on a shallow slant onto the target and lands METEOR.fall seconds after it appears
+ * (owner, 2026-12-22: a longer view of it approaching; it comes in low enough to stay in the picture the camera takes,
+ * which looks toward where it comes from). It leaves a real crater in the ground (`cutCrater`) until Rebuild. It breaks
  * the target, the pieces either side, and anything with a point within `blast` of where it lands, and the blast pushes
  * nearby marbles outward and up (an impulse, falling off with distance).
  */
-export const METEOR = { fall: 2, high: 26, slant: 16, blast: 3, push: 5.5, shove: 9, after: 2 };
+export const METEOR = { fall: 4.5, high: 18, slant: 80, blast: 3, push: 5.5, shove: 9, after: 2, crater: 3.6, deep: 1.4, rim: 0.45 };
 
 /**
  * The camera's tilt (from straight down) for a disaster that comes from the sky: low enough that the sky shows above
@@ -326,6 +339,13 @@ export class Meteor extends Disaster {
         // On the hill over a tunnel it hits only what is in the open within its blast (a crater on the hill, the tunnel whole).
         if (openPointsOf(this.run, this.target).length) { hit.add(this.target); hit.add(this.target - 1); hit.add(this.target + 1); }
         for (const i of breakable(this.run)) if (openPointsOf(this.run, i).some(q => Math.hypot(q.x - c.x, q.y - c.y, q.z - c.z) < M.blast)) hit.add(i);
+      }
+      // The crater: real ground marbles can roll into (not over a tunnel, whose roof it could break through).
+      const bore = this.run.ids.some((_, i) => !openPointsOf(this.run, i).length || openPointsOf(this.run, i).length < pointsOf(this.run, i).length);
+      if (!bore && openPointsOf(this.run, Math.max(0, this.target)).length) {
+        const ground = cutCrater(sim.terrain, c.x, c.z, M.crater, M.deep, M.rim);
+        sim.setTerrain(ground);
+        this.events.push({ type: 'ground', ground });
       }
       this.events.push({ type: 'impact', ...c, r: M.blast });
       this.breakNow(sim, [...hit].filter(i => openPointsOf(this.run, i).length > 0));
