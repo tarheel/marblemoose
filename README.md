@@ -197,6 +197,7 @@ Disasters, in the Menu (free play only), opens a picker of nine: meteor, lightni
 - **Beavers:** a few beavers waddle in, gnaw through posts and low track (three bites each), and go home with a stick. A marble rolling on the ground next to one gets its tail slapped and pops up.
 - **Wildfire:** a spark catches one piece and fire spreads along the run and to pieces close by. Each burning piece blackens and breaks after two and a half seconds; at most half the run burns, and it is out within fourteen seconds. Trees near it burn black and the grass is left with burnt patches.
 - **Tsunami:** a wall of water with a white crest rolls in from the sea, crosses the whole run in four seconds, stays two and drains back out over three. Every piece the water reaches breaks; marbles float, are swept along hard at the front, and are pulled back out as it drains.
+- **Giant creatures:** a monster for each scene (Moss giant on the Meadow, Ice crab in the Snow, Sand serpent in the Desert, Crater beast on the Moon, Storm jellyfish on Jupiter, Gummy bear in Candy), and on every scene a Giant cat and a Rival robot. Each arrives, makes itself heard, goes for the tapped piece and a few more, and wanders off. They stamp, snip, bite, fling, swallow marbles and burp them out; the robot lays the pieces in a neat row. Marblebot keeps quiet. Notes: [docs/handoffs/CREATURES.md](docs/handoffs/CREATURES.md).
 - **Falling:** a broken piece tips over and lies on the ground whole (only the meteor's direct hit smashes into bits), and a piece left with no posts and nothing standing to hold it falls too. The earthquake also opens a crack in the ground that pieces, trees and marbles fall into. Trees are knocked flat, lifted, or toppled.
 - **Rebuild** shows after a disaster. It lays the track again exactly as built and takes every marble off, ready for GO. Any change to the run also mends everything. The run and its save are never changed by a disaster.
 
@@ -245,6 +246,7 @@ Marbles ride a coaster train (design and progress notes in [docs/COASTER.md](doc
 | Path | What it holds |
 |---|---|
 | `src/core/` | No rendering. Pieces, run layout and rules, track sweep (frames, speed forecast, banking, covers), mechanisms, and the Rapier physics world. Runs in Node for tests. |
+| `src/core/creatures/`, `src/creatures/`, `tools/creatures/` | The giant creatures: what they do (no drawing), how they are drawn and moved, and the scripts that sculpt their bodies into `public/creatures/`. |
 | `src/core/disasters.ts`, `src/disasters3d.ts` | Disasters: what they hit and do to marbles (no drawing; tests run it), and how they are drawn. Breaking is `Sim.breakPieces` and `Sim.rebuild`. |
 | `src/core/vantage.ts` | Works out whether built pieces hide the followed marble from the camera, and which nearby angle is clear; and the one place Follow starts from. |
 | `src/view.ts` | three.js scene: ground, see-through track, marbles, camera. |

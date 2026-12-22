@@ -1,6 +1,6 @@
 /**
  * Drawing a giant creature's attack: its puppet (puppets.ts, jelly.ts, robot.ts), and what it does to the world round
- * it: dust, clods, footprints, dents, the ring of its roar, trees that shake or are walked over, birds put up.
+ * it: dust, clods, footprints, dents, the ring of its roar, trees that shake or are walked over.
  * What happens is decided in core/creatures. Notes: docs/handoffs/CREATURES.md.
  */
 import * as THREE from 'three';
@@ -32,7 +32,7 @@ const SOIL: Record<string, { dust: number; clod: number[]; print: number; dark: 
   meadow: { dust: 0xa39478, clod: [0x5d4a38, 0x4a6b2f, 0x6b5842], print: 0x2f2618, dark: 0.55 }, snow: { dust: 0xf4f8fc, clod: [0xf2f7fb, 0xdfeaf3, 0xc9dbe8], print: 0x7d98b4, dark: 0.55 }, desert: { dust: 0xdcb887, clod: [0xc99a62, 0xb98652, 0xd8ae78], print: 0x7a4f28, dark: 0.5 },
   moon: { dust: 0xb9b8b6, clod: [0x8f8e8c, 0x757473, 0xa6a5a3], print: 0x2f2f31, dark: 0.55 }, jupiter: { dust: 0xe0b98c, clod: [0xc08a5a, 0xa8693e, 0xd9b48a], print: 0x6b3a20, dark: 0.35 }, candy: { dust: 0xffdcea, clod: [0xf7b6d0, 0xfff0f5, 0xc98a5e], print: 0xa85a78, dark: 0.4 },
 };
-const MAX_PRINTS = 90, MAX_SHAKEN = 9, BIRDS = 16;
+const MAX_PRINTS = 90, MAX_SHAKEN = 9;
 
 /** A tree taken out of the scenery to be shaken or knocked over: rocked about its foot. */
 interface Shaken { id: number; pivot: THREE.Group; mesh: THREE.Mesh; axis: THREE.Vector3; a: number; v: number; down: boolean; h: number; from?: number }
@@ -44,7 +44,6 @@ export class CreatureView {
   private prints: THREE.InstancedMesh; private printN = 0;
   private ring: THREE.Mesh; private ringT = -1; private ringMat: THREE.ShaderMaterial;
   private bolts: { mesh: THREE.Mesh; t: number }[] = [];
-  private birds: THREE.InstancedMesh; private flock: { p: THREE.Vector3; v: THREE.Vector3; ph: number; t: number }[] = [];
   private trailT = 0; private m = new THREE.Matrix4(); private was = new Map<string, number>();
   constructor(private s: Stage) {
     this.prints = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 20).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, alphaMap: softDisc(0.35), depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }), MAX_PRINTS);
@@ -54,10 +53,8 @@ export class CreatureView {
       vertexShader: 'varying vec3 n; varying vec3 e; void main() { vec4 p = modelViewMatrix * vec4(position, 1.0); n = normalize(normalMatrix * normal); e = normalize(-p.xyz); gl_Position = projectionMatrix * p; }',
       fragmentShader: 'uniform float k; varying vec3 n; varying vec3 e; void main() { float f = pow(1.0 - abs(dot(normalize(n), normalize(e))), 5.0); gl_FragColor = vec4(vec3(1.0), f * 0.42 * k); }' });
     this.ring = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), this.ringMat); this.ring.visible = false; this.ring.renderOrder = 1003; this.ring.frustumCulled = false; s.group.add(this.ring);
-    const w = new THREE.BufferGeometry(); w.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.35, 0, 0, -0.35, -0.9, 0.25, -0.15, 0, 0, 0.35, 0, 0, -0.35, 0.9, 0.25, -0.15, 0, 0, 0.45, 0.07, 0, 0, -0.07, 0, -0.45], 3)); w.computeVertexNormals();
-    this.birds = new THREE.InstancedMesh(w, new THREE.MeshBasicMaterial({ color: 0x23262b, side: THREE.DoubleSide }), BIRDS); this.birds.count = 0; this.birds.frustumCulled = false; s.group.add(this.birds);
   }
-  private get soil() { return SOIL[this.s.view.skinShown] ?? SOIL.meadow; }
+  private get soil() { return SOIL[this.s.view.skinId] ?? SOIL.meadow; }
 
   /** Fetches a creature's body ahead of time (when the disasters' list opens). */
   static fetch(kinds: CreatureKind[]) { for (const k of kinds) if (k !== 'jelly' && k !== 'robot') { void body(k).catch(() => 0); if (k === 'crater') void body('tentacle').catch(() => 0); } }
@@ -80,7 +77,7 @@ export class CreatureView {
   private did(what: CreatureDid, x: number, y: number, z: number, k: number, c: Creature) {
     const s = this.s, soil = this.soil, V = (a = 0, b = 0, d = 0) => new THREE.Vector3(a, b, d), kind = c.kind;
     const puffs = (n: number, r: number, speed: number, size: number, alpha: number, life = 2, up = 0.25) => { for (let i = 0; i < n; i++) { const a = random() * 2 * PI, q = r * (0.6 + 0.4 * random()); s.dust(x + cos(a) * q, s.ground(x, z) + 0.4, z + sin(a) * q, soil.dust, size * 0.5, size * (1 + random()), V(cos(a) * speed, speed * up * (0.5 + random()), sin(a) * speed), life * (0.7 + random() * 0.6), alpha); } };
-    if (what === 'thump') { const soft = kind === 'cat' ? 0.25 : kind === 'jelly' ? 0 : 0.55; s.shake(soft * k); this.rattle(x, z, 34, 0.5 * k * (soft + 0.2)); if (kind !== 'jelly' && kind !== 'cat') puffs(5 * k, 4, 1.5, 3, 0.35 * k); if (k > 0.55 && !this.flock.length) this.putUp(x, z); }
+    if (what === 'thump') { const soft = kind === 'cat' ? 0.25 : kind === 'jelly' ? 0 : 0.55; s.shake(soft * k); this.rattle(x, z, 34, 0.5 * k * (soft + 0.2)); if (kind !== 'jelly' && kind !== 'cat') puffs(5 * k, 4, 1.5, 3, 0.35 * k); }
     else if (what === 'step') { if (k < 0.12) return; s.shake(0.32 * k); this.print(c, x, z); puffs(3 + 7 * k, c.build.footR, 2.2, 1.2 + 2.6 * k, 0.5 * min(1, 0.4 + k)); this.rattle(x, z, 14, 0.22 * k); }
     else if (what === 'burst' || what === 'dive' || what === 'sink') {
       const big = what === 'burst' ? 1 : 0.55, r = c.build.girth; s.shake(0.9 * big); puffs(34 * big, r, 7, 7, 0.8, 3.4, 0.9); for (let i = 0; i < 46 * big; i++) { const a = random() * 2 * PI, q = r * (0.5 + 0.6 * random()); s.clod(x + cos(a) * q, s.ground(x, z), z + sin(a) * q, soil.clod[i % 3], 0.9 + random() * 1.1); } this.rattle(x, z, 26, 0.5 * big);
@@ -131,12 +128,6 @@ export class CreatureView {
     if (t.down) return; const dx = pr.x - x, dz = pr.z - z, d = hypot(dx, dz) || 1; t.axis.set(dz / d, 0, -dx / d); t.a = Math.abs(t.a); t.v = 0.6; t.down = true;
   }
 
-  /** Birds put up from round about, off over the trees (where there are birds). */
-  private putUp(x: number, z: number) {
-    if (!['meadow', 'snow', 'desert', 'candy'].includes(this.s.view.skinShown)) return; const a0 = random() * 6.28;
-    for (let i = 0; i < BIRDS; i++) { const a = random() * 6.28, r = 3 + random() * 9, px = x + cos(a) * r, pz = z + sin(a) * r; this.flock.push({ p: new THREE.Vector3(px, this.s.ground(px, pz) + 3 + random() * 3, pz), v: new THREE.Vector3(cos(a0) * (6 + random() * 3) + cos(a) * 2, 4 + random() * 2, sin(a0) * (6 + random() * 3) + sin(a) * 2), ph: random() * 6, t: -random() * 0.7 }); }
-  }
-
   /** A crooked bolt from the jellyfish's bell down one of its arms to what it strikes. */
   private bolt(x: number, y: number, z: number, c: Creature) {
     const a = new THREE.Vector3(c.x, c.y + c.air + 1, c.z), b = new THREE.Vector3(x, y, z), n = 14, pts: THREE.Vector3[] = []; for (let i = 0; i <= n; i++) { const u = i / n, w = sin(PI * u) * 1.1; pts.push(a.clone().lerp(b, u).add(new THREE.Vector3((random() - 0.5) * w * 2, (random() - 0.5) * w, (random() - 0.5) * w * 2))); }
@@ -155,9 +146,6 @@ export class CreatureView {
     }
     if (this.ringT >= 0) { this.ringT += dt; const k = this.ringT / 1.3; this.ring.visible = k < 1; this.ring.scale.setScalar(3 + 48 * k); this.ringMat.uniforms.k.value = max(0, 1 - k) ** 1.5; if (k >= 1) this.ringT = -1; }
     this.bolts = this.bolts.filter(b => { b.t += dt; b.mesh.visible = b.t < 0.05 || (b.t > 0.08 && b.t < 0.2); if (b.t < 0.25) return true; this.unbolt(b.mesh); return false; });
-    this.flock = this.flock.filter(b => { b.t += dt; if (b.t > 0) { b.v.y += (1.2 - b.v.y) * dt * 0.7; b.p.addScaledVector(b.v, dt); } return b.t < 9; });
-    this.flock.forEach((b, i) => { const flap = sin(b.t * 19 + b.ph); this.m.compose(b.p, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(b.v.x, b.v.z)), b.t < 0 || b.p.distanceTo(s.view.camera.position) < 22 ? new THREE.Vector3(0, 0, 0) : new THREE.Vector3(0.42, 1.1 * flap, 0.42)); this.birds.setMatrixAt(i, this.m); });
-    this.birds.count = this.flock.length; if (this.flock.length) this.birds.instanceMatrix.needsUpdate = true;
   }
 
   /** What it walks through: trees go over, small things are trodden flat; and the dust round whatever is coming out of the ground. */
@@ -181,7 +169,7 @@ export class CreatureView {
 
   /** Rebuild played backward, `k` of the way (0 to 1): trees stand up again and the footprints fade. */
   rewind(k: number) {
-    if (this.now) this.drop(); this.flock = []; const e = k * k * (3 - 2 * k);
+    if (this.now) this.drop(); const e = k * k * (3 - 2 * k);
     for (const t of this.shaken) { t.from ??= t.a; t.a = t.from * (1 - e); t.v = 0; }
     (this.prints.material as THREE.MeshBasicMaterial).opacity = this.soil.dark * (1 - e);
   }
@@ -189,7 +177,7 @@ export class CreatureView {
   /** Takes it all away (Rebuild). The scenery puts its own trees back. */
   clear() {
     this.drop(); this.waiting++; for (const t of this.shaken) { this.s.group.remove(t.pivot); t.mesh.geometry.dispose(); (t.mesh.material as THREE.Material).dispose(); } if (this.gone.size) this.s.view.scenery.restore();
-    this.shaken = []; this.gone.clear(); this.prints.count = 0; this.printN = 0; this.ring.visible = false; this.ringT = -1; for (const b of this.bolts) this.unbolt(b.mesh); this.bolts = []; this.flock = []; this.birds.count = 0;
+    this.shaken = []; this.gone.clear(); this.prints.count = 0; this.printN = 0; this.ring.visible = false; this.ringT = -1; for (const b of this.bolts) this.unbolt(b.mesh); this.bolts = [];
   }
 }
 const xyz = (p: THREE.Vector3) => ({ x: p.x, y: p.y, z: p.z });
