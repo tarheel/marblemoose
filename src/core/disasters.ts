@@ -71,6 +71,7 @@ export type DisasterEvent =
   | { type: 'hailstone'; strength: number; x: number; y: number; z: number; big?: boolean }  // a hailstone hit something (big: one of the last large ones)
   | { type: 'hail'; secs: number }                                     // a hailstorm starts
   | { type: 'wave'; secs: number }                                    // a tsunami rolls in from the sea
+  | { type: 'drawback'; secs: number }                                // the sea draws back before a tsunami
   | { type: 'fire'; secs: number }                                    // a wildfire starts; it burns about this long
   | { type: 'ignite'; piece: number; burn: number }                  // a piece catches fire, and breaks `burn` seconds on
   | { type: 'chomp'; x: number; y: number; z: number }               // a beaver bites
@@ -1187,6 +1188,12 @@ export class Wildfire extends Disaster {
  * everywhere, and this water has a front.
  */
 export const TSUNAMI = { come: 4, hold: 2, back: 3, over: 0.6, crest: 3, from: 40, past: 20, push: 7, front: 10, out: 3.5, drag: 2.5, float: 1.25 };
+/**
+ * Round 6 (owner, 2026-12-22: as real as we can make it). First the sea draws back: for `draw` seconds it drops `drop`,
+ * baring the sea bed, while the wave is seen far out coming in. Only then does it come ashore (the times above count
+ * from then).
+ */
+export const TSUNAMI_MORE = { draw: 4, drop: 2.5 };
 
 export class Tsunami extends Disaster {
   readonly kind = 'tsunami';
@@ -1212,24 +1219,35 @@ export class Tsunami extends Disaster {
     const away = Math.hypot(this.centre.x, this.centre.z) > 1 ? Math.atan2(this.centre.z, this.centre.x) : random() * 2 * Math.PI, a = away + Math.PI + (random() - 0.5);
     this.dir = { x: Math.cos(a), z: Math.sin(a) };
     if (this.target < 0) this.done = true;
-    this.events.push({ type: 'wave', secs: TSUNAMI.come + TSUNAMI.hold + TSUNAMI.back });
+    this.events.push({ type: 'drawback', secs: TSUNAMI_MORE.draw });
   }
+  /** The wave's own clock: negative while the sea draws back, 0 as it starts to come ashore. */
+  get w() { return this.t - TSUNAMI_MORE.draw; }
+  /** How far the sea has drawn back below its level now (0 to TSUNAMI_MORE.drop): out, then back in under the wave. */
+  get drawn() {
+    const M = TSUNAMI_MORE, w = this.w;
+    if (w < 0) { const k = 1 + w / M.draw; return M.drop * k * k * (3 - 2 * k); }
+    return M.drop * Math.max(0, 1 - w / 1.5);
+  }
+  private waved = false;
   /** Where the front is, along `dir` from the centre. */
   get front() {
-    const T = TSUNAMI, k = Math.min(1, this.t / T.come);
+    const T = TSUNAMI, w = this.w, k = Math.min(1, w / T.come);
+    // Before it comes ashore it is far out, running in at the speed it starts with.
+    if (w < 0) return -T.from + w * (T.from + T.past) * 1.6 / T.come;
     return -T.from + (T.from + T.past) * (1 - (1 - k) ** 1.6);
   }
   /** How full the water is behind the front, 1 until it drains, then down to 0. */
   get full() {
-    const T = TSUNAMI, t = this.t - T.come - T.hold;
+    const T = TSUNAMI, t = this.w - T.come - T.hold;
     return t <= 0 ? 1 : Math.max(0, 1 - t / T.back);
   }
-  get draining() { return this.t > TSUNAMI.come + TSUNAMI.hold; }
+  get draining() { return this.w > TSUNAMI.come + TSUNAMI.hold; }
   /** The water's height at (x, z), or -Infinity where it has not reached. */
   levelAt(x: number, z: number): number {
     const u = (x - this.centre.x) * this.dir.x + (z - this.centre.z) * this.dir.z - this.front;
-    if (u > 0 || this.full <= 0) return -Infinity;
-    const crest = this.t < TSUNAMI.come ? TSUNAMI.crest * Math.exp(-((u / 3) ** 2)) : 0;
+    if (u > 0 || this.full <= 0 || this.w < 0) return -Infinity;
+    const crest = this.w < TSUNAMI.come ? TSUNAMI.crest * Math.exp(-((u / 3) ** 2)) : 0;
     return this.sea + (this.line - this.sea) * this.full + crest;
   }
   get focus(): P3 | null { return this.done ? null : { x: this.centre.x, y: this.line, z: this.centre.z }; }
@@ -1237,6 +1255,8 @@ export class Tsunami extends Disaster {
   step(sim: Sim, dt: number) {
     this.t += dt;
     const T = TSUNAMI;
+    if (this.w < 0) return;
+    if (!this.waved) { this.waved = true; this.events.push({ type: 'wave', secs: T.come + T.hold + T.back }); }
     if (!this.draining) {
       const hit: number[] = [];
       for (const [i, pts] of this.lows) if (!sim.broken.has(i) && pts.some(q => q.y < this.levelAt(q.x, q.z))) hit.push(i);
@@ -1254,7 +1274,7 @@ export class Tsunami extends Disaster {
       const lift = (T.float - 1) * sim.g * dt * wet + (0 - v.y) * f * wet * 0.5;
       m.body.setLinvel({ x: v.x + (cx - v.x) * f * wet, y: v.y + lift + sim.g * dt * wet, z: v.z + (cz - v.z) * f * wet }, true);
     }
-    if (this.t >= T.come + T.hold + T.back) this.done = true;
+    if (this.w >= T.come + T.hold + T.back) this.done = true;
   }
 }
 

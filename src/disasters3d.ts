@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import type { Run } from './core/run';
-import { AFTERSHOCK, BEAVERS, Beavers, ERUPTION, Eruption, TSUNAMI, Tsunami, Wildfire, Disaster, DisasterEvent, Earthquake, Flood, HAIL, Hail, METEOR, Meteor, TORNADO_MORE, TORNADO_STORM, TornadoStorm, groundAt, middleOf, pointsOf } from './core/disasters';
+import { AFTERSHOCK, BEAVERS, Beavers, ERUPTION, Eruption, TSUNAMI, TSUNAMI_MORE, Tsunami, Wildfire, Disaster, DisasterEvent, Earthquake, Flood, HAIL, Hail, METEOR, Meteor, TORNADO_MORE, TORNADO_STORM, TornadoStorm, groundAt, middleOf, pointsOf } from './core/disasters';
 import type { View } from './view';
 import type { Terrain } from './core/terrain';
 import { plastic } from './looks';
@@ -760,12 +760,18 @@ export class DisasterView {
   /** The tsunami: a wall of water with a white crest at its front, rolling in; then it sinks back to the sea. */
   private drawWave(d: Tsunami | null) {
     this.wave.visible = !!d;
+    // The sea draws back before the wave (and comes back in under it): the sea's own sheet drops, baring the sea bed.
+    const sea = this.view.scene.getObjectByName('sea');
+    if (sea && d) { this.tideRest ??= sea.position.y; sea.position.y = this.tideRest - d.drawn; }
+    else if (sea && this.tideRest !== null) { sea.position.y = this.tideRest; this.tideRest = null; }
     if (!d) return;
+    const W = d.w;
     const g = this.wave.geometry, pos = g.getAttribute('position') as THREE.BufferAttribute, col = g.getAttribute('color') as THREE.BufferAttribute;
-    const F = d.front, dx = d.dir.x, dz = d.dir.z, c = d.centre, water = new THREE.Color(0x1d5f72), face = new THREE.Color(0x3d98a0), foam = new THREE.Color(0xf2f8f8), k = new THREE.Color();
-    const coming = d.t < TSUNAMI.come + 1, behind = d.sea + (d.line - d.sea) * d.full;
+    const F = d.front, dx = d.dir.x, dz = d.dir.z, c = d.centre, water = new THREE.Color(0x1d5f72), face = new THREE.Color(0x3d98a0), foam = new THREE.Color(0xf2f8f8), silt = new THREE.Color(0x5e5a3c), k = new THREE.Color();
+    const coming = W < TSUNAMI.come + 1, behind = d.sea + (d.line - d.sea) * d.full;
     // The wall grows out of the sea as it starts, stands tall and leans forward as it runs in, and falls flat once it is in.
-    const crestK = Math.min(1, d.t / 1.2) * (d.t < TSUNAMI.come ? 1 : Math.max(0, 1 - (d.t - TSUNAMI.come)));
+    // Far out, while the sea draws back, it is a low white line on the sea, rising as it nears.
+    const crestK = W < 0 ? 0.25 + 0.75 * Math.max(0, 1 + W / TSUNAMI_MORE.draw) ** 2 : W < TSUNAMI.come ? 1 : Math.max(0, 1 - (W - TSUNAMI.come));
     for (let j = 0, i = 0; j <= WAVE_V; j++) for (let q = 0; q <= WAVE_U; q++, i++) {
       // q = 0 at the far back, WAVE_U at the very lip of the front (3 past the crest).
       const u0 = -WAVE_BACK + (WAVE_BACK + 3) * (q / WAVE_U) ** 0.6, v = (j / WAVE_V - 0.5) * WAVE_WIDE;
@@ -773,7 +779,7 @@ export class DisasterView {
       // curves back, so its ends slope down into the sea instead of stopping in a wall.
       const e = Math.min(1, Math.max(0, (Math.abs(v) / (WAVE_WIDE / 2) - 0.35) / 0.65)), side = 1 - e * e * (3 - 2 * e);
       const u = u0, curl = (1 - side) * 14;
-      const H = TSUNAMI.crest * 1.25 * crestK * side * (1 + 0.15 * Math.sin(v * 0.7 + d.t * 3)), crest = H * Math.exp(-(((u + 0.8) / 2.6) ** 2));
+      const H = TSUNAMI.crest * 1.25 * crestK * side * (1 + 0.15 * Math.sin(v * 0.7 + W * 3)), crest = H * Math.exp(-(((u + 0.8) / 2.6) ** 2));
       // The lip: water near the top of the crest is thrown forward over the face.
       const lean = H * 0.55 * Math.exp(-(((u + 0.4) / 1.1) ** 2)) * Math.min(1, crest / Math.max(0.01, H));
       const x = c.x + dx * (F + u0 - curl + lean) - dz * v, z = c.z + dz * (F + u0 - curl + lean) + dx * v;
@@ -785,15 +791,17 @@ export class DisasterView {
       pos.setXYZ(i, x, y, z);
       // Deep green-blue behind, lighter where the wall stands up thin against the light, broken white foam on the crest.
       // The front face is clear green-blue, darker low down, streaked with foam running down from the white top.
-      const f = coming ? Math.max(0, 1 - Math.abs(u + 0.6) / 1.2) * crestK : 0, ragged = 0.5 + 0.5 * Math.sin(v * 2.3 + d.t * 4) * Math.sin(v * 0.9 - d.t * 2.6 + q);
+      const f = coming ? Math.max(0, 1 - Math.abs(u + 0.6) / 1.2) * crestK : 0, ragged = 0.5 + 0.5 * Math.sin(v * 2.3 + W * 4) * Math.sin(v * 0.9 - W * 2.6 + q);
       k.copy(water).lerp(face, coming ? Math.max(0, 1 - Math.abs(u + 1.5) / 4) * crestK : 0);
       if (u > 0 && coming) k.lerp(water, Math.min(1, u / 3) * 0.6).lerp(foam, ragged > 0.85 ? 0.5 * crestK : 0);
+      // Once over the land it is full of mud and churned to froth: brown-green, streaked with foam.
+      if (u < -1 && land > 0.3) { k.lerp(silt, 0.55 * land); const froth = 0.5 + 0.5 * Math.sin(v * 1.7 + u * 0.9 + W * 3) * Math.sin(v * 0.6 - u * 1.3 - W * 2); if (froth > 0.75) k.lerp(foam, (froth - 0.75) * 1.6); }
       k.lerp(foam, Math.min(1, f * (0.5 + 0.7 * ragged)));
       if (!coming) k.lerp(foam, 0.25 * Math.max(0, 1 - Math.abs(u) / 3));
       col.setXYZW(i, k.r, k.g, k.b, Math.min(1, side * 1.6) * Math.min(1, q / 6) * Math.min(1, Math.max(0, 0.1 + (y - d.sea) * 0.9)));   // gone where it lies at or under the sea
     }
     pos.needsUpdate = true; col.needsUpdate = true; g.computeVertexNormals();
-    (this.wave.material as THREE.MeshStandardMaterial).normalMap!.offset.set(d.t * 0.03, d.t * 0.05);
+    (this.wave.material as THREE.MeshStandardMaterial).normalMap!.offset.set(W * 0.03, W * 0.05);
     // Spray blown off the crest as it comes, and churned foam where the water meets the ground.
     if (coming && crestK > 0.2) {
       const top = behind + TSUNAMI.crest * 1.25 * crestK;
@@ -811,10 +819,6 @@ export class DisasterView {
     }
   }
 
-  /**
-   * The beavers: round brown bodies with a big head, two white teeth, a flat tail, waddling (a bob and a roll) as they
-   * walk, nodding fast while they chew, and carrying a stick as they leave.
-   */
   /** Tail slaps so far (the game plays the sound for each new one), and each beaver's: seconds since its last, and since the camera came near. */
   slaps = 0;
   private slapT: number[] = [];
@@ -827,6 +831,10 @@ export class DisasterView {
     if (t < 0.45) { if (t - dt < 0.35) this.slaps++; return 1 - (t - 0.35) / 0.1; }   // and down, hard
     return 0;
   }
+  /**
+   * The beavers: round brown bodies with a big head, two white teeth, a flat tail, waddling (a bob and a roll) as they
+   * walk, nodding fast while they chew, and carrying a stick as they leave.
+   */
   private drawBeavers(dt: number, d: Beavers | null) {
     this.bt += dt;
     const list = d ? d.beavers.filter(b => b.state !== 'gone' && b.state !== 'wait') : [];
@@ -1359,6 +1367,7 @@ export class DisasterView {
   private groundWave: { x: number; z: number; t: number } | null = null;
   private seaRest: number | null = null;
   private snowT = 0;
+  private tideRest: number | null = null;
   private seaT = 0;
   /**
    * The earthquake as seen (owner, 2026-12-22): a piece about to come down sways on its base first; a wave runs out across

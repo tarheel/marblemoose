@@ -1409,6 +1409,7 @@ async function boot() {
         else if (e.type === 'chomp') sound.chomp();
         else if (e.type === 'fire') sound.fire(e.secs);
         else if (e.type === 'wave') { sound.rumble(3, 1, 2); sound.flood(e.secs); }
+        else if (e.type === 'drawback') sound.rumble(e.secs, e.secs, 0.6);           // a far-off roar, building, as the sea draws back
         else if (e.type === 'slap') sound.slap();
         else if (e.type === 'timber') sound.crumble();
         else if (e.type === 'funnel') { /* its roar is the wind, below */ }
