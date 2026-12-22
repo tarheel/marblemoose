@@ -1417,6 +1417,8 @@ async function boot() {
         else if (e.type === 'rise') sound.rumble(e.secs, 0.5, 2);
         else if (e.type === 'erupt') { sound.erupt(); sound.boom(); }
         else if (e.type === 'bomb') sound.boom();
+        else if (e.type === 'ashbolt') sound.thunderFar(Math.hypot(e.x - view.camera.position.x, e.y - view.camera.position.y, e.z - view.camera.position.z) / 343);
+        else if (e.type === 'lava') sound.hiss(0.4);
         else if (e.type === 'hail') sound.hailStorm(e.secs);
         else if (e.type === 'dark') { /* drawing only */ }
         else if (e.type === 'hailstone') { if (e.big) { sound.hail(1); sound.crumble(); } else if (hailNoise++ < 4) sound.hail(e.strength); }

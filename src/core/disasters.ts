@@ -76,6 +76,8 @@ export type DisasterEvent =
   | { type: 'ignite'; piece: number; burn: number }                  // a piece catches fire, and breaks `burn` seconds on
   | { type: 'chomp'; x: number; y: number; z: number }               // a beaver bites
   | { type: 'ember'; from: P3; to: P3; secs: number }                  // embers fly from a burning piece to light another
+  | { type: 'lava'; pts: P3[]; speed: number }                         // lava starts to run along `pts`
+  | { type: 'ashbolt'; x: number; y: number; z: number }               // lightning in a volcano's ash cloud
   | { type: 'timber'; id: number; x: number; z: number; dx: number; dz: number; h: number }  // a gnawed tree falls toward (dx, dz)
   | { type: 'slap'; x: number; y: number; z: number }                // a beaver's tail slaps a marble up
   | { type: 'crack'; points: { x: number; z: number }[] }             // a fault line races across the ground
@@ -1023,6 +1025,16 @@ export class Beavers extends Disaster {
  */
 export const ERUPTION = { rise: 3, blow: 3.6, first: 4.6, bombs: 7, every: 0.9, flight: 2.4, blast: 2.4, push: 5, shove: 7.5, away: 62, tall: 30, after: 4, ash: 12 };
 
+/**
+ * Round 6 (owner, 2026-12-22). Where a bomb lands, lava runs downhill from it at `speed` m/s for up to `flow`, following
+ * the ground's steepest way down (a pool where it is flat), `width` across; a piece standing low in its way (its track
+ * under `low` above the ground) catches fire as the lava reaches it and comes down `burn` seconds later. It glows, then
+ * cools to black rock over `cool` seconds (drawn). Lightning flickers in the ash cloud `bolts` times, `every` apart.
+ */
+export const ERUPTION_MORE = { flow: 14, speed: 1.8, width: 1.4, low: 1.6, burn: 1.5, cool: 18, bolts: 5, every: 1.6 };
+/** A lava flow: its path (on the ground, every half meter), and when it started. */
+export interface LavaFlow { pts: P3[]; at: number }
+
 export interface LavaBomb { from: P3; to: P3; launch: number; landed: boolean; size: number }
 
 export class Eruption extends Disaster {
@@ -1032,7 +1044,24 @@ export class Eruption extends Disaster {
   readonly vent: P3;
   readonly base: number;
   readonly bombs: LavaBomb[] = [];
+  readonly flows: LavaFlow[] = [];
   private blown = false;
+  /** Pieces the lava has set alight, and when each comes down. */
+  private burning: { piece: number; at: number }[] = [];
+  private bolted = 0;
+  /** The lava's way down from (x, z): steepest descent in half-meter steps, until flat, water, or `flow` long. */
+  private flowFrom(x: number, z: number): P3[] {
+    const M = ERUPTION_MORE, run = this.run, out: P3[] = [{ x, y: groundAt(run, x, z), z }], h = 0.5;
+    for (let s = 0; s < M.flow; s += h) {
+      const gx = groundAt(run, x + 0.3, z) - groundAt(run, x - 0.3, z), gz = groundAt(run, x, z + 0.3) - groundAt(run, x, z - 0.3), L = Math.hypot(gx, gz);
+      if (L < 0.02 * 0.6) break;                                     // flat: it pools here
+      x -= (gx / L) * h; z -= (gz / L) * h;
+      const y = groundAt(run, x, z);
+      if (y < run.terrain.water) break;                              // into the sea: it hisses out
+      out.push({ x, y, z });
+    }
+    return out;
+  }
   constructor(run: Run, random: () => number, broken?: ReadonlySet<number>, aim = -1) {
     super(run, random);
     const E = ERUPTION, pool = exposed(run, broken);
@@ -1083,6 +1112,8 @@ export class Eruption extends Disaster {
       for (const i of breakable(this.run, sim.broken)) if (openPointsOf(this.run, i).some(q => Math.hypot(q.x - c.x, q.y - c.y, q.z - c.z) < E.blast)) hit.push(i);
       this.events.push({ type: 'bomb', ...c, r: E.blast });
       this.breakNow(sim, hit);
+      const pts = this.flowFrom(c.x, c.z);
+      if (pts.length > 1 || this.run.terrain.water < pts[0].y) { this.flows.push({ pts, at: this.t }); this.events.push({ type: 'lava', pts, speed: ERUPTION_MORE.speed }); }
       for (const m of sim.marbles) {
         if (m.home) continue;
         const p = m.body.translation(), dx = p.x - c.x, dy = p.y - c.y, dz = p.z - c.z, d = Math.hypot(dx, dy, dz);
@@ -1091,8 +1122,29 @@ export class Eruption extends Disaster {
         m.body.applyImpulse({ x: (dx / h) * s * 0.8, y: s * 0.6, z: (dz / h) * s * 0.8 }, true);
       }
     }
+    // The lava runs on, setting alight what stands low in its way; each comes down a moment later.
+    const M = ERUPTION_MORE;
+    for (const f of this.flows) {
+      const reach = Math.min(f.pts.length, Math.floor(((this.t - f.at) * M.speed) / 0.5) + 1), lit = f.pts.slice(0, reach);
+      for (const i of exposed(this.run, sim.broken)) {
+        if (this.burning.some(b => b.piece === i)) continue;
+        if (openPointsOf(this.run, i).some(q => q.y - groundAt(this.run, q.x, q.z) < M.low && lit.some(l => Math.hypot(l.x - q.x, l.z - q.z) < M.width))) {
+          this.burning.push({ piece: i, at: this.t + M.burn });
+          this.events.push({ type: 'ignite', piece: i, burn: M.burn });
+        }
+      }
+    }
+    const now = this.burning.filter(b => b.at <= this.t && !sim.broken.has(b.piece)).map(b => b.piece);
+    if (now.length) this.breakNow(sim, now);
+    // Lightning in the ash cloud, while it boils up.
+    while (this.blown && this.bolted < M.bolts && this.t >= E.blow + 1 + this.bolted * M.every) {
+      this.bolted++;
+      const a = this.random() * 2 * Math.PI, r = 4 + this.random() * 8;
+      this.events.push({ type: 'ashbolt', x: this.vent.x + Math.cos(a) * r, y: this.vent.y + 10 + this.random() * 12, z: this.vent.z + Math.sin(a) * r });
+    }
     const last = this.bombs.reduce((t, b) => Math.max(t, b.launch + E.flight), 0);
-    if (this.t >= Math.max(last, E.blow) + E.after) this.done = true;
+    const flowing = this.flows.reduce((t, f) => Math.max(t, f.at + (f.pts.length * 0.5) / M.speed), 0), burnt = this.burning.reduce((t, b) => Math.max(t, b.at), 0);
+    if (this.t >= Math.max(last, E.blow, Math.min(flowing, last + 6), burnt) + E.after) this.done = true;
   }
 }
 

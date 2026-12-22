@@ -3,9 +3,10 @@
  * where it lands, and the debris of broken pieces. Debris is for show only: it never touches a marble. Kept cheap for an
  * iPad: one instanced mesh for every chunk, a handful of meshes for the rest, nothing that lives long.
  */
+import type { P3 } from './core/rails';
 import * as THREE from 'three';
 import type { Run } from './core/run';
-import { AFTERSHOCK, BEAVERS, Beavers, ERUPTION, Eruption, TSUNAMI, TSUNAMI_MORE, Tsunami, Wildfire, Disaster, DisasterEvent, Earthquake, Flood, HAIL, Hail, METEOR, Meteor, TORNADO_MORE, TORNADO_STORM, TornadoStorm, groundAt, middleOf, pointsOf } from './core/disasters';
+import { AFTERSHOCK, BEAVERS, Beavers, ERUPTION, ERUPTION_MORE, Eruption, TSUNAMI, TSUNAMI_MORE, Tsunami, Wildfire, Disaster, DisasterEvent, Earthquake, Flood, HAIL, Hail, METEOR, Meteor, TORNADO_MORE, TORNADO_STORM, TornadoStorm, groundAt, middleOf, pointsOf } from './core/disasters';
 import type { View } from './view';
 import type { Terrain } from './core/terrain';
 import { plastic } from './looks';
@@ -137,6 +138,7 @@ export class DisasterView {
     this.rainOn(0);                                                    // makes the rain and puddles now, so the warm-up prepares their shaders
     // Never drawn: a small volcano so the warm-up prepares its material's shader before one rises mid-race.
     const warm = volcanoMesh(6, 2); warm.visible = false; this.group.add(warm);
+    const warmLava = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.lavaMat); warmLava.visible = false; this.group.add(warmLava);
     // The meteor: a lumpy dark rock, its front white-hot, inside a soft glow; its fiery tail and smoke trail are particles.
     this.rock = new THREE.Group();
     const stone = new THREE.Mesh(lumpy(1.1, 2, 0.28), new THREE.MeshStandardMaterial({ color: 0x3a2c25, emissive: 0xff6a1a, emissiveIntensity: 1.2, roughness: 0.95, flatShading: true }));
@@ -248,6 +250,13 @@ export class DisasterView {
       this.crater(run, e.x, e.z, e.r * 0.7);
     }
     else if (e.type === 'crack') this.faultLine(run, e.points);
+    else if (e.type === 'lava') this.lavaFlow(e.pts, e.speed);
+    else if (e.type === 'ashbolt') {
+      // Lightning inside the ash cloud: a short jagged bolt from one part of the cloud to another, lighting it up.
+      this.strike(e.x, e.y, e.z, true, new THREE.Vector3(e.x + (Math.random() - 0.5) * 14, e.y + 6 + Math.random() * 8, e.z + (Math.random() - 0.5) * 14));
+      this.flash.position.set(e.x, e.y, e.z); this.flash.intensity = Math.max(this.flash.intensity, 300);
+      this.flashK = Math.max(this.flashK, 0.25);
+    }
     else if (e.type === 'ignite') this.ignite(run, e.piece, e.burn);
     else if (e.type === 'fire') this.fireT = 0;
     else if (e.type === 'ember') {
@@ -903,6 +912,12 @@ export class DisasterView {
           const o = new THREE.Vector3((Math.random() - 0.5) * 3, 0, (Math.random() - 0.5) * 3);
           this.fire.emit({ p: top.clone().add(o), v: new THREE.Vector3(o.x * 2, 8 + Math.random() * 8, o.z * 2), size: 3, grow: 1.5, life: 0.6 + Math.random() * 0.5, alpha: 0.7, color: 0xffd070, end: 0xc02000, rise: -14, fadeIn: 0.05 });
         }
+        // Ash falling over the run, once the cloud has spread (a few seconds after it blows): fine gray flakes drifting down.
+        const spread = Math.min(1, Math.max(0, (ERUPTION.ash - v.ash - 2.5) / 3));
+        if (spread > 0 && this.run) for (let i = 0, n = 25 * dt * spread; i < n || Math.random() < n - i; i++) {
+          const c = this.view.target, a = Math.random() * 2 * Math.PI, r = Math.sqrt(Math.random()) * 28, x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r;
+          this.smoke.emit({ p: new THREE.Vector3(x, c.y + 6 + Math.random() * 14, z), v: new THREE.Vector3(0.6 + Math.random() * 0.4, -1.6 - Math.random(), (Math.random() - 0.5) * 0.6), size: 0.12 + Math.random() * 0.1, grow: 0.05, life: 6, alpha: 0.8, color: Math.random() < 0.5 ? 0x8d8984 : 0x6c6965, drag: 0, fadeIn: 0.2 });
+        }
       } else if (mat.emissiveIntensity > 0.4 && !(d && !d.done)) mat.emissiveIntensity = Math.max(0.4, mat.emissiveIntensity - dt * 0.2);
     }
     let n = 0;
@@ -915,6 +930,58 @@ export class DisasterView {
       if (Math.random() < 0.6) this.dust(p.x, p.y, p.z, 0x3a3532, b.size * 1.5, 3 + Math.random() * 2, new THREE.Vector3(0, 0.5, 0), 2.5 + Math.random(), 0.55, 0, { drag: 0.5 });
     }
     this.bombMesh.count = n; this.bombMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  /** A lava flow starts along `pts` (half a meter apart, on the ground). */
+  private lavaFlow(pts: P3[], speed: number) {
+    // A pool on the flat: drawn as a short, wide splash of lava instead of a line.
+    if (pts.length < 3) { const a = Math.random() * 2 * Math.PI, p0 = pts[0]; pts = [0, 1, 2, 3].map(i => ({ x: p0.x + Math.cos(a) * i * 0.5, y: p0.y, z: p0.z + Math.sin(a) * i * 0.5 })); }
+    const n = pts.length, pos = new Float32Array(n * 2 * 3), col = new Float32Array(n * 2 * 3), idx: number[] = [];
+    const W = ERUPTION_MORE.width;
+    for (let i = 0; i < n; i++) {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+      let dx = b.x - a.x, dz = b.z - a.z; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
+      // Wider where it is slow and pools (the end), a little ragged along its edges.
+      const w = W * (0.7 + 0.3 * Math.sin(i * 1.3) * Math.sin(i * 0.37)) * (1 + 0.6 * (i / Math.max(1, n - 1)) ** 3);
+      for (let s = 0; s < 2; s++) {
+        const sx = pts[i].x - dz * w * (s ? 1 : -1), sz = pts[i].z + dx * w * (s ? 1 : -1), y = this.run ? groundAt(this.run, sx, sz) : pts[i].y;
+        pos.set([sx, y + 0.08, sz], (2 * i + s) * 3);
+      }
+      if (i > 0) idx.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i - 1, 2 * i + 1, 2 * i);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setIndex(idx);
+    const mesh = new THREE.Mesh(g, this.lavaMat); mesh.frustumCulled = false; mesh.renderOrder = 2;
+    this.group.add(mesh);
+    this.lavas.push({ mesh, pts, at: this.lavaT, speed });
+  }
+
+  /** The lava runs on, glowing at its front and where fresh, smoking, and cools to black over ERUPTION_MORE.cool seconds. */
+  private lavaOn(dt: number) {
+    this.lavaT += dt;
+    if (!this.lavas.length) return;
+    const hot = new THREE.Color(0xffc040), red = new THREE.Color(0xd03a0c), dull = new THREE.Color(0x4a1606), rock = new THREE.Color(0x231f1d), k = new THREE.Color(), C = ERUPTION_MORE.cool;
+    for (const l of this.lavas) {
+      const age = this.lavaT - l.at, reach = Math.min(l.pts.length, Math.floor((age * l.speed) / 0.5) + 1);
+      const col = l.mesh.geometry.getAttribute('color') as THREE.BufferAttribute;
+      for (let i = 0; i < l.pts.length; i++) {
+        const a = age - (i * 0.5) / l.speed, u = Math.max(0, a) / C, flick = 0.9 + 0.1 * Math.sin(this.lavaT * 6 + i * 0.8);
+        // White-yellow when fresh, red within a couple of seconds, a dull glow under a darkening crust, then black rock.
+        if (u < 0.1) k.copy(hot).lerp(red, u / 0.1).multiplyScalar(flick); else if (u < 0.5) k.copy(red).lerp(dull, (u - 0.1) / 0.4).multiplyScalar(flick); else k.copy(dull).lerp(rock, Math.min(1, (u - 0.5) / 0.5));
+        for (let s = 0; s < 2; s++) col.setXYZ(2 * i + s, k.r, k.g, k.b);
+      }
+      col.needsUpdate = true;
+      l.mesh.geometry.setDrawRange(0, Math.max(0, (reach - 1) * 6));
+      // The front: fire and smoke where it runs on; smoke and heat off what is still hot.
+      if (reach < l.pts.length || age < 1) {
+        const f = l.pts[reach - 1];
+        if (Math.random() < dt * 20) this.fire.emit({ p: new THREE.Vector3(f.x + (Math.random() - 0.5), f.y + 0.2, f.z + (Math.random() - 0.5)), v: new THREE.Vector3(0, 1.2, 0), size: 0.9, grow: 0.4, life: 0.5, alpha: 0.7, color: 0xffc060, end: 0xc02008 });
+      }
+      if (age < C * 0.6 && Math.random() < dt * 3) {
+        const p = l.pts[Math.floor(Math.random() * reach)];
+        this.dust(p.x, p.y + 0.3, p.z, 0x5a5450, 0.8, 4, new THREE.Vector3(0.3, 1.2, 0), 3, 0.35, 0, { drag: 0.3 });
+      }
+    }
   }
 
   /** Moves the whole pieces on: waiting, whirling, flying, settling flat. */
@@ -1031,7 +1098,7 @@ export class DisasterView {
    * mid-air. It is drawn as a thin white-hot core in a blue-white glow. It grows down from the cloud in a blink (the
    * leader), then flashes full and flickers a few times (return strokes) and fades.
    */
-  private strike(x: number, y: number, z: number, far = false) {
+  private strike(x: number, y: number, z: number, far = false, from: THREE.Vector3 | null = null) {
     this.clearBolt();
     const g = new THREE.Group();
     const jagged = (a: THREE.Vector3, b: THREE.Vector3, depth: number, rough: number) => {
@@ -1057,7 +1124,7 @@ export class DisasterView {
       return [core, halo];
     };
     // A far one comes from a cloud base higher up and is drawn thicker, so it reads at that distance.
-    const W = far ? 4 : 1, top = new THREE.Vector3(x + (Math.random() - 0.5) * 10 * W, y + (far ? 110 : 42), z + (Math.random() - 0.5) * 10 * W), end = new THREE.Vector3(x, y, z);
+    const W = from ? 2 : far ? 4 : 1, top = from ?? new THREE.Vector3(x + (Math.random() - 0.5) * 10 * W, y + (far ? 110 : 42), z + (Math.random() - 0.5) * 10 * W), end = new THREE.Vector3(x, y, z);
     const main = jagged(top, end, 7, 0.55);
     const parts = [tube(main, 0.05 * W, 0.16 * W)];
     // Forks: off the upper two thirds, heading down and out, a third to a half as long as what is left below them.
@@ -1227,6 +1294,7 @@ export class DisasterView {
     for (const f of this.faults) { f.t += dt; f.mesh.geometry.setDrawRange(0, Math.min(f.n, Math.ceil((f.t / 0.45) * f.n / 6) * 6)); }
     this.drawBeavers(dt, d instanceof Beavers ? d : null);
     this.drawEruption(dt, d instanceof Eruption ? d : null);
+    if (!this.rew) this.lavaOn(dt);
     this.burnOn(dt, d);
     this.drawWave(d instanceof Tsunami && !d.done ? d : null);
     if (this.rew) this.rewindStep(dt); else this.fall(dt, d);
@@ -1367,6 +1435,10 @@ export class DisasterView {
   private groundWave: { x: number; z: number; t: number } | null = null;
   private seaRest: number | null = null;
   private snowT = 0;
+  /** Lava flows: a strip draped on the ground along each, glowing where it is fresh and cooling to black rock. */
+  private lavaMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  private lavas: { mesh: THREE.Mesh; pts: P3[]; at: number; speed: number }[] = [];
+  private lavaT = 0;
   private tideRest: number | null = null;
   private seaT = 0;
   /**
@@ -1432,7 +1504,7 @@ export class DisasterView {
    */
   private rew: { t: number; secs: number; f: { p: THREE.Vector3; q: THREE.Quaternion }[]; c: { p: THREE.Vector3; size: number }[] } | null = null;
   /** Whether anything a disaster left is lying about, worth playing backward on a Rebuild. */
-  get wreckage(): boolean { return this.fallers.length > 0 || this.chunks.length > 0 || this.craters.length > 0 || this.faults.length > 0 || !!this.volcano; }
+  get wreckage(): boolean { return this.lavas.length > 0 || this.fallers.length > 0 || this.chunks.length > 0 || this.craters.length > 0 || this.faults.length > 0 || !!this.volcano; }
   get rewinding(): boolean { return !!this.rew; }
   rewind(secs: number) {
     this.rew = {
@@ -1447,6 +1519,7 @@ export class DisasterView {
     const r = this.rew!;
     r.t = Math.min(r.secs, r.t + dt);
     const k = r.t / r.secs;
+    for (const l of this.lavas) l.mesh.geometry.setDrawRange(0, Math.min(l.mesh.geometry.drawRange.count, Math.floor((l.pts.length - 1) * (1 - k)) * 6));   // the lava runs back up into its bombs
     this.fallers.forEach((f, i) => {
       // Each starts a little after the last-fallen (the far ends of a long collapse first), and comes back up in an arc.
       const lag = 0.3 * (1 - i / Math.max(1, this.fallers.length)), u = Math.min(1, Math.max(0, (k - lag) / (1 - lag)));
@@ -1513,6 +1586,8 @@ export class DisasterView {
     this.candy.clear();
     for (const sw of this.swaying.values()) for (const m of sw.meshes) { m.quaternion.identity(); m.position.set(0, 0, 0); m.updateMatrix(); }
     this.swaying.clear(); this.groundWave = null;
+    for (const l of this.lavas) { this.group.remove(l.mesh); l.mesh.geometry.dispose(); }
+    this.lavas = [];
     const sea = this.view.scene.getObjectByName('sea');
     if (sea && this.seaRest !== null) sea.position.y = this.seaRest;
     this.seaRest = null;
