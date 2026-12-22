@@ -50,8 +50,8 @@ export class DisasterEnd {
     document.body.appendChild(c);
   }
   get shown() { return !this.card.hidden; }
-  show(name: string, destroyed: string, canReplay: boolean) {
-    this.title.textContent = `The ${name.toLowerCase()} is over`;
+  show(name: string, destroyed: string, canReplay: boolean, creature = false) {
+    this.title.textContent = `The ${name.toLowerCase()} ${creature ? 'has gone' : 'is over'}`;
     this.text.textContent = destroyed ? `Destroyed: ${destroyed}.` : 'Nothing was destroyed.';
     this.replayButton.hidden = !canReplay;
     this.card.hidden = false;

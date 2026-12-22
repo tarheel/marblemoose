@@ -100,7 +100,7 @@ export abstract class Creature {
     this.sim = sim; this.dt = dt; this.t += dt;
     this.script ??= this.play();
     if (this.script.next().done || this.t > 60) { this.done = true; this.dispose(sim); return; }
-    this.actT += dt;
+    this.actT += dt; this.watch();
     if (this.stood) this.stand();
     for (const o of this.solids) { const p = o.at(); o.s.body.setNextKinematicTranslation(p); }
     this.digest();
@@ -109,10 +109,12 @@ export abstract class Creature {
 
   /* ---------- Where the camera looks ---------- */
   /** Between what it is after and itself, so both are in the picture. */
-  get focus(): P3 {
-    const a = this.at, h = this.build.tall, k = this.visible ? 0.58 : 0.25;
+  get focus(): P3 { return this.eyeAt ?? this.watch(); }
+  /** Moves that place on by a step (so it keeps the creature's time, not the screen's). */
+  private watch(): P3 {
+    const a = this.at, h = this.build.tall, k = !this.visible ? 0.35 : this.act === 'rise' || this.act === 'roar' ? 0.85 : 0.58;   // more of it while it makes its entrance
     const want = { x: a.x + (this.x - a.x) * k, y: Math.min(a.y, this.y + h) * (1 - k) + (this.y + h * 0.5) * k, z: a.z + (this.z - a.z) * k };
-    if (!this.eyeAt) this.eyeAt = want; else this.eyeAt = lerp3(this.eyeAt, want, 1 - Math.exp(-this.dt * 1.2));
+    if (!this.eyeAt) this.eyeAt = want; else this.eyeAt = lerp3(this.eyeAt, want, 1 - Math.exp(-this.dt * 1.6));
     return this.eyeAt;
   }
   get radius() { return Math.max(41, 29 + this.build.tall * 0.8); }
@@ -123,10 +125,10 @@ export abstract class Creature {
   protected plan(): { from: XZ; way: XZ[] } { return this.entrance(...this.coming); }
   /** Where the camera should look toward as it starts: where it comes from, turned to whichever side keeps the track from standing in the way. */
   get toward(): XZ {
-    const f = this.lead.from, a0 = Math.atan2(f.z - this.at.z, f.x - this.at.x), far = Math.hypot(f.x - this.at.x, f.z - this.at.z), track = this.run.placements.flatMap((_, i) => pointsOf(this.run, i)); let best = a0, low = Infinity;
-    for (const d of [0.45, -0.45, 0.7, -0.7, 0.95, -0.95, 1.25, -1.25]) {
-      const a = a0 + d, cx = this.at.x - Math.cos(a) * this.radius, cz = this.at.z - Math.sin(a) * this.radius, m = { x: (f.x + this.at.x) / 2, z: (f.z + this.at.z) / 2 }, L = Math.hypot(m.x - cx, m.z - cz), ux = (m.x - cx) / L, uz = (m.z - cz) / L; let n = Math.abs(d) * 6;
-      for (const q of track) { const along = (q.x - cx) * ux + (q.z - cz) * uz, off = Math.abs((q.x - cx) * uz - (q.z - cz) * ux); if (along < L - 2 && off < this.build.girth + 2) n += along < 8 ? 3 : 1; }
+    const f = this.lead.from, a0 = Math.atan2(f.z - this.at.z, f.x - this.at.x), far = Math.hypot(f.x - this.at.x, f.z - this.at.z), track = this.run.placements.flatMap((p, i) => pointsOf(this.run, i).map(q => ({ ...q, n: p.geom.def.role === 'start' ? 5 : 1 }))); let best = a0, low = Infinity;
+    for (const d of [0.45, -0.45, 0.7, -0.7, 0.95, -0.95, 1.25, -1.25, 1.55, -1.55]) {
+      const a = a0 + d, cx = this.at.x - Math.cos(a) * this.radius, cz = this.at.z - Math.sin(a) * this.radius, m = { x: (f.x + this.at.x) / 2, z: (f.z + this.at.z) / 2 }, L = Math.hypot(m.x - cx, m.z - cz), ux = (m.x - cx) / L, uz = (m.z - cz) / L; let n = Math.abs(d) * 4;
+      for (const q of track) { const along = (q.x - cx) * ux + (q.z - cz) * uz, off = Math.abs((q.x - cx) * uz - (q.z - cz) * ux); if (along < L - 2 && off < this.build.girth + 2) n += q.n * (along < 8 ? 3 : 1); }
       if (n < low) { low = n; best = a; }
     }
     return { x: this.at.x + Math.cos(best) * far, z: this.at.z + Math.sin(best) * far };
