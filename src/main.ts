@@ -422,6 +422,8 @@ async function boot() {
   /** A line's piece off a line: the rules call it unknown; the menu shows it, waiting for its station. */
   const early = (id: string, why: string) => why === 'unknown' && pieceDef(id)?.role === 'rail' && !run.onLine;
   const STATION_FIRST: Record<string, string> = { rail: 'Start with a train station.', coaster: 'Start with a coaster station.' };
+  /** A tornado's roar grows as it comes nearer the camera (owner, 2026-12-22): from about half, far off, to full close by. */
+  const roarOf = (d: TornadoStorm) => { const b = d.base, c = view.camera.position; return d.level * (0.45 + 0.55 * Math.max(0, 1 - Math.hypot(b.x - c.x, b.z - c.z) / 70)); };
   const shake = (b: HTMLElement) => { b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); bot.play('ask'); };   // (a refusal: Marblebot tilts its head, then has an idea)
   function tag(b: HTMLElement, text: string) {
     b.querySelector('.why')?.remove();
@@ -1595,7 +1597,7 @@ async function boot() {
       $('score').classList.toggle('win', total > 0 && sim.home >= total);
     }
     sound.roll(paused ? 0 : Math.min(1, rolling / 3));
-    sound.wind(paused ? 0 : Math.max(disaster instanceof TornadoStorm ? disaster.level : 0, ...sim.machines.map(m => (m instanceof Tornado ? m.wind : 0))));
+    sound.wind(paused ? 0 : Math.max(disaster instanceof TornadoStorm ? roarOf(disaster) : 0, ...sim.machines.map(m => (m instanceof Tornado ? m.wind : 0))));
     // The coaster: chain, screams, brakes, harnesses and the bell, and its roar (the loudest coaster's).
     let roar = 0;
     for (const m of sim.machines) if (m instanceof Coaster) roar = Math.max(roar, ears.update(m, sim.clock, 1 / slow, sound));

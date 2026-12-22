@@ -588,6 +588,12 @@ export class Earthquake extends Disaster {
  * every world, so marbles are lifted, swung round and flung out.
  */
 export const TORNADO_STORM = { secs: 8, core: 2.2, reach: 7, swirl: 10, inflow: 2.5, top: 30 };
+/**
+ * Round 6 (owner, 2026-12-22): rain falls from the start for `rain` seconds and hail from `hailAt` for `hail` (both ahead
+ * of the funnel); marbles high in the funnel are flung out at up to `fling` m/s, so they come down far off; and the target
+ * piece is carried whole and set down upright `away` (plus up to `more`) off to one side of the path (`drop` below).
+ */
+export const TORNADO_MORE = { rain: 5, hailAt: 1, hail: 2.5, fling: 9, away: 14, more: 8 };
 
 export class TornadoStorm extends Disaster {
   readonly kind = 'tornado';
@@ -595,7 +601,10 @@ export class TornadoStorm extends Disaster {
   readonly mid: P3;
   readonly dir: { x: number; z: number };
   readonly speed: number;
+  /** Where the target piece is set down, whole and upright (turned by `yaw`): on land, off to a side of the path. Null: it falls as the others do. */
+  readonly drop: { piece: number; x: number; z: number; yaw: number } | null = null;
   private points = new Map<number, P3[]>();
+  private hailed = false;
   constructor(run: Run, random: () => number, broken?: ReadonlySet<number>, aim = -1) {
     super(run, random);
     const pool = exposed(run, broken);
@@ -606,7 +615,16 @@ export class TornadoStorm extends Disaster {
     let far = 10;
     for (const i of pool) { const pts = openPointsOf(run, i); this.points.set(i, pts); for (const q of pts) far = Math.max(far, Math.hypot(q.x - this.mid.x, q.z - this.mid.z)); }
     this.speed = (2 * (far + TORNADO_STORM.reach)) / TORNADO_STORM.secs;
-    this.events.push({ type: 'funnel', secs: TORNADO_STORM.secs });
+    this.events.push({ type: 'funnel', secs: TORNADO_STORM.secs }, { type: 'rain', secs: TORNADO_MORE.rain });
+    // Somewhere to set the target down: a few tries off either side, ahead of where it stood; never in the water, nor on the run.
+    const M = TORNADO_MORE, side = random() < 0.5 ? -1 : 1, yaw = (random() - 0.5) * 2.4;
+    for (let k = 0; k < 6 && this.target >= 0 && !this.drop; k++) {
+      const s = (k % 2 ? -side : side), r = M.away + random() * M.more, ahead = 4 + random() * 8;
+      const x = this.mid.x - this.dir.z * s * r + this.dir.x * ahead, z = this.mid.z + this.dir.x * s * r + this.dir.z * ahead;
+      if (groundAt(run, x, z) <= run.terrain.water + 0.3) continue;
+      if ([...this.points.values()].some(pts => pts.some(q => Math.hypot(q.x - x, q.z - z) < 4))) continue;
+      this.drop = { piece: this.target, x, z, yaw };
+    }
   }
   /** Where the funnel touches the ground now. */
   get base(): P3 {
@@ -629,6 +647,7 @@ export class TornadoStorm extends Disaster {
   step(sim: Sim, dt: number) {
     this.t += dt;
     const S = TORNADO_STORM, b = this.base, lv = this.level;
+    if (!this.hailed && this.t >= TORNADO_MORE.hailAt) { this.hailed = true; this.events.push({ type: 'hail', secs: TORNADO_MORE.hail }); }
     if (lv > 0.3) {
       const hit: number[] = [];
       for (const [i, pts] of this.points) if (!sim.broken.has(i) && pts.some(q => Math.hypot(q.x - b.x, q.z - b.z) < S.core)) hit.push(i);
@@ -642,7 +661,9 @@ export class TornadoStorm extends Disaster {
         if (r > S.reach || p.y > b.y + S.top || sheltered(this.run, p)) continue;
         const fall = lv * (r < S.core ? 1 : 1 - (r - S.core) / (S.reach - S.core)), ux = r > 1e-3 ? dx / r : 0, uz = r > 1e-3 ? dz / r : 0;
         const swirl = S.swirl * (r < S.core ? r / S.core : S.core / r);
-        const ax = -uz * swirl - ux * S.inflow + this.dir.x * this.speed, az = ux * swirl - uz * S.inflow + this.dir.z * this.speed, ay = up * (r < S.core ? 1 : 0.4);
+        // High up, the swirl throws it out: it leaves the funnel fast and comes down far off.
+        const high = Math.max(0, Math.min(1, (p.y - b.y) / S.top * 1.6 - 0.4)), out = TORNADO_MORE.fling * high - S.inflow * (1 - high);
+        const ax = -uz * swirl + ux * out + this.dir.x * this.speed, az = ux * swirl + uz * out + this.dir.z * this.speed, ay = up * (r < S.core ? 1 : 0.4) * (1 - 0.6 * high);
         const v = m.body.linvel(), f = 1 - Math.exp(-k * fall * dt);
         m.body.setLinvel({ x: v.x + (ax - v.x) * f, y: v.y + (ay - v.y) * f, z: v.z + (az - v.z) * f }, true);
       }

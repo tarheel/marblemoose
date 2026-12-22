@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import type { Run } from './core/run';
-import { AFTERSHOCK, BEAVERS, Beavers, ERUPTION, Eruption, TSUNAMI, Tsunami, Wildfire, Disaster, DisasterEvent, Earthquake, Flood, HAIL, Hail, METEOR, Meteor, TORNADO_STORM, TornadoStorm, groundAt, middleOf, pointsOf } from './core/disasters';
+import { AFTERSHOCK, BEAVERS, Beavers, ERUPTION, Eruption, TSUNAMI, Tsunami, Wildfire, Disaster, DisasterEvent, Earthquake, Flood, HAIL, Hail, METEOR, Meteor, TORNADO_MORE, TORNADO_STORM, TornadoStorm, groundAt, middleOf, pointsOf } from './core/disasters';
 import type { View } from './view';
 import type { Terrain } from './core/terrain';
 import { plastic } from './looks';
@@ -37,7 +37,9 @@ const MAX_BIRDS = 16;
  */
 interface Faller {
   group: THREE.Group; pts: THREE.Vector3[]; axis: THREE.Vector3; mats: THREE.Material[]; geos?: THREE.BufferGeometry[];
-  phase: 'wait' | 'lift' | 'fly' | 'settle' | 'rest'; wait: number;
+  phase: 'wait' | 'lift' | 'carry' | 'fly' | 'settle' | 'rest'; wait: number;
+  /** A piece the tornado carries whole and sets down upright (TornadoStorm.drop): where, and turned how far. */
+  drop?: { x: number; z: number; yaw: number };
   v: THREE.Vector3; w: THREE.Vector3; dir: THREE.Vector3;
   qFrom: THREE.Quaternion; qTo: THREE.Quaternion; pFrom: THREE.Vector3; pTo: THREE.Vector3; k: number;
   whirl: number; orbit: number; at: number;
@@ -506,6 +508,8 @@ export class DisasterView {
     const lift = wave === 0 && d instanceof TornadoStorm ? d : null;
     const made = this.whole(piece, dir, wave, lift, wave === 0 ? (d instanceof Meteor ? 4 : 1.5) : 0.6);
     if (!made) { if (lift) this.lifted(run, piece, lift); else this.debris(run, piece); return; }
+    const carried = lift?.drop?.piece === piece ? lift.drop : null;
+    if (carried) { const f = this.fallers[this.fallers.length - 1]; f.drop = { x: carried.x, z: carried.z, yaw: carried.yaw }; f.whirl = 2.2; }
     for (const post of this.view.postsOf(piece)) {
       // A tower comes down whole (its legs and braces as one shape, towers.ts), a post as a post of its thickness.
       const g = new THREE.Group(), plan = post.plan, half = post.h / 2, pts = [new THREE.Vector3(0, -half, 0), new THREE.Vector3(0, half, 0)];
@@ -866,15 +870,37 @@ export class DisasterView {
       const g = f.group;
       if (f.phase === 'wait') { if ((f.wait -= dt) <= 0) f.phase = 'fly'; continue; }
       if (f.phase === 'lift') {
-        if (!base || (f.whirl -= dt) <= 0) {
+        if (f.drop && (!base || (f.whirl -= dt) <= 0)) {
+          // Carried off whole: it drifts out of the funnel to its spot, turning upright, and is set down there.
+          f.qFrom.copy(g.quaternion); f.pFrom.copy(g.position);
+          f.qTo.setFromAxisAngle(a.set(0, 1, 0), f.drop.yaw).multiply(f.home.q);
+          let low = Infinity;
+          for (const pt of f.pts) low = Math.min(low, p.copy(pt).applyQuaternion(f.qTo).y);
+          f.pTo.set(f.drop.x, (run ? groundAt(run, f.drop.x, f.drop.z) : 0) - low + 0.02, f.drop.z);
+          f.k = 0; f.phase = 'carry'; continue;
+        }
+        if (!f.drop && (!base || (f.whirl -= dt) <= 0)) {
           const t = new THREE.Vector3(-Math.sin(f.at), 0, Math.cos(f.at)), out = new THREE.Vector3(Math.cos(f.at), 0, Math.sin(f.at));
           f.v.copy(t.multiplyScalar(7 + Math.random() * 4)).addScaledVector(out, 3).setY(2 + Math.random() * 2);
           f.dir.copy(out); f.phase = 'fly'; continue;
         }
+        if (!base) continue;
         f.orbit += ((1.5 + (g.position.y - base.y) * 0.2) - f.orbit) * Math.min(1, dt * 1.5);
         f.at += dt * (TORNADO_STORM.swirl / Math.max(1.5, f.orbit));
         g.position.set(base.x + Math.cos(f.at) * f.orbit, Math.min(base.y + 12, g.position.y + dt * 3), base.z + Math.sin(f.at) * f.orbit);
         g.quaternion.premultiply(q.setFromAxisAngle(a.set(0.3, 1, 0.2).normalize(), dt * 2.5));
+        continue;
+      }
+      if (f.phase === 'carry') {
+        f.k = Math.min(1, f.k + dt / 2.6);
+        const e = f.k * f.k * (3 - 2 * f.k), turn = Math.min(1, f.k * 1.4);
+        g.position.lerpVectors(f.pFrom, f.pTo, e); g.position.y += Math.sin(Math.PI * e) * 3;
+        g.quaternion.slerpQuaternions(f.qFrom, f.qTo, turn * turn * (3 - 2 * turn));
+        if (f.k >= 1) {
+          f.phase = 'rest';
+          const y = run ? groundAt(run, f.pTo.x, f.pTo.z) : 0;
+          for (let i = 0; i < 6; i++) { const a2 = Math.random() * 2 * Math.PI; this.dust(f.pTo.x + Math.cos(a2), y + 0.2, f.pTo.z + Math.sin(a2), 0x9a8a72, 0.8, 2.5, new THREE.Vector3(Math.cos(a2) * 1.5, 0.4, Math.sin(a2) * 1.5), 1.6, 0.35); }
+        }
         continue;
       }
       if (f.phase === 'fly') {
@@ -1202,9 +1228,10 @@ export class DisasterView {
       this.emitT += dt;
       while (this.emitT > 0.022) {
         this.emitT -= 0.022;
-        const a = Math.random() * 2 * Math.PI, r = 1 + Math.random() * 2.5, foot = 0.35 + 0.65 * reach;
-        if (Math.random() < foot) this.smoke.emit({ p: new THREE.Vector3(b.x + Math.cos(a) * r, b.y + 0.3, b.z + Math.sin(a) * r), v: new THREE.Vector3(Math.cos(a) * 2.5, (1 + Math.random() * 2.5) * foot, Math.sin(a) * 2.5),
-          size: 2 * lv, grow: (6 + Math.random() * 4) * lv * foot, life: 1.8 + Math.random(), alpha: 0.7 * lv, color: Math.random() < 0.5 ? 0x7d6c58 : 0x948470, drag: 0.8, orbit: { cx: b.x, cz: b.z, w: 2.2 } });
+        // The debris cloud at its foot thickens as it goes: wider, taller and darker with each thing it has torn up.
+        const thick = Math.min(1, t / T + this.fallers.length * 0.08), a = Math.random() * 2 * Math.PI, r = (1 + Math.random() * 2.5) * (1 + 0.6 * thick), foot = 0.35 + 0.65 * reach;
+        if (Math.random() < foot) this.smoke.emit({ p: new THREE.Vector3(b.x + Math.cos(a) * r, b.y + 0.3, b.z + Math.sin(a) * r), v: new THREE.Vector3(Math.cos(a) * 2.5, (1 + Math.random() * 2.5) * foot * (1 + thick), Math.sin(a) * 2.5),
+          size: 2 * lv, grow: (6 + Math.random() * 4) * lv * foot * (1 + 0.5 * thick), life: 1.8 + Math.random(), alpha: (0.7 + 0.2 * thick) * lv, color: Math.random() < 0.5 + 0.3 * thick ? 0x6a5a48 : 0x948470, drag: 0.8, orbit: { cx: b.x, cz: b.z, w: 2.2 } });
         // Wisps torn off the column's sides, whirling round it and climbing, so its outline is never clean.
         if (reach > 0.6 && Math.random() < 0.3) {
           const k = 0.08 + Math.random() * 0.5, a3 = Math.random() * 2 * Math.PI, fr = TORNADO_STORM.core * 0.55, r3 = (fr + (9 - fr) * Math.pow(k, 2.6)) * (0.9 + Math.random() * 0.4);
@@ -1237,7 +1264,13 @@ export class DisasterView {
     }
     this.hail.count = n; this.hail.instanceMatrix.needsUpdate = true;
     // The drawn hail: streaks round the camera's target while it falls, on the same slant as the real stones.
-    const storming = d instanceof Hail && d.t < HAIL.secs;
+    const ahead = d instanceof TornadoStorm && d.t > TORNADO_MORE.hailAt && d.t < TORNADO_MORE.hailAt + TORNADO_MORE.hail;
+    // Hail ahead of the tornado: a short burst, leaving a scatter of ice in front of the funnel.
+    if (ahead && this.run && this.ice.length < MAX_ICE && Math.random() < dt * 30) {
+      const b = d.base, a = Math.random() * 2 * Math.PI, r = 4 + Math.random() * 22, x = b.x + d.dir.x * 10 + Math.cos(a) * r, z = b.z + d.dir.z * 10 + Math.sin(a) * r;
+      this.ice.push({ p: new THREE.Vector3(x, groundAt(this.run, x, z) + 0.05, z), s: 0.08 + Math.random() * 0.1 });
+    }
+    const storming = (d instanceof Hail && d.t < HAIL.secs) || ahead;
     if (storming) {
       const c = this.view.target, R = 32, top = c.y + 30, fall = 26 * dt;
       this.streakAt.forEach((p, i) => {
@@ -1250,7 +1283,7 @@ export class DisasterView {
       });
       this.streaks.count = STREAKS; this.streaks.instanceMatrix.needsUpdate = true;
     } else this.streaks.count = 0;
-    if (d instanceof Hail && d.done && this.iceMelt < 0) this.iceMelt = 0;
+    if ((d instanceof Hail || d instanceof TornadoStorm) && d.done && this.iceMelt < 0) this.iceMelt = 0;
     if (this.iceMelt >= 0) this.iceMelt += dt;
     const melt = this.iceMelt < 0 ? 1 : Math.max(0, 1 - this.iceMelt / 20);
     this.ice.forEach((c, i) => { this.m.compose(c.p, this.q.identity(), new THREE.Vector3(c.s * melt, c.s * 0.6 * melt, c.s * melt)); this.iceOnGround.setMatrixAt(i, this.m); });
