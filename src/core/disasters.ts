@@ -68,7 +68,7 @@ export type DisasterEvent =
   | { type: 'quake'; secs: number }                                    // the ground starts shaking for `secs`
   | { type: 'funnel'; secs: number }                                   // a tornado comes down and starts across
   | { type: 'flood'; secs: number }                                    // water starts to rise
-  | { type: 'hailstone'; strength: number; x: number; y: number; z: number }  // a hailstone hit something
+  | { type: 'hailstone'; strength: number; x: number; y: number; z: number; big?: boolean }  // a hailstone hit something (big: one of the last large ones)
   | { type: 'hail'; secs: number }                                     // a hailstorm starts
   | { type: 'wave'; secs: number }                                    // a tsunami rolls in from the sea
   | { type: 'fire'; secs: number }                                    // a wildfire starts; it burns about this long
@@ -744,11 +744,17 @@ export class Flood extends Disaster {
 /**
  * Hailstorm: for HAIL.secs, hailstones fall over the run as real balls in the physics, bigger than a marble (so none fits
  * a slot, drain or feeder), and knock marbles about. Each melts away `melt` seconds after it first hits anything, so none
- * can clog a mechanism. They are not marbles: they never finish, count, or set off a mechanism. Nothing breaks.
+ * can clog a mechanism. They are not marbles: they never finish, count, or set off a mechanism.
  */
 export const HAIL = { secs: 12, rate: 16, most: 60, r: 0.3, big: 0.45, above: 14, fall: 14, melt: 2.5 };
+/**
+ * It builds up (owner, 2026-12-22): the hail falls `from` times as thick and small at first, `to` times as thick and up to
+ * `grow` times bigger by the end. Then `count` large stones (radius `r` plus up to `more`), `every` seconds apart from
+ * `at`, each come down on a piece (the aimed one first) and bring it down: a bit of damage each, not one giant.
+ */
+export const HAIL_END = { from: 0.6, to: 1.4, grow: 1.5, count: 5, at: 9, every: 0.6, r: 0.75, more: 0.25 };
 
-export interface Hailstone { body: RAPIER_NS.RigidBody; r: number; age: number; hit: number; vy: number }
+export interface Hailstone { body: RAPIER_NS.RigidBody; r: number; age: number; hit: number; vy: number; target?: number }
 
 export class Hail extends Disaster {
   readonly kind = 'hail';
@@ -757,8 +763,14 @@ export class Hail extends Disaster {
   private spots: P3[];
   private top: number;
   private due = 0;
-  constructor(run: Run, random: () => number, broken?: ReadonlySet<number>) {
+  /** The large stones at the end: when each falls, and the piece it comes down on. */
+  readonly finale: { at: number; piece: number; dropped: boolean }[] = [];
+  constructor(run: Run, random: () => number, broken?: ReadonlySet<number>, aim = -1) {
     super(run, random);
+    const pool = exposed(run, broken).filter(i => i > 0);
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    if (pool.includes(aim)) pool.unshift(...pool.splice(pool.indexOf(aim), 1));
+    pool.slice(0, HAIL_END.count).forEach((piece, k) => this.finale.push({ at: HAIL_END.at + k * HAIL_END.every, piece, dropped: false }));
     this.spots = exposed(run, broken).flatMap(i => openPointsOf(run, i));
     if (!this.spots.length) this.spots = pointsOf(run, 0);
     this.top = Math.max(...this.spots.map(q => q.y)) + HAIL.above;
@@ -767,12 +779,13 @@ export class Hail extends Disaster {
   step(sim: Sim, dt: number) {
     this.t += dt;
     const R = sim.RAPIER;
+    const E = HAIL_END, k = Math.min(1, this.t / HAIL.secs);
     if (this.t < HAIL.secs) {
-      this.due += HAIL.rate * dt;
+      this.due += HAIL.rate * (E.from + (E.to - E.from) * k) * dt;
       while (this.due >= 1) {
         this.due -= 1;
         if (this.stones.length >= HAIL.most) continue;
-        const s = this.spots[Math.floor(this.random() * this.spots.length)], r = HAIL.r + (HAIL.big - HAIL.r) * this.random() ** 2, vy = -HAIL.fall * sim.scale;
+        const s = this.spots[Math.floor(this.random() * this.spots.length)], r = (HAIL.r + (HAIL.big - HAIL.r) * this.random() ** 2) * (1 + (E.grow - 1) * k * k), vy = -HAIL.fall * sim.scale;
         // Wind-driven: they come in on a slant, all from the same side.
         const body = sim.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(s.x - 4 + (this.random() - 0.5) * 1.5, this.top + this.random() * 4, s.z + (this.random() - 0.5) * 1.5)
           .setLinvel(4 * sim.scale + (this.random() - 0.5) * 2, vy, (this.random() - 0.5) * 2).setAngvel({ x: this.random() * 6, y: 0, z: this.random() * 6 }).setCcdEnabled(true));
@@ -780,17 +793,33 @@ export class Hail extends Disaster {
         this.stones.push({ body, r, age: 0, hit: -1, vy });
       }
     }
+    // The large stones: each dropped straight over its piece.
+    for (const f of this.finale) {
+      if (f.dropped || this.t < f.at) continue;
+      f.dropped = true;
+      if (sim.broken.has(f.piece)) continue;
+      const q = openMiddleOf(this.run, f.piece), r = E.r + E.more * this.random(), vy = -HAIL.fall * 1.3 * sim.scale;
+      const body = sim.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(q.x, q.y + HAIL.above + 2, q.z).setLinvel(0, vy, 0)
+        .setAngvel({ x: this.random() * 4, y: 0, z: this.random() * 4 }).setCcdEnabled(true));
+      sim.world.createCollider(R.ColliderDesc.ball(r).setDensity(0.9).setRestitution(0.3).setFriction(0.3), body);
+      this.stones.push({ body, r, age: 0, hit: -1, vy, target: f.piece });
+    }
     this.stones = this.stones.filter(h => {
       h.age += dt;
       const v = h.body.linvel();
-      // A sudden change in its fall is a hit: the melting clock starts.
-      if (h.hit < 0 && v.y - h.vy > 2.5) { h.hit = h.age; const p = h.body.translation(); this.events.push({ type: 'hailstone', strength: Math.min(1, (v.y - h.vy) / 12), x: p.x, y: p.y, z: p.z }); }
+      // A sudden change in its fall is a hit: the melting clock starts. A large one brings down the piece it was aimed at.
+      if (h.hit < 0 && v.y - h.vy > 2.5) {
+        h.hit = h.age; const p = h.body.translation();
+        const big = h.target !== undefined;
+        this.events.push({ type: 'hailstone', strength: big ? 1 : Math.min(1, (v.y - h.vy) / 12), x: p.x, y: p.y, z: p.z, big });
+        if (big && !sim.broken.has(h.target!) && pointsOf(this.run, h.target!).some(q => Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) < h.r + 2.5)) this.breakNow(sim, [h.target!]);
+      }
       h.vy = v.y;
       const p = h.body.translation();
       if ((h.hit >= 0 && h.age - h.hit > HAIL.melt) || h.age > 12 || p.y < -5) { sim.world.removeRigidBody(h.body); return false; }
       return true;
     });
-    if (this.t >= HAIL.secs && !this.stones.length) this.done = true;
+    if (this.t >= HAIL.secs && !this.stones.length && this.finale.every(f => f.dropped)) this.done = true;
   }
   dispose(sim: Sim) { for (const h of this.stones) sim.world.removeRigidBody(h.body); this.stones = []; }
 }
@@ -1147,7 +1176,7 @@ export function startDisaster(kind: DisasterKind, run: Run, seed = (Math.random(
     case 'earthquake': return new Earthquake(run, random, broken, aim);
     case 'tornado': return new TornadoStorm(run, random, broken, aim);
     case 'flood': return new Flood(run, random, broken);
-    case 'hail': return new Hail(run, random, broken);
+    case 'hail': return new Hail(run, random, broken, aim);
     case 'beavers': return new Beavers(run, random, broken, aim);
     case 'wildfire': return new Wildfire(run, random, broken, aim);
     case 'tsunami': return new Tsunami(run, random, broken, aim);

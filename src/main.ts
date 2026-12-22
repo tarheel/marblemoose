@@ -1415,7 +1415,7 @@ async function boot() {
         else if (e.type === 'bomb') sound.boom();
         else if (e.type === 'hail') sound.hailStorm(e.secs);
         else if (e.type === 'dark') { /* drawing only */ }
-        else if (e.type === 'hailstone') { if (hailNoise++ < 4) sound.hail(e.strength); }
+        else if (e.type === 'hailstone') { if (e.big) { sound.hail(1); sound.crumble(); } else if (hailNoise++ < 4) sound.hail(e.strength); }
         else if (e.type === 'break') broke = true;
       }
       disaster.events.length = 0;

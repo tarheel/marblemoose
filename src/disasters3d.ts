@@ -302,7 +302,14 @@ export class DisasterView {
       // A stone that lands near the ground leaves ice there, with a few drawn ones bouncing round it, and a puff of ice dust.
       const g = groundAt(run, e.x, e.z);
       if (Math.random() < 0.5) this.dust(e.x, e.y, e.z, 0xeef5fa, 0.3, 1.2, new THREE.Vector3(0, 0.6, 0), 0.6, 0.5);
-      if (e.y - g < 1.2 && this.ice.length < MAX_ICE) for (let k = 0; k < 3; k++) this.ice.push({ p: new THREE.Vector3(e.x + (Math.random() - 0.5) * 1.6, g + 0.05, e.z + (Math.random() - 0.5) * 1.6), s: 0.12 + Math.random() * 0.14 });
+      // The ice piles up as the storm goes on: more and bigger bits left by each stone.
+      const pile = d instanceof Hail ? Math.min(1, d.t / HAIL.secs) : 0, bits = 3 + Math.round(3 * pile);
+      if (e.y - g < 1.2 && this.ice.length < MAX_ICE) for (let k = 0; k < bits; k++) this.ice.push({ p: new THREE.Vector3(e.x + (Math.random() - 0.5) * 1.6, g + 0.05, e.z + (Math.random() - 0.5) * 1.6), s: (0.12 + Math.random() * 0.14) * (1 + 0.6 * pile) });
+      // A large one bursts: a spray of ice dust and shards.
+      if (e.big) for (let k = 0; k < 10; k++) {
+        const a = Math.random() * 2 * Math.PI;
+        this.dust(e.x, e.y, e.z, 0xeef5fa, 0.6, 2.5, new THREE.Vector3(Math.cos(a) * 3, 1 + Math.random() * 2, Math.sin(a) * 3), 1.2, 0.6);
+      }
     }
     else if (e.type === 'impact') {
       const y = groundAt(run, e.x, e.z);
@@ -1271,14 +1278,24 @@ export class DisasterView {
       this.ice.push({ p: new THREE.Vector3(x, groundAt(this.run, x, z) + 0.05, z), s: 0.08 + Math.random() * 0.1 });
     }
     const storming = (d instanceof Hail && d.t < HAIL.secs) || ahead;
+    // On Snow a hailstorm comes as a blizzard (owner, 2026-12-22): driven nearly sideways, with snow blowing through.
+    const blizzard = storming && d instanceof Hail && this.view.skinId === 'snow', slant = blizzard ? 1.1 : 0.28;
+    if (blizzard && this.run) {
+      this.snowT += dt;
+      while (this.snowT > 0.03) {
+        this.snowT -= 0.03;
+        const c = this.view.target, a = Math.random() * 2 * Math.PI, r = Math.sqrt(Math.random()) * 30, x = c.x + Math.cos(a) * r - 12, z = c.z + Math.sin(a) * r;
+        this.dust(x, groundAt(this.run, x, z) + 0.5 + Math.random() * 6, z, 0xf4f7fa, 2 + Math.random() * 2, 5, new THREE.Vector3(9 + Math.random() * 4, -0.6, (Math.random() - 0.5) * 2), 2.4, 0.38 * Math.min(1, d.t / 2), 0, { drag: 0.2 });
+      }
+    }
     if (storming) {
       const c = this.view.target, R = 32, top = c.y + 30, fall = 26 * dt;
       this.streakAt.forEach((p, i) => {
         if (!(p.x === p.x) || p.y < groundAt(this.run!, p.x, p.z)) {
           const a = Math.random() * 2 * Math.PI, r = Math.sqrt(Math.random()) * R;
           p.set(c.x + Math.cos(a) * r, (p.x === p.x ? top : c.y - 5 + Math.random() * 35), c.z + Math.sin(a) * r);
-        } else { p.y -= fall; p.x += fall * 0.28; }
-        this.q.setFromAxisAngle(Z_AXIS, 0.27);
+        } else { p.y -= fall; p.x += fall * slant; }
+        this.q.setFromAxisAngle(Z_AXIS, Math.atan(slant));
         this.m.compose(p, this.q, ONE); this.streaks.setMatrixAt(i, this.m);
       });
       this.streaks.count = STREAKS; this.streaks.instanceMatrix.needsUpdate = true;
@@ -1301,6 +1318,7 @@ export class DisasterView {
   /** The ground wave: where it started and how long ago (null: none running). */
   private groundWave: { x: number; z: number; t: number } | null = null;
   private seaRest: number | null = null;
+  private snowT = 0;
   private seaT = 0;
   /**
    * The earthquake as seen (owner, 2026-12-22): a piece about to come down sways on its base first; a wave runs out across
