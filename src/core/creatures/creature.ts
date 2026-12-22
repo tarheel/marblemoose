@@ -127,8 +127,8 @@ export abstract class Creature {
   get toward(): XZ {
     const f = this.lead.from, a0 = Math.atan2(f.z - this.at.z, f.x - this.at.x), far = Math.hypot(f.x - this.at.x, f.z - this.at.z), track = this.run.placements.flatMap((p, i) => pointsOf(this.run, i).map(q => ({ ...q, n: p.geom.def.role === 'start' ? 5 : 1 }))); let best = a0, low = Infinity;
     for (const d of [0.45, -0.45, 0.7, -0.7, 0.95, -0.95, 1.25, -1.25, 1.55, -1.55]) {
-      const a = a0 + d, cx = this.at.x - Math.cos(a) * this.radius, cz = this.at.z - Math.sin(a) * this.radius, m = { x: (f.x + this.at.x) / 2, z: (f.z + this.at.z) / 2 }, L = Math.hypot(m.x - cx, m.z - cz), ux = (m.x - cx) / L, uz = (m.z - cz) / L; let n = Math.abs(d) * 4;
-      for (const q of track) { const along = (q.x - cx) * ux + (q.z - cz) * uz, off = Math.abs((q.x - cx) * uz - (q.z - cz) * ux); if (along < L - 2 && off < this.build.girth + 2) n += q.n * (along < 8 ? 3 : 1); }
+      const a = a0 + d, cx = this.at.x - Math.cos(a) * this.radius, cz = this.at.z - Math.sin(a) * this.radius, m = { x: (f.x + this.at.x) / 2, z: (f.z + this.at.z) / 2 }, L = Math.hypot(m.x - cx, m.z - cz), ux = (m.x - cx) / L, uz = (m.z - cz) / L; let n = Math.abs(d) * 0.1 + Math.max(0, Math.abs(d) - 0.75) * 0.8;   // further round, its face is turned away
+      for (const q of track) { const along = (q.x - cx) * ux + (q.z - cz) * uz, off = Math.abs((q.x - cx) * uz - (q.z - cz) * ux); if (along < L - 2 && off < this.build.girth + 2) n += (q.n * (along < 8 ? 3 : 1)) / track.length; }
       if (n < low) { low = n; best = a; }
     }
     return { x: this.at.x + Math.cos(best) * far, z: this.at.z + Math.sin(best) * far };
