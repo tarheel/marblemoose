@@ -231,6 +231,12 @@ export function fallsAfter(run: Run, before: ReadonlySet<number>, fresh: number[
   return out;
 }
 
+/**
+ * A broken piece something carries whole: where its middle is now (`turn`: how it is turned from the way it was built, a
+ * quaternion). Once `v` is set it is let go at that speed (and `spin`, radians a second) and falls like any other.
+ */
+export interface Held { x: number; y: number; z: number; turn?: readonly [number, number, number, number]; v?: P3; spin?: P3 }
+
 /** A disaster in progress. Step it with the physics (after `sim.step`); it is over when `done`. */
 export abstract class Disaster {
   abstract readonly kind: DisasterKind;
@@ -240,6 +246,10 @@ export abstract class Disaster {
   /** Every piece it has broken so far, and those that fell because of it (not in `hit`). */
   hit: number[] = [];
   fell: number[] = [];
+  /** Broken pieces being carried, by piece (several at once is fine). Set one before `breakNow` breaks it, or in the same step. */
+  readonly held = new Map<number, Held>();
+  /** Marblebot says nothing when it starts. */
+  get quiet(): boolean { return false; }
   constructor(protected run: Run, readonly random: () => number) {}
   abstract step(sim: Sim, dt: number): void;
   /** Takes out of the world anything it put there (hailstones). Call when it is dropped before it is done. */
