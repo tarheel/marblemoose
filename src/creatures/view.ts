@@ -155,7 +155,7 @@ export class CreatureView {
     if (this.ringT >= 0) { this.ringT += dt; const k = this.ringT / 1.3; this.ring.visible = k < 1; this.ring.scale.setScalar(3 + 48 * k); this.ringMat.uniforms.k.value = max(0, 1 - k) ** 1.5; if (k >= 1) this.ringT = -1; }
     this.bolts = this.bolts.filter(b => { b.t += dt; b.mesh.visible = b.t < 0.05 || (b.t > 0.08 && b.t < 0.2); if (b.t < 0.25) return true; this.unbolt(b.mesh); return false; });
     this.flock = this.flock.filter(b => { b.t += dt; if (b.t > 0) { b.v.y += (1.2 - b.v.y) * dt * 0.7; b.p.addScaledVector(b.v, dt); } return b.t < 9; });
-    this.flock.forEach((b, i) => { const flap = sin(b.t * 19 + b.ph); this.m.compose(b.p, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(b.v.x, b.v.z)), b.t < 0 ? new THREE.Vector3(0, 0, 0) : new THREE.Vector3(0.62, 2.6 * flap * 0.6, 0.62)); this.birds.setMatrixAt(i, this.m); });
+    this.flock.forEach((b, i) => { const flap = sin(b.t * 19 + b.ph); this.m.compose(b.p, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(b.v.x, b.v.z)), b.t < 0 || b.p.distanceTo(s.view.camera.position) < 22 ? new THREE.Vector3(0, 0, 0) : new THREE.Vector3(0.42, 1.1 * flap, 0.42)); this.birds.setMatrixAt(i, this.m); });
     this.birds.count = this.flock.length; if (this.flock.length) this.birds.instanceMatrix.needsUpdate = true;
   }
 

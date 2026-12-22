@@ -9,7 +9,7 @@ import type { Run } from '../run';
 import type { Marble, Sim } from '../sim';
 import { G0, MR } from '../constants';
 import { cutTrench, surface } from '../terrain';
-import { choose, exposed, groundAt, openMiddleOf, openPointsOf, sheltered, type DisasterEvent, type Held } from '../disasters';
+import { choose, exposed, groundAt, openMiddleOf, openPointsOf, pointsOf, sheltered, type DisasterEvent, type Held } from '../disasters';
 import { Nav, type XZ } from './nav';
 
 export type CreatureKind = 'mossback' | 'icecrab' | 'serpent' | 'crater' | 'jelly' | 'gummy' | 'cat' | 'robot';
@@ -110,19 +110,27 @@ export abstract class Creature {
   /* ---------- Where the camera looks ---------- */
   /** Between what it is after and itself, so both are in the picture. */
   get focus(): P3 {
-    const a = this.at, h = this.build.tall, k = this.visible ? 0.5 : 0.15;
+    const a = this.at, h = this.build.tall, k = this.visible ? 0.58 : 0.25;
     const want = { x: a.x + (this.x - a.x) * k, y: Math.min(a.y, this.y + h) * (1 - k) + (this.y + h * 0.5) * k, z: a.z + (this.z - a.z) * k };
     if (!this.eyeAt) this.eyeAt = want; else this.eyeAt = lerp3(this.eyeAt, want, 1 - Math.exp(-this.dt * 1.2));
     return this.eyeAt;
   }
-  get radius() { return 27 + this.build.tall * 0.8; }
+  get radius() { return Math.max(41, 29 + this.build.tall * 0.8); }
   /** Its way in: the least and most it walks, and how near it comes; worked out once. */
   protected coming: [near: number, wide: number, reach?: number] = [14, 22];
   private route: { from: XZ; way: XZ[] } | null = null;
   get lead() { return (this.route ??= this.plan()); }
   protected plan(): { from: XZ; way: XZ[] } { return this.entrance(...this.coming); }
-  /** Where the camera should look toward as it starts: where it comes from, a little to one side so the run is not in the way. */
-  get toward(): XZ { const f = this.lead.from, dx = f.x - this.at.x, dz = f.z - this.at.z, c = Math.cos(0.6), s = Math.sin(0.6); return { x: this.at.x + dx * c - dz * s, z: this.at.z + dx * s + dz * c }; }
+  /** Where the camera should look toward as it starts: where it comes from, turned to whichever side keeps the track from standing in the way. */
+  get toward(): XZ {
+    const f = this.lead.from, a0 = Math.atan2(f.z - this.at.z, f.x - this.at.x), far = Math.hypot(f.x - this.at.x, f.z - this.at.z), track = this.run.placements.flatMap((_, i) => pointsOf(this.run, i)); let best = a0, low = Infinity;
+    for (const d of [0.45, -0.45, 0.7, -0.7, 0.95, -0.95, 1.25, -1.25]) {
+      const a = a0 + d, cx = this.at.x - Math.cos(a) * this.radius, cz = this.at.z - Math.sin(a) * this.radius, m = { x: (f.x + this.at.x) / 2, z: (f.z + this.at.z) / 2 }, L = Math.hypot(m.x - cx, m.z - cz), ux = (m.x - cx) / L, uz = (m.z - cz) / L; let n = Math.abs(d) * 6;
+      for (const q of track) { const along = (q.x - cx) * ux + (q.z - cz) * uz, off = Math.abs((q.x - cx) * uz - (q.z - cz) * ux); if (along < L - 2 && off < this.build.girth + 2) n += along < 8 ? 3 : 1; }
+      if (n < low) { low = n; best = a; }
+    }
+    return { x: this.at.x + Math.cos(best) * far, z: this.at.z + Math.sin(best) * far };
+  }
 
   /* ---------- Small beats ---------- */
   protected begin(act: string) { this.act = act; this.actK = 0; this.actT = 0; }

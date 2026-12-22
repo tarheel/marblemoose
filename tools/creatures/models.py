@@ -200,7 +200,7 @@ def gummy():
     m.ell('hips', (2.9, 4.3, 0), (0.9, 2.2, 2.0), k=0.6, tag=1)
     m.displace = lambda p, d: np.where(np.abs(d) < 0.8, -(fbm(p, 0.55, 2) - 0.5) * 0.16, 0)
     def paint(o):
-        thin = 1 - step(0.8, 3.0, -np.minimum(o['m'].dist(o['p'] - o['n'] * 3.0), 0) + 0.0); col = mix(hexc(0xe01832), hexc(0xff5a5c), 0.65 * thin + 0.2 * (fbm(o['p'], 0.5, 2) - 0.3))
+        thin = 1 - step(0.8, 3.0, -np.minimum(o['m'].dist(o['p'] - o['n'] * 3.0), 0) + 0.0); col = mix(hexc(0xc20a22), hexc(0xf2303c), 0.65 * thin + 0.2 * (fbm(o['p'], 0.5, 2) - 0.3))
         col = mix(col, hexc(0x8f0a1e), (o['cut'] == 7) * 0.7); col = mix(col, hexc(0xb30d24), (o['tag'] == 3) * 0.6)
         return rgba(col, thin)
     m.paint = paint
@@ -217,10 +217,10 @@ def cat():
     m.limb('head', (28.6, 32.0, 0), (31.6, 30.0, 0), 1.75, 1.05, k=1.5, tag=2); m.ell('head', (31.95, 30.0, 0), (0.55, 0.42, 0.72), k=0.35, tag=3)
     m.ell('head', (31.2, 28.95, 0.95), (1.45, 1.05, 1.15), k=0.7, tag=4); m.ell('head', (31.2, 28.95, -0.95), (1.45, 1.05, 1.15), k=0.7, tag=4)
     m.ell('jaw', (30.4, 27.35, 0), (1.75, 0.95, 1.35), k=0.6, tag=4); m.ell('jaw', (28.2, 27.6, 0), (2.4, 1.1, 1.9), k=1.2, tag=2)
-    m.ell('head', (31.0, 28.0, 0), (2.4, 0.16, 1.5), k=0.18, cut=True, tag=7)
+    m.ell('head', (31.2, 28.0, 0), (1.9, 0.1, 1.35), k=0.12, cut=True, tag=7)
     m.mark('mouth', 'head', (32.2, 28.2, 0), 1.0); m.mark('nose', 'head', (32.3, 30.0, 0), 0.6)
     for S, s in SIDES:
-        m.ell('head', (29.9, 32.0, s * 2.15), (1.15, 1.25, 1.25), k=0.5, cut=True, tag=9); m.mark('eye' + S, 'head', (28.9, 31.95, s * 1.98), 1.42)
+        m.ell('head', (29.9, 32.0, s * 2.15), (1.15, 1.25, 1.25), k=0.5, cut=True, tag=9); m.mark('eye' + S, 'head', (28.85, 31.9, s * 1.95), 1.3)
         m.limb('head', (29.4, 33.35, s * 1.2), (29.0, 33.1, s * 3.1), 0.62, 0.5, k=0.7, tag=2); m.limb('head', (29.9, 30.85, s * 1.5), (29.4, 31.0, s * 3.1), 0.5, 0.45, k=0.6, tag=2)
         B('ear' + S, 'head', (25.0, 34.6, s * 2.7)); e = 'ear' + S
         m.limb(e, (24.9, 34.2, s * 2.7), (24.6, 38.6, s * 4.1), 2.15, 0.32, k=0.8, tag=5, flat=(0, 0.42)); m.limb(e, (26.0, 35.2, s * 2.95), (25.35, 37.9, s * 3.95), 1.25, 0.25, k=0.3, cut=True, tag=6, flat=(0, 0.5))
@@ -259,7 +259,7 @@ def cat():
         muzz = np.where(t == 4, 1.0, 0) ; muzz = np.maximum(muzz, (t == 2) * (1 - step(27.6, 29.2, y)) * (x > 26.5)); col = mix(col, hexc(0xf3ece1), muzz * 0.9)
         nb = (t == 2) * (az < 1.1) * step(30.3, 31.2, y) * (y < 33) * (x > 28.5); col = mix(col, hexc(0xa9825b), nb * 0.7)
         paw = (y < 3.4) * (t == 1); col = mix(col, hexc(0xcdb594), paw * 0.6)
-        col = mix(col, hexc(0xc9756e), (t == 3) * 0.95); col = mix(col, hexc(0xd9a496), (c == 6) * 0.75); col = mix(col, hexc(0x8e2f38), (c == 7) * 0.95); col = mix(col, hexc(0x1c1512), (c == 9) * 0.9)
+        col = mix(col, hexc(0xc9756e), (t == 3) * 0.95); col = mix(col, hexc(0xd9a496), (c == 6) * 0.75); col = mix(col, hexc(0x43201f), (c == 7) * 0.95); col = mix(col, hexc(0x1c1512), (c == 9) * 0.9)
         fur = np.where(t == 3, 0, np.where(t == 4, 0.18, np.where(t == 2, 0.4, np.where(t == 5, 0.25, np.where(t == 6, 0.85, 0.75))))); fur = np.where(legs, np.minimum(fur, 0.2 + 0.05 * y), fur); fur = np.where((c == 7) | (c == 9), 0, fur); fur = np.where(c == 6, 0.12, fur)
         fur = fur * (1 - 0.85 * np.exp(-((np.sqrt((y - 31.95) ** 2 + (az - 2.15) ** 2) / 2.0) ** 4)) * (x > 28)); fur = np.where(bib > 0.4, 1.0, fur)
         return rgba(col, fur)

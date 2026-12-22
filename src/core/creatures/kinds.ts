@@ -184,8 +184,8 @@ export class StormJelly extends Creature {
   /** How high its bell floats over the ground, how strongly it is drawing marbles up, and how charged it is. */
   pull = 0; charge = 0;
   constructor(h: Host, aim: number) { super(h, { tall: 26, girth: 7, speed: 7, feet: [], footR: 0, hands: [0, 1, 2, 3, 4, 5].map(i => [Math.cos(i * 1.047 + 0.5) * 4, -13 - (i % 2) * 1.5, Math.sin(i * 1.047 + 0.5) * 4] as [number, number, number]), handR: 0.6, reach: 1, high: 60, stride: 1, swing: 1, weight: 0 }, aim); }
-  override get focus(): P3 { const f = super.focus; return { x: f.x, y: Math.max(f.y, this.at.y + 4), z: f.z }; }
-  override get radius() { return 50; }
+  override get focus(): P3 { const f = super.focus; return { x: f.x, y: this.at.y + 9.5, z: f.z }; }
+  override get radius() { return 62; }
   protected override strike(piece: number): P3 { return openMiddleOf(this.run, piece); }
   protected override side(p: XZ) { let b = 0, low = Infinity; this.hands.forEach((q, i) => { const d = Math.hypot(q.x - p.x, q.z - p.z); if (d < low) { low = d; b = i; } }); return b; }
   /** Drifts over to a place, at its height over what it is after. */
@@ -194,7 +194,7 @@ export class StormJelly extends Creature {
     yield* this.wait(secs, k => { const e = smooth(k); this.x = a.x + (p.x - a.x) * e; this.z = a.z + (p.z - a.z) * e; this.air = a.y + (p.y + high - this.y - a.y) * e; });
   }
   protected *play(): Beat {
-    const a = Math.atan2(this.lead.from.z - this.at.z, this.lead.from.x - this.at.x), g = this.ground(this.at.x, this.at.z), off = (r: number) => ({ x: this.at.x + Math.cos(a) * r, y: this.at.y, z: this.at.z + Math.sin(a) * r }); this.host.events.push({ type: 'dark', secs: 27 });
+    const a = Math.atan2(this.lead.from.z - this.at.z, this.lead.from.x - this.at.x), g = this.ground(this.at.x, this.at.z), off = (r: number) => ({ x: this.at.x + Math.cos(a) * r, y: this.at.y, z: this.at.z + Math.sin(a) * r });
     yield* this.warning(off(26), 2.6, 4); const p0 = off(38); this.arrive(p0, a + Math.PI); this.y = g; this.air = 48; yield* this.drift(off(9), 3.6, 17);
     this.begin('roar'); this.say('roar', this.own(0, 2, 0)); yield* this.wait(1.8, k => { this.charge = Math.sin(Math.PI * k); this.roaring = this.charge; }); this.roaring = 0;
     yield* this.shock(this.target); let p = this.next(this.at, 24);

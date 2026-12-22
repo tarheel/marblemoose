@@ -12,7 +12,7 @@ const WEAR: Record<BodyName, { hide: Hide; fur?: [len: number, density: number, 
   serpent: { hide: { rough: 0.72, grain: 9, bump: 0.025, mottle: 0.2 }, eyes: { eyeL: SNAKE(), eyeR: SNAKE() } },
   crater: { hide: { rough: 0.62, grain: 4, bump: 0.05, mottle: 0.16, glow: 0x3fffd0, glowK: 1.1 }, eyes: { eyeM: ALIEN(), eyeL: ALIEN(), eyeR: ALIEN() } },
   tentacle: { hide: { rough: 0.55, grain: 5, bump: 0.035, mottle: 0.16, glow: 0x3fffd0, glowK: 1.1 } },
-  gummy: { hide: { rough: 0.2, grain: 1.4, bump: 0.012, rim: 0xff8c86, rimK: 0.5, through: 0.8, clearcoat: 1, glow: 0xff2030, glowK: 0.22 }, eyes: { eyeL: CANDY(), eyeR: CANDY() } },
+  gummy: { hide: { rough: 0.2, grain: 1.4, bump: 0.012, rim: 0xff5a50, rimK: 0.35, through: 0.78, clearcoat: 1, glow: 0xc80a18, glowK: 0.16 }, eyes: { eyeL: CANDY(), eyeR: CANDY() } },
   cat: { hide: { rough: 0.9, grain: 9, bump: 0.02, mottle: 0.2 }, fur: [0.42, 15, 0.9], eyes: { eyeL: CAT(), eyeR: CAT() } },
 };
 function AMBER(): EyeLook { return { iris: 0xe89a1c, iris2: 0xffd45a, rim: 0x5a2c06, white: 0x2a1c10, pupil: 'round', size: 0.62, glow: 0.7 }; }
@@ -37,5 +37,5 @@ function whiskers(rig: Rig) {
     let p = a; for (let j = 1; j <= 4; j++) { const t = j / 4, q = [a[0] + (-1.6 * t * t + 0.5 * t) * k, a[1] + (up * 7 * t - 1.6 * t * t) * k, a[2] + s * 7.5 * t * k]; pos.push(...p, ...q); p = q; }
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  rig.hang('mouth', new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xf4f0e8, transparent: true, opacity: 0.85 })));
+  rig.hang('mouth', new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xf4f0e8, transparent: true, opacity: 0.55 })));
 }

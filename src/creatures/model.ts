@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import type { Quality } from '../perf';
 
 export interface Mark { bone: string; at: [number, number, number]; r: number }
-export interface Body { name: string; geo: THREE.BufferGeometry; bones: [string, string | null, [number, number, number]][]; marks: Record<string, Mark> }
+export interface Body { name: string; geo: THREE.BufferGeometry; fur: THREE.BufferGeometry; bones: [string, string | null, [number, number, number]][]; marks: Record<string, Mark> }
 
 const base = () => ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/') + 'creatures/';
 const bodies = new Map<string, Promise<Body>>();
@@ -45,7 +45,10 @@ export function read(name: string, buf: ArrayBuffer): Body {
   geo.setAttribute('color', new THREE.BufferAttribute(rgb, 3)); geo.setAttribute('aFree', new THREE.BufferAttribute(free, 1));
   geo.setAttribute('skinIndex', new THREE.BufferAttribute(ix, 4)); geo.setAttribute('skinWeight', new THREE.BufferAttribute(w, 4, true));
   geo.setIndex(new THREE.BufferAttribute(h.wide ? new Uint32Array(buf, o, h.tris * 3) : new Uint16Array(buf, o, h.tris * 3), 1));
-  return { name, geo, bones: h.bones, marks: h.marks };
+  // Fur shells draw only the triangles that grow any.
+  const all = geo.index!.array, furry: number[] = []; for (let i = 0; i < all.length; i += 3) if (Math.max(free[all[i]], free[all[i + 1]], free[all[i + 2]]) > 0.04) furry.push(all[i], all[i + 1], all[i + 2]);
+  const fur = new THREE.BufferGeometry(); for (const [n, a] of Object.entries(geo.attributes)) fur.setAttribute(n, a); fur.setIndex(h.wide ? new THREE.Uint32BufferAttribute(furry, 1) : new THREE.Uint16BufferAttribute(furry, 1));
+  return { name, geo, fur, bones: h.bones, marks: h.marks };
 }
 
 /** A body ready to move: `bones` by name (each turned from no turn at all, in the creature's own axes), `rest` where each stood. */
@@ -65,7 +68,7 @@ export class Rig {
     this.group.updateMatrixWorld(true);
     this.skeleton = new THREE.Skeleton(list);
     mats.forEach((m, i) => {
-      const s = new THREE.SkinnedMesh(body.geo, m); s.bind(this.skeleton, new THREE.Matrix4()); s.frustumCulled = false;
+      const s = new THREE.SkinnedMesh(i ? body.fur : body.geo, m); s.bind(this.skeleton, new THREE.Matrix4()); s.frustumCulled = false;
       s.castShadow = i === 0; s.receiveShadow = true; if (i) s.renderOrder = i;
       this.group.add(s); this.skins.push(s);
     });

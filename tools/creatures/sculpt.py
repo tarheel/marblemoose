@@ -153,7 +153,8 @@ class Model:
         from scipy.sparse.csgraph import connected_components
         nc, lab = connected_components(coo_matrix((np.ones(len(f)), (f[:, 0], f[:, 1])), shape=(len(v),) * 2) + coo_matrix((np.ones(len(f)), (f[:, 1], f[:, 2])), shape=(len(v),) * 2), directed=False)
         size = np.bincount(lab, minlength=nc); f = f[(size[lab] > 0.004 * size.max())[f[:, 0]]]
-        if len(f) > tris: v, f = fast_simplification.simplify(v, f.astype(np.int32), target_reduction=1 - tris / len(f), agg=3)
+        for agg in (3, 6, 9):                                         # gently first; harder only if it stops short
+            if len(f) > tris * 1.05: v, f = fast_simplification.simplify(v, f.astype(np.int32), target_reduction=1 - tris / len(f), agg=agg)
         used = np.unique(f); re = np.full(len(v), -1); re[used] = np.arange(len(used)); return v[used].astype(F), re[f]
 
     def normals(self, p, h=0.04):

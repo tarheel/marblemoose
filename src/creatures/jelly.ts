@@ -30,8 +30,9 @@ diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.95, 0.80, 0.60), vec3(0.62, 
 float rib = pow(abs(sin(atan(jP.z, jP.x) * 8.0)), 14.0); diffuseColor.rgb *= 1.0 - 0.3 * rib * jBands;`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 { float fr = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 1.6);
-  float cell = jN(jP * 0.7 + vec3(0.0, jT * 0.7, 0.0)), vein = pow(1.0 - abs(jN(jP * 1.5 + jT * 0.5) * 2.0 - 1.0), 9.0);
-  totalEmissiveRadiance += jEdge * fr * 0.55 + vec3(0.35, 0.65, 1.0) * (0.06 + jC * 1.6) * smoothstep(0.35, 0.8, cell) + vec3(0.75, 0.9, 1.0) * vein * (0.12 + jC * 2.6);
+  vec3 q = jP * 0.55 + vec3(0.0, jT * 0.5, 0.0); q += 0.8 * vec3(jN(q * 1.7), jN(q * 1.7 + 5.0), jN(q * 1.7 + 9.0));
+  float cell = jN(q), vein = pow(clamp(1.0 - abs(jN(q * 2.1 + jT * 0.4) * 2.0 - 1.0) * 1.15, 0.0, 1.0), 12.0);
+  totalEmissiveRadiance += jEdge * fr * 0.35 + vec3(0.22, 0.45, 0.95) * (0.05 + jC * 0.75) * smoothstep(0.4, 0.85, cell) + vec3(0.6, 0.8, 1.0) * vein * (0.08 + jC * 1.7);
   diffuseColor.a = clamp(diffuseColor.a + fr * 0.5 + vein * jC * 0.5, 0.0, 0.96); }`);
   };
   m.customProgramCacheKey = () => 'storm-jelly'; return m;
