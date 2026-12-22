@@ -146,7 +146,7 @@ export function buildWater(level: number, palette: Palette, real: RealWater | nu
   geo.rotateX(-Math.PI / 2);
   const mat = new THREE.MeshStandardMaterial({ color: real?.color ?? palette.water, transparent: true, opacity: real?.opacity ?? 0.78, roughness: real?.roughness ?? 0.2, metalness: 0.05, depthWrite: false });
   const water = new THREE.Mesh(geo, mat);
-  water.position.y = level; water.receiveShadow = true; water.renderOrder = 1;
+  water.position.y = level; water.receiveShadow = true; water.renderOrder = 1; water.name = 'sea';
   return water;
 }
 

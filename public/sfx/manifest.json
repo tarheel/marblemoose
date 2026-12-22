@@ -1049,6 +1049,16 @@
    32089
   ]
  },
+ "rain": {
+  "files": [
+   "rain.wav"
+  ],
+  "gain": 0.4472,
+  "secs": 8.0,
+  "source": [
+   200272
+  ]
+ },
  "cr-roar-mossback": {
   "files": [
    "cr-roar-mossback.mp3"

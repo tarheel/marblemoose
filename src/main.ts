@@ -27,7 +27,7 @@ import { SettingsPanel } from './settingsPanel';
 import { CoasterSounds, rideEye, rideEyeBuf, type PhotoSpot } from './coasterRide';
 import { tunnelsOf } from './core/tunnels';
 import { tunnelEye, lineDeep } from './tunnels3d';
-import { DISASTERS, Disaster, DisasterKind, METEOR, SIRENS, SKY_PHI, TornadoStorm, breakable, offered, startDisaster } from './core/disasters';
+import { Beavers, DISASTERS, Disaster, DisasterKind, METEOR, SIRENS, SKY_PHI, TornadoStorm, breakable, offered, startDisaster } from './core/disasters';
 import { DisasterView } from './disasters3d';
 import { CREATURES, creatureAt } from './core/creatures';
 import { CreatureView } from './creatures/view';
@@ -132,6 +132,7 @@ async function boot() {
   Object.assign(sightSound, { chirp: () => secretSounds.chirp(), steam: () => secretSounds.steam(), honk: () => secretSounds.carHonk(), iceCream: () => secretSounds.iceCream(), moo: () => secretSounds.moo2(), count: (k: string) => secretLog.add(k, 1) });
   // Disasters (core/disasters.ts): the one happening now, if any, and its drawing. Rebuild shows while anything is broken.
   const fx = new DisasterView(view);
+  let heardSlaps = 0;
   let disaster: Disaster | null = null;
   /** Whether the camera is following a marble or watching a disaster this frame (then zooming keeps that in the middle). */
   let tracking = false;
@@ -426,6 +427,8 @@ async function boot() {
   /** A line's piece off a line: the rules call it unknown; the menu shows it, waiting for its station. */
   const early = (id: string, why: string) => why === 'unknown' && pieceDef(id)?.role === 'rail' && !run.onLine;
   const STATION_FIRST: Record<string, string> = { rail: 'Start with a train station.', coaster: 'Start with a coaster station.' };
+  /** A tornado's roar grows as it comes nearer the camera (owner, 2026-12-22): from about half, far off, to full close by. */
+  const roarOf = (d: TornadoStorm) => { const b = d.base, c = view.camera.position; return d.level * (0.45 + 0.55 * Math.max(0, 1 - Math.hypot(b.x - c.x, b.z - c.z) / 70)); };
   const shake = (b: HTMLElement) => { b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); bot.play('ask'); };   // (a refusal: Marblebot tilts its head, then has an idea)
   function tag(b: HTMLElement, text: string) {
     b.querySelector('.why')?.remove();
@@ -824,6 +827,7 @@ async function boot() {
     endCard.hide(); endFor = null; overFor = 0; tapeT = 0;
     if (!replaying) { tape.clear(); began = { kind: id, seed, aim, before: [...sim.broken], ground: sim.terrain }; }
     disaster = startDisaster(id, run, seed, sim.broken, aim);
+    { const d0: Disaster = disaster; if (d0 instanceof Beavers) d0.setTrees(view.scenery.props().filter(p => p.group === 'tree').map(p => ({ id: p.id, x: p.x, z: p.z, h: p.h }))); }
     const siren = SIRENS[id]; if (siren) sound.siren(siren);
     if (!replaying) { bot.disaster(); if (!disaster.quiet) botSays('disaster', 'uhoh'); }
     $('rebuild').hidden = false;
@@ -1399,7 +1403,12 @@ async function boot() {
         if (e.type === 'world') worldSound(sound, e);
         else if (e.type === 'fall') sound.whoosh(METEOR.fall);
         else if (e.type === 'impact') { sound.boom(); bot.impact(e.x, e.z, e.r); view.life.gawk(e.x, e.z, 40); }
-        else if (e.type === 'strike') sound.thunder();
+        else if (e.type === 'strike') {
+          // Thunder comes late by the distance (sound goes about 343 m a second; the scene is in meters).
+          const late = Math.hypot(e.x - view.camera.position.x, e.y - view.camera.position.y, e.z - view.camera.position.z) / 343;
+          if (e.far) sound.thunderFar(late); else sound.thunder(late);
+        }
+        else if (e.type === 'rain') sound.rain(e.secs);
         else if (e.type === 'creature') sound.creature(disaster.kind, e.what, e.k);
         else if (e.type === 'far') sound.thunderFar();
         else if (e.type === 'quake') sound.rumble(e.secs, 0.3, 2);           // heard from the first jolt
@@ -1407,15 +1416,19 @@ async function boot() {
         else if (e.type === 'chomp') sound.chomp();
         else if (e.type === 'fire') sound.fire(e.secs);
         else if (e.type === 'wave') { sound.rumble(3, 1, 2); sound.flood(e.secs); }
+        else if (e.type === 'drawback') sound.rumble(e.secs, e.secs, 0.6);           // a far-off roar, building, as the sea draws back
         else if (e.type === 'slap') sound.slap();
+        else if (e.type === 'timber') sound.crumble();
         else if (e.type === 'funnel') { /* its roar is the wind, below */ }
         else if (e.type === 'flood') sound.flood(e.secs);
         else if (e.type === 'rise') sound.rumble(e.secs, 0.5, 2);
         else if (e.type === 'erupt') { sound.erupt(); sound.boom(); }
         else if (e.type === 'bomb') sound.boom();
+        else if (e.type === 'ashbolt') sound.thunderFar(Math.hypot(e.x - view.camera.position.x, e.y - view.camera.position.y, e.z - view.camera.position.z) / 343);
+        else if (e.type === 'lava') sound.hiss(0.4);
         else if (e.type === 'hail') sound.hailStorm(e.secs);
         else if (e.type === 'dark') { /* drawing only */ }
-        else if (e.type === 'hailstone') { if (hailNoise++ < 4) sound.hail(e.strength); }
+        else if (e.type === 'hailstone') { if (e.big) { sound.hail(1); sound.crumble(); } else if (hailNoise++ < 4) sound.hail(e.strength); }
         else if (e.type === 'break') broke = true;
       }
       disaster.events.length = 0;
@@ -1423,6 +1436,7 @@ async function boot() {
     }
     const wasRewinding = fx.rewinding;
     fx.update(paused ? 0 : dt, disaster);
+    if (fx.slaps > heardSlaps) { heardSlaps = fx.slaps; sound.slap(); }
     if (wasRewinding && !fx.rewinding) rebuilt(false);
     if (disaster && !paused) disasterTape(dt);
     const capped = steps === 8;
@@ -1597,7 +1611,7 @@ async function boot() {
       $('score').classList.toggle('win', total > 0 && sim.home >= total);
     }
     sound.roll(paused ? 0 : Math.min(1, rolling / 3));
-    sound.wind(paused ? 0 : Math.max(disaster instanceof TornadoStorm ? disaster.level : 0, ...sim.machines.map(m => (m instanceof Tornado ? m.wind : 0))));
+    sound.wind(paused ? 0 : Math.max(disaster instanceof TornadoStorm ? roarOf(disaster) : 0, ...sim.machines.map(m => (m instanceof Tornado ? m.wind : 0))));
     // The coaster: chain, screams, brakes, harnesses and the bell, and its roar (the loudest coaster's).
     let roar = 0;
     for (const m of sim.machines) if (m instanceof Coaster) roar = Math.max(roar, ears.update(m, sim.clock, 1 / slow, sound));

@@ -3,9 +3,10 @@
  * where it lands, and the debris of broken pieces. Debris is for show only: it never touches a marble. Kept cheap for an
  * iPad: one instanced mesh for every chunk, a handful of meshes for the rest, nothing that lives long.
  */
+import type { P3 } from './core/rails';
 import * as THREE from 'three';
 import type { Run } from './core/run';
-import { BEAVERS, Beavers, ERUPTION, Eruption, TSUNAMI, Tsunami, Wildfire, Disaster, DisasterEvent, Earthquake, Flood, HAIL, Hail, METEOR, Meteor, TORNADO_STORM, TornadoStorm, groundAt, middleOf, pointsOf } from './core/disasters';
+import { AFTERSHOCK, BEAVERS, Beavers, ERUPTION, ERUPTION_MORE, Eruption, TSUNAMI, TSUNAMI_MORE, Tsunami, Wildfire, Disaster, DisasterEvent, Earthquake, Flood, HAIL, Hail, METEOR, Meteor, TORNADO_MORE, TORNADO_STORM, TornadoStorm, groundAt, middleOf, pointsOf } from './core/disasters';
 import type { View } from './view';
 import type { Terrain } from './core/terrain';
 import { plastic } from './looks';
@@ -39,7 +40,9 @@ const MAX_BIRDS = 16;
  */
 interface Faller {
   group: THREE.Group; pts: THREE.Vector3[]; axis: THREE.Vector3; mats: THREE.Material[]; geos?: THREE.BufferGeometry[];
-  phase: 'wait' | 'lift' | 'held' | 'fly' | 'settle' | 'rest'; wait: number;
+  phase: 'wait' | 'lift' | 'carry' | 'held' | 'fly' | 'settle' | 'rest'; wait: number;
+  /** A piece the tornado carries whole and sets down upright (TornadoStorm.drop): where, and turned how far. */
+  drop?: { x: number; z: number; yaw: number };
   /** Carried by something (Disaster.held): who carries it, where it was from the carrier's point when taken, and for how long so far. */
   hold?: { by: Disaster; piece: number; off: THREE.Vector3 | null; t: number };
   v: THREE.Vector3; w: THREE.Vector3; dir: THREE.Vector3;
@@ -140,8 +143,10 @@ export class DisasterView {
     this.birdMesh = new THREE.InstancedMesh(bird, new THREE.MeshBasicMaterial({ color: 0x23211f, side: THREE.DoubleSide }), MAX_BIRDS);
     this.birdMesh.count = 0; this.birdMesh.frustumCulled = false;
     this.group.add(this.birdMesh);
+    this.rainOn(0);                                                    // makes the rain and puddles now, so the warm-up prepares their shaders
     // Never drawn: a small volcano so the warm-up prepares its material's shader before one rises mid-race.
     const warm = volcanoMesh(6, 2); warm.visible = false; this.group.add(warm);
+    const warmLava = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.lavaMat); warmLava.visible = false; this.group.add(warmLava);
     // The meteor: a lumpy dark rock, its front white-hot, inside a soft glow; its fiery tail and smoke trail are particles.
     this.rock = new THREE.Group();
     const stone = new THREE.Mesh(lumpy(1.1, 2, 0.28), new THREE.MeshStandardMaterial({ color: 0x3a2c25, emissive: 0xff6a1a, emissiveIntensity: 1.2, roughness: 0.95, flatShading: true }));
@@ -202,7 +207,7 @@ export class DisasterView {
     // webbed feet and a flat, scaly, black paddle of a tail.
     const fur = furTexture(), scales = scaleTexture();
     const part = (geo: THREE.BufferGeometry, color: number, per = 1, rough = 0.8, map: THREE.Texture | null = null, bump = 0) => {
-      const im = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color, roughness: rough, map, bumpMap: bump ? map : null, bumpScale: bump }), BEAVERS.most * per);
+      const im = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color, roughness: rough, map, bumpMap: bump ? map : null, bumpScale: bump }), (BEAVERS.most + 1) * per);
       im.count = 0; im.frustumCulled = false; im.castShadow = true; this.group.add(im); this.beaverParts.push(im);
     };
     part(new THREE.SphereGeometry(1, 24, 18), 0x5b3a22, 1, 0.95, fur, 0.6);      // body
@@ -235,7 +240,15 @@ export class DisasterView {
     if (e.type === 'world') this.world.handle(e, d);
     else if (e.type === 'break') this.broke(run, e.piece, e.wave ?? 0, e.toward ?? -1, d);
     else if (e.type === 'dark') { this.darkFor = e.secs; this.darkT = 0; this.stormClouds(e.secs); }
-    else if (e.type === 'strike') { this.strike(e.x, e.y, e.z); this.shake = Math.max(this.shake, 0.6); this.flash.position.set(e.x, e.y + 3, e.z); this.flash.intensity = 500; }
+    else if (e.type === 'strike') {
+      this.strike(e.x, e.y, e.z, !!e.far);
+      if (!e.far) {
+        this.flash.position.set(e.x, e.y + 3, e.z); this.flash.intensity = 500;
+        if ((e.piece ?? -1) >= 0) this.sparkAlong(run, e.piece!);
+        else this.treeStrike(e.x, e.z);
+      }
+    }
+    else if (e.type === 'rain') { this.rainFor = e.secs; this.rainT = 0; }
     else if (e.type === 'far') this.sheetT = 0;
     else if (e.type === 'funnel') this.stormClouds(TORNADO_STORM.secs + 1);
     else if (e.type === 'rise') {
@@ -258,8 +271,30 @@ export class DisasterView {
       this.crater(run, e.x, e.z, e.r * 0.7);
     }
     else if (e.type === 'crack') this.faultLine(run, e.points);
+    else if (e.type === 'lava') this.lavaFlow(e.pts, e.speed);
+    else if (e.type === 'ashbolt') {
+      // Lightning inside the ash cloud: a short jagged bolt from one part of the cloud to another, lighting it up.
+      this.strike(e.x, e.y, e.z, true, new THREE.Vector3(e.x + (Math.random() - 0.5) * 14, e.y + 6 + Math.random() * 8, e.z + (Math.random() - 0.5) * 14));
+      this.flash.position.set(e.x, e.y, e.z); this.flash.intensity = Math.max(this.flash.intensity, 300);
+      this.flashK = Math.max(this.flashK, 0.25);
+    }
     else if (e.type === 'ignite') this.ignite(run, e.piece, e.burn);
     else if (e.type === 'fire') this.fireT = 0;
+    else if (e.type === 'ember') {
+      // A stream of glowing embers blown across the gap, rising a little and drifting down onto the other piece.
+      const n = 22;
+      for (let k = 0; k < n; k++) this.later.push({ t: (k / n) * e.secs * 0.7, f: () => {
+        const life = e.secs * (0.8 + Math.random() * 0.4), j = () => (Math.random() - 0.5) * 0.8;
+        this.fire.emit({ p: new THREE.Vector3(e.from.x + j(), e.from.y + 1 + Math.random(), e.from.z + j()), v: new THREE.Vector3((e.to.x - e.from.x) / life + j(), (e.to.y - e.from.y - 0.5) / life + 0.4, (e.to.z - e.from.z) / life + j()),
+          size: 0.1 + Math.random() * 0.06, grow: 0.02, life, alpha: 1, color: 0xffd080, end: 0xff4010, drag: 0.05 });
+      } });
+    }
+    else if (e.type === 'timber') {
+      // A gnawed tree falls toward the run.
+      this.knock(e.id, new THREE.Vector3(e.dx, 0, e.dz), 0, 0.6);
+      const y = run ? groundAt(run, e.x + e.dx * e.h, e.z + e.dz * e.h) : 0;
+      for (let k = 0; k < 8; k++) this.dust(e.x + e.dx * e.h * (0.4 + 0.6 * Math.random()), y + 0.3, e.z + e.dz * e.h * (0.4 + 0.6 * Math.random()), 0x9a8a72, 1, 3, new THREE.Vector3((Math.random() - 0.5) * 2, 0.6, (Math.random() - 0.5) * 2), 2, 0.4, 0.9);
+    }
     else if (e.type === 'chomp') {
       // Wood chips fly from the bite.
       for (let i = 0; i < 4; i++) {
@@ -312,7 +347,14 @@ export class DisasterView {
       // A stone that lands near the ground leaves ice there, with a few drawn ones bouncing round it, and a puff of ice dust.
       const g = groundAt(run, e.x, e.z);
       if (Math.random() < 0.5) this.dust(e.x, e.y, e.z, 0xeef5fa, 0.3, 1.2, new THREE.Vector3(0, 0.6, 0), 0.6, 0.5);
-      if (e.y - g < 1.2 && this.ice.length < MAX_ICE) for (let k = 0; k < 3; k++) this.ice.push({ p: new THREE.Vector3(e.x + (Math.random() - 0.5) * 1.6, g + 0.05, e.z + (Math.random() - 0.5) * 1.6), s: 0.12 + Math.random() * 0.14 });
+      // The ice piles up as the storm goes on: more and bigger bits left by each stone.
+      const pile = d instanceof Hail ? Math.min(1, d.t / HAIL.secs) : 0, bits = 3 + Math.round(3 * pile);
+      if (e.y - g < 1.2 && this.ice.length < MAX_ICE) for (let k = 0; k < bits; k++) this.ice.push({ p: new THREE.Vector3(e.x + (Math.random() - 0.5) * 1.6, g + 0.05, e.z + (Math.random() - 0.5) * 1.6), s: (0.12 + Math.random() * 0.14) * (1 + 0.6 * pile) });
+      // A large one bursts: a spray of ice dust and shards.
+      if (e.big) for (let k = 0; k < 10; k++) {
+        const a = Math.random() * 2 * Math.PI;
+        this.dust(e.x, e.y, e.z, 0xeef5fa, 0.6, 2.5, new THREE.Vector3(Math.cos(a) * 3, 1 + Math.random() * 2, Math.sin(a) * 3), 1.2, 0.6);
+      }
     }
     else if (e.type === 'impact') {
       const y = groundAt(run, e.x, e.z);
@@ -370,6 +412,100 @@ export class DisasterView {
     for (let i = 0; i < 16 * k; i++) this.clod(x + (Math.random() - 0.5) * r, y, z + (Math.random() - 0.5) * r, i % 2 ? 0x4e4036 : 0x6b6158, 1.6);
   }
 
+  /** Lightning down a piece: the charge runs along it in sparks and a blue-white crackle, end to end, for a moment. */
+  private sparkAlong(run: Run, piece: number) {
+    const pts = pointsOf(run, piece);
+    if (!pts.length) return;
+    this.shake = Math.max(this.shake, 0.5);
+    for (let i = 0; i < 36; i++) {
+      const q = pts[Math.floor(Math.random() * pts.length)], late = Math.random() * 0.35;
+      this.later.push({ t: late, f: () => {
+        this.fire.emit({ p: new THREE.Vector3(q.x, q.y + 0.1, q.z), v: new THREE.Vector3((Math.random() - 0.5) * 4, 1 + Math.random() * 4, (Math.random() - 0.5) * 4), size: 0.1, grow: 0.04, life: 0.4 + Math.random() * 0.5, alpha: 1, color: 0xfff6d0, end: 0xff8a30, drag: 0.6 });
+        if (Math.random() < 0.4) this.fire.emit({ p: new THREE.Vector3(q.x, q.y + 0.15, q.z), v: new THREE.Vector3(), size: 0.9, grow: 0.3, life: 0.12, alpha: 0.6, color: 0xdfe8ff, end: 0x9ab4ff });
+      } });
+    }
+  }
+
+  /**
+   * Lightning into the ground: a tree near where it lands takes it (the tallest within reach); on the Meadow and in the
+   * Desert it catches fire, burns for a few seconds and stands black. Elsewhere the strike just scorches the ground.
+   */
+  private treeStrike(x: number, z: number) {
+    const tree = this.view.scenery.props().filter(pr => pr.group === 'tree' && !this.gone.has(pr.id) && Math.hypot(pr.x - x, pr.z - z) < 4 + pr.r).sort((a, b) => b.h - a.h)[0];
+    const skin = this.view.skinId;
+    if (!tree || !(skin === 'meadow' || skin === 'desert') || this.taken >= TAKE) return;
+    const mesh = this.view.scenery.take(tree.id);
+    this.gone.add(tree.id);
+    if (!mesh) return;
+    this.taken++;
+    const mat = mesh.material as THREE.MeshStandardMaterial, was = mat.color.clone();
+    const g2 = new THREE.Group(); g2.add(mesh); this.group.add(g2);
+    this.addFaller(g2, [new THREE.Vector3()], new THREE.Vector3(0, 1, 0), [mat], new THREE.Vector3(1, 0, 0), 0, null, 0);
+    const f = this.fallers[this.fallers.length - 1]; f.phase = 'rest'; f.geos = [mesh.geometry];
+    const T = this.fireT;
+    for (let i = 0; i < 3; i++) if (this.flames.length < MAX_FLAMES) this.flames.push({ p: new THREE.Vector3(tree.x + (Math.random() - 0.5) * tree.r, tree.y + tree.h * (0.35 + 0.2 * i), tree.z + (Math.random() - 0.5) * tree.r), s: tree.h * 0.35, until: T + 5 + i, ph: Math.random() * 9, c: Math.random(), from: T + 0.2 * i });
+    // It chars over the burn.
+    this.charring.push({ mats: [mat], from: [was], t: 0, burn: 4, piece: -1 });
+    mat.vertexColors = false; mat.needsUpdate = true;
+    for (let i = 0; i < 10; i++) this.dust(tree.x, tree.y + tree.h, tree.z, 0x3a3532, 1.5, 6 + Math.random() * 3, new THREE.Vector3(0.5, 2 + Math.random(), 0), 5 + Math.random() * 2, 0.55, 0.5 + i * 0.4, { drag: 0.15 });
+  }
+
+  /**
+   * Rain with the lightning storm (owner, 2026-12-22): streaks falling round the camera's target while it lasts, and
+   * puddles that spread on the ground near the run and dry up afterward.
+   */
+  private rainFor = 0;
+  private rainT = 0;
+  private rain: THREE.LineSegments | null = null;
+  private rainAt: THREE.Vector3[] = [];
+  private puddleMesh: THREE.InstancedMesh | null = null;
+  private puddles: { p: THREE.Vector3; s: number; from: number }[] = [];
+  private dry = -1;
+  private rainOn(dt: number) {
+    const N = 1400, P = 40;
+    if (!this.rain) {
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 6), 3));
+      this.rain = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xaab4c0, transparent: true, opacity: 0.35, depthWrite: false }));
+      this.rain.frustumCulled = false; this.group.add(this.rain);
+      for (let i = 0; i < N; i++) this.rainAt.push(new THREE.Vector3(NaN, 0, 0));
+      const disc = new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2);
+      this.puddleMesh = new THREE.InstancedMesh(disc, new THREE.MeshStandardMaterial({ color: 0x56616a, roughness: 0.05, metalness: 0.4, transparent: true, opacity: 0.45, polygonOffset: true, polygonOffsetFactor: -2, depthWrite: false }), P);
+      this.puddleMesh.count = 0; this.puddleMesh.frustumCulled = false; this.puddleMesh.receiveShadow = true; this.group.add(this.puddleMesh);
+    }
+    if (!this.rain || !this.run) return;
+    const on = this.rainFor > 0 && this.rainT < this.rainFor;
+    if (this.rainFor > 0) { this.rainT += dt; if (this.rainT >= this.rainFor) { this.rainFor = 0; this.dry = 0; } }
+    // Heaviest in the middle of the storm, easing in and out.
+    const k = on ? Math.min(1, this.rainT / 1.2, (this.rainFor - this.rainT) / 1.5) : 0;
+    const pos = this.rain.geometry.getAttribute('position') as THREE.BufferAttribute, arr = pos.array as Float32Array;
+    const c = this.view.target, R = 26, len = 0.9, vy = 30 * dt, wind = 0.18;
+    const shown = Math.floor(this.rainAt.length * k);
+    for (let i = 0; i < shown; i++) {
+      const p = this.rainAt[i];
+      if (!(p.x === p.x) || p.y < groundAt(this.run, p.x, p.z)) {
+        const a = Math.random() * 2 * Math.PI, r = Math.sqrt(Math.random()) * R;
+        p.set(c.x + Math.cos(a) * r, (p.x === p.x ? c.y + 22 : c.y - 4 + Math.random() * 26), c.z + Math.sin(a) * r);
+      } else { p.y -= vy; p.x += vy * wind; }
+      arr.set([p.x, p.y, p.z, p.x - len * wind, p.y + len, p.z], i * 6);
+    }
+    this.rain.geometry.setDrawRange(0, shown * 2); pos.needsUpdate = true;
+    (this.rain.material as THREE.LineBasicMaterial).opacity = 0.35 * this.light();
+    // Puddles: a few in low, flat places near the run, spreading while it rains, shrinking as they dry (20 s).
+    if (on && this.puddles.length < P && Math.random() < dt * 6) {
+      const sw = this.run.swept, i = Math.floor(Math.random() * sw.n), x = sw.P[3 * i] + (Math.random() - 0.5) * 14, z = sw.P[3 * i + 2] + (Math.random() - 0.5) * 14;
+      const y = groundAt(this.run, x, z), flat = Math.abs(groundAt(this.run, x + 1, z) - y) + Math.abs(groundAt(this.run, x, z + 1) - y);
+      if (flat < 0.12) this.puddles.push({ p: new THREE.Vector3(x, y + 0.02, z), s: 0.6 + Math.random() * 1.2, from: this.rainT });
+    }
+    if (this.dry >= 0) this.dry += dt;
+    const shrink = this.dry < 0 ? 1 : Math.max(0, 1 - this.dry / 20);
+    this.puddles.forEach((q, i) => {
+      const grow = Math.min(1, (this.rainT - q.from) / 3) * shrink, r = q.s * Math.max(0.01, grow);
+      this.m.compose(q.p, this.q.identity(), new THREE.Vector3(r, 1, r * 0.75)); this.puddleMesh!.setMatrixAt(i, this.m);
+    });
+    this.puddleMesh!.count = shrink > 0 ? this.puddles.length : 0; this.puddleMesh!.instanceMatrix.needsUpdate = true;
+    if (shrink <= 0) { this.puddles = []; this.dry = -1; }
+  }
+
   /**
    * The shock wave of a big impact: a pale ring of pressed air and dust racing out over the ground, fast, fading as it
    * goes (owner, 2026-12-22). One at a time; drawn on the ground, rising a little with it.
@@ -425,6 +561,8 @@ export class DisasterView {
     const made = this.whole(piece, dir, wave, lift, wave === 0 ? (d instanceof Meteor ? 4 : 1.5) : 0.6);
     if (made && wave === 0 && d?.held.has(piece)) { const f = this.fallers[this.fallers.length - 1]; f.phase = 'held'; f.hold = { by: d, piece, off: null, t: 0 }; }
     if (!made) { if (lift) this.lifted(run, piece, lift); else this.debris(run, piece); return; }
+    const carried = lift?.drop?.piece === piece ? lift.drop : null;
+    if (carried) { const f = this.fallers[this.fallers.length - 1]; f.drop = { x: carried.x, z: carried.z, yaw: carried.yaw }; f.whirl = 2.2; }
     for (const post of this.view.postsOf(piece)) {
       // A tower comes down whole (its legs and braces as one shape, towers.ts), a post as a post of its thickness.
       const g = new THREE.Group(), plan = post.plan, half = post.h / 2, pts = [new THREE.Vector3(0, -half, 0), new THREE.Vector3(0, half, 0)];
@@ -624,6 +762,16 @@ export class DisasterView {
       if (Math.random() < dt * 2.5 * k) this.fire.emit({ p: v.copy(f.p).setY(f.p.y + f.s), v: sc.set((Math.random() - 0.5) * 1.5 + 0.4, 2.5 + Math.random() * 2, (Math.random() - 0.5) * 1.5), size: 0.09, grow: 0.05, life: 1.2 + Math.random(), alpha: 1, color: 0xffd080, end: 0xff5010, drag: 0.4 });
     }
     void q; void Y_AXIS;
+    // The fire lights its surroundings: a flickering orange glow over what burns, strongest at night.
+    if (d instanceof Wildfire && !d.done) {
+      let n = 0; const c = v.set(0, 0, 0);
+      for (const f of this.flames) if (T >= f.from) { c.add(f.p); n++; }
+      if (n) {
+        c.multiplyScalar(1 / n);
+        const glow = Math.min(60, 12 + 4 * n) * (0.8 + 0.2 * Math.sin(T * 23) * Math.sin(T * 7.3)) * (this.view.isNight() ? 1.4 : 1);
+        if (glow > this.flash.intensity) { this.flash.position.set(c.x, c.y + 3, c.z); this.flash.intensity = glow; }
+      }
+    }
     this.patches.forEach((p, i) => { const r = 1.3 * Math.min(1, Math.max(0.01, (T - (this.patchFrom.get(p) ?? -9)) / 1.2)); this.m.compose(p, q.identity(), sc.set(r, 1, r)); this.patchMesh.setMatrixAt(i, this.m); });
     this.patchMesh.count = this.patches.length; this.patchMesh.instanceMatrix.needsUpdate = true;
     for (const c of this.charring) {
@@ -643,12 +791,18 @@ export class DisasterView {
   /** The tsunami: a wall of water with a white crest at its front, rolling in; then it sinks back to the sea. */
   private drawWave(d: Tsunami | null) {
     this.wave.visible = !!d;
+    // The sea draws back before the wave (and comes back in under it): the sea's own sheet drops, baring the sea bed.
+    const sea = this.view.scene.getObjectByName('sea');
+    if (sea && d) { this.tideRest ??= sea.position.y; sea.position.y = this.tideRest - d.drawn; }
+    else if (sea && this.tideRest !== null) { sea.position.y = this.tideRest; this.tideRest = null; }
     if (!d) return;
+    const W = d.w;
     const g = this.wave.geometry, pos = g.getAttribute('position') as THREE.BufferAttribute, col = g.getAttribute('color') as THREE.BufferAttribute;
-    const F = d.front, dx = d.dir.x, dz = d.dir.z, c = d.centre, water = new THREE.Color(0x1d5f72), face = new THREE.Color(0x3d98a0), foam = new THREE.Color(0xf2f8f8), k = new THREE.Color();
-    const coming = d.t < TSUNAMI.come + 1, behind = d.sea + (d.line - d.sea) * d.full;
+    const F = d.front, dx = d.dir.x, dz = d.dir.z, c = d.centre, water = new THREE.Color(0x1d5f72), face = new THREE.Color(0x3d98a0), foam = new THREE.Color(0xf2f8f8), silt = new THREE.Color(0x5e5a3c), k = new THREE.Color();
+    const coming = W < TSUNAMI.come + 1, behind = d.sea + (d.line - d.sea) * d.full;
     // The wall grows out of the sea as it starts, stands tall and leans forward as it runs in, and falls flat once it is in.
-    const crestK = Math.min(1, d.t / 1.2) * (d.t < TSUNAMI.come ? 1 : Math.max(0, 1 - (d.t - TSUNAMI.come)));
+    // Far out, while the sea draws back, it is a low white line on the sea, rising as it nears.
+    const crestK = W < 0 ? 0.25 + 0.75 * Math.max(0, 1 + W / TSUNAMI_MORE.draw) ** 2 : W < TSUNAMI.come ? 1 : Math.max(0, 1 - (W - TSUNAMI.come));
     for (let j = 0, i = 0; j <= WAVE_V; j++) for (let q = 0; q <= WAVE_U; q++, i++) {
       // q = 0 at the far back, WAVE_U at the very lip of the front (3 past the crest).
       const u0 = -WAVE_BACK + (WAVE_BACK + 3) * (q / WAVE_U) ** 0.6, v = (j / WAVE_V - 0.5) * WAVE_WIDE;
@@ -656,7 +810,7 @@ export class DisasterView {
       // curves back, so its ends slope down into the sea instead of stopping in a wall.
       const e = Math.min(1, Math.max(0, (Math.abs(v) / (WAVE_WIDE / 2) - 0.35) / 0.65)), side = 1 - e * e * (3 - 2 * e);
       const u = u0, curl = (1 - side) * 14;
-      const H = TSUNAMI.crest * 1.25 * crestK * side * (1 + 0.15 * Math.sin(v * 0.7 + d.t * 3)), crest = H * Math.exp(-(((u + 0.8) / 2.6) ** 2));
+      const H = TSUNAMI.crest * 1.25 * crestK * side * (1 + 0.15 * Math.sin(v * 0.7 + W * 3)), crest = H * Math.exp(-(((u + 0.8) / 2.6) ** 2));
       // The lip: water near the top of the crest is thrown forward over the face.
       const lean = H * 0.55 * Math.exp(-(((u + 0.4) / 1.1) ** 2)) * Math.min(1, crest / Math.max(0.01, H));
       const x = c.x + dx * (F + u0 - curl + lean) - dz * v, z = c.z + dz * (F + u0 - curl + lean) + dx * v;
@@ -668,15 +822,17 @@ export class DisasterView {
       pos.setXYZ(i, x, y, z);
       // Deep green-blue behind, lighter where the wall stands up thin against the light, broken white foam on the crest.
       // The front face is clear green-blue, darker low down, streaked with foam running down from the white top.
-      const f = coming ? Math.max(0, 1 - Math.abs(u + 0.6) / 1.2) * crestK : 0, ragged = 0.5 + 0.5 * Math.sin(v * 2.3 + d.t * 4) * Math.sin(v * 0.9 - d.t * 2.6 + q);
+      const f = coming ? Math.max(0, 1 - Math.abs(u + 0.6) / 1.2) * crestK : 0, ragged = 0.5 + 0.5 * Math.sin(v * 2.3 + W * 4) * Math.sin(v * 0.9 - W * 2.6 + q);
       k.copy(water).lerp(face, coming ? Math.max(0, 1 - Math.abs(u + 1.5) / 4) * crestK : 0);
       if (u > 0 && coming) k.lerp(water, Math.min(1, u / 3) * 0.6).lerp(foam, ragged > 0.85 ? 0.5 * crestK : 0);
+      // Once over the land it is full of mud and churned to froth: brown-green, streaked with foam.
+      if (u < -1 && land > 0.3) { k.lerp(silt, 0.55 * land); const froth = 0.5 + 0.5 * Math.sin(v * 1.7 + u * 0.9 + W * 3) * Math.sin(v * 0.6 - u * 1.3 - W * 2); if (froth > 0.75) k.lerp(foam, (froth - 0.75) * 1.6); }
       k.lerp(foam, Math.min(1, f * (0.5 + 0.7 * ragged)));
       if (!coming) k.lerp(foam, 0.25 * Math.max(0, 1 - Math.abs(u) / 3));
       col.setXYZW(i, k.r, k.g, k.b, Math.min(1, side * 1.6) * Math.min(1, q / 6) * Math.min(1, Math.max(0, 0.1 + (y - d.sea) * 0.9)));   // gone where it lies at or under the sea
     }
     pos.needsUpdate = true; col.needsUpdate = true; g.computeVertexNormals();
-    (this.wave.material as THREE.MeshStandardMaterial).normalMap!.offset.set(d.t * 0.03, d.t * 0.05);
+    (this.wave.material as THREE.MeshStandardMaterial).normalMap!.offset.set(W * 0.03, W * 0.05);
     // Spray blown off the crest as it comes, and churned foam where the water meets the ground.
     if (coming && crestK > 0.2) {
       const top = behind + TSUNAMI.crest * 1.25 * crestK;
@@ -694,6 +850,18 @@ export class DisasterView {
     }
   }
 
+  /** Tail slaps so far (the game plays the sound for each new one), and each beaver's: seconds since its last, and since the camera came near. */
+  slaps = 0;
+  private slapT: number[] = [];
+  /** How far up its tail is (0 down, 1 raised), slapping when the camera comes within 9 of a grown beaver, at most every 4 s. */
+  private tailSlap(i: number, b: { x: number; y: number; z: number; baby?: boolean }, dt: number): number {
+    const c = this.view.camera.position, t = (this.slapT[i] ?? 99) + dt;
+    this.slapT[i] = t;
+    if (t > 4 && !b.baby && Math.hypot(c.x - b.x, c.y - b.y, c.z - b.z) < 9) { this.slapT[i] = 0; return 0; }
+    if (t < 0.35) return t / 0.35;                                  // up
+    if (t < 0.45) { if (t - dt < 0.35) this.slaps++; return 1 - (t - 0.35) / 0.1; }   // and down, hard
+    return 0;
+  }
   /**
    * The beavers: round brown bodies with a big head, two white teeth, a flat tail, waddling (a bob and a roll) as they
    * walk, nodding fast while they chew, and carrying a stick as they leave.
@@ -712,15 +880,18 @@ export class DisasterView {
       const bob = walking ? Math.abs(Math.sin(ph)) * 0.06 : 0, roll = walking ? Math.sin(ph) * 0.12 : 0;
       // The beaver's own frame: +x is where it faces.
       q.setFromEuler(e.set(roll, -b.heading, 0, 'YXZ'));
-      base.compose(v.set(b.x, b.y + bob, b.z), q, sc.set(1.6, 1.6, 1.6));
+      const size = b.baby ? 0.85 : 1.6;
+      base.compose(v.set(b.x, b.y + bob, b.z), q, sc.set(size, size, size));
       const nod = chew ? Math.sin(this.bt * 18) * 0.25 : 0;
+      // A tail slap (owner, 2026-12-22): one that sees the camera come close lifts its tail and brings it down hard.
+      const slapK = this.tailSlap(i, b, dt);
       // A hunched, pear-shaped body (rump high and round, sloping to the shoulders), the head low in front of it.
       put(body, i, -0.05, 0.36, 0, 0.52, 0.36, 0.36, 0, 0, -0.18);
       put(head, i, 0.44, 0.38 - nod * 0.3, 0, 0.22, 0.2, 0.21, 0, 0, -0.15 - nod);
       put(muzzle, i, 0.6, 0.33 - nod * 0.33, 0, 0.12, 0.1, 0.13, 0, 0, -nod);
       put(ears, 2 * i, 0.4, 0.56 - nod * 0.3, 0.14, 0.04, 0.05, 0.03);
       put(ears, 2 * i + 1, 0.4, 0.56 - nod * 0.3, -0.14, 0.04, 0.05, 0.03);
-      put(tail, i, -0.72, 0.06, 0, 0.36, 0.035, 0.18, 0, 0, walking ? Math.sin(ph * 0.5) * 0.15 : 0.06);
+      put(tail, i, -0.72, 0.06 + 0.25 * slapK, 0, 0.36, 0.035, 0.18, 0, 0, (walking ? Math.sin(ph * 0.5) * 0.15 : 0.06) - 1.1 * slapK);
       put(teeth, i, 0.68, 0.24 - nod * 0.36, 0, 0.025, 0.07, 0.06);
       put(eyes, 2 * i, 0.56, 0.45 - nod * 0.3, 0.12, 0.03, 0.03, 0.03);
       put(eyes, 2 * i + 1, 0.56, 0.45 - nod * 0.3, -0.12, 0.03, 0.03, 0.03);
@@ -763,6 +934,12 @@ export class DisasterView {
           const o = new THREE.Vector3((Math.random() - 0.5) * 3, 0, (Math.random() - 0.5) * 3);
           this.fire.emit({ p: top.clone().add(o), v: new THREE.Vector3(o.x * 2, 8 + Math.random() * 8, o.z * 2), size: 3, grow: 1.5, life: 0.6 + Math.random() * 0.5, alpha: 0.7, color: 0xffd070, end: 0xc02000, rise: -14, fadeIn: 0.05 });
         }
+        // Ash falling over the run, once the cloud has spread (a few seconds after it blows): fine gray flakes drifting down.
+        const spread = Math.min(1, Math.max(0, (ERUPTION.ash - v.ash - 2.5) / 3));
+        if (spread > 0 && this.run) for (let i = 0, n = 25 * dt * spread; i < n || Math.random() < n - i; i++) {
+          const c = this.view.target, a = Math.random() * 2 * Math.PI, r = Math.sqrt(Math.random()) * 28, x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r;
+          this.smoke.emit({ p: new THREE.Vector3(x, c.y + 6 + Math.random() * 14, z), v: new THREE.Vector3(0.6 + Math.random() * 0.4, -1.6 - Math.random(), (Math.random() - 0.5) * 0.6), size: 0.12 + Math.random() * 0.1, grow: 0.05, life: 6, alpha: 0.8, color: Math.random() < 0.5 ? 0x8d8984 : 0x6c6965, drag: 0, fadeIn: 0.2 });
+        }
       } else if (mat.emissiveIntensity > 0.4 && !(d && !d.done)) mat.emissiveIntensity = Math.max(0.4, mat.emissiveIntensity - dt * 0.2);
     }
     let n = 0;
@@ -775,6 +952,58 @@ export class DisasterView {
       if (Math.random() < 0.6) this.dust(p.x, p.y, p.z, 0x3a3532, b.size * 1.5, 3 + Math.random() * 2, new THREE.Vector3(0, 0.5, 0), 2.5 + Math.random(), 0.55, 0, { drag: 0.5 });
     }
     this.bombMesh.count = n; this.bombMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  /** A lava flow starts along `pts` (half a meter apart, on the ground). */
+  private lavaFlow(pts: P3[], speed: number) {
+    // A pool on the flat: drawn as a short, wide splash of lava instead of a line.
+    if (pts.length < 3) { const a = Math.random() * 2 * Math.PI, p0 = pts[0]; pts = [0, 1, 2, 3].map(i => ({ x: p0.x + Math.cos(a) * i * 0.5, y: p0.y, z: p0.z + Math.sin(a) * i * 0.5 })); }
+    const n = pts.length, pos = new Float32Array(n * 2 * 3), col = new Float32Array(n * 2 * 3), idx: number[] = [];
+    const W = ERUPTION_MORE.width;
+    for (let i = 0; i < n; i++) {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+      let dx = b.x - a.x, dz = b.z - a.z; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
+      // Wider where it is slow and pools (the end), a little ragged along its edges.
+      const w = W * (0.7 + 0.3 * Math.sin(i * 1.3) * Math.sin(i * 0.37)) * (1 + 0.6 * (i / Math.max(1, n - 1)) ** 3);
+      for (let s = 0; s < 2; s++) {
+        const sx = pts[i].x - dz * w * (s ? 1 : -1), sz = pts[i].z + dx * w * (s ? 1 : -1), y = this.run ? groundAt(this.run, sx, sz) : pts[i].y;
+        pos.set([sx, y + 0.08, sz], (2 * i + s) * 3);
+      }
+      if (i > 0) idx.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i - 1, 2 * i + 1, 2 * i);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setIndex(idx);
+    const mesh = new THREE.Mesh(g, this.lavaMat); mesh.frustumCulled = false; mesh.renderOrder = 2;
+    this.group.add(mesh);
+    this.lavas.push({ mesh, pts, at: this.lavaT, speed });
+  }
+
+  /** The lava runs on, glowing at its front and where fresh, smoking, and cools to black over ERUPTION_MORE.cool seconds. */
+  private lavaOn(dt: number) {
+    this.lavaT += dt;
+    if (!this.lavas.length) return;
+    const hot = new THREE.Color(0xffc040), red = new THREE.Color(0xd03a0c), dull = new THREE.Color(0x4a1606), rock = new THREE.Color(0x231f1d), k = new THREE.Color(), C = ERUPTION_MORE.cool;
+    for (const l of this.lavas) {
+      const age = this.lavaT - l.at, reach = Math.min(l.pts.length, Math.floor((age * l.speed) / 0.5) + 1);
+      const col = l.mesh.geometry.getAttribute('color') as THREE.BufferAttribute;
+      for (let i = 0; i < l.pts.length; i++) {
+        const a = age - (i * 0.5) / l.speed, u = Math.max(0, a) / C, flick = 0.9 + 0.1 * Math.sin(this.lavaT * 6 + i * 0.8);
+        // White-yellow when fresh, red within a couple of seconds, a dull glow under a darkening crust, then black rock.
+        if (u < 0.1) k.copy(hot).lerp(red, u / 0.1).multiplyScalar(flick); else if (u < 0.5) k.copy(red).lerp(dull, (u - 0.1) / 0.4).multiplyScalar(flick); else k.copy(dull).lerp(rock, Math.min(1, (u - 0.5) / 0.5));
+        for (let s = 0; s < 2; s++) col.setXYZ(2 * i + s, k.r, k.g, k.b);
+      }
+      col.needsUpdate = true;
+      l.mesh.geometry.setDrawRange(0, Math.max(0, (reach - 1) * 6));
+      // The front: fire and smoke where it runs on; smoke and heat off what is still hot.
+      if (reach < l.pts.length || age < 1) {
+        const f = l.pts[reach - 1];
+        if (Math.random() < dt * 20) this.fire.emit({ p: new THREE.Vector3(f.x + (Math.random() - 0.5), f.y + 0.2, f.z + (Math.random() - 0.5)), v: new THREE.Vector3(0, 1.2, 0), size: 0.9, grow: 0.4, life: 0.5, alpha: 0.7, color: 0xffc060, end: 0xc02008 });
+      }
+      if (age < C * 0.6 && Math.random() < dt * 3) {
+        const p = l.pts[Math.floor(Math.random() * reach)];
+        this.dust(p.x, p.y + 0.3, p.z, 0x5a5450, 0.8, 4, new THREE.Vector3(0.3, 1.2, 0), 3, 0.35, 0, { drag: 0.3 });
+      }
+    }
   }
 
   /** Moves the whole pieces on: waiting, whirling, flying, settling flat. */
@@ -800,15 +1029,37 @@ export class DisasterView {
         continue;
       }
       if (f.phase === 'lift') {
-        if (!base || (f.whirl -= dt) <= 0) {
+        if (f.drop && (!base || (f.whirl -= dt) <= 0)) {
+          // Carried off whole: it drifts out of the funnel to its spot, turning upright, and is set down there.
+          f.qFrom.copy(g.quaternion); f.pFrom.copy(g.position);
+          f.qTo.setFromAxisAngle(a.set(0, 1, 0), f.drop.yaw).multiply(f.home.q);
+          let low = Infinity;
+          for (const pt of f.pts) low = Math.min(low, p.copy(pt).applyQuaternion(f.qTo).y);
+          f.pTo.set(f.drop.x, (run ? groundAt(run, f.drop.x, f.drop.z) : 0) - low + 0.02, f.drop.z);
+          f.k = 0; f.phase = 'carry'; continue;
+        }
+        if (!f.drop && (!base || (f.whirl -= dt) <= 0)) {
           const t = new THREE.Vector3(-Math.sin(f.at), 0, Math.cos(f.at)), out = new THREE.Vector3(Math.cos(f.at), 0, Math.sin(f.at));
           f.v.copy(t.multiplyScalar(7 + Math.random() * 4)).addScaledVector(out, 3).setY(2 + Math.random() * 2);
           f.dir.copy(out); f.phase = 'fly'; continue;
         }
+        if (!base) continue;
         f.orbit += ((1.5 + (g.position.y - base.y) * 0.2) - f.orbit) * Math.min(1, dt * 1.5);
         f.at += dt * (TORNADO_STORM.swirl / Math.max(1.5, f.orbit));
         g.position.set(base.x + Math.cos(f.at) * f.orbit, Math.min(base.y + 12, g.position.y + dt * 3), base.z + Math.sin(f.at) * f.orbit);
         g.quaternion.premultiply(q.setFromAxisAngle(a.set(0.3, 1, 0.2).normalize(), dt * 2.5));
+        continue;
+      }
+      if (f.phase === 'carry') {
+        f.k = Math.min(1, f.k + dt / 2.6);
+        const e = f.k * f.k * (3 - 2 * f.k), turn = Math.min(1, f.k * 1.4);
+        g.position.lerpVectors(f.pFrom, f.pTo, e); g.position.y += Math.sin(Math.PI * e) * 3;
+        g.quaternion.slerpQuaternions(f.qFrom, f.qTo, turn * turn * (3 - 2 * turn));
+        if (f.k >= 1) {
+          f.phase = 'rest';
+          const y = run ? groundAt(run, f.pTo.x, f.pTo.z) : 0;
+          for (let i = 0; i < 6; i++) { const a2 = Math.random() * 2 * Math.PI; this.dust(f.pTo.x + Math.cos(a2), y + 0.2, f.pTo.z + Math.sin(a2), 0x9a8a72, 0.8, 2.5, new THREE.Vector3(Math.cos(a2) * 1.5, 0.4, Math.sin(a2) * 1.5), 1.6, 0.35); }
+        }
         continue;
       }
       if (f.phase === 'fly') {
@@ -884,7 +1135,7 @@ export class DisasterView {
    * mid-air. It is drawn as a thin white-hot core in a blue-white glow. It grows down from the cloud in a blink (the
    * leader), then flashes full and flickers a few times (return strokes) and fades.
    */
-  private strike(x: number, y: number, z: number) {
+  private strike(x: number, y: number, z: number, far = false, from: THREE.Vector3 | null = null) {
     this.clearBolt();
     const g = new THREE.Group();
     const jagged = (a: THREE.Vector3, b: THREE.Vector3, depth: number, rough: number) => {
@@ -909,18 +1160,21 @@ export class DisasterView {
       g.add(core, halo);
       return [core, halo];
     };
-    const top = new THREE.Vector3(x + (Math.random() - 0.5) * 10, y + 42, z + (Math.random() - 0.5) * 10), end = new THREE.Vector3(x, y, z);
+    // A far one comes from a cloud base higher up and is drawn thicker, so it reads at that distance.
+    const W = from ? 2 : far ? 4 : 1, top = from ?? new THREE.Vector3(x + (Math.random() - 0.5) * 10 * W, y + (far ? 110 : 42), z + (Math.random() - 0.5) * 10 * W), end = new THREE.Vector3(x, y, z);
     const main = jagged(top, end, 7, 0.55);
-    const parts = [tube(main, 0.05, 0.16)];
+    const parts = [tube(main, 0.05 * W, 0.16 * W)];
     // Forks: off the upper two thirds, heading down and out, a third to a half as long as what is left below them.
     const forks = 4 + Math.floor(Math.random() * 4);
     for (let k = 0; k < forks; k++) {
       const i = Math.floor((0.05 + 0.6 * Math.random()) * main.length), s0 = main[i], left = s0.y - y;
       const dir = new THREE.Vector3((Math.random() - 0.5) * 1.6, -1, (Math.random() - 0.5) * 1.6).normalize();
       const pts = jagged(s0, s0.clone().addScaledVector(dir, left * (0.3 + Math.random() * 0.25)), 5, 0.6);
-      parts.push(tube(pts, 0.022, 0.08));
-      if (Math.random() < 0.5) { const j = Math.floor(pts.length * (0.3 + Math.random() * 0.4)), d2 = new THREE.Vector3((Math.random() - 0.5) * 2, -1, (Math.random() - 0.5) * 2).normalize(); parts.push(tube(jagged(pts[j], pts[j].clone().addScaledVector(d2, left * 0.15), 4, 0.6), 0.014, 0.05)); }
+      parts.push(tube(pts, 0.022 * W, 0.08 * W));
+      if (!far && Math.random() < 0.5) { const j = Math.floor(pts.length * (0.3 + Math.random() * 0.4)), d2 = new THREE.Vector3((Math.random() - 0.5) * 2, -1, (Math.random() - 0.5) * 2).normalize(); parts.push(tube(jagged(pts[j], pts[j].clone().addScaledVector(d2, left * 0.15), 4, 0.6), 0.014, 0.05)); }
     }
+    g.userData.parts = parts; g.userData.far = far;
+    if (far) { this.bolt = g; this.boltT = 0; this.group.add(g); return; }
     // Sparks where it lands.
     for (let i = 0; i < 14; i++) {
       const spark = new THREE.Mesh(new THREE.SphereGeometry(0.06, 4, 3), new THREE.MeshBasicMaterial({ color: 0xfff4c0 }));
@@ -1060,7 +1314,8 @@ export class DisasterView {
         core.geometry.setDrawRange(0, Math.ceil(n * grow)); halo.geometry.setDrawRange(0, Math.ceil(halo.geometry.index!.count * grow));
         (core.material as THREE.MeshBasicMaterial).opacity = strokes; (halo.material as THREE.MeshBasicMaterial).opacity = 0.4 * strokes;
       }
-      if (t > 0.1 && this.flashK < strokes) this.flashK = strokes;
+      const lit = this.bolt.userData.far ? 0.35 * strokes : strokes;
+      if (t > 0.1 && this.flashK < lit) this.flashK = lit;
       for (const o of this.bolt.children) if (o.userData.v) { const v = o.userData.v as THREE.Vector3; v.y -= 20 * dt; o.position.addScaledVector(v, dt); o.visible = t > 0.1 && t < 0.9; }
       if (t > 1) this.clearBolt();
     }
@@ -1078,12 +1333,14 @@ export class DisasterView {
     for (const f of this.faults) { f.t += dt; f.mesh.geometry.setDrawRange(0, Math.min(f.n, Math.ceil((f.t / 0.45) * f.n / 6) * 6)); }
     this.drawBeavers(dt, d instanceof Beavers ? d : null);
     this.drawEruption(dt, d instanceof Eruption ? d : null);
+    if (!this.rew) this.lavaOn(dt);
     this.burnOn(dt, d);
     this.drawWave(d instanceof Tsunami && !d.done ? d : null);
     if (this.rew) this.rewindStep(dt); else this.fall(dt, d);
     this.flyBirds(dt);
     this.view.dark = Math.max(this.view.dark, this.world.dark);
     this.moveShock(dt);
+    this.rainOn(dt);
     this.view.sky?.setStorm(this.view.dark);
     // A tornado's chunks circle its funnel, closing in and climbing, then are flung out to fall.
     let k = 0;
@@ -1134,9 +1391,10 @@ export class DisasterView {
       this.emitT += dt;
       while (this.emitT > 0.022) {
         this.emitT -= 0.022;
-        const a = Math.random() * 2 * Math.PI, r = 1 + Math.random() * 2.5, foot = 0.35 + 0.65 * reach;
-        if (Math.random() < foot) this.smoke.emit({ p: new THREE.Vector3(b.x + Math.cos(a) * r, b.y + 0.3, b.z + Math.sin(a) * r), v: new THREE.Vector3(Math.cos(a) * 2.5, (1 + Math.random() * 2.5) * foot, Math.sin(a) * 2.5),
-          size: 2 * lv, grow: (6 + Math.random() * 4) * lv * foot, life: 1.8 + Math.random(), alpha: 0.7 * lv, color: Math.random() < 0.5 ? 0x7d6c58 : 0x948470, drag: 0.8, orbit: { cx: b.x, cz: b.z, w: 2.2 } });
+        // The debris cloud at its foot thickens as it goes: wider, taller and darker with each thing it has torn up.
+        const thick = Math.min(1, t / T + this.fallers.length * 0.08), a = Math.random() * 2 * Math.PI, r = (1 + Math.random() * 2.5) * (1 + 0.6 * thick), foot = 0.35 + 0.65 * reach;
+        if (Math.random() < foot) this.smoke.emit({ p: new THREE.Vector3(b.x + Math.cos(a) * r, b.y + 0.3, b.z + Math.sin(a) * r), v: new THREE.Vector3(Math.cos(a) * 2.5, (1 + Math.random() * 2.5) * foot * (1 + thick), Math.sin(a) * 2.5),
+          size: 2 * lv, grow: (6 + Math.random() * 4) * lv * foot * (1 + 0.5 * thick), life: 1.8 + Math.random(), alpha: (0.7 + 0.2 * thick) * lv, color: Math.random() < 0.5 + 0.3 * thick ? 0x6a5a48 : 0x948470, drag: 0.8, orbit: { cx: b.x, cz: b.z, w: 2.2 } });
         // Wisps torn off the column's sides, whirling round it and climbing, so its outline is never clean.
         if (reach > 0.6 && Math.random() < 0.3) {
           const k = 0.08 + Math.random() * 0.5, a3 = Math.random() * 2 * Math.PI, fr = TORNADO_STORM.core * 0.55, r3 = (fr + (9 - fr) * Math.pow(k, 2.6)) * (0.9 + Math.random() * 0.4);
@@ -1169,29 +1427,114 @@ export class DisasterView {
     }
     this.hail.count = n; this.hail.instanceMatrix.needsUpdate = true;
     // The drawn hail: streaks round the camera's target while it falls, on the same slant as the real stones.
-    const storming = d instanceof Hail && d.t < HAIL.secs;
+    const ahead = d instanceof TornadoStorm && d.t > TORNADO_MORE.hailAt && d.t < TORNADO_MORE.hailAt + TORNADO_MORE.hail;
+    // Hail ahead of the tornado: a short burst, leaving a scatter of ice in front of the funnel.
+    if (ahead && this.run && this.ice.length < MAX_ICE && Math.random() < dt * 30) {
+      const b = d.base, a = Math.random() * 2 * Math.PI, r = 4 + Math.random() * 22, x = b.x + d.dir.x * 10 + Math.cos(a) * r, z = b.z + d.dir.z * 10 + Math.sin(a) * r;
+      this.ice.push({ p: new THREE.Vector3(x, groundAt(this.run, x, z) + 0.05, z), s: 0.08 + Math.random() * 0.1 });
+    }
+    const storming = (d instanceof Hail && d.t < HAIL.secs) || ahead;
+    // On Snow a hailstorm comes as a blizzard (owner, 2026-12-22): driven nearly sideways, with snow blowing through.
+    const blizzard = storming && d instanceof Hail && this.view.skinId === 'snow', slant = blizzard ? 1.1 : 0.28;
+    if (blizzard && this.run) {
+      this.snowT += dt;
+      while (this.snowT > 0.03) {
+        this.snowT -= 0.03;
+        const c = this.view.target, a = Math.random() * 2 * Math.PI, r = Math.sqrt(Math.random()) * 30, x = c.x + Math.cos(a) * r - 12, z = c.z + Math.sin(a) * r;
+        this.dust(x, groundAt(this.run, x, z) + 0.5 + Math.random() * 6, z, 0xf4f7fa, 2 + Math.random() * 2, 5, new THREE.Vector3(9 + Math.random() * 4, -0.6, (Math.random() - 0.5) * 2), 2.4, 0.38 * Math.min(1, d.t / 2), 0, { drag: 0.2 });
+      }
+    }
     if (storming) {
       const c = this.view.target, R = 32, top = c.y + 30, fall = 26 * dt;
       this.streakAt.forEach((p, i) => {
         if (!(p.x === p.x) || p.y < groundAt(this.run!, p.x, p.z)) {
           const a = Math.random() * 2 * Math.PI, r = Math.sqrt(Math.random()) * R;
           p.set(c.x + Math.cos(a) * r, (p.x === p.x ? top : c.y - 5 + Math.random() * 35), c.z + Math.sin(a) * r);
-        } else { p.y -= fall; p.x += fall * 0.28; }
-        this.q.setFromAxisAngle(Z_AXIS, 0.27);
+        } else { p.y -= fall; p.x += fall * slant; }
+        this.q.setFromAxisAngle(Z_AXIS, Math.atan(slant));
         this.m.compose(p, this.q, ONE); this.streaks.setMatrixAt(i, this.m);
       });
       this.streaks.count = STREAKS; this.streaks.instanceMatrix.needsUpdate = true;
     } else this.streaks.count = 0;
-    if (d instanceof Hail && d.done && this.iceMelt < 0) this.iceMelt = 0;
+    if ((d instanceof Hail || d instanceof TornadoStorm) && d.done && this.iceMelt < 0) this.iceMelt = 0;
     if (this.iceMelt >= 0) this.iceMelt += dt;
     const melt = this.iceMelt < 0 ? 1 : Math.max(0, 1 - this.iceMelt / 20);
     this.ice.forEach((c, i) => { this.m.compose(c.p, this.q.identity(), new THREE.Vector3(c.s * melt, c.s * 0.6 * melt, c.s * melt)); this.iceOnGround.setMatrixAt(i, this.m); });
     this.iceOnGround.count = melt > 0 ? this.ice.length : 0; this.iceOnGround.instanceMatrix.needsUpdate = true;
     if (melt <= 0 && this.ice.length) { this.ice = []; this.iceMelt = -1; }
 
+    this.quakeLooks(dt, d);
     this.shake *= Math.exp(-dt * 3);
     const quake = d instanceof Earthquake ? d.level * 0.7 : d instanceof TornadoStorm ? d.level * 0.12 : d instanceof Eruption && !d.done ? d.level * 0.5 : 0;
     this.view.shake = Math.max(quake, this.world.shake, this.shake > 0.02 ? this.shake : 0);
+  }
+
+  /** Pieces drawn swaying just before they come down, with their pivot (the bottom of their middle). */
+  private swaying = new Map<number, { meshes: THREE.Mesh[]; pivot: THREE.Vector3; axis: THREE.Vector3 }>();
+  /** The ground wave: where it started and how long ago (null: none running). */
+  private groundWave: { x: number; z: number; t: number } | null = null;
+  private seaRest: number | null = null;
+  private snowT = 0;
+  /** Lava flows: a strip draped on the ground along each, glowing where it is fresh and cooling to black rock. */
+  private lavaMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  private lavas: { mesh: THREE.Mesh; pts: P3[]; at: number; speed: number }[] = [];
+  private lavaT = 0;
+  private tideRest: number | null = null;
+  private seaT = 0;
+  /**
+   * The earthquake as seen (owner, 2026-12-22): a piece about to come down sways on its base first; a wave runs out across
+   * the ground from the fault, raising a ring of dust; the sea sloshes up and down its shores and settles.
+   */
+  private quakeLooks(dt: number, d: Disaster | null) {
+    const q = d instanceof Earthquake && !d.done ? d : null;
+    // Sway: the last AFTERSHOCK.wobble seconds before each piece's fall, growing, back and forth at 2.5 a second.
+    const want = new Set<number>();
+    if (q) for (const l of q.leaning) {
+      const u = l.at - q.t;
+      if (u <= 0 || u > AFTERSHOCK.wobble) continue;
+      want.add(l.piece);
+      let s = this.swaying.get(l.piece);
+      if (!s) {
+        const meshes = this.view.meshesOf(l.piece);
+        if (!meshes.length) continue;
+        const box = new THREE.Box3();
+        for (const m of meshes) { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox!); }
+        const pivot = box.getCenter(new THREE.Vector3()); pivot.y = box.min.y;
+        const a = Math.random() * Math.PI * 2;
+        s = { meshes, pivot, axis: new THREE.Vector3(Math.cos(a), 0, Math.sin(a)) };
+        this.swaying.set(l.piece, s);
+      }
+      const k = 1 - u / AFTERSHOCK.wobble, ang = 0.06 * k * Math.sin(2 * Math.PI * 2.5 * q.t);
+      this.q.setFromAxisAngle(s.axis, ang);
+      const off = s.pivot.clone().sub(s.pivot.clone().applyQuaternion(this.q));
+      for (const m of s.meshes) { m.quaternion.copy(this.q); m.position.copy(off); m.updateMatrix(); }
+    }
+    for (const [piece, s] of this.swaying) if (!want.has(piece)) { for (const m of s.meshes) { m.quaternion.identity(); m.position.set(0, 0, 0); m.updateMatrix(); } this.swaying.delete(piece); }
+    // The ground wave: once, from the fault's middle as the main shock starts; a ring of dust running out at 14 m/s to 70.
+    if (q && q.t < 0.2 && !this.groundWave) { const f = q.focus ?? this.view.target; this.groundWave = { x: f.x, z: f.z, t: 0 }; }
+    if (!q) this.groundWave = null;
+    const w = this.groundWave;
+    if (w && this.run && w.t < 5) {
+      const r0 = w.t * 14; w.t += dt; const r1 = w.t * 14;
+      if (r1 > 4) {
+        const n = Math.round((r1 * r1 - r0 * r0) * 0.035) + (Math.random() < 0.5 ? 1 : 0);
+        for (let i = 0; i < n; i++) {
+          const a = Math.random() * 2 * Math.PI, r = r0 + Math.random() * (r1 - r0), x = w.x + Math.cos(a) * r, z = w.z + Math.sin(a) * r;
+          this.dust(x, groundAt(this.run, x, z) + 0.2, z, 0xa8977d, 1, 3.5, new THREE.Vector3(Math.cos(a) * 1.5, 1.4, Math.sin(a) * 1.5), 2.2, 0.28 * Math.max(0, 1 - r / 70));
+        }
+      }
+    }
+    // The sea sloshes: up and down its shores, every 3 s, dying away over 12 s from the first jolt.
+    const sea = this.view.scene.getObjectByName('sea');
+    if (sea) {
+      if (q && q.t < 0.2 && this.seaRest === null) { this.seaRest = sea.position.y; this.seaT = 0; }
+      if (this.seaRest !== null) {
+        this.seaT += dt;
+        const k = Math.min(1, this.seaT / 1.5) * Math.exp(-Math.max(0, this.seaT - 1.5) / 4);
+        sea.position.y = this.seaRest + 0.35 * k * Math.sin(2 * Math.PI * this.seaT / 3);
+        if (this.seaT > 16) { sea.position.y = this.seaRest; this.seaRest = null; }
+      }
+    }
   }
 
   /**
@@ -1201,7 +1544,7 @@ export class DisasterView {
    */
   private rew: { t: number; secs: number; f: { p: THREE.Vector3; q: THREE.Quaternion }[]; c: { p: THREE.Vector3; size: number }[] } | null = null;
   /** Whether anything a disaster left is lying about, worth playing backward on a Rebuild. */
-  get wreckage(): boolean { return this.fallers.length > 0 || this.chunks.length > 0 || this.craters.length > 0 || this.faults.length > 0 || !!this.volcano; }
+  get wreckage(): boolean { return this.lavas.length > 0 || this.fallers.length > 0 || this.chunks.length > 0 || this.craters.length > 0 || this.faults.length > 0 || !!this.volcano; }
   get rewinding(): boolean { return !!this.rew; }
   rewind(secs: number) {
     this.rew = {
@@ -1217,6 +1560,7 @@ export class DisasterView {
     r.t = Math.min(r.secs, r.t + dt);
     const k = r.t / r.secs;
     this.creatures.rewind(k);
+    for (const l of this.lavas) l.mesh.geometry.setDrawRange(0, Math.min(l.mesh.geometry.drawRange.count, Math.floor((l.pts.length - 1) * (1 - k)) * 6));   // the lava runs back up into its bombs
     this.fallers.forEach((f, i) => {
       // Each starts a little after the last-fallen (the far ends of a long collapse first), and comes back up in an arc.
       const lag = 0.3 * (1 - i / Math.max(1, this.fallers.length)), u = Math.min(1, Math.max(0, (k - lag) / (1 - lag)));
@@ -1279,8 +1623,15 @@ export class DisasterView {
 
   /** Takes everything away (Rebuild, or the run changed). */
   clear() {
-    this.rew = null; this.birds = []; this.birdMesh.count = 0; this.shockT = -1; if (this.shockRing) this.shockRing.visible = false;
+    this.rew = null; this.birds = []; this.birdMesh.count = 0; this.rainFor = 0; this.dry = -1; this.puddles = []; if (this.rain) this.rain.geometry.setDrawRange(0, 0); if (this.puddleMesh) this.puddleMesh.count = 0; for (const p of this.rainAt) p.x = NaN; this.shockT = -1; if (this.shockRing) this.shockRing.visible = false;
     this.candy.clear(); this.creatures.clear(); this.world.clear();
+    for (const sw of this.swaying.values()) for (const m of sw.meshes) { m.quaternion.identity(); m.position.set(0, 0, 0); m.updateMatrix(); }
+    this.swaying.clear(); this.groundWave = null;
+    for (const l of this.lavas) { this.group.remove(l.mesh); l.mesh.geometry.dispose(); }
+    this.lavas = [];
+    const sea = this.view.scene.getObjectByName('sea');
+    if (sea && this.seaRest !== null) sea.position.y = this.seaRest;
+    this.seaRest = null;
     this.chunks = []; this.chunkMesh.count = 0;
     for (const f of this.fallers) { this.group.remove(f.group); for (const m of f.mats) m.dispose(); for (const g of f.geos ?? []) g.dispose(); }
     this.fallers = [];

@@ -144,6 +144,7 @@ SOUNDS = {
     'alertStorm':   ('span', (7.0, 12.0), [370184]),
     'alertHail':    ('span', (0.0, 6.0), [372251]),
     'klaxon':       ('span', (0.0, 6.0), [32089]),
+    'rain':         ('loop', 8.0, [200272]),   # the lightning storm's rain, a loop under it
 }
 
 
