@@ -29,6 +29,7 @@ import { tunnelsOf } from './core/tunnels';
 import { tunnelEye, lineDeep } from './tunnels3d';
 import { DISASTERS, Disaster, DisasterKind, METEOR, SKY_PHI, TornadoStorm, breakable, offered, startDisaster } from './core/disasters';
 import { DisasterView } from './disasters3d';
+import { creatureAt } from './core/creatures';
 import { startCloud, Cloud } from './cloud';
 import { parentCorner } from './parent/corner';
 import { Terrain, terrainOf, mapOf, MAPS } from './core/terrain';
@@ -752,7 +753,7 @@ async function boot() {
   const pickButtons = DISASTERS.map(d => {
     const b = document.createElement('button');
     b.className = 'toy'; b.type = 'button';
-    b.innerHTML = `<span class="big" aria-hidden="true">${{ meteor: '☄️', lightning: '⚡', earthquake: '🫨', tornado: '🌪️', flood: '🌊', hail: '🧊', beavers: '🦫', wildfire: '🔥', tsunami: '🏄', eruption: '🌋', candy: '🍭' }[d.id]}</span>${d.name}`;
+    b.innerHTML = `<span class="big" aria-hidden="true">${({ meteor: '☄️', lightning: '⚡', earthquake: '🫨', tornado: '🌪️', flood: '🌊', hail: '🧊', beavers: '🦫', wildfire: '🔥', tsunami: '🏄', eruption: '🌋', candy: '🍭' } as Record<string, string>)[d.id] ?? creatureAt(d.id)?.icon}</span>${d.name}`;
     b.addEventListener('click', () => {
       if (b.getAttribute('aria-disabled') === 'true') { say(breakable(run).length ? 'Nothing left standing. Press Rebuild.' : 'Build some track first.'); return; }
       pick.hidden = true;
@@ -768,7 +769,7 @@ async function boot() {
     aiming = null; $('aim-bar').hidden = true;
     clearParked();                                                  // a disaster may throw the Finish about
     disaster = startDisaster(id, run, undefined, sim.broken, aim);
-    bot.disaster(); botSays('disaster', 'uhoh');
+    bot.disaster(); if (!disaster.quiet) botSays('disaster', 'uhoh');
     $('rebuild').hidden = false;
     // Move the camera to a good view of it: its own distance and height, and for some, looking toward where it comes from.
     const f = disaster.focus, shot = disaster.shot;

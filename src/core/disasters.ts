@@ -16,8 +16,9 @@ import { G0, MR, R, WALL } from './constants';
 import { cutTrench, type MapId, type Terrain } from './terrain';
 import { candyStorm } from './candyStorm';
 import { tunnelsOf } from './tunnels';
+import { CREATURES, creatureAt, makeCreature, type Creature, type CreatureDid, type CreatureKind } from './creatures';
 
-export type DisasterKind = 'meteor' | 'lightning' | 'earthquake' | 'tornado' | 'flood' | 'hail' | 'beavers' | 'wildfire' | 'tsunami' | 'eruption' | 'candy';
+export type DisasterKind = 'meteor' | 'lightning' | 'earthquake' | 'tornado' | 'flood' | 'hail' | 'beavers' | 'wildfire' | 'tsunami' | 'eruption' | 'candy' | CreatureKind;
 
 /**
  * The picker's list, in the order shown. `breaks`: it needs something to hit; `aims`: the player may tap the piece it
@@ -34,12 +35,14 @@ export const DISASTERS: { id: DisasterKind; name: string; breaks: boolean; aims:
   { id: 'tsunami', name: 'Tsunami', breaks: true, aims: true },
   { id: 'eruption', name: 'Eruption', breaks: true, aims: true },
   { id: 'candy', name: 'Candy storm', breaks: true, aims: true },
+  ...CREATURES.map(c => ({ id: c.id, name: c.name, breaks: true, aims: true })),
 ];
 
 /** Where a disaster can happen at all: fire needs something to burn, a tsunami a sea, an eruption a mountain or an island. */
 export function offered(id: DisasterKind, terrain: MapId, skin: string): boolean {
   if (id === 'flood') return false;
   if (id === 'candy') return skin === 'candy';
+  const creature = creatureAt(id); if (creature) return !creature.skin || creature.skin === skin;
   if (id === 'wildfire') return skin === 'meadow' || skin === 'desert';
   if (id === 'tsunami') return terrain === 'island';
   if (id === 'eruption') return terrain === 'island' || terrain === 'summit' || terrain === 'mountain';
@@ -68,6 +71,8 @@ export type DisasterEvent =
   | { type: 'rise'; x: number; y: number; z: number; base: number; foot: number; secs: number }  // a volcano pushes up out of the ground (or sea) here: its top at y, its foot at height base, `foot` wide (radius)
   | { type: 'erupt'; x: number; y: number; z: number; secs: number }  // and blows: ash and fire from its top for `secs`
   | { type: 'bomb'; x: number; y: number; z: number; r: number }     // a lava bomb lands here (r: its blast's reach)
+  | { type: 'creature'; what: CreatureDid; x: number; y: number; z: number; k: number }  // a giant creature did something (creatures/creature.ts); k: how big, 0 to 1
+  | { type: 'dent'; x: number; z: number; r: number; ground: Terrain }  // it left a dent: this is the ground now
   | { type: 'open'; points: { x: number; z: number }[]; ground: Terrain; width: number };  // and opens: this is the ground now                                    // a hailstorm starts
 
 /** Height of the ground under a run at a point. */
@@ -1031,6 +1036,21 @@ export class Tsunami extends Disaster {
   }
 }
 
+/** A giant creature's attack (src/core/creatures: what it is and does). */
+export class CreatureAttack extends Disaster {
+  readonly creature: Creature;
+  constructor(readonly kind: CreatureKind, run: Run, random: () => number, broken?: ReadonlySet<number>, aim = -1) {
+    super(run, random);
+    this.creature = makeCreature(kind, { run, random, events: this.events, held: this.held, broken, break: (sim, pieces) => this.breakNow(sim, pieces) }, aim);
+    this.done = this.creature.done;
+  }
+  override get quiet() { return true; }
+  override get focus(): P3 | null { return this.done ? null : this.creature.focus; }
+  override get shot() { return { radius: this.creature.radius, phi: 1.3 }; }
+  step(sim: Sim, dt: number) { this.t += dt; this.creature.step(sim, dt); this.done = this.creature.done; }
+  override dispose(sim: Sim) { this.creature.dispose(sim); }
+}
+
 /** Starts a disaster. `aim`: the piece the player tapped for it to hit (-1, or one it cannot hit: its own random choice). */
 export function startDisaster(kind: DisasterKind, run: Run, seed = (Math.random() * 2 ** 32) >>> 0, broken?: ReadonlySet<number>, aim = -1): Disaster {
   const random = rng(seed);
@@ -1046,6 +1066,6 @@ export function startDisaster(kind: DisasterKind, run: Run, seed = (Math.random(
     case 'tsunami': return new Tsunami(run, random, broken, aim);
     case 'eruption': return new Eruption(run, random, broken, aim);
     case 'candy': return candyStorm(run, random, broken, aim);
-    default: throw new Error(`Not built yet: ${kind}`);
+    default: return new CreatureAttack(kind, run, random, broken, aim);
   }
 }
