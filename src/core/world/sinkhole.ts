@@ -12,7 +12,7 @@ import { Disaster, breakable, choose, groundAt, middleOf, pointsOf } from '../di
  * from its edge the side reaches the bottom (two grid cells: as steep as the ground can be); finish: kept this far from
  * the finish; after: seconds it goes on after the ground has gone.
  */
-export const SINKHOLE = { crack: 0.7, open: 3, r: 6, deep: 8, wall: 3, finish: 11, after: 3.2 };
+export const SINKHOLE = { crack: 0.7, open: 3, r: 6, deep: 6.5, wall: 3, finish: 11, after: 3.2 };
 
 type P3 = { x: number; y: number; z: number };
 
@@ -71,7 +71,7 @@ function make() { return class extends Disaster implements Sinkhole {
   }
   get focus(): P3 | null { return this.done ? null : { x: this.at.x, y: this.at.y + 1.5, z: this.at.z }; }
   /** From above, to see down into it. */
-  get shot() { return { radius: 32, phi: 0.82 }; }
+  get shot() { return { radius: 29, phi: 0.62 }; }
   /** How hard the ground shakes, 0 to 1: a tremble as the ring cracks, a jolt as it goes. */
   get level() { const S = SINKHOLE, t = this.t; return t < S.crack ? 0 : t < S.open ? 0.25 * (t - S.crack) / (S.open - S.crack) : Math.max(0, 1 - (t - S.open) / 1.4); }
   step(sim: Sim, dt: number) {

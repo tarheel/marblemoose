@@ -12,7 +12,7 @@ import { Disaster, choose, exposed, openMiddleOf, openPointsOf, groundAt, shelte
  * past: how far off the front starts and ends. wind: the push on a marble, as a share of gravity, at an ordinary moment;
  * a gust is up to twice that. gusts: the moments its strongest ones bring a piece down.
  */
-export const SANDSTORM = { come: 5, blow: 8, clear: 4, from: 95, past: 60, wind: 0.75, top: 14, gusts: [6, 8.2, 10.6] };
+export const SANDSTORM = { come: 5, blow: 8, clear: 4, from: 150, past: 60, wind: 0.75, top: 14, gusts: [6, 8.2, 10.6] };
 
 type P3 = { x: number; y: number; z: number };
 

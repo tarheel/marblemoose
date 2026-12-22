@@ -156,7 +156,14 @@ function make() { return class extends Disaster implements Avalanche {
     const calm = smooth(this.stops - 1, this.stops + 0.6, this.t), rest = this.leaves(s, lat);
     return Math.max(rest * Math.min(1, back / 6), A.deep * nose * tail * this.across(s, lat) * (1 - calm));
   }
-  get focus(): P3 | null { return this.done ? null : this.mid; }
+  get focus(): P3 | null {
+    // The middle of the slope, then down after the front.
+    if (this.done) return null;
+    const n = this.path.length, i = Math.floor(n * 0.55), k = Math.min(n * 0.88, this.front - 6), p = this.path[Math.floor(k)];
+    if (k <= i) return this.mid;
+    const u = Math.min(1, (k - i) / 8), y = this.mid.y - this.path[i].y;
+    return { x: this.mid.x + (p.x - this.mid.x) * u, y: this.mid.y + (p.y + y - this.mid.y) * u, z: this.mid.z + (p.z - this.mid.z) * u };
+  }
   get shot() {
     // From below and to one side, looking up the slope it comes down.
     const n = this.path.length, a = this.path[0] ?? this.at, b = this.path[n - 1] ?? this.at, dx = a.x - b.x, dz = a.z - b.z, L = Math.hypot(dx, dz) || 1;

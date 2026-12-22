@@ -8,11 +8,12 @@ import type { Disaster } from '../core/disasters';
 import { SANDSTORM, type Sandstorm } from '../core/world/sandstorm';
 import { NOISE, day, type Stage, type WorldView } from './stage';
 
-const WIDE = 420, HIGH = 62, GRAINS = 420, WEEDS = 6;
+const WIDE = 420, HIGH = 46, GRAINS = 420, WEEDS = 6;
 
-function wallMaterial(opacity: number, back: number): THREE.ShaderMaterial {
+/** `cut` above 0: only how near it is is drawn, where it is thicker than that, so what is inside or behind it stays hidden and what stands in front shows. */
+function wallMaterial(opacity: number, back: number, cut = 0): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uK: { value: 1 }, uLight: { value: 1 }, uOpacity: { value: opacity }, uBack: { value: back }, uLow: { value: new THREE.Color(0x7a4a22) }, uTop: { value: new THREE.Color(0xd9a05e) } },
+    uniforms: { uTime: { value: 0 }, uK: { value: 1 }, uLight: { value: 1 }, uOpacity: { value: opacity }, uBack: { value: back }, uLow: { value: new THREE.Color(0x8f5a2c) }, uTop: { value: new THREE.Color(0xe2ad6c) }, uCut: { value: cut } },
     vertexShader: NOISE + /* glsl */`uniform float uTime, uBack; varying vec2 vUv; varying float vB; varying vec3 vP;
       void main() {
         vUv = uv;
@@ -26,27 +27,27 @@ function wallMaterial(opacity: number, back: number): THREE.ShaderMaterial {
         vP = p;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
       }`,
-    fragmentShader: NOISE + /* glsl */`uniform float uTime, uK, uLight, uOpacity; uniform vec3 uLow, uTop; varying vec2 vUv; varying float vB; varying vec3 vP;
+    fragmentShader: NOISE + /* glsl */`uniform float uTime, uK, uLight, uOpacity, uCut; uniform vec3 uLow, uTop; varying vec2 vUv; varying float vB; varying vec3 vP;
       void main() {
         float n = fbm3(vec3(vP.x * 0.11, vP.y * 0.13 - uTime * 0.35, uTime * 0.15 + vP.z * 0.05));
         float d = vB * 0.6 + n * 0.4;
         float top = 1.0 - smoothstep(0.5 + 0.4 * n, 0.72 + 0.35 * n, vUv.y), ends = smoothstep(0.0, 0.16, vUv.x) * smoothstep(1.0, 0.84, vUv.x);
         float a = top * ends * uOpacity * uK * smoothstep(0.1, 0.4, d + 0.25);
-        if (a < 0.01) discard;
+        if (a < max(0.01, uCut)) discard;
         // The billows' bulges catch the light, the folds between are dark; darker and redder toward the ground.
-        vec3 col = mix(uLow, uTop, clamp(vUv.y * 0.7 + (d - 0.45) * 2.4, 0.0, 1.0)) * (0.55 + 0.95 * smoothstep(0.25, 0.75, d)) * uLight;
+        vec3 col = mix(uLow, uTop, clamp(vUv.y * 0.7 + (d - 0.45) * 2.4, 0.0, 1.0)) * (0.68 + 0.62 * smoothstep(0.25, 0.75, d)) * uLight;
         gl_FragColor = vec4(col, a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
-    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    transparent: true, depthWrite: cut > 0, colorWrite: cut === 0, side: THREE.DoubleSide,
   });
 }
 
 /** A tumbleweed: a loose ball of bent twigs. */
 function weed(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 34; i++) {
     const g = new THREE.TorusGeometry(0.55 + Math.random() * 0.4, 0.02, 4, 14, 2 + Math.random() * 3);
     g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3((Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.3), new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6)), new THREE.Vector3(1, 1, 1)));
     parts.push(g.toNonIndexed());
@@ -58,7 +59,7 @@ function weed(): THREE.BufferGeometry {
 
 export class SandstormView implements WorldView {
   private wall = new THREE.Group();
-  private mats = [wallMaterial(1, 0), wallMaterial(0.85, 22)];
+  private mats = [wallMaterial(0.9, 22), wallMaterial(1, 0), wallMaterial(1, 0, 0.7)];
   private dome: THREE.Mesh;
   private grains: THREE.InstancedMesh;
   private grainAt = Array.from({ length: GRAINS }, () => new THREE.Vector3(NaN, 0, 0));
@@ -69,10 +70,10 @@ export class SandstormView implements WorldView {
   dark = 0;
   shake = 0;
   constructor(private s: Stage) {
-    for (const [i, m] of this.mats.entries()) { const o = new THREE.Mesh(new THREE.PlaneGeometry(WIDE, HIGH, 90, 26).translate(0, HIGH / 2 - 6, 0), m); o.frustumCulled = false; o.renderOrder = 996 - i; this.wall.add(o); }
+    for (const [i, m] of this.mats.entries()) { const o = new THREE.Mesh(new THREE.PlaneGeometry(WIDE, HIGH, 90, 26).translate(0, HIGH / 2 - 6, 0), m); o.frustumCulled = false; o.renderOrder = -0.9 + 0.1 * i; this.wall.add(o); }
     this.wall.visible = false;
     // Dust over the sky: a shell round the camera, drawn before every other see-through thing.
-    this.dome = new THREE.Mesh(new THREE.SphereGeometry(620, 24, 16), new THREE.MeshBasicMaterial({ color: 0xb06a30, transparent: true, opacity: 0, side: THREE.BackSide, depthWrite: false, fog: false }));
+    this.dome = new THREE.Mesh(new THREE.SphereGeometry(620, 24, 16), new THREE.MeshBasicMaterial({ color: 0xb06a30, transparent: true, opacity: 0, side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false }));
     this.dome.frustumCulled = false; this.dome.renderOrder = -1; this.dome.visible = false;
     this.grains = new THREE.InstancedMesh(new THREE.BoxGeometry(0.9, 0.018, 0.018), new THREE.MeshBasicMaterial({ color: 0xf0c890, transparent: true, opacity: 0.5, depthWrite: false }), GRAINS);
     this.weeds = new THREE.InstancedMesh(weed(), new THREE.MeshStandardMaterial({ color: 0x9a7444, roughness: 1, side: THREE.DoubleSide }), WEEDS);
@@ -95,8 +96,8 @@ export class SandstormView implements WorldView {
     const k = Math.max(0, Math.min(1, (past + 8) / 22)) * lv, thick = k * (0.86 + 0.14 * Math.min(1, w.gust / 1.6));
     s.view.haze.k = thick;
     this.dome.visible = k > 0; this.dome.position.copy(cam);
-    const dm = this.dome.material as THREE.MeshBasicMaterial; dm.opacity = Math.min(1, k * 1.25); dm.color.copy(s.view.haze.color).multiplyScalar(day(s));
-    this.dark = 0.3 * k; this.shake = 0.05 * k * Math.max(0, w.gust - 1);
+    const dm = this.dome.material as THREE.MeshBasicMaterial; dm.opacity = Math.min(1, k * 1.5); dm.color.copy(s.view.haze.color).multiplyScalar(day(s));
+    this.dark = 0.3 * k * k; this.shake = 0.05 * k * Math.max(0, w.gust - 1);
     // Clouds of dust thrown up at the wall's foot, and streaming by, low and fast, in the storm.
     this.due += dt * (t < S.come ? 45 : 60 * lv);
     while (this.due > 1) {
@@ -106,7 +107,7 @@ export class SandstormView implements WorldView {
         s.dust(x, s.height(x, z) + 1.5, z, 0xa06f3e, 5, 14 + Math.random() * 6, new THREE.Vector3(dir.x * 14, 3 + Math.random() * 3, dir.z * 14), 1.8, 0.6, 0, { drag: 0.5 });
       } else if (k > 0.1) {
         const T = s.view.target, u = -26 + Math.random() * 40, v = (Math.random() - 0.5) * 56, x = T.x + dir.x * u - dir.z * v, z = T.z + dir.z * u + dir.x * v, sp = (15 + Math.random() * 9) * w.gust ** 0.5;
-        s.dust(x, s.height(x, z) + 0.4 + Math.random() ** 2 * 16, z, Math.random() < 0.5 ? 0xc98d4e : 0xb0733a, 2.5, 8 + Math.random() * 5, new THREE.Vector3(dir.x * sp, 0.4, dir.z * sp), 1.5 + Math.random() * 0.8, 0.26 * k, 0, { drag: 0, fadeIn: 0.35 });
+        s.dust(x, s.height(x, z) + 0.4 + Math.random() ** 2 * 16, z, Math.random() < 0.5 ? 0xe6b57c : 0xc08850, 2.5, 8 + Math.random() * 5, new THREE.Vector3(dir.x * sp, 0.4, dir.z * sp), 1.5 + Math.random() * 0.8, 0.42 * k, 0, { drag: 0, fadeIn: 0.35 });
       }
     }
     const m = new THREE.Matrix4(), q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-dir.z, dir.x)), one = new THREE.Vector3(1, 1, 1), T = s.view.target;

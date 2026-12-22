@@ -100,7 +100,7 @@ export class View {
   dark = 0;
   flash = 0;
   /** Dust in the air (a sandstorm): how thick, 0 to 1, its color, and where it starts and swallows everything at its thickest. */
-  readonly haze = { k: 0, color: new THREE.Color(0xb06a30), near: 6, far: 110 };
+  readonly haze = { k: 0, color: new THREE.Color(0xa8662c), near: 4, far: 90 };
   private props: { mesh: THREE.InstancedMesh; piece: number[]; mats: THREE.Matrix4[] }[] = [];
   /** What each support post (props[0]) is drawn as: a post of some thickness or a tower (towers.ts). */
   private postPlan: Plan[] = [];
@@ -1044,7 +1044,7 @@ export class View {
     if (k <= 0) { if (this.hazed) { fog.near = this.hazed.near; fog.far = this.hazed.far; this.hazed = null; } return; }
     this.hazed ??= { near: fog.near, far: fog.far };
     const lit = Math.max(0.12, 1 - 0.8 * this.day.night), c = this.hazeColor.copy(H.color).multiplyScalar(lit);
-    fog.color.lerp(c, Math.min(1, k * 1.6));
+    fog.color.lerp(c, Math.min(1, k * 1.5));
     fog.near = this.hazed.near + (H.near - this.hazed.near) * Math.min(1, k * 1.5); fog.far = H.far + (this.hazed.far - H.far) * (1 - k) ** 3;
     this.hemi.color.lerp(H.color, 0.7 * k); this.hemi.groundColor.lerp(H.color, 0.5 * k); this.sun.color.lerp(H.color, 0.6 * k);
   }

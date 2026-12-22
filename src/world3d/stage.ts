@@ -23,6 +23,8 @@ export interface Stage {
   jolt(k: number): void;
   /** A dark crack racing across the ground from the middle of these points. */
   crack(points: { x: number; z: number }[], wide?: number): void;
+  /** Takes the cracks away again (their ground has gone). */
+  uncrack(): void;
   /** This is the ground now, until Rebuild. */
   ground(g: Terrain): void;
   /** The ground's height as drawn now. */
@@ -51,7 +53,7 @@ float vnoise(vec3 x) {
 float fbm3(vec3 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = p * 2.03 + 1.7; a *= 0.5; } return s / 0.9375; }
 `;
 
-export const day = (s: Stage) => 1 - 0.75 * (s.view.day?.night ?? 0);
+export const day = (s: Stage) => 1 - 0.85 * (s.view.day?.night ?? 0);
 
 /** A flat grid of `nu` by `nv` squares whose points are set every frame (or once), with room for a colour and alpha each. */
 export function sheet(nu: number, nv: number): THREE.BufferGeometry {

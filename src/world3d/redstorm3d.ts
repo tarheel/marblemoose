@@ -74,6 +74,11 @@ export class RedStormView implements WorldView {
     const b = o.base, lv = o.level, deck = b.y + o.high - 5, light = s.lit() * day(s);
     this.wheel.position.set(b.x, deck, b.z); this.wheel.scale.setScalar(0.55 + 0.45 * lv);
     for (const m of this.mats) { m.uniforms.uTime.value = o.t; m.uniforms.uK.value = lv; m.uniforms.uLight.value = light * 1.15; }
+    // The land's own cloud towers in its way are torn apart into it.
+    for (const p of s.view.scenery.props()) if (p.h > 3 && Math.hypot(p.x - b.x, p.z - b.z) < 20 * lv) {
+      for (let k = 0; k < 6; k++) s.dust(p.x, p.y + p.h * k / 6, p.z, 0xf2e4d0, 3, 7, new THREE.Vector3((p.z - b.z) * 0.3, 0.5, -(p.x - b.x) * 0.3), 2, 0.6);
+      s.vanish(p.id);
+    }
     this.due += dt * 42 * lv;
     while (this.due > 1) {
       this.due--;

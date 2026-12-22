@@ -135,10 +135,10 @@ export class DisasterView {
       view: this.view, group: this.group, smoke: this.smoke, fire: this.fire, light: this.flash,
       dust: (...a) => this.dust(...a), clod: (...a) => this.clod(...a), knock: (id, dir, wave, push) => this.knock(id, dir, wave, push), vanish: id => this.vanish(id),
       jolt: k => { this.shake = Math.max(this.shake, k); }, crack: (points, wide) => { if (this.run) this.faultLine(this.run, points, wide); },
+      uncrack: () => { for (const f of this.faults) { this.group.remove(f.mesh); f.mesh.geometry.dispose(); (f.mesh.material as THREE.Material).dispose(); } this.faults = []; },
       ground: g => { this.cut = g; this.run = Object.create(this.run!, { terrain: { value: g } }) as Run; this.view.setGround(g); },
       height: (x, z) => (this.run ? groundAt(this.run, x, z) : 0), lit: () => this.light(),
     });
-
 
     this.funnel = new THREE.Group();
     {

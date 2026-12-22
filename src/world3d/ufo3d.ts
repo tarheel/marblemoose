@@ -19,11 +19,11 @@ function plates(): THREE.Texture {
   x.fillStyle = '#d9dde2'; x.fillRect(0, 0, W, H);
   let s = 7;
   const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 24; i++) for (let j = 0; j < 4; j++) { const v = 205 + r() * 34; x.fillStyle = `rgb(${v},${v + 2},${v + 5})`; x.fillRect(i * W / 24 + (j % 2) * 20, j * H / 4, W / 24, H / 4); }
+  for (let i = 0; i < 24; i++) for (let j = 0; j < 4; j++) { const v = 205 + r() * 34; x.fillStyle = `rgb(${v},${v + 2},${v + 5})`; x.fillRect(i * W / 24, j * H / 4, W / 24, H / 4); }
   for (let i = 0; i < 900; i++) { x.fillStyle = `rgba(${r() < 0.5 ? '70,74,80' : '255,255,255'},${0.04 + r() * 0.08})`; x.fillRect(r() * W, r() * H, 10 + r() * 60, 1); }
   x.strokeStyle = 'rgba(58,62,70,0.85)'; x.lineWidth = 2;
   for (let j = 1; j < 4; j++) { x.beginPath(); x.moveTo(0, j * H / 4); x.lineTo(W, j * H / 4); x.stroke(); }
-  for (let j = 0; j < 4; j++) for (let i = 0; i < 24; i++) { const u = i * W / 24 + (j % 2) * 20; x.beginPath(); x.moveTo(u, j * H / 4); x.lineTo(u, (j + 1) * H / 4); x.stroke(); }
+  for (let j = 0; j < 4; j++) for (let i = 0; i < 24; i += j === 3 ? 2 : 1) { const u = i * W / 24; x.beginPath(); x.moveTo(u, j * H / 4); x.lineTo(u, (j + 1) * H / 4); x.stroke(); }
   x.fillStyle = 'rgba(80,84,92,0.9)';
   for (let j = 1; j < 4; j++) for (let i = 0; i < 120; i++) { x.beginPath(); x.arc((i + 0.5) * W / 120, j * H / 4 + 6, 1.6, 0, 7); x.fill(); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 4;
@@ -79,7 +79,7 @@ export class UfoView implements WorldView {
     for (let k = 0; k < 3; k++) { const a = k * 2 * Math.PI / 3; add(this.hull, new THREE.SphereGeometry(0.62, 24, 16), metal, Math.cos(a) * 3, -0.95, Math.sin(a) * 3); }
     this.lights = new THREE.InstancedMesh(new THREE.SphereGeometry(0.17, 12, 8), new THREE.MeshBasicMaterial({ toneMapped: false }), LIGHTS);
     const m = new THREE.Matrix4();
-    for (let k = 0; k < LIGHTS; k++) { const a = k / LIGHTS * 2 * Math.PI; this.lights.setMatrixAt(k, m.makeTranslation(Math.cos(a) * (RIM + 0.16), 0, Math.sin(a) * (RIM + 0.16))); this.lights.setColorAt(k, this.col.set(0xffffff)); }
+    for (let k = 0; k < LIGHTS; k++) { const a = k / LIGHTS * 2 * Math.PI; this.lights.setMatrixAt(k, m.makeTranslation(Math.cos(a) * (RIM + 0.24), 0, Math.sin(a) * (RIM + 0.24))); this.lights.setColorAt(k, this.col.set(0xffffff)); }
     this.hull.add(this.lights);
     this.hatch = new THREE.MeshBasicMaterial({ color: 0x0c1614, toneMapped: false });
     add(this.hull, new THREE.CircleGeometry(1.7, 40).rotateX(Math.PI / 2), this.hatch, 0, -1.17).castShadow = false;
@@ -93,7 +93,7 @@ export class UfoView implements WorldView {
       const f = add(this.pilot, new THREE.CylinderGeometry(0.018, 0.022, 0.32, 8), skin, 0, 1.33, z * 0.14); f.rotation.x = z * 0.35;
       add(this.pilot, new THREE.SphereGeometry(0.055, 12, 8), skin, 0, 1.49, z * 0.2);
     }
-    this.pilot.position.set(-0.5, 1, 0);
+    this.pilot.position.set(-0.45, 1, 0); this.pilot.scale.setScalar(1.15);
     this.ship.add(this.pilot);
     const glass = add(this.ship, new THREE.SphereGeometry(1.95, 48, 20, 0, 2 * Math.PI, 0, Math.PI / 2).scale(1, 0.98, 1), new THREE.MeshStandardMaterial({ color: 0xbfe9ff, transparent: true, opacity: 0.2, roughness: 0.03, metalness: 0.1, depthWrite: false }), 0, 1.03);
     glass.castShadow = false; glass.renderOrder = 990;
@@ -128,9 +128,10 @@ export class UfoView implements WorldView {
       this.lights.setColorAt(k, this.col.setHex([0xff5a3c, 0xffc23c, 0x58f0ff, 0xffffff][k % 4]).multiplyScalar(0.25 + 1.6 * run ** 3));
     }
     if (this.lights.instanceColor) this.lights.instanceColor.needsUpdate = true;
-    // The pilot watches the beam, then turns to the marble it got.
+    // The pilot watches the beam, then bounces with joy at the marble it got; it mostly faces us.
     const got = u.aboard.length > 0;
-    this.pilot.rotation.set(0, Math.sin(t * 1.3) * (got ? 0.15 : 0.7), got ? 0.05 * Math.sin(t * 9) : 0);
+    const cam = this.s.view.camera.position, you = Math.atan2(-(cam.z - p.z), cam.x - p.x);
+    this.pilot.rotation.set(0, you + Math.sin(t * 1.3) * (got ? 0.15 : 0.6), got ? 0.05 * Math.sin(t * 9) : 0);
     this.pilot.position.y = 1 + (got ? Math.abs(Math.sin(t * 6)) * 0.08 : 0);
     const b = u.beam;
     this.hatch.color.setHex(0x0c1614).lerp(this.col.setHex(0xd8fff2), b);
