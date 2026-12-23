@@ -56,3 +56,11 @@ Recording "Too slow." on its own was the only way that sounded right: splicing a
 ("Too", "Hi"), because Kokoro leaves almost no gap between sentences and a fricative is quieter than the gap. A phrase
 said on its own that starts with a vowel or "h" ("Hi!", "I'm", "Hill", "Open") begins with a stray burst ("T-hi"):
 `deblip` cuts it (10 of 270 phrase-starting words in the game have it).
+
+Round 4 (owner, 2026-12-22: "Your marble won" sounded like "wons"; "the hiss needs to show up in exactly zero lines"):
+Kokoro adds a breathy hiss after many last words. `dehiss` in build.py cuts it by the phrase's last sound (not its
+spelling): after the voice stops, `HISS_OK` says how much hiss that sound may have (an "s" its length, a "t" a 20 ms
+softened tap, a vowel or "n" none). It also drops the stray "uh" after some last "t"s. `phrase` stops the build if any
+is left. All clips were re-recorded and every sentence ending in the finished MP3s measured: none left. A speech
+recognizer (sherpa-onnx with Parakeet, from GitHub releases) is a good second ear: it heard "once" in the bad take.
+Send the owner the file from public/voice itself, never a test take.
