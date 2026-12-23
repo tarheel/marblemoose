@@ -1,14 +1,13 @@
 /**
  * Toys with secrets (owner, 2026-12-21; brainstorm doc https://claude.ai/artifact/UFdmmE6FC8f5PkwfQsMipM): hidden things
- * pieces do now and then, for a player to stumble on and try to make happen again, and the Secrets book that keeps the
- * ones found.
+ * pieces do now and then, for a player to stumble on. Quiet surprises: Louis dropped the Secrets book (2026-12-22).
  *
  * Rules (from the doc): a secret never changes who wins. Secrets are drawing and sound only: they never move a marble or
  * change a mechanism's timing, so races and challenge levels play exactly as before. Learnable triggers (three marbles at
  * once, midnight) beat pure chance; pure chance stays rare, about 1 in 20.
  *
  * This file is the catalog and the record of finds (pure, no drawing). src/secrets3d.ts watches the game and plays them,
- * src/secretsBook.ts is the book.
+ * src/ridePhotoCard.ts shows ride photos.
  */
 
 /** How a secret is set off (the doc's Trigger column). */
@@ -39,7 +38,6 @@ export const SECRETS: Secret[] = [
   S('claw-toy', ['claw'], 'chance', 'Lucky grab', 'Sometimes the claw grabs a toy too.', 'Those toys in the claw machine... does anyone ever win one?', true),
   S('claw-close', ['claw'], 'chance', 'So close', 'When the claw drops a marble, it flashes SO CLOSE.', 'The claw machine hates to miss.', true),
   S('claw-coin', ['claw'], 'tap', 'Insert coin', 'Tap the claw machine for its jingle.', 'Arcade machines like a tap.', true),
-  S('gumball-button', ['gumball'], 'chance', 'Button, not a coin', 'Sometimes the hand puts in a button and the dial jams.', 'Is that hand always honest about its coins?', true),
   S('gumball-bubble', ['gumball'], 'count', 'Real gumball', 'Every 50th marble, the hand gets a real gumball and blows a bubble.', 'Somewhere in there is a real gumball.', true),
   S('toilet-royal', ['toilet'], 'marble', 'Royal flush', 'The poop marble gets a royal flush.', 'The toilet has a favorite marble.', true),
   S('toilet-plunger', ['toilet'], 'crowd', 'Plunger time', 'Five marbles at once, and out comes the plunger.', 'What if the toilet gets too full?', true),
@@ -87,7 +85,8 @@ export const SECRETS: Secret[] = [
   S('lift-sock', ['lift'], 'chance', 'Sucked up', 'A leaf or sock gets sucked up too.', 'The air lift sucks up more than marbles.', true),
   S('lift-hiccup', ['lift'], 'crowd', 'Hiccup', 'A crowd makes the air lift hiccup.', 'Send lots of marbles up at once.', true),
   // Track and thrills
-  S('drop-photo', ['drop'], 'chance', 'Ride photo', 'A camera flashes on the Big drop. Look for the photo.', 'Smile on the way down.', true),
+  // Not built any more: a marble has no face to pull, so its picture showed nothing (owner, 2026-12-21).
+  S('drop-photo', ['drop'], 'chance', 'Ride photo', 'A camera flashes on the Big drop. Look for the photo.', 'Smile on the way down.'),
   S('loop-wheee', ['loop'], 'crowd', 'Wheee', 'Three in the loop at once shout "wheee".', 'Fill the loop.', true),
   S('spin-dizzy', ['corkscrew', 'helix-l', 'helix-r', 'spiral-l', 'spiral-r'], 'marble', 'Dizzy', 'Face marbles come out dizzy.', 'All that spinning...', true),
   S('lanes-five', ['lanes'], 'crowd', 'High five', 'Side by side down the lanes: high five.', 'Race two marbles side by side.', true),

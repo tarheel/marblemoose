@@ -126,6 +126,32 @@ export const chuteS = (tr: CoasterTrack) => tr.s0 - PITCH / 2;
 /** Each car's middle along the track, front car first, for a train whose middle is at `s`. */
 export const carS = (s: number, k: number) => s + (k === 0 ? PITCH / 2 : -PITCH / 2);
 
+/** Where the ride photo is taken from, and what it looks at. */
+export interface PhotoSpot { eye: [number, number, number]; look: [number, number, number] }
+/** The ride photo: the drop must be this tall (`tall`) and this steep where the front car is (`steep`); the camera hangs in front of the train, off to one side and above. */
+export const PHOTO = { tall: 3, steep: 0.45, front: 2.7, aside: 1.2, above: 2.3, since: 1.6 };
+const PF = frame();
+/**
+ * Is this the moment for a ride photo? Only while the train is falling down a tall drop (not a loop) and the front car
+ * has been going down it long enough for its riders' arms to be up and their mouths open. Gives the places to take it
+ * from, facing the riders, best first; the caller picks one with a clear view. Null at any other time.
+ */
+export function photoMoment(m: Coaster): PhotoSpot[] | null {
+  if (m.phase !== 'out') return null;
+  const tr = m.ride, s = carS(m.s(), 0), notes = RideNotes.of(tr), z = notes.thrill(s);
+  if (z < 0) return null;
+  const t = notes.thrills[z];
+  if (t.loop || t.size < PHOTO.tall || s - t.a < PHOTO.since) return null;
+  railFrame(tr, s, PF);
+  if (PF.fy > -PHOTO.steep) return null;
+  // The riders' heads: over the front of the front car.
+  const hx = PF.x + 0.5 * PF.fx + 1.2 * PF.ux, hy = PF.y + 0.5 * PF.fy + 1.2 * PF.uy, hz = PF.z + 0.5 * PF.fz + 1.2 * PF.uz;
+  return [1, -1].map(side => {
+    const e = (f: number, u: number, r: number, h: number) => h + f * PHOTO.front + u * (PHOTO.above - 1.2) + r * side * PHOTO.aside;
+    return { eye: [e(PF.fx, PF.ux, PF.rx, hx), e(PF.fy, PF.uy, PF.ry, hy), e(PF.fz, PF.uz, PF.rz, hz)], look: [hx, hy, hz] } as PhotoSpot;
+  });
+}
+
 /** What the coaster's sounds need from the sound system. Every one plays through the sound-effects fader. */
 export interface CoasterVoice {
   /** One clack of the lift hill's chain. */

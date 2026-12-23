@@ -41,7 +41,7 @@ with sync_playwright() as p:
     pg.click('#ed-yes'); pg.wait_for_timeout(800); log.append('after: ' + ' '.join(pg.evaluate('marblemoose.run.ids'))); print(log[-1]); shot('line_deleted')
     pg.click('#back', force=True); pg.wait_for_timeout(800); log.append('undo: ' + ' '.join(pg.evaluate('marblemoose.run.ids'))); print(log[-1])
     # Mid-race: GO, then swap a piece near the end for another.
-    pg.click('#go'); pg.wait_for_timeout(4000); log.append(f'racing: {pg.evaluate("marblemoose.sim.marbles.length")} marbles'); print(log[-1])
+    pg.click('#go'); pg.click('.mp-start'); pg.wait_for_timeout(4000); log.append(f'racing: {pg.evaluate("marblemoose.sim.marbles.length")} marbles'); print(log[-1])
     pg.click('#follow'); pg.evaluate('marblemoose.view.frame(marblemoose.run); marblemoose.view.cam.radius*=1.35; marblemoose.view.radiusGoal=null')
     pg.wait_for_timeout(1500); log.append(f'tap straight at {tap(9)}: {what()}'); print(log[-1], flush=True); shot('midrace_sel'); pg.click('#ed-swap'); pg.wait_for_function('marblemoose.stats.verdicts > 0 && document.querySelectorAll("#palette .piece.wait:not([hidden])").length===0', timeout=30000); print(log[-1], flush=True)
     pg.click('#palette .piece:not([hidden]):not(.no)'); pg.wait_for_timeout(600)

@@ -108,3 +108,19 @@ Drawing only: core/disasters.ts, the physics and the sounds are unchanged. No ne
 - Runs can go through hills now. What each disaster does to track and marbles in a tunnel (the sky and the surface
   do not reach in; the ground and the water do) is in docs/handoffs/TUNNELS.md, "step 5, the disasters' tunnel
   rules". Core: `inTunnel`, `openPointsOf`, `exposed`, `sheltered` in disasters.ts; with no tunnel nothing changes.
+
+### Round 6 (2026-12-22, owner's answers in the ideas doc)
+- For every disaster: a siren or alert matching its type as it starts (`SIRENS` in disasters.ts, recorded CC0 clips in tools/sfx; `Sound.siren`/`stopSiren`); no banner, countdown or slow motion (owner). The world reacts a little: birds burst out of trees near it (`DisasterView.flush`), passers-by stop to look, then hurry (`Wander.scare`).
+- End card (`src/disasterEnd.ts`), 1.5 s after a disaster is over: "The <name> is over", the pieces destroyed (`destroyedWords`, no marble count), and See replay / Rebuild / Close. See replay puts the run back as it was, plays the same disaster again with the same seed and aim (marbles as recorded ghosts, `DisasterTape`), from another side.
+- Rebuild plays the damage backward (`DisasterView.rewind`, 1.8 s): pieces fly back up, rubble back in, craters and cracks close, lava runs back; then the track is laid again.
+- Disaster test (Settings, debug): plays every disaster offered on each scene's ground (`disasterKinds`, `disasterScene`) and reports frame rate per disaster.
+- Meteor: seen the whole way in (4.5 s, from 80 off), a real crater cut in the ground (`cutCrater`; not when the run has a tunnel), a soft shock ring.
+- Lightning: 3 to 5 strikes walking across the run, the charge running along a struck piece in sparks (marbles on it hop); ground strikes set a tree alight on Meadow and Desert; rain with puddles that dry; far bolts; thunder late by distance.
+- Earthquake: one or two aftershocks (`AFTERSHOCK`), each may bring down a piece beside a gap; pieces sway on their base before they fall; a ring of dust runs out from the fault; the sea rises and falls on its shores (the water sheet is named 'sea').
+- Tornado (`TORNADO_MORE`): rain from the start and hail ahead of it; the target is carried whole and set down upright off to one side (`drop`); marbles high in the funnel are flung far; the debris cloud thickens; the roar grows as it nears the camera.
+- Hailstorm (`HAIL_END`): starts light and small, grows thicker and bigger, ends with five large stones, each bringing down the piece it falls on (aimable now); the ice left on the ground piles up; a blizzard on Snow.
+- Beavers (`BEAVER_TREE`): a baby follows the first beaver; tail slaps when the camera comes within 9 (`DisasterView.slaps`); one time in four the first fells a tree that is tall enough to reach a piece, and it falls on it (the game hands it the trees: `Beavers.setTrees`).
+- Wildfire (`WILDFIRE_MORE`): embers jump gaps up to 7; faster uphill, slower down; an orange glow over the fire (the flash light), stronger at night.
+- Tsunami (`TSUNAMI_MORE`): the sea draws back 2.5 for 4 s first (baring the bed) while the wave is a white line far out; the water over land is muddy and frothy. `Tsunami.w` is the wave's own clock.
+- Eruption (`ERUPTION_MORE`): lava runs downhill from each bomb, sets alight low pieces in its way, and cools to black rock over 18 s; ash falls over the run; lightning in the ash cloud.
+- Not done: marbles sliding on hail ice (marbles rarely roll on the open ground).

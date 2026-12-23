@@ -48,21 +48,19 @@ export type Goal =
   | { kind: 'lead'; n: number }
   | { kind: 'slow'; secs: number };
 
-/** Where the guide's hand points. */
-export type Point = { card: string } | { tab: Cat } | { button: 'go' | 'exit' | 'view-all' } | { ring: number } | { circle: true } | { zone: number } | { piece: number };
+/** Where the guide's hand points: a piece's card, a tab, a part of the page (a selector), or a piece of the run. */
+export type Point = { card: string } | { tab: Cat } | { el: string } | { piece: number };
 /** What a guide step waits for. */
-/**
- * What a guide step waits for. `goals` is every main goal about the run (the ring, the circle...) met with the run
- * finished: the guide only cheers for what the race will also count (a finish next to the circle is not in it).
- */
-export type Until = { has: string; n?: number } | { race: true } | { home: number } | { next: string } | { goals: true } | { look: Look }
+export type Until = { has: string; n?: number } | { race: true } | { home: number } | { next: string } | { look: Look }
   /** Free play (Marblebot's first hello, onboard.ts): the run has this many pieces besides the start, or has a finish. */
   | { built: number } | { ended: true }
-  /** A button pressed (its id), such as the camera's Whole run. */
-  | { tapped: string };
+  /** A button pressed (its id), such as the camera's Reset. */
+  | { tapped: string }
+  /** The race is over, with marbles home; a piece of the run is chosen; a piece is painted (core/tutorial.ts). */
+  | { over: true } | { selected: true } | { painted: true };
 /** The camera gestures a guide step can ask for: turn (orbit or twist), slide (pan) and zoom (pinch). */
 export type Look = 'around' | 'zoom' | 'slide';
-export interface GuideStep { say: string; point?: Point; until?: Until; cheer?: string }
+export interface GuideStep { say: string; point?: Point; until?: Until; cheer?: string; /** Brings the whole run into view as the step begins. */ whole?: boolean }
 
 export interface Level {
   id: string;
@@ -88,15 +86,18 @@ export interface Level {
   circle?: number;
   zones?: Zone[];
   solution: string[];
-  /** Chapter 1 teaches: a guide talks the player through it. */
-  guide?: GuideStep[];
-  /** Shown by the Hint button after a few tries. */
-  hint?: string;
+  /**
+   * For a level won or lost on time: the runs known to win it, each raced (test/hints.test.ts races them). A hint leads
+   * only to one of these, since a run that meets every goal while building can still be too slow.
+   */
+  ways?: string[][];
+  /** The practice run "Show me how" opens (core/tutorial.ts): not a level. No coins, goals, hints or stars. */
+  lesson?: boolean;
 }
 
 export interface Chapter { n: number; name: string; blurb: string }
 export const CHAPTERS: Chapter[] = [
-  { n: 1, name: 'First runs', blurb: 'Learn to build with Marblebot.' },
+  { n: 1, name: 'First runs', blurb: 'Short runs, turns and gold rings.' },
   { n: 2, name: 'Need for speed', blurb: 'Loops, drops and fast races.' },
 ];
 
@@ -108,27 +109,12 @@ export const LEVELS: Level[] = [
     pieces: ['straight', 'finish'], coins: 3, circle: 2.2,
     goals: [{ kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [],
     solution: ['start', 'straight', 'finish'],
-    guide: [
-      { say: "Hi! I'm Marblebot. Let's build a marble run together. See the glowing circle? The run has to end there.", point: { circle: true }, until: { next: "Let's go!" } },
-      { say: 'Tap Straight to add a piece of track. It costs 1 coin.', point: { card: 'straight' }, until: { has: 'straight' }, cheer: 'Nice!' },
-      { say: 'Now tap Finish. The finish is where the marbles land.', point: { card: 'finish' }, until: { goals: true }, cheer: 'Right in the circle!' },
-      { say: 'Press GO to drop the marbles!', point: { button: 'go' }, until: { race: true } },
-      { say: 'Watch them go! Get 8 of them home.', until: { home: 1 } },
-    ],
   },
   {
     id: '1-2', chapter: 1, name: 'Around the tree', blurb: 'A big tree is in the way. Turn to get around it.',
     pieces: TRACK, coins: 8, circle: 3.0, zones: [{ x: 12, z: 0, r: 3.5, look: 'tree' }],
     goals: [{ kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'coins', max: 6 }],
     solution: ['start', 'curve-l', 'straight', 'curve-r', 'long', 'finish'],
-    guide: [
-      { say: 'Uh oh, a tree is in the way! Pieces cannot go through it.', point: { zone: 0 }, until: { next: 'OK' } },
-      { say: 'Swipe the screen to look around the tree.', point: { zone: 0 }, until: { look: 'around' }, cheer: 'Nice! You can look from any side.' },
-      { say: 'Tap Left to turn the track.', point: { card: 'curve-l' }, until: { has: 'curve-l' }, cheer: 'Good turn!' },
-      { say: 'Now build to the circle. Right turns the other way. Watch your coins!', point: { circle: true }, until: { goals: true }, cheer: 'You made it around!' },
-      { say: 'Press GO!', point: { button: 'go' }, until: { race: true } },
-    ],
-    hint: 'Left, Straight, Right, then a Long and the Finish.',
   },
   {
     id: '1-3', chapter: 1, name: 'Gold ring', blurb: 'Send the track through the gold ring.',
@@ -137,13 +123,6 @@ export const LEVELS: Level[] = [
     goals: [{ kind: 'ring', ring: 0 }, { kind: 'home', n: 8 }], bonus: [{ kind: 'coins', max: 5 }, { kind: 'pieces', max: 4 }],
     solution: ['start', 'straight', 'curve-r', 'long', 'finish'],
     style: [{ kind: 'slow', secs: 6.5 }], styleRun: ['start', 'straight', 'curve-r', 'long', 'long', 'finish'],
-    guide: [
-      { say: 'A gold ring! Your track has to go right through it.', point: { ring: 0 }, until: { next: 'OK' } },
-      { say: 'Put two fingers on the screen and slide them to move the view.', point: { ring: 0 }, until: { look: 'slide' }, cheer: 'Smooth!' },
-      { say: 'Build toward the ring. The ring turns green when the track goes through it.', point: { ring: 0 }, until: { goals: true } },
-      { say: 'Press GO!', point: { button: 'go' }, until: { race: true } },
-    ],
-    hint: 'Straight, then Right, then Long.',
   },
   {
     id: '1-4', chapter: 1, name: 'Too low!', blurb: 'The circle is far away. Lift the marbles up to get there.',
@@ -151,14 +130,6 @@ export const LEVELS: Level[] = [
     goals: [{ kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'coins', max: 14 }],
     solution: ['start', 'long', 'long', 'long', 'lift', 'long', 'long', 'finish'],
     style: [{ kind: 'use', id: 'chute' }], styleRun: ['start', 'chute', 'long', 'long', 'lift', 'long', 'long', 'finish'],
-    guide: [
-      { say: 'The circle is far, far away. Pinch the screen to zoom out and see it.', point: { circle: true }, until: { look: 'zoom' }, cheer: 'There it is!' },
-      { say: 'Build toward it with Long pieces.', point: { card: 'long' }, until: { has: 'long', n: 3 } },
-      { say: 'Every piece goes down a little. When a piece says "too low", the run is near the ground. An Air lift blows the marbles back up!', point: { card: 'lift' }, until: { has: 'lift' }, cheer: 'Whoosh!' },
-      { say: 'Now keep going to the circle.', point: { circle: true }, until: { goals: true }, cheer: 'Made it!' },
-      { say: 'Press GO!', point: { button: 'go' }, until: { race: true } },
-    ],
-    hint: 'Three Longs, an Air lift, two more Longs, then the Finish.',
   },
   {
     id: '1-5', chapter: 1, name: 'Big build', blurb: 'Through both rings, then end in the circle.',
@@ -167,13 +138,6 @@ export const LEVELS: Level[] = [
     goals: [{ kind: 'ring', ring: 0 }, { kind: 'ring', ring: 1 }, { kind: 'circle' }, { kind: 'home', n: 8 }],
     bonus: [{ kind: 'coins', max: 10 }, { kind: 'pieces', max: 7 }],
     solution: ['start', 'curve-l', 'long', 'curve-r', 'straight', 'curve-r', 'long', 'finish'],
-    guide: [
-      { say: 'This one is up to you! Two rings, then the circle. Tap a goal at the top any time to see what it means.', until: { next: 'I can do it!' } },
-      { say: 'Go for it! I am watching.', until: { goals: true }, cheer: 'You did it!' },
-      { say: 'Big runs are hard to see. Tap Whole run to see all of it at once.', point: { button: 'view-all' }, until: { tapped: 'view-all' }, cheer: 'There it all is!' },
-      { say: 'Press GO!', point: { button: 'go' }, until: { race: true } },
-    ],
-    hint: 'Turn left first. The first ring is on a Long.',
   },
   {
     id: '2-1', chapter: 2, name: 'Loop the loop', blurb: 'Put a loop in your run.',
@@ -181,7 +145,6 @@ export const LEVELS: Level[] = [
     goals: [{ kind: 'use', id: 'loop' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'coins', max: 11 }, { kind: 'pieces', max: 5 }],
     solution: ['start', 'chute', 'chute', 'loop', 'lift', 'finish'],
     style: [{ kind: 'slow', secs: 11 }], styleRun: ['start', 'lift', 'chute', 'chute', 'loop', 'lift', 'finish'],
-    hint: 'A loop needs speed: two Chutes in a row are fast enough. Then an Air lift, so the finish is not too low.',
   },
   {
     id: '2-2', chapter: 2, name: 'Big drop', blurb: 'Use a Big drop, then a corkscrew.',
@@ -189,7 +152,6 @@ export const LEVELS: Level[] = [
     goals: [{ kind: 'use', id: 'drop' }, { kind: 'use', id: 'corkscrew' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'coins', max: 12 }],
     solution: ['start', 'lift', 'drop', 'corkscrew', 'straight', 'finish'],
     style: [{ kind: 'slow', secs: 12 }], styleRun: ['start', 'lift', 'drop', 'corkscrew', 'lift', 'straight', 'finish'],
-    hint: 'A Big drop needs height: put an Air lift first.',
   },
   {
     id: '2-3', chapter: 2, name: 'Fast lane', blurb: 'Get to the far circle, fast!',
@@ -199,7 +161,17 @@ export const LEVELS: Level[] = [
     goals: [{ kind: 'circle' }, { kind: 'fast', secs: 6 }, { kind: 'home', n: 8 }], bonus: [{ kind: 'fast', secs: 4.8 }],
     solution: ['start', 'chute', 'straight', 'long', 'finish'],
     style: [{ kind: 'use', id: 'wave' }], styleRun: ['start', 'chute', 'wave', 'straight', 'finish'],
-    hint: 'Steep is fast, and short is fast. Start with a Chute, then go straight to the circle.',
+    ways: [
+      'start chute long straight finish', 'start chute straight long finish', 'start chute straight straight straight finish',
+      'start chute straight wave finish', 'start chute wave straight finish', 'start long chute straight finish',
+      'start long straight chute finish', 'start straight chute long finish', 'start straight chute straight straight finish',
+      'start straight chute wave finish', 'start straight long chute finish', 'start straight straight chute straight finish',
+      'start straight straight straight chute finish', 'start straight straight straight wave finish', 'start straight straight wave straight finish',
+      'start straight wave chute finish', 'start straight wave long finish', 'start straight wave straight straight finish',
+      'start straight wave wave finish', 'start wave chute straight finish', 'start wave long straight finish',
+      'start wave straight chute finish', 'start wave straight long finish', 'start wave straight straight straight finish',
+      'start wave straight wave finish', 'start wave wave straight finish',
+    ].map(w => w.split(' ')),
   },
   {
     id: '2-4', chapter: 2, name: 'Ring after the loop', blurb: 'Loop the loop, then fly through the ring.',
@@ -208,7 +180,6 @@ export const LEVELS: Level[] = [
     goals: [{ kind: 'use', id: 'loop' }, { kind: 'ring', ring: 0 }, { kind: 'home', n: 8 }], bonus: [{ kind: 'coins', max: 14 }],
     solution: ['start', 'chute', 'chute', 'loop', 'lift', 'curve-l', 'long', 'finish'],
     style: [{ kind: 'slow', secs: 13 }], styleRun: ['start', 'chute', 'chute', 'loop', 'lift', 'curve-l', 'long', 'long', 'finish'],
-    hint: 'Two Chutes, the Loop, an Air lift, then turn Left toward the ring.',
   },
   {
     id: '2-5', chapter: 2, name: 'Thrill ride', blurb: 'A loop and a corkscrew, and still fast.',
@@ -217,7 +188,6 @@ export const LEVELS: Level[] = [
     bonus: [{ kind: 'fast', secs: 15.5 }, { kind: 'coins', max: 21 }],
     solution: ['start', 'chute', 'chute', 'loop', 'lift', 'lift', 'drop', 'corkscrew', 'finish'],
     style: [{ kind: 'use', id: 'wave' }], styleRun: ['start', 'chute', 'chute', 'loop', 'lift', 'wave', 'lift', 'drop', 'corkscrew', 'finish'],
-    hint: 'Loops and corkscrews need speed. After the loop, an Air lift and a Big drop.',
   },
 ];
 
@@ -290,20 +260,10 @@ export function met(l: Level, g: Goal, run: Run, race: RaceResult | null): boole
 }
 export const isRaceGoal = (g: Goal) => g.kind === 'home' || g.kind === 'fast' || g.kind === 'lead' || g.kind === 'slow';
 
-/** Every main goal about the run is met, and the run is finished. What the guide waits for before it cheers. */
+/** Every main goal about the run is met, and the run is finished. What a hint leads to. */
 export const buildDone = (l: Level, run: Run) => run.ended && l.goals.every(g => isRaceGoal(g) || met(l, g, run, null));
 
-/** What the guide says when the run is finished but a main goal about it is not met; null if there is nothing wrong. */
-export function missText(l: Level, run: Run): string | null {
-  if (!run.ended) return null;
-  const g = l.goals.find(g => !isRaceGoal(g) && !met(l, g, run, null));
-  return g ? missFor(l, g) : null;
-}
-/** The guide's words for a main goal about the run that a finished run misses. */
-export function missFor(l: Level, g: Goal): string {
-  return `${missReason(l, g)} ${g.kind === 'use' ? 'Tap Undo and add it.' : 'Tap Undo and try another way.'}`;
-}
-/** What is wrong, without what to do about it (a near-miss tip follows it). */
+/** What is wrong with a finished run that misses this goal, without what to do about it (the Hint button's tip follows it). */
 export function missReason(l: Level, g: Goal): string {
   switch (g.kind) {
     case 'circle': return 'Oops, the finish is not in the circle.';
@@ -313,57 +273,13 @@ export function missReason(l: Level, g: Goal): string {
   }
 }
 
-/**
- * One change to a finished run that misses a goal which would meet every goal about the build: swap a piece for another
- * on the strip, delete one, or add one after it (the edit bar's Swap, Delete and Add after). Changes near the finish come
- * first, as they are the easiest to see. Null when no single change does it.
- */
-export interface NearMiss { at: number; how: 'swap' | 'delete' | 'add'; id?: string }
-export function nearMiss(l: Level, run: Run): NearMiss | null {
-  if (!run.ended || buildDone(l, run)) return null;
-  const strip = l.pieces.filter(p => p !== 'start' && p !== 'finish'), ids = run.ids;
-  const ok = (next: string[]) => {
-    if (spent(next) > l.coins) return false;
-    const r = new Run(next, run.startHeight, [], run.terrain);
-    return r.ids.length === next.length && !refuse(l, r, next) && buildDone(l, r);
-  };
-  for (let k = ids.length - 2; k >= 1; k--) for (const p of strip) if (p !== ids[k] && ok([...ids.slice(0, k), p, ...ids.slice(k + 1)])) return { at: k, how: 'swap', id: p };
-  for (let k = ids.length - 2; k >= 1; k--) if (ok([...ids.slice(0, k), ...ids.slice(k + 1)])) return { at: k, how: 'delete' };
-  for (let k = ids.length - 2; k >= 0; k--) for (const p of strip) if (ok([...ids.slice(0, k + 1), p, ...ids.slice(k + 1)])) return { at: k, how: 'add', id: p };
-  return null;
-}
-/** A piece's name with a or an ("a Long", "an Air lift"; a name that is already plural, like Bumps, has none). */
-export const aName = (id: string) => { const n = pieceDef(id)?.name ?? id; return /s$/.test(n) ? n : (/^[AEIO]/i.test(n) ? 'an ' : 'a ') + n; };
-/** Marblebot's words for a near miss; the hand points at the piece. */
-export function tipText(m: NearMiss): string {
-  return m.how === 'swap' ? `So close! Tap this piece and swap it for ${aName(m.id!)}.`
-    : m.how === 'delete' ? 'So close! Tap this piece and delete it.'
-    : `So close! Tap this piece and add ${aName(m.id!)} after it.`;
-}
-/** Every near-miss line a level can say (for recording). */
-export function tipLines(l: Level): string[] {
-  const strip = l.pieces.filter(p => p !== 'start' && p !== 'finish');
-  return [...strip.flatMap(id => [tipText({ at: 0, how: 'swap', id }), tipText({ at: 0, how: 'add', id })]), tipText({ at: 0, how: 'delete' })];
-}
-/** What to say about a finished run that misses a goal: the reason, then a tip if one change would fix it. */
-export function missHelp(l: Level, run: Run): { parts: string[]; at: number | null } | null {
-  if (!run.ended) return null;
-  const g = l.goals.find(g => !isRaceGoal(g) && !met(l, g, run, null));
-  if (!g) return null;
-  const m = nearMiss(l, run);
-  return m ? { parts: [missReason(l, g), tipText(m)], at: m.at } : { parts: [missFor(l, g)], at: null };
-}
-
 /** The game as a guide step sees it. */
 /** `looked`: how much the player has moved the camera since the step began (pixels turned or moved, log of the zoom). */
-export interface GuideState { run: Run; racing: boolean; home: number; looked?: Partial<Record<Look, number>>; tapped?: readonly string[] }
+export interface GuideState { run: Run; racing: boolean; home: number; selected?: boolean; looked?: Partial<Record<Look, number>>; tapped?: readonly string[] }
 /** A camera step is done after this much looking: a real swipe or slide, or a pinch to about half or double. */
 export const LOOKED: Record<Look, number> = { around: 150, zoom: 0.5, slide: 150 };
-/**
- * Has the player done what a guide step waits for? (A step that only tells, `next`, is never done by itself.) With no
- * level (free play), steps about the level's goals are never done.
- */
-export function stepDone(l: Level | null, u: Until | undefined, s: GuideState): boolean {
+/** Has the player done what a guide step waits for? (A step that only tells, `next`, is never done by itself.) */
+export function stepDone(u: Until | undefined, s: GuideState): boolean {
   if (!u) return false;
   if ('built' in u) return s.run.ids.length - 1 >= u.built;
   if ('ended' in u) return s.run.ended;
@@ -371,12 +287,17 @@ export function stepDone(l: Level | null, u: Until | undefined, s: GuideState): 
   if ('has' in u) return s.run.ids.filter(x => x === u.has).length >= (u.n ?? 1);
   if ('race' in u) return s.racing || s.home > 0;
   if ('home' in u) return s.home >= u.home;
-  if ('goals' in u) return !!l && buildDone(l, s.run);
+  if ('over' in u) return s.home > 0 && !s.racing;
+  if ('selected' in u) return !!s.selected;
+  if ('painted' in u) return s.run.colors.some(c => c !== null);
   if ('look' in u) return (s.looked?.[u.look] ?? 0) >= LOOKED[u.look];
   return false;
 }
 
-/** The words on a goal's chip. */
+/** A level's place, in words: "Chapter 1, Level 2". */
+export const levelTitle = (l: Level) => { const [c, n] = l.id.split('-'); return `Chapter ${c}, Level ${n}`; };
+
+/** A goal in words, as the goal card lists it. */
 export function goalText(l: Level, g: Goal): string {
   switch (g.kind) {
     case 'use': { const n = (pieceDef(g.id)?.name ?? g.id).toLowerCase(), many = /s$/.test(n);
@@ -429,28 +350,6 @@ export class LeadCount {
     // The first marble to hold the lead is the leader; each one after that to take and hold it is a change.
     if (this.held >= LeadCount.HOLD) { if (this.leader >= 0) this.changes++; this.leader = racer; this.maybe = -1; }
   }
-}
-
-/**
- * The ghost-piece hint (owner, 2026-12-20: "yes, mildly"), after two failed races: the next piece of the level's own
- * solution, shown where it goes. `at` is where it goes in the run: after the part of the run that matches the solution's
- * start. If the run goes another way from there, `wrong` is the first piece that differs (the hint is to change it).
- * Null when the run already is the solution, or the hint piece would not fit there.
- */
-export interface GhostHint { at: number; id: string; wrong: number | null; ghost: Run }
-/** Marblebot's words for a ghost-piece hint (the panel says them; the voice tool records them). */
-export const ghostWords = (id: string, wrong: boolean) => wrong
-  ? `Your run goes another way here. Try ${aName(id)} where the glowing ghost is. Undo gets you back there.`
-  : `Try ${aName(id)} next. Look for the glowing ghost!`;
-export const GHOST_TIP = 'The glowing ghost shows where.';
-export function ghostHint(l: Level, run: Run): GhostHint | null {
-  const sol = l.solution, ids = run.ids;
-  let k = 0;
-  while (k < ids.length && k < sol.length && ids[k] === sol[k]) k++;
-  if (k >= sol.length) return null;
-  const ghost = new Run([...sol.slice(0, k + 1)], run.startHeight, [], run.terrain);
-  if (ghost.ids.length !== k + 1) return null;
-  return { at: k, id: sol[k], wrong: k < ids.length ? k : null, ghost };
 }
 
 /**

@@ -62,8 +62,6 @@ export class BotView {
   private confetti: THREE.Points;
   private bits: Float32Array;
   private t = 0;
-  private nextWave = 8;
-  private waveT = 0;
   private blink = 3;
   private ground = 0;
   private terrain: Terrain | null = null;
@@ -455,11 +453,6 @@ export class BotView {
       goal.rx = -1.0 + Math.sin(this.t * 4) * 0.12; goal.rz = -0.2 + Math.cos(this.t * 4) * 0.12; goal.frz = -0.9;
       balls = 1; mood = 'sleepy';
       const ball = this.balls[0]; ball.position.set(-0.05, 0.6, 1.0);
-    } else {
-      // Now and then, a wave of the right arm (not while racing, rolling or watching closely).
-      this.nextWave -= dt;
-      if (this.nextWave <= 0 && !moving && !this.racing) { this.waveT = 1.6; this.nextWave = 10 + Math.random() * 10; }
-      if (this.waveT > 0) { this.waveT -= dt; goal.rz = 2.3; goal.frz = 0.5 + Math.sin((1.6 - this.waveT) * 10) * 0.35; mood = 'happy'; }
     }
     this.balls.forEach((b, i) => { b.visible = i < balls; });
     if (this.countT > 0) { this.countT -= dt; mood = this.digit ? 'count' : 'happy'; }

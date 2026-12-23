@@ -40,7 +40,7 @@ describe('help for small builders', () => {
   });
 });
 
-describe('Ideas tab', () => {
+describe('Suggestions tab', () => {
   it('offers a few pieces that all fit, from different kinds, and the same ones until the run changes', () => {
     const run = new Run(['start'], NEW_START_HEIGHT);
     for (let n = 0; n < 5; n++) {

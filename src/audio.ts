@@ -612,6 +612,17 @@ export class Sound {
     this.tone('sawtooth', 700, 120, 0.05, secs);
   }
 
+  /** Rebuild played backward: a whoosh rising over `secs` as the pieces fly back up, and a soft clunk as they click into place. */
+  rewind(secs = 1.8) {
+    const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
+    const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = this.noise; src.loop = true; f.type = 'bandpass'; f.Q.value = 1.4;
+    f.frequency.setValueAtTime(280, t); f.frequency.exponentialRampToValueAtTime(2600, t + secs);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.3, t + secs * 0.8); g.gain.exponentialRampToValueAtTime(0.001, t + secs + 0.05);
+    src.connect(f).connect(g).connect(this.master); src.start(t, Math.random()); src.stop(t + secs + 0.1);
+    if (!this.rec('clunk', { at: t + secs - 0.05, vol: 0.7 })) this.tone('sine', 300, 180, 0.3, 0.12, secs);
+  }
+
   /** Disasters: a big impact, a deep thud that drops away under a rumble of dirt. */
   boom() {
     if (this.rec('boom')) return;
@@ -623,9 +634,29 @@ export class Sound {
     src.connect(f).connect(g).connect(this.master); src.start(t); src.stop(t + 2.3);
   }
 
+  /** Disasters: the warning siren or alarm now sounding (core/disasters.ts SIRENS), so a Rebuild can stop it. */
+  private sirenOn: Playing | null = null;
+  /** Disasters: sounds the warning `name` (a recording; there is no made-up one), fading in and out over its length. */
+  siren(name: string) {
+    this.stopSiren();
+    if (!this.recorded || !this.ctx || !this.master || this.muted) return;
+    const secs = this.bank.secs(name); if (!secs) return;
+    this.sirenOn = this.bank.play(this.ctx, this.master, name, { exact: true, fadeIn: 0.3, fadeOut: 1.5, dur: secs });
+  }
+  stopSiren() {
+    const p = this.sirenOn; this.sirenOn = null;
+    if (!p || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    p.gain.gain.cancelScheduledValues(t); p.gain.gain.setTargetAtTime(0, t, 0.15);
+    try { p.src.stop(t + 0.6); } catch { /* already stopped */ }
+  }
+
+  /** Disasters: rain for `secs` (the lightning storm), easing in and out. */
+  rain(secs: number) { this.rec('rain', { loop: true, exact: true, dur: secs, fadeIn: 1.5, fadeOut: 2 }); }
+
   /** Disasters: thunder far away, a soft low roll with no crack. */
-  thunderFar() {
-    if (this.rec('thunderFar', { vol: 2.5 })) return;
+  thunderFar(delay = 0) {
+    if (this.rec('thunderFar', { vol: 2.5, at: (this.ctx?.currentTime ?? 0) + delay })) return;
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
     const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     src.buffer = this.noise; src.loop = true; f.type = 'lowpass'; f.frequency.value = 160; f.Q.value = 0.7;
@@ -635,8 +666,8 @@ export class Sound {
   }
 
   /** Disasters: lightning right here: a tearing crackle, a deafening crack, then a heavy boom that rolls away. */
-  thunder() {
-    if (this.rec('thunder')) return;
+  thunder(delay = 0) {
+    if (this.rec('thunder', { at: (this.ctx?.currentTime ?? 0) + delay })) return;
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
     for (let i = 0; i < 7; i++) {
       const t0 = ctx.currentTime + i * 0.018 + Math.random() * 0.01, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
@@ -710,6 +741,38 @@ export class Sound {
     this.tone('sine', 300, 700, 0.12, 0.18, 0.04);
   }
 
+  /** The giant creatures (core/creatures): what `kind` just did, `k` how big (0 to 1). Recordings only; a thud stands in until they load. */
+  creature(kind: string, what: string, k: number) {
+    const icy = kind === 'icecrab', soft = kind === 'cat', wet = kind === 'crater' || kind === 'jelly', r = (n: string, vol = 1, rate = 1, o: PlayOpts = {}) => this.rec(n, { vol, rate, ...o });
+    const thud = (v: number) => { if (!this.bank.has('cr-step')) { this.tone('sine', 70, 34, 0.3 * v, 0.35); this.burst('lowpass', 260, 0.7, 0.25 * v, 0.3); } };
+    switch (what) {
+      case 'thump': if (kind === 'jelly') r('cr-roar-jelly', 0.35 * k, 0.8); else if (kind === 'robot') r('cr-treads', 1.2 * k, 0.8, { loop: true, dur: 0.6, fadeOut: 0.2 }); else { r('cr-thump', (soft ? 0.35 : 0.9) * k, soft ? 1.1 : 0.8); thud(k); } break;
+      case 'step': if (icy) r('cr-ice', 0.6, 0.85); else if (soft) { if (Math.random() < 0.5) r('cr-thump', 0.22, 1.3); } else { r('cr-step', 0.25 + 0.75 * k, 0.85); thud(k); } break;
+      case 'burst': r('cr-burst', 1, icy ? 1.15 : 0.9); r('cr-slam', 0.7, 0.75); break;
+      case 'dive': case 'sink': r('cr-rocks', 1.3, 0.8); r('cr-burst', 0.5); break;
+      case 'dent': break;
+      case 'splash': r('splash', 0.4 + k, 0.6); break;
+      case 'roar': r(`cr-roar-${kind}`, 1, kind === 'gummy' ? 1.25 : kind === 'mossback' ? 0.82 : kind === 'crater' ? 0.8 : 1, { exact: true }); if (kind === 'serpent') r('cr-hiss', 1); break;
+      case 'swing': r('cr-swing', 0.5 + 0.7 * k, soft ? 1.2 : 0.85); break;
+      case 'slam': r('cr-slam', (soft ? 0.25 : 0.75) * Math.max(0.35, k), soft ? 1.3 : 1); if (wet) r('cr-squelch', 0.8, 0.8); if (kind === 'mossback') r('cr-rocks', 0.7); if (icy) r('cr-ice', 1.2, 0.7); break;
+      case 'snip': r('cr-snip', 1); break;
+      case 'grab': if (kind === 'robot') { r('cr-servo', 1); r('cr-clank', 0.8, 0.9); } else if (wet) r('cr-squelch', 1, 0.9); else if (icy) r('cr-snip', 0.6, 1.2); else r('grab', 1.2, 0.7); break;
+      case 'toss': r('cr-toss', 1); break;
+      case 'set': r('cr-clank', 1, 0.8); r('cr-servo', 0.6, 0.9); break;
+      case 'chomp': r('cr-crunch', 0.3 + 0.8 * k, 0.8); break;
+      case 'slurp': r(kind === 'jelly' ? 'cr-roar-jelly' : 'cr-slurp', k, 0.75); break;
+      case 'burp': r('cr-burp', 1, 0.75); break;
+      case 'bounce': r('cr-wobble', 0.5 + 0.5 * k, 0.75); if (k > 0.8) { r('cr-slam', 0.4, 0.9); thud(0.6); } break;
+      case 'meow': r('cr-meow', 1.1, 0.72, { exact: true }); break;
+      case 'purr': r('cr-purr', 1.2, 0.7, { loop: true, exact: true, dur: 3, fadeIn: 0.4, fadeOut: 0.8 }); break;
+      case 'zap': r('cr-zap', 0.4 + 0.7 * k); if (k > 0.8) r('thunder', 0.3, 1.3); break;
+      case 'bye': r(kind === 'robot' ? 'cr-chatter' : `cr-roar-${kind}`, 0.35, 1.2); break;
+      case 'beep': r('cr-chatter', 0.6 * k + 0.2, 1.15); break;
+      case 'buzz': r('cr-buzz', 1, 0.85); r('cr-chatter', 0.8, 0.75); break;
+      case 'happy': r('cr-chatter', 1, 1.35); r('ding', 0.7); break;
+    }
+  }
+
   /** Disasters: a piece breaking up, a clatter of short knocks. */
   crumble() {
     if (this.rec('crumble')) return;
@@ -717,7 +780,20 @@ export class Sound {
     this.burst('lowpass', 900, 0.3, 0.5, 0.7);
   }
 
-  /** A marble through the black hole and out of the white one: a falling whoosh in, then a twinkle of rising bells out. */
+  /** A marble beamed away at the black hole: a shimmering transporter hum. `secs` is how long it takes to fade. */
+  beamOut(secs: number) {
+    if (this.rec('beamOut', { exact: true, dur: secs + 0.25, fadeOut: 0.35 })) return;
+    [660, 988, 1319, 1976].forEach((f, k) => this.tone('sine', f, f * 1.25, 0.09, secs, k * 0.03));
+    this.burst('bandpass', 2600, 0.12, secs, 2);
+  }
+  /** And arriving at the white hole: a swell with a bright ring at the top, as it turns solid. */
+  beamIn(secs: number) {
+    if (this.rec('beamIn', { exact: true, dur: secs + 0.4, fadeOut: 0.3 })) return;
+    this.tone('sine', 330, 1319, 0.12, secs);
+    [1319, 1760, 2637].forEach((f, k) => this.tone('sine', f, f, 0.14, 0.35, secs * 0.7 + k * 0.06));
+  }
+
+  /** The old one-piece black hole sound: a falling whoosh in, then a twinkle of rising bells out (a lost sock still uses its recording). */
   warp() {
     if (this.rec('warp')) return;
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;

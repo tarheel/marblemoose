@@ -4,13 +4,14 @@ import { makeTerrain, type Terrain } from './core/terrain';
 import { FrameLog, FrameCost, FrameNotes, StallLog, audioCount, probeAudio, formatReport, thousands, wrap, type SceneResult, type ReportInfo, type Quality } from './perf';
 import { PARTS_FALLBACK, type RealParts, type RealSkin } from './real/index';
 import { skinOf, type SkinId } from './core/scenery';
+import { DISASTERS, offered, type DisasterKind } from './core/disasters';
 
 /**
  * Test scenes: three fixed runs played one after another, 20 seconds each, with a race and a camera that moves the same
  * way every time, so the numbers from one device can be set beside another's. Each is checked by test/testScenes.test.ts
  * to build in full (the rules refuse some pieces back to back).
  */
-export interface TestScene { name: string; about: string; ids: string[]; map: 'flat' | 'mountain'; marbles: number }
+export interface TestScene { name: string; about: string; ids: string[]; map: 'flat' | 'mountain' | 'island'; marbles: number }
 
 export const TEST_SCENES: TestScene[] = [
   { name: 'Small', about: 'a short plain track', map: 'flat', marbles: 10, ids: ['start', 'straight', 'curve-l', 'chute', 'curve-r', 'finish'] },
@@ -23,6 +24,59 @@ export const TEST_SCENES: TestScene[] = [
     ids: ['start', 'frog', 'frog', 'lift', 'rough', 'susan', 'tornado', 'long', 'chute', 'spiral-r', 'rough', 'plinko', 'camelback', 'toilet', 'uturn-r', 'drop', 'uturn-r', 'lift', 's-r', 'camelback', 'lift', 'long', 'rough', 'wave', 'long', 'lift', 'curve-r', 'long', 'wheel', 'spiral-l', 'long', 'rough', 'lift', 'toilet', 'pileup', 'lift', 'tornado', 'curve-l', 'long', 'toilet', 'spiral-l', 'long', 'volcano', 'lift', 'finish'],
   },
 ];
+
+/**
+ * The disaster test (owner, 2026-12-22: frame rate during disasters had never been measured). Each disaster this
+ * scenery offers starts one second into a race of ten on the Medium scene, always with the same seed (so the same
+ * pieces are hit, the same way), and the camera does what the game does for it; each is measured for `DISASTER_SECS`.
+ * First comes the same race with no disaster, to compare with. The tsunami needs the Island and the eruption a
+ * mountain, so those play on `DISASTER_ISLAND` (the Medium scene's first machines: the Island has no room for all
+ * ten before the finish) and on the Medium scene on the Mountain.
+ */
+export const DISASTER_SECS = 18;
+export const DISASTER_SEED = 2026;
+export const DISASTER_ISLAND: TestScene = { name: 'Island', about: 'six machines on the Island', map: 'island', marbles: 10, ids: ['start', 'toilet', 'drums', 'lift', 'plinko', 'frog', 'finish'] };
+export const DISASTER_BASE = 'No disaster';
+/** The scene a disaster is measured on. */
+export function disasterScene(kind: DisasterKind): TestScene {
+  const M = TEST_SCENES[1];
+  if (kind === 'tsunami') return DISASTER_ISLAND;
+  if (kind === 'eruption' || kind === 'avalanche') return { ...M, about: 'ten machines on the Mountain', map: 'mountain' };
+  return M;
+}
+/** The disasters the test plays on this scenery (Flood is no longer offered anywhere), and those it leaves out. */
+export function disasterKinds(skin: string): { play: DisasterKind[]; skip: DisasterKind[] } {
+  const all = DISASTERS.map(d => d.id).filter(k => k !== 'flood');
+  const fits = (k: DisasterKind) => offered(k, disasterScene(k).map, skin);
+  return { play: all.filter(fits), skip: all.filter(k => !fits(k)) };
+}
+export interface DisasterRow { result: SceneResult; lowestSec: number }
+export function formatDisasters(rows: DisasterRow[], skipped: string[], info: ReportInfo, cancelled = false): string {
+  const pad = (t: string, n: number) => (t.length >= n ? t : t + ' '.repeat(n - t.length)), ms1 = (x: number) => x.toFixed(1);
+  const lines = [
+    `marblemoose disaster test${cancelled ? ' (stopped early)' : ''}`,
+    `${pad('Disaster', 13)}${pad('fps', 5)}${pad('lowest s', 10)}${pad('1% low', 8)}${pad('slowest', 9)}${pad('phys', 6)}${pad('draw', 6)}${pad('draws', 7)}triangles`,
+  ];
+  for (const { result: r, lowestSec } of rows) {
+    lines.push(`${pad(r.name, 13)}${pad(String(Math.round(r.fps)), 5)}${pad(lowestSec < 0 ? '-' : String(lowestSec), 10)}${pad(String(Math.round(r.low1)), 8)}${pad(Math.round(r.worstMs) + ' ms', 9)}${pad(ms1(r.physMs), 6)}${pad(ms1(r.drawMs), 6)}${pad(String(Math.round(r.calls)), 7)}${thousands(r.tris)}`);
+  }
+  if (skipped.length) lines.push(...wrap(`Not offered on this scenery, so not measured: ${skipped.join(', ')}.`, 66));
+  lines.push(...wrap(`How to read it: each disaster starts one second into a race of ten and is measured for ${DISASTER_SECS} seconds, with the camera doing what the game does. fps is the average; lowest s is the fewest frames drawn in any one second; 1% low is the frame rate of the slowest 1% of frames; slowest is the longest single frame. phys and draw are average ms per frame for the physics and for drawing. "${DISASTER_BASE}" is the same race with nothing happening, to compare with. The tsunami plays on the Island and the eruption and the avalanche on the Mountain.`, 66));
+  const stalls = rows.filter(r => r.result.stalls?.length);
+  lines.push('', 'Stalls (frames over 100 ms; the longest of each)');
+  if (!stalls.length) lines.push('None.');
+  for (const { result: r } of stalls) { const st = r.stalls![0]; lines.push(`${pad(r.name, 13)}at ${st.at.toFixed(1)} s, ${Math.round(st.ms)} ms${st.programs ? `, ${st.programs} new shader${st.programs > 1 ? 's' : ''}` : ''}${(r.stallCount ?? 0) > 1 ? ` (${r.stallCount} in all)` : ''}`); }
+  lines.push(
+    '',
+    ...(info.sound ? [`Sound ${info.sound}`] : []),
+    `Graphics: ${info.graphics}`,
+    `Pixels: ${info.canvas.w} x ${info.canvas.h}, screen pixel ratio ${+info.pixelRatio.toFixed(2)}, drawn at ${+info.drawRatio.toFixed(2)}`,
+    `Device: ${info.device}`,
+    `Graphics chip: ${info.gpu}`,
+    `Version: ${info.version}, ${info.date}`,
+  );
+  return lines.join('\n');
+}
 
 /** Seconds each scene is measured for, and the second before that, not measured, while it appears and the race lines up. */
 export const SCENE_SECS = 20;
@@ -94,6 +148,8 @@ interface Step {
   still?: boolean; ratio?: number; keep?: boolean;
   /** The chip timing test: bursts are timed on this scene instead of frames counted. */
   chip?: boolean;
+  /** The disaster test: the disaster started one second into the race (the camera then does what the game does). */
+  disaster?: DisasterKind;
 }
 /**
  * The steady test: the ten-machine scene with no race and a still camera, so every picture is the same work, held for
@@ -156,6 +212,10 @@ export interface TestHost {
   restore(): void;
   /** The device lines of the result screen. */
   info(): ReportInfo;
+  /** Starts a disaster as the game does, with this seed. */
+  disaster(kind: DisasterKind, seed: number): void;
+  /** The scenery the tests play on. */
+  skin(): string;
 }
 
 /**
@@ -287,6 +347,11 @@ export class TestScenes {
   private costs = false;
   /** True while the cost test plays: it sets the picture's sharpness itself, so nothing else may. */
   get costing(): boolean { return this.active && (this.costs || this.parts || this.steady || this.chip); }
+  /** True while the disaster test plays. */
+  private disasters = false;
+  private skipped: string[] = [];
+  /** Whether the camera is the game's own this frame (a disaster test step): the game should not leave it to the test. */
+  get ownCamera(): boolean { return this.active && !!this.steps[this.k]?.disaster; }
   private steady = false;
 
   /** The steady test (see STEADY_RATIOS). */
@@ -297,7 +362,7 @@ export class TestScenes {
   private chipPixel = new Uint8Array(4);
   startChip() {
     if (this.active) return;
-    this.costs = false; this.parts = false; this.steady = false; this.chip = true; this.chipRows = [];
+    this.costs = false; this.parts = false; this.steady = false; this.chip = true; this.disasters = false; this.chipRows = [];
     this.steps = [TEST_SCENES[1], TEST_SCENES[2]].map(sc => ({ scene: sc, name: sc.name, about: `timing the ${sc.name.toLowerCase()} scene`, secs: 1e9, probe: 'none' as Probe, still: true, chip: true }));
     this.begin0();
     this.next();
@@ -338,7 +403,7 @@ export class TestScenes {
 
   startSteady() {
     if (this.active) return;
-    this.costs = false; this.parts = false; this.steady = true; this.chip = false;
+    this.costs = false; this.parts = false; this.steady = true; this.chip = false; this.disasters = false;
     const M = TEST_SCENES[1];
     this.steps = STEADY_RATIOS.flatMap((r, i): Step[] => [
       ...(i ? [{ scene: M, name: 'Rest', about: 'a rest', secs: STEADY_REST, probe: 'none' as Probe, still: true, ratio: 0.5, keep: true }] : []),
@@ -381,9 +446,23 @@ export class TestScenes {
     return lines.join('\n');
   }
 
+  /** The disaster test (see DISASTER_SECS). */
+  startDisasters() {
+    if (this.active) return;
+    this.costs = false; this.parts = false; this.steady = false; this.chip = false; this.disasters = true;
+    const { play, skip } = disasterKinds(this.host.skin()), name = (k: DisasterKind) => DISASTERS.find(d => d.id === k)!.name;
+    this.skipped = skip.map(name);
+    this.steps = [
+      { scene: TEST_SCENES[1], name: DISASTER_BASE, about: 'the race alone', secs: DISASTER_SECS, probe: 'none' },
+      ...play.map((k): Step => ({ scene: disasterScene(k), name: name(k), about: `the ${name(k).toLowerCase()}`, secs: DISASTER_SECS, probe: 'none', disaster: k })),
+    ];
+    this.begin0();
+    this.next();
+  }
+
   start(costs = false) {
     if (this.active) return;
-    this.costs = costs; this.parts = false; this.steady = false; this.chip = false;
+    this.costs = costs; this.parts = false; this.steady = false; this.chip = false; this.disasters = false;
     const M = TEST_SCENES[1], plain: Step = { scene: M, name: COST_BASE, about: 'everything on', secs: COST_SECS, probe: 'none' };
     this.steps = costs
       ? [plain, ...COSTS.flatMap(c => [{ scene: M, name: c.name, about: c.name.toLowerCase(), secs: COST_SECS, probe: c.probe }, plain])]
@@ -409,7 +488,7 @@ export class TestScenes {
   startParts(skin: SkinId = 'meadow') {
     if (this.active) return;
     const v = this.host.view, S = TEST_SCENES[0];
-    this.costs = false; this.parts = true; this.steady = false; this.chip = false; this.levelBefore = v.graphics; this.partsSkin = skinOf(skin).name;
+    this.costs = false; this.parts = true; this.steady = false; this.chip = false; this.disasters = false; this.levelBefore = v.graphics; this.partsSkin = skinOf(skin).name;
     v.setQuality('nice');
     const step = (run: RealSkin['parts'], i: number): Step => ({ scene: S, name: run[i].name, about: run[i].name.toLowerCase(), secs: PARTS_SECS, probe: 'none', parts: run[i].parts });
     this.begin0();
@@ -462,7 +541,7 @@ export class TestScenes {
     if (step.ratio) v.setSharpness(step.ratio);
     this.radius = v.cam.radius;
     this.t = 0; this.log = new FrameLog(); this.stalls = new StallLog(); this.hadPrev = false; this.compiled = 0;
-    this.label.textContent = `${this.chip ? 'Chip timing' : this.costs ? 'Cost test' : this.steady ? 'Steady test' : this.parts ? `${this.partsSkin} parts` : 'Test scene'} ${this.k + 1} of ${this.steps.length}: ${step.about}`;
+    this.label.textContent = `${this.disasters ? 'Disaster test' : this.chip ? 'Chip timing' : this.costs ? 'Cost test' : this.steady ? 'Steady test' : this.parts ? `${this.partsSkin} parts` : 'Test scene'} ${this.k + 1} of ${this.steps.length}: ${step.about}`;
     // The scene is measured once it is ready: built, and its shaders prepared (see View.warm). That time is reported on
     // its own; before, a long first frame could run past the settling second and count as a stall in the scene.
     this.ready = false; this.shownAt = -1;
@@ -470,6 +549,7 @@ export class TestScenes {
       if (!this.active || this.k !== k || this.ready) return;
       this.readyMs = performance.now() - t0; this.ready = true;
       if (!step.still) this.host.race(sc.marbles);
+      if (step.disaster) this.host.disaster(step.disaster, DISASTER_SEED);
     };
     v.warm().then(go, go);
     setTimeout(go, 5000);           // never wait longer than this
@@ -507,7 +587,7 @@ export class TestScenes {
 
   /** Before a frame is drawn: places the camera on its path. */
   before() {
-    if (!this.active) return;
+    if (!this.active || this.ownCamera) return;
     const v = this.host.view, step = this.steps[this.k], secs = step?.secs ?? SCENE_SECS, c = cameraAt(step?.still ? 0 : Math.max(0, this.t - SETTLE_SECS) * SCENE_SECS / secs, this.radius);
     v.goal = null; v.radiusGoal = null; v.ride = null;
     v.cam.theta = c.theta; v.cam.phi = c.phi; v.cam.radius = c.radius;
@@ -549,8 +629,14 @@ export class TestScenes {
     const info = this.host.info();
     if (this.parts) { this.host.view.real.setParts({}); this.host.view.setQuality(this.levelBefore); }
     this.host.restore();
-    this.text.textContent = this.chip ? formatChip(this.chipRows, info, cancelled) : (this.steady ? this.formatSteady(info, cancelled) : this.costs ? formatCosts(this.results, info, cancelled) : this.parts ? formatParts(this.results, info, cancelled, this.partsLoaded, this.compiles, this.partsSkin) : formatReport(this.results, info, cancelled)) + '\n' + this.timeline().join('\n');
+    this.text.textContent = this.disasters ? formatDisasters(this.results.map((r, i) => ({ result: r, lowestSec: this.lowestSec(i) })), this.skipped, info, cancelled) + '\n' : this.chip ? formatChip(this.chipRows, info, cancelled) : (this.steady ? this.formatSteady(info, cancelled) : this.costs ? formatCosts(this.results, info, cancelled) : this.parts ? formatParts(this.results, info, cancelled, this.partsLoaded, this.compiles, this.partsSkin) : formatReport(this.results, info, cancelled)) + '\n' + this.timeline().join('\n');
     this.sheet.hidden = false;
+  }
+
+  /** The fewest frames drawn in a whole second of step k's measured time (the first second, still settling, left out); -1 if none. */
+  private lowestSec(k: number): number {
+    const f = this.secs.filter(x => x.step === k).slice(1, -1).map(x => x.fps);
+    return f.length ? Math.min(...f) : -1;
   }
 
   private result(): SceneResult {

@@ -33,7 +33,6 @@
   {"ids":["start","hamster","trebuchet","duck","volcano","wave","camelback","helix-r","drop","corkscrew","uturn-r","rough","spiral-r","lift","helix-l","uturn-r","curve-l","tornado","finish"],"map":{"id":"canyon","seed":866062},"start":18,"skin":"candy"},
   {"ids":["start","spiral-l","camelback","lanes","curve-l","lift","trampoline","pileup","helix-l","rough","tornado","finish"],"map":{"id":"summit","seed":3},"start":18,"skin":"desert"},
   {"ids":["start","wave","rough","gumball","wheel","dominoes","trebuchet","lanes","spiral-r","camelback","gondola","uturn-r","straight","finish"],"map":{"id":"canyon","seed":750040},"start":26,"skin":"meadow"},
-  {"ids":["start","hole","volcano","drums","s-l","gumball","long","gondola","helix-l","wave","uturn-l","lift","drop","finish"],"map":{"id":"hills","seed":0},"start":22,"skin":"desert"},
   {"ids":["start","spiral-l","camelback","gondola","well","rocket","lanes","spiral-r","straight","helix-r","drop","tornado","uturn-r","finish"],"map":{"id":"island","seed":628072},"start":22,"skin":"meadow"},
   {"ids":["start","hole","drop","camelback","helix-r","pinball","s-l","lift","s-l","pileup","wave","uturn-l","s-l","lift","long","finish"],"map":{"id":"summit","seed":3},"start":26,"skin":"snow"},
   {"ids":["start","jack","volcano","dominoes","toilet","lanes","spiral-l","wave","hamster","finish"],"map":{"id":"flat","seed":0},"start":22,"skin":"jupiter"},

@@ -242,12 +242,12 @@ const ACTIONS = [
     if (b === 'ed-swap' || b === 'ed-add') { await advance(20); return b + ' > ' + await addPiece(chance(0.7)); }
     return b;
   }],
-  [10, 'go', async () => { await click('#go'); await advance(30); }],
+  [10, 'go', async () => { await click('#go'); await advance(2); if (await page.$('.mp-sheet:not([hidden])')) { if (chance(0.3)) await clickIn('.mp-sheet button'); while (await page.$('dialog[open]')) await click('dialog[open] .mp-ok'); if (await page.$('.mp-sheet:not([hidden])')) await click(chance(0.9) ? '.mp-start' : '.mp-top button:not(.mp-start):last-of-type'); } await advance(30); }],
   [16, 'play on', () => advance(40 + Math.floor(rnd() * 200))],
-  [3, 'marbles', () => clickIn('#less, #more')],
-  [3, 'pause/stop/follow', () => clickIn('#pause, #reset, #follow')],
+  [3, 'pause/stop/follow', () => clickIn('#go, #reset, #follow')],
   [6, 'disaster', async () => {
-    if (!(await click('#disasters'))) return 'no button';
+    await click('#menu-open');
+    if (!(await click('#disasters'))) { await click('#menu-close'); return 'no button'; }
     const d = await clickIn('#disaster-list button:not([hidden])');
     if (!d && chance(0.5)) await click('#disaster-close');
     await advance(20);

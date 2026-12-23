@@ -9,6 +9,7 @@ import { DOMINO, PINBALL, TRAMP } from './core/pieces';
 import { SecretLog, oneIn, isMidnight, dominoWord, judgeScores } from './core/secrets';
 import type { MachineView } from './machines3d';
 import type { SecretSounds } from './secretSounds';
+import type { PhotoSpot } from './coasterRide';
 import { ToySecrets } from './secretsToys';
 import { TrackSecrets } from './secretsTrack';
 import { type Act, ease, mat, sphere, box, free, canvasTexture, cow } from './secretKit';
@@ -30,8 +31,8 @@ export interface SecretHost {
   now(): Date;
   /** The scenery skin showing ('meadow', 'snow', 'moon', ...). */
   skin(): string;
-  /** A ride photo of the marble at `at`: the game takes the picture after this frame is drawn. */
-  photo(id: string, at: THREE.Vector3): void;
+  /** Takes the coaster's ride photo from the first of these places with a clear view of the riders; false if none has one. */
+  ridePhoto(spots: PhotoSpot[]): boolean;
   /** The design of racer `racer`'s marble ('poop', 'smiley', ...). */
   design(racer: number): string;
   /** Marblebot does these moves, one after another. */
@@ -156,8 +157,6 @@ export class SecretsView {
   private views: readonly MachineView[] = [];
   private state = new Map<Machine, PieceState>();
   private clock = 0;
-  /** The swept samples of each Big drop, [from, to], for the ride photo. */
-  private drops: { piece: number; a: number; b: number; snapped: boolean }[] = [];
   private ghostMat: THREE.MeshStandardMaterial | null = null;
   private goldMat: THREE.MeshStandardMaterial | null = null;
 
@@ -183,18 +182,9 @@ export class SecretsView {
     this.toys.setRun(run, machines, views);
     this.track.setRun(run, machines, views);
     this.machines = machines; this.views = views; this.ground = (x, z) => run.terrain.height(x, z);
-    this.drops = [];
-    const sw = run.swept;
-    run.ids.forEach((id, ix) => {
-      if (id !== 'drop') return;
-      let a = -1, b = -1;
-      for (let i = 0; i < sw.n; i++) if (sw.piece[i] === ix) { if (a < 0) a = i; b = i; }
-      if (a >= 0) this.drops.push({ piece: ix, a, b, snapped: false });
-    });
   }
 
-  /** A new race: ride photos may be taken again. */
-  newRace() { for (const d of this.drops) d.snapped = false; this.toys.newRace(); this.track.newRace(); }
+  newRace() { this.toys.newRace(); this.track.newRace(); }
 
   /** A piece was tapped (its index in the run): some toys answer. */
   tap(piece: number, sim: Sim) {
@@ -240,7 +230,6 @@ export class SecretsView {
       else if (m instanceof Claw) this.clawToy(m);
       else if (m instanceof Trains) { this.ghostTrain(m); this.goldEngine(m); }
     }
-    this.ridePhoto(sim);
     this.toys.update(dt, sim);
     this.track.watch(sim);
     this.track.update(dt, sim);
@@ -496,21 +485,6 @@ export class SecretsView {
     s.gold = new Map();
     (view.vehicles ?? []).filter((_, k) => k % 2 === 0).forEach(v => v.obj.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { s.gold!.set(m, m.material); m.material = this.goldMat!; } }));
     if (s.gold.size) { this.host.sound.lucky(); this.host.found('gold-engine'); }
-  }
-
-  // ---- Ride photos: a marble going down a Big drop, in one race in four, has its picture taken halfway down.
-  private ridePhoto(sim: Sim) {
-    if (!this.drops.length) return;
-    for (const d of this.drops) {
-      if (d.snapped) continue;
-      const mid = (d.a + d.b) / 2;
-      const m = sim.marbles.find(x => x.racer >= 0 && x.at >= mid && x.at <= d.b);
-      if (!m) continue;
-      d.snapped = true;
-      if (!oneIn(4, this.rnd)) continue;
-      const p = m.body.translation();
-      this.host.sound.shutter(); this.host.photo('drop-photo', new THREE.Vector3(p.x, p.y, p.z));
-    }
   }
 }
 

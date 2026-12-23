@@ -1,39 +1,47 @@
 /* Challenge mode: the goal bar, the sheets (level map, goal card, result), Marblebot's bubble and hand, coin prices. */
-.tab[hidden]{display:none}
-body.challenge #saves-open,body.challenge #disasters,body.challenge .stepper,body.challenge #challenges-open,
+body.challenge #saves-open,body.challenge #disasters,body.challenge #challenges-open,
 body.challenge .set[data-section="land"]{display:none}
 
-.challenge-bar{position:fixed;left:calc(max(14px,env(safe-area-inset-left)) + 140px);top:calc(max(14px,env(safe-area-inset-top)) + 4px);z-index:5;
-  display:flex;flex-wrap:nowrap;gap:6px;align-items:center;max-width:calc(100% - 40px);pointer-events:none}
+.challenge-bar{position:fixed;left:calc(max(14px,env(safe-area-inset-left)) + 200px);right:max(14px,env(safe-area-inset-right));top:calc(max(14px,env(safe-area-inset-top)) + 4px);z-index:5;
+  display:flex;flex-wrap:wrap;gap:8px;align-items:center;pointer-events:none}
 .challenge-bar>*{pointer-events:auto}
 .challenge-bar[hidden]{display:none}
-.challenge-bar .toy{padding:3px 10px;font-size:15px;display:flex;align-items:center;gap:6px}
-
-.challenge-bar .ch-title{font-family:var(--display);font-size:19px;background:var(--sun)}
-.ch-chips{display:flex;gap:4px;align-items:center;flex-wrap:nowrap;flex:0 1 auto;min-width:0;overflow-x:auto;padding:2px 2px 5px;scrollbar-width:none}
-.ch-chips::-webkit-scrollbar{display:none}
-.ch-chip .ch-glyph{width:26px;height:26px}
-.ch-glyph .line{fill:none;stroke:var(--ink);stroke-width:6;stroke-linecap:round;stroke-linejoin:round}
-.ch-glyph .dot{fill:var(--go);stroke:none}
-.ch-glyph .tub{fill:var(--sun);stroke:var(--ink);stroke-width:3}
+.challenge-bar .toy{padding:3px 12px;font-size:16px;min-height:44px;display:flex;align-items:center;gap:6px;flex:none}
+/* In a race the race order has the top of the screen. */
+body.racing .challenge-bar{display:none}
+/* What the bar tells is plain; what it does is a button. */
+.challenge-bar .ch-title,.challenge-bar .ch-coins{border-color:transparent;box-shadow:none;background:rgba(255,253,246,.88);pointer-events:none;white-space:nowrap}
+.challenge-bar .ch-title{font-family:var(--display);font-size:18px}
+.challenge-bar .ch-goal{background:var(--sun)}
+.challenge-bar .ch-goal.met{background:#bff2c8}
+.challenge-bar .toy.ch-skip{display:none}
+body.lesson .challenge-bar .toy.ch-skip{display:flex}
+body.lesson .challenge-bar :is(.ch-coins,.ch-goal,.ch-hint,.ch-levels-open){display:none}
 .challenge-sheet{z-index:30}
-.challenge-bar>.toy{flex:none}
-
-.ch-chip{border-width:2px!important;box-shadow:0 3px 0 var(--ink)!important;border-radius:14px!important;padding:3px 7px!important;gap:3px!important;min-height:34px}
-.ch-chip .ch-short{font-weight:700;font-variant-numeric:tabular-nums}
-.ch-chip .ch-tag{font-size:12px;margin-right:-2px}
-.ch-chip.bonus{background:#fff3c4}
-.ch-chip.style{background:#ecdcff}
-.ch-chip.first-bonus,.ch-chip.first-style{margin-left:8px}
 /* The ghost-piece hint glows the hint piece's card too. */
 .piece.hinted{box-shadow:0 0 0 4px var(--sun),0 0 18px var(--sun)!important;animation:guide-glow .6s ease-in-out infinite alternate}
 .ch-stuck{font-weight:700;color:var(--ink)}
-.ch-chip.met{background:#bff2c8}
-.ch-coins b{font-family:var(--display);font-weight:400;font-size:21px;font-variant-numeric:tabular-nums}
-.ch-coins.broke{background:#ffd0c6}
+.ch-coins b{font-family:var(--display);font-weight:400;font-size:19px;font-variant-numeric:tabular-nums}
 .icon{font-size:1.1em;line-height:1}
 /* When the hint shows, it sits under the bar. */
-body.challenge .hint{top:160px}
+body.challenge .hint{top:calc(max(14px,env(safe-area-inset-top)) + 64px)}
+/* The finishing order stands under the bar, not behind it. */
+body.challenge:not(.racing) .scores{margin-top:58px}
+/* The tutorial keeps to its own words. */
+body.lesson .photo-finish{display:none}
+@media (max-width:860px){
+  .challenge-bar{gap:5px}
+  .challenge-bar .toy{padding:3px 8px;font-size:14px}
+  .challenge-bar .ch-title{font-size:15px}
+  .challenge-bar .ch-coins b{font-size:16px}
+}
+/* A phone: the bar goes under the Menu button, on two rows. */
+@media (max-width:640px){
+  .challenge-bar{left:max(10px,env(safe-area-inset-left))!important;top:calc(max(14px,env(safe-area-inset-top)) + 54px)}
+  body.challenge:not(.racing) .scores{margin-top:154px}
+  body.challenge .hint{top:calc(max(14px,env(safe-area-inset-top)) + 158px)}
+  body.lesson .hint{top:calc(max(14px,env(safe-area-inset-top)) + 110px)}
+}
 
 /* A piece's price on its card, in a level. */
 .piece[data-price]::after{content:"🪙" attr(data-price);position:absolute;left:-6px;top:-9px;background:var(--sun);border:2px solid var(--ink);
@@ -43,6 +51,7 @@ body.challenge .hint{top:160px}
 .ch-head{display:flex;gap:12px;align-items:center;margin-bottom:6px}
 .ch-head .face{width:76px;height:76px;flex:none}
 .ch-head h2{margin:0}
+.ch-where{margin:0;font-weight:700;color:var(--mute)}
 .ch-blurb{margin:2px 0 8px;color:var(--mute)}
 .challenge-sheet h3{margin:12px 0 6px;font-size:19px}
 .ch-goals li{font-size:19px;gap:10px!important}
@@ -72,7 +81,6 @@ body.challenge .hint{top:160px}
 .guide-bubble .face{width:64px;height:64px;flex:none}
 .guide-bubble .words{flex:1}
 .guide-bubble p{margin:0 0 6px;font-size:19px;line-height:1.3}
-.guide-bubble p.miss{color:#c0392b;font-weight:700}
 .guide-bubble p.done{font-family:var(--display);font-size:24px;color:#1f8f3a}
 .guide-bubble .btns{display:flex;gap:8px;justify-content:flex-end}
 .guide-bubble .btns .toy{padding:4px 14px;font-size:16px}

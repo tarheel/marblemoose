@@ -137,6 +137,7 @@ export function buildRails(run: Run, postBlocked: (x: number, z: number, below: 
     const c = line.center, k = c.length / 3;
     const stand = (first: boolean, i: number, j: number) => {
       const g = station(first, run.colors[first ? line.from : line.to] ?? null);
+      g.userData.piece = first ? line.from : line.to;                  // for the chosen piece's outline
       g.position.set(c[3 * i], c[3 * i + 1], c[3 * i + 2]);
       g.rotation.y = -Math.atan2(c[3 * j + 2] - c[3 * i + 2], c[3 * j] - c[3 * i]) + (first ? 0 : Math.PI);
       group.add(g);

@@ -13,7 +13,7 @@ export const HELLO: GuideStep[] = [
   { say: "Hi! I'm Marblebot. Let's build a marble run! Tap a piece down here to add it.", point: { card: 'straight' }, until: { built: 1 }, cheer: 'Nice!' },
   { say: 'Keep adding pieces. Turns, chutes, toys, anything you like!', point: { tab: 'toys' }, until: { built: 4 }, cheer: 'Looking good!' },
   { say: 'When you are ready, add a Finish. That is where the marbles land.', point: { card: 'finish' }, until: { ended: true }, cheer: 'Great run!' },
-  { say: 'Press GO to drop the marbles!', point: { button: 'go' }, until: { race: true } },
+  { say: 'Press GO to drop the marbles!', point: { el: '#go' }, until: { race: true } },
   { say: 'Go, marbles, go! Tap any piece of your run to change it.', until: { home: 1 } },
 ];
 
@@ -62,7 +62,7 @@ export class GestureCard {
     box.className = 'sheet gestures-sheet'; box.hidden = true;
     box.innerHTML = `<div class="toy panel" role="dialog" aria-label="Moving the view"><h2>Moving the view</h2>
       <div class="gestures"></div>
-      <p class="g-more">On a computer: drag to look around, right-drag or Shift-drag to move, and the wheel zooms. The Camera buttons help too: Whole run shows all of it, and Follow keeps up with the leader.</p>
+      <p class="g-more">On a computer: drag to look around, right-drag or Shift-drag to move, and the wheel zooms. The Camera buttons help too: Reset shows the whole run, and Follow during race keeps up with the leader.</p>
       <div class="row end"><button type="button" class="toy done">Got it</button></div></div>`;
     this.grid = box.querySelector('.gestures')!;
     box.querySelector('.done')!.addEventListener('click', () => this.close());

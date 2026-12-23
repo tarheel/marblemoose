@@ -30,7 +30,7 @@ const jobs = JSON.parse(process.argv[2]);
     await pg.evaluate('window.__man=true'); await pg.waitForTimeout(300);
     await pg.evaluate('window.marblemoose.secrets.rnd = () => 0');
     if (j.rand !== undefined) await pg.evaluate(r => { Math.random = () => r; }, j.rand);
-    if (!j.nogo) await pg.evaluate('document.getElementById("go").click()');
+    if (!j.nogo) await pg.evaluate('marblemoose.go()');
     const calls = (j.calls || []).slice();
     const shots = [];
     let t = 0, now = await pg.evaluate("performance.now() + 50");
