@@ -6,6 +6,7 @@ Every recording is CC0 (public domain) from freesound.org, chosen by Louis on a 
 The script downloads each one's high-quality preview (cached in tools/sfx/.cache), then:
   - 'one'   : cuts out the strongest single hit and trims the silence after it;
   - 'hits'  : cuts out up to three separate hits, so repeats can differ (the game picks one at random);
+  - 'hit1'  : the same, but each take stops where any later knock starts (marble knocks: one knock per take);
   - 'whole' : keeps the start, up to a length;
   - 'build' : keeps the stretch that builds up to the loudest moment (a meteor coming in);
   - 'span'  : keeps the stretch between two times (seconds instead of a length);
@@ -27,9 +28,9 @@ CACHE = os.path.join(ROOT, 'tools', 'sfx', '.cache')
 
 # name: (kind, max seconds, [freesound ids]). Several ids under 'hits' pool their hits.
 SOUNDS = {
-    'clack-glass':  ('hits', 0.5, [240313]),
-    'clack-steel':  ('hits', 0.6, [212195]),
-    'clack-bubble': ('hits', 0.4, [269718]),
+    'clack-glass':  ('hit1', 0.5, [240313]),
+    'clack-steel':  ('hit1', 0.6, [212195]),
+    'clack-bubble': ('hit1', 0.4, [269718]),
     'splash':       ('one', 1.5, [321490]),
     'plop':         ('one', 1.0, [451126]),
     'ding':         ('one', 1.0, [528494]),
@@ -93,9 +94,9 @@ SOUNDS = {
     'drum-hat':     ('whole', 0.3, [581471]),
     'drum-crash':   ('whole', 3.0, [581472]),
     # Second round (2026-12-21): the sounds still made up after the first, and knocks for the newer marble materials.
-    'clack-wood':   ('hits', 0.4, [441857]),
-    'clack-stone':  ('hits', 0.4, [319226, 319228, 319227]),
-    'clack-ice':    ('hits', 0.4, [341579]),
+    'clack-wood':   ('hit1', 0.4, [441857]),
+    'clack-stone':  ('hit1', 0.4, [319226, 319228, 319227]),
+    'clack-ice':    ('hit1', 0.4, [341579]),
     'clack-slime':  ('one', 0.7, [445109]),
     'roll':         ('loop', 6.0, [425833]),
     'roar':         ('loop', 8.0, [19344]),
@@ -107,7 +108,7 @@ SOUNDS = {
     # Third round (2026-12-21): the black hole's transporter beam ("a Star Trek-like teleporter sound"), and its arrival.
     'beamOut':      ('span', (0.0, 1.6), [453390]),
     'beamIn':       ('span', (0.0, 1.2), [735062]),
-    'lane':         ('hits', 0.6, [72571]),
+    'lane':         ('hit1', 0.6, [72571]),
     'jackpot':      ('whole', 3.0, [72571]),
     # The giant creatures (2026-12-22, docs/handoffs/CREATURES.md); levels set by hand in levels.json. Built alone with: build.py cr-
     'cr-roar-mossback': ('one', 3.2, [469123]),
@@ -224,7 +225,24 @@ def loop(x, L):
     return out
 
 
+def single(y):
+    """Only the loudest knock: from where it starts rising to where any later knock (a bounce, a second ball) starts."""
+    w = 110; n = len(y) // w
+    d = np.diff(y, prepend=y[0])                          # the clicky top of the sound: a knock shows, a ringing tail hardly does
+    e = np.sqrt((d[:n * w].reshape(n, w) ** 2).mean(1) + 1e-12)
+    e = np.convolve(e, np.ones(4) / 4, 'same')            # 10 ms smoothing, so noise in a ringing tail is not a knock
+    p = int(np.argmax(e)); low = e[p]
+    a = p
+    while a > 0 and e[a - 1] < e[a] * 1.15 and e[a - 1] > 0.03 * e[p]: a -= 1
+    a = max(0, a - 2); end = n
+    for j in range(p + int(0.03 * SR / w), n):
+        low = min(low, e[j])
+        if e[j] > 3.0 * low and e[j] > 0.1 * e[p]: end = max(p + 1, j - 3); break
+    return fade(y[a * w:end * w].copy(), 0.001, 0.015)
+
+
 def cut(kind, L, xs, span=None):
+    if kind == 'hit1': return [single(h) for x in xs for h in hits(x, L, 3 if len(xs) == 1 else 1)][:3]
     if kind == 'span': return [fade(xs[0][int(span[0] * SR):int(span[1] * SR)].copy(), 0.002)]
     if kind == 'hits': return [h for x in xs for h in hits(x, L, 3 if len(xs) == 1 else 1)][:3]
     x = xs[0]
