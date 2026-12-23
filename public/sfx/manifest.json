@@ -1352,5 +1352,55 @@
   "source": [
    493163
   ]
+ },
+ "night-meadow": {
+  "files": [
+   "night-meadow.wav"
+  ],
+  "gain": 0.1523,
+  "secs": 10.0,
+  "source": [
+   32655
+  ]
+ },
+ "night-crickets": {
+  "files": [
+   "night-crickets.wav"
+  ],
+  "gain": 0.1052,
+  "secs": 10.0,
+  "source": [
+   175020
+  ]
+ },
+ "night-snow": {
+  "files": [
+   "night-snow.wav"
+  ],
+  "gain": 0.0959,
+  "secs": 10.0,
+  "source": [
+   22331
+  ]
+ },
+ "night-island": {
+  "files": [
+   "night-island.wav"
+  ],
+  "gain": 0.1249,
+  "secs": 10.0,
+  "source": [
+   516157
+  ]
+ },
+ "owl": {
+  "files": [
+   "owl.mp3"
+  ],
+  "gain": 0.372,
+  "secs": 4.393,
+  "source": [
+   465697
+  ]
  }
 }

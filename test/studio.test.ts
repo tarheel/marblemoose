@@ -116,6 +116,9 @@ describe('land playlists', () => {
       expect(raceThemes(skin, 'hills')).toHaveLength(4);
       for (const id of raceThemes(skin, 'hills')) expect(all.some(s => s.id === id), id).toBe(true);
     }
+    const { NIGHT_PLAYLISTS, ISLAND_NIGHT_SONGS } = await import('../src/studio/songs');
+    for (const id of [...Object.values(NIGHT_PLAYLISTS).flat(), ...ISLAND_NIGHT_SONGS]) expect(all.some(s => s.id === id), id).toBe(true);
+    for (const skin of Object.keys(PLAYLISTS)) expect(landPlaylist(skin, 'flat', true).length, skin).toBeGreaterThan(0);
     // A new player starts on Meadow: the first song anyone hears.
     expect(landPlaylist('meadow', 'flat')[0]).toBe('lofi');
   });

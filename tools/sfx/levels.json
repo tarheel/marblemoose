@@ -109,5 +109,10 @@
  "whistle": 0.02585,
  "whoosh": 0.014234,
  "winch": 0.006137,
- "wind": 0.029201
+ "wind": 0.029201,
+ "night-meadow": 0.029201,
+ "night-crickets": 0.029201,
+ "night-snow": 0.029201,
+ "night-island": 0.029201,
+ "owl": 0.15875
 }
