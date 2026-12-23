@@ -104,7 +104,9 @@ SOUNDS = {
     'roar':         ('loop', 8.0, [19344]),
     'puff':         ('one', 0.9, [185515]),
     'whistle':      ('one', 4.0, [854370]),
-    'crossingBell': ('beats', 4.0, [457125]),
+    'crossingBell': ('beats', 3.1, [457125]),    # 8 strikes: the 9th has a crackle in the recording
+    'beep':         ('span', (0.0, 0.71), [881249]),   # a racing game's countdown: the red light's pips, then "go"
+    'beepGo':       ('span', (3.01, 4.26), [881249]),
     # Third round (2026-12-21): the black hole's transporter beam ("a Star Trek-like teleporter sound"), and its arrival.
     'beamOut':      ('span', (0.0, 1.6), [453390]),
     'beamIn':       ('span', (0.0, 1.2), [735062]),
