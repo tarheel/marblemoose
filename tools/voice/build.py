@@ -143,8 +143,10 @@ def ending(a, sr, stop=False):
     # A faint rumble can follow the hiss, and after a last "t" or "d" even a stray "uh" ("right-suh"). Neither is the
     # word: go back over any hiss with nothing louder than that after it.
     hiss = (high > low) & (high > 0.015 * top); end = v
+    # (With a "t" of its own after the voice, what comes before is the word: in "Cat" the first hiss is the c.)
+    if v < n and (high[v:] * hiss[v:]).max() > 0.05 * top: stop = False
     for i in range(end - 1, max(0, end - 35), -1):
-        if low[i] > (0.55 if stop else 0.15) * top: break
+        if low[i] > (0.55 if stop and i > end - 22 else 0.15) * top: break
         if hiss[i] and (low[i:end].max() <= 0.15 * top or hiss[max(0, i - 3):i + 1].all()): v = i
         elif v < end and not hiss[i]: break          # the start of that hiss
     return v, high / top, hop
