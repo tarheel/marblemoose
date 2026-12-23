@@ -84,7 +84,6 @@ SOUNDS = {
     'night-snow':   ('loop', 10.0, [22331]),     # soft night wind
     'night-island': ('loop', 10.0, [516157]),    # tropical night insects and frogs
     'owl':          ('whole', 4.5, [465697]),
-    'coyote':       ('whole', 9.0, [53256]),      # an isolated howl (no crickets under it)
     # The drum kit, in the order of Sound.drum's voices: floor tom, snare, high tom, mid tom (the high tom, lower), hi-hat, crash.
     'drum-floor':   ('whole', 1.6, [581467]),
     'drum-snare':   ('whole', 1.2, [581469]),

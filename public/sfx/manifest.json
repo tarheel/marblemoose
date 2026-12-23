@@ -590,16 +590,6 @@
    465697
   ]
  },
- "coyote": {
-  "files": [
-   "coyote.mp3"
-  ],
-  "gain": 0.4332,
-  "secs": 9.0,
-  "source": [
-   53256
-  ]
- },
  "drum-floor": {
   "files": [
    "drum-floor.mp3"

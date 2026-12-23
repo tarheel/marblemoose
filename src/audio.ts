@@ -423,7 +423,7 @@ export class Sound {
   /** Night sounds for each land style: a loop that fades in after dark, and a call now and then. Space has no air, so none. */
   private static readonly NIGHT: Record<string, { loop: string; vol: number; call?: string; callVol?: number }> = {
     meadow: { loop: 'night-meadow', vol: 0.35, call: 'owl', callVol: 0.45 },
-    desert: { loop: 'night-crickets', vol: 0.12, call: 'coyote', callVol: 0.3 },
+    desert: { loop: 'night-crickets', vol: 0.12 },
     candy: { loop: 'night-crickets', vol: 0.09 },
     snow: { loop: 'night-snow', vol: 0.35, call: 'owl', callVol: 0.4 },
     island: { loop: 'night-island', vol: 0.3 },
