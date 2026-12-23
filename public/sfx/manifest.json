@@ -540,56 +540,6 @@
    117611
   ]
  },
- "night-meadow": {
-  "files": [
-   "night-meadow.wav"
-  ],
-  "gain": 0.1523,
-  "secs": 10.0,
-  "source": [
-   32655
-  ]
- },
- "night-crickets": {
-  "files": [
-   "night-crickets.wav"
-  ],
-  "gain": 0.1052,
-  "secs": 10.0,
-  "source": [
-   175020
-  ]
- },
- "night-snow": {
-  "files": [
-   "night-snow.wav"
-  ],
-  "gain": 0.0959,
-  "secs": 10.0,
-  "source": [
-   22331
-  ]
- },
- "night-island": {
-  "files": [
-   "night-island.wav"
-  ],
-  "gain": 0.1249,
-  "secs": 10.0,
-  "source": [
-   516157
-  ]
- },
- "owl": {
-  "files": [
-   "owl.mp3"
-  ],
-  "gain": 0.372,
-  "secs": 4.393,
-  "source": [
-   465697
-  ]
- },
  "drum-floor": {
   "files": [
    "drum-floor.mp3"
@@ -638,6 +588,819 @@
   "secs": 2.978,
   "source": [
    581472
+  ]
+ },
+ "clack-wood": {
+  "files": [
+   "clack-wood-1.mp3",
+   "clack-wood-2.mp3"
+  ],
+  "gain": 0.0699,
+  "secs": 0.16,
+  "source": [
+   441857
+  ]
+ },
+ "clack-stone": {
+  "files": [
+   "clack-stone-1.mp3",
+   "clack-stone-2.mp3",
+   "clack-stone-3.mp3"
+  ],
+  "gain": 0.1961,
+  "secs": 0.31,
+  "source": [
+   319226,
+   319228,
+   319227
+  ]
+ },
+ "clack-ice": {
+  "files": [
+   "clack-ice-1.mp3",
+   "clack-ice-2.mp3",
+   "clack-ice-3.mp3"
+  ],
+  "gain": 0.0603,
+  "secs": 0.4,
+  "source": [
+   341579
+  ]
+ },
+ "clack-slime": {
+  "files": [
+   "clack-slime.mp3"
+  ],
+  "gain": 0.0357,
+  "secs": 0.363,
+  "source": [
+   445109
+  ]
+ },
+ "roll": {
+  "files": [
+   "roll.wav"
+  ],
+  "gain": 0.1296,
+  "secs": 6.0,
+  "source": [
+   425833
+  ]
+ },
+ "roar": {
+  "files": [
+   "roar.wav"
+  ],
+  "gain": 0.1689,
+  "secs": 8.0,
+  "source": [
+   19344
+  ]
+ },
+ "puff": {
+  "files": [
+   "puff.mp3"
+  ],
+  "gain": 0.0551,
+  "secs": 0.73,
+  "source": [
+   817695
+  ]
+ },
+ "whistle": {
+  "files": [
+   "whistle.mp3"
+  ],
+  "gain": 0.0602,
+  "secs": 4.0,
+  "source": [
+   854370
+  ]
+ },
+ "crossingBell": {
+  "files": [
+   "crossingBell.wav"
+  ],
+  "gain": 0.0353,
+  "secs": 4.0,
+  "source": [
+   457125
+  ]
+ },
+ "beep": {
+  "files": [
+   "beep.mp3"
+  ],
+  "gain": 0.0604,
+  "secs": 0.5,
+  "source": [
+   385928
+  ]
+ },
+ "beepGo": {
+  "files": [
+   "beepGo.mp3"
+  ],
+  "gain": 0.0513,
+  "secs": 1.0,
+  "source": [
+   385928
+  ]
+ },
+ "lane": {
+  "files": [
+   "lane-1.mp3",
+   "lane-2.mp3",
+   "lane-3.mp3"
+  ],
+  "gain": 0.0444,
+  "secs": 0.6,
+  "source": [
+   72571
+  ]
+ },
+ "jackpot": {
+  "files": [
+   "jackpot.mp3"
+  ],
+  "gain": 0.152,
+  "secs": 3.0,
+  "source": [
+   72571
+  ]
+ },
+ "secret-moo": {
+  "files": [
+   "secret-moo.mp3"
+  ],
+  "gain": 0.3243,
+  "secs": 1.653,
+  "source": [
+   275154
+  ]
+ },
+ "secret-applause": {
+  "files": [
+   "secret-applause.mp3"
+  ],
+  "gain": 0.2189,
+  "secs": 3.2,
+  "source": [
+   32260
+  ]
+ },
+ "secret-shutter": {
+  "files": [
+   "secret-shutter.mp3"
+  ],
+  "gain": 0.3001,
+  "secs": 1.28,
+  "source": [
+   232130
+  ]
+ },
+ "secret-troll": {
+  "files": [
+   "secret-troll.mp3"
+  ],
+  "gain": 0.2038,
+  "secs": 0.231,
+  "source": [
+   343981
+  ]
+ },
+ "secret-buzz": {
+  "files": [
+   "secret-buzz.mp3"
+  ],
+  "gain": 0.0388,
+  "secs": 2.4,
+  "source": [
+   481647
+  ]
+ },
+ "secret-burp": {
+  "files": [
+   "secret-burp.mp3"
+  ],
+  "gain": 0.9763,
+  "secs": 0.92,
+  "source": [
+   399769
+  ]
+ },
+ "secret-yodel": {
+  "files": [
+   "secret-yodel.mp3"
+  ],
+  "gain": 0.1306,
+  "secs": 3.0,
+  "source": [
+   484841
+  ]
+ },
+ "secret-giggle": {
+  "files": [
+   "secret-giggle.mp3"
+  ],
+  "gain": 0.1637,
+  "secs": 1.305,
+  "source": [
+   203230
+  ]
+ },
+ "secret-howl": {
+  "files": [
+   "secret-howl.mp3"
+  ],
+  "gain": 0.0735,
+  "secs": 4.0,
+  "source": [
+   500646
+  ]
+ },
+ "secret-bugle": {
+  "files": [
+   "secret-bugle.mp3"
+  ],
+  "gain": 0.1575,
+  "secs": 3.0,
+  "source": [
+   438633
+  ]
+ },
+ "secret-honk": {
+  "files": [
+   "secret-honk.mp3"
+  ],
+  "gain": 0.2821,
+  "secs": 0.693,
+  "source": [
+   553150
+  ]
+ },
+ "secret-plunger": {
+  "files": [
+   "secret-plunger.mp3"
+  ],
+  "gain": 0.864,
+  "secs": 0.8,
+  "source": [
+   342815
+  ]
+ },
+ "secret-hiccup": {
+  "files": [
+   "secret-hiccup.mp3"
+  ],
+  "gain": 0.1893,
+  "secs": 0.67,
+  "source": [
+   508900
+  ]
+ },
+ "secret-cheer": {
+  "files": [
+   "secret-cheer.mp3"
+  ],
+  "gain": 0.0835,
+  "secs": 3.0,
+  "source": [
+   264377
+  ]
+ },
+ "secret-fanfare": {
+  "files": [
+   "secret-fanfare.mp3"
+  ],
+  "gain": 0.1929,
+  "secs": 2.5,
+  "source": [
+   242207
+  ]
+ },
+ "secret-rimshot": {
+  "files": [
+   "secret-rimshot.mp3"
+  ],
+  "gain": 0.5296,
+  "secs": 1.6,
+  "source": [
+   271208
+  ]
+ },
+ "secret-musicbox": {
+  "files": [
+   "secret-musicbox.mp3"
+  ],
+  "gain": 0.0986,
+  "secs": 5.0,
+  "source": [
+   195355
+  ]
+ },
+ "secret-icecream": {
+  "files": [
+   "secret-icecream.mp3"
+  ],
+  "gain": 0.0757,
+  "secs": 4.0,
+  "source": [
+   152362
+  ]
+ },
+ "secret-chirp": {
+  "files": [
+   "secret-chirp.mp3"
+  ],
+  "gain": 0.1255,
+  "secs": 0.589,
+  "source": [
+   693113
+  ]
+ },
+ "secret-steam": {
+  "files": [
+   "secret-steam.mp3"
+  ],
+  "gain": 0.1681,
+  "secs": 1.66,
+  "source": [
+   438641
+  ]
+ },
+ "secret-slide": {
+  "files": [
+   "secret-slide.mp3"
+  ],
+  "gain": 0.1408,
+  "secs": 2.0,
+  "source": [
+   432546
+  ]
+ },
+ "secret-bell": {
+  "files": [
+   "secret-bell.mp3"
+  ],
+  "gain": 0.1318,
+  "secs": 1.5,
+  "source": [
+   173932
+  ]
+ },
+ "beamOut": {
+  "files": [
+   "beamOut.mp3"
+  ],
+  "gain": 0.3996,
+  "secs": 1.6,
+  "source": [
+   453390
+  ]
+ },
+ "beamIn": {
+  "files": [
+   "beamIn.mp3"
+  ],
+  "gain": 0.4751,
+  "secs": 1.2,
+  "source": [
+   735062
+  ]
+ },
+ "sirenTornado": {
+  "files": [
+   "sirenTornado.mp3"
+  ],
+  "gain": 0.0764,
+  "secs": 7.0,
+  "source": [
+   72831
+  ]
+ },
+ "sirenTsunami": {
+  "files": [
+   "sirenTsunami.mp3"
+  ],
+  "gain": 0.0808,
+  "secs": 8.0,
+  "source": [
+   22370
+  ]
+ },
+ "sirenVolcano": {
+  "files": [
+   "sirenVolcano.mp3"
+  ],
+  "gain": 0.0832,
+  "secs": 8.0,
+  "source": [
+   54084
+  ]
+ },
+ "sirenFire": {
+  "files": [
+   "sirenFire.mp3"
+  ],
+  "gain": 0.0895,
+  "secs": 8.5,
+  "source": [
+   337099
+  ]
+ },
+ "alertQuake": {
+  "files": [
+   "alertQuake.mp3"
+  ],
+  "gain": 0.0598,
+  "secs": 6.0,
+  "source": [
+   188012
+  ]
+ },
+ "alertStorm": {
+  "files": [
+   "alertStorm.mp3"
+  ],
+  "gain": 0.0504,
+  "secs": 5.0,
+  "source": [
+   370184
+  ]
+ },
+ "alertHail": {
+  "files": [
+   "alertHail.mp3"
+  ],
+  "gain": 0.0696,
+  "secs": 6.0,
+  "source": [
+   372251
+  ]
+ },
+ "klaxon": {
+  "files": [
+   "klaxon.mp3"
+  ],
+  "gain": 0.09,
+  "secs": 6.0,
+  "source": [
+   32089
+  ]
+ },
+ "rain": {
+  "files": [
+   "rain.wav"
+  ],
+  "gain": 0.4472,
+  "secs": 8.0,
+  "source": [
+   200272
+  ]
+ },
+ "cr-roar-mossback": {
+  "files": [
+   "cr-roar-mossback.mp3"
+  ],
+  "gain": 0.6143,
+  "secs": 3.2,
+  "source": [
+   469123
+  ]
+ },
+ "cr-roar-icecrab": {
+  "files": [
+   "cr-roar-icecrab.mp3"
+  ],
+  "gain": 0.9092,
+  "secs": 2.4,
+  "source": [
+   565024
+  ]
+ },
+ "cr-roar-serpent": {
+  "files": [
+   "cr-roar-serpent.mp3"
+  ],
+  "gain": 0.766,
+  "secs": 2.61,
+  "source": [
+   320345
+  ]
+ },
+ "cr-roar-crater": {
+  "files": [
+   "cr-roar-crater.mp3"
+  ],
+  "gain": 0.5173,
+  "secs": 3.0,
+  "source": [
+   803044
+  ]
+ },
+ "cr-roar-jelly": {
+  "files": [
+   "cr-roar-jelly.mp3"
+  ],
+  "gain": 0.4406,
+  "secs": 4.0,
+  "source": [
+   684188
+  ]
+ },
+ "cr-roar-gummy": {
+  "files": [
+   "cr-roar-gummy.mp3"
+  ],
+  "gain": 0.5349,
+  "secs": 2.4,
+  "source": [
+   147527
+  ]
+ },
+ "cr-step": {
+  "files": [
+   "cr-step-1.mp3",
+   "cr-step-2.mp3",
+   "cr-step-3.mp3"
+  ],
+  "gain": 0.4053,
+  "secs": 1.2,
+  "source": [
+   622737
+  ]
+ },
+ "cr-thump": {
+  "files": [
+   "cr-thump.mp3"
+  ],
+  "gain": 0.5408,
+  "secs": 0.82,
+  "source": [
+   721601
+  ]
+ },
+ "cr-burst": {
+  "files": [
+   "cr-burst.mp3"
+  ],
+  "gain": 0.9919,
+  "secs": 3.5,
+  "source": [
+   222521
+  ]
+ },
+ "cr-rocks": {
+  "files": [
+   "cr-rocks.mp3"
+  ],
+  "gain": 0.8438,
+  "secs": 2.0,
+  "source": [
+   162674
+  ]
+ },
+ "cr-ice": {
+  "files": [
+   "cr-ice-1.mp3",
+   "cr-ice-2.mp3",
+   "cr-ice-3.mp3"
+  ],
+  "gain": 0.3262,
+  "secs": 0.489,
+  "source": [
+   342546
+  ]
+ },
+ "cr-snip": {
+  "files": [
+   "cr-snip.mp3"
+  ],
+  "gain": 2.3598,
+  "secs": 0.509,
+  "source": [
+   422623
+  ]
+ },
+ "cr-hiss": {
+  "files": [
+   "cr-hiss.mp3"
+  ],
+  "gain": 0.232,
+  "secs": 2.031,
+  "source": [
+   540162
+  ]
+ },
+ "cr-squelch": {
+  "files": [
+   "cr-squelch.mp3"
+  ],
+  "gain": 0.551,
+  "secs": 0.42,
+  "source": [
+   360942
+  ]
+ },
+ "cr-swing": {
+  "files": [
+   "cr-swing.mp3"
+  ],
+  "gain": 0.3352,
+  "secs": 0.85,
+  "source": [
+   475135
+  ]
+ },
+ "cr-toss": {
+  "files": [
+   "cr-toss.mp3"
+  ],
+  "gain": 0.3842,
+  "secs": 0.52,
+  "source": [
+   517877
+  ]
+ },
+ "cr-slam": {
+  "files": [
+   "cr-slam.mp3"
+  ],
+  "gain": 0.7265,
+  "secs": 2.5,
+  "source": [
+   430977
+  ]
+ },
+ "cr-crunch": {
+  "files": [
+   "cr-crunch.mp3"
+  ],
+  "gain": 1.129,
+  "secs": 0.79,
+  "source": [
+   392883
+  ]
+ },
+ "cr-slurp": {
+  "files": [
+   "cr-slurp.mp3"
+  ],
+  "gain": 0.521,
+  "secs": 2.2,
+  "source": [
+   344593
+  ]
+ },
+ "cr-burp": {
+  "files": [
+   "cr-burp.mp3"
+  ],
+  "gain": 0.6218,
+  "secs": 1.52,
+  "source": [
+   132717
+  ]
+ },
+ "cr-wobble": {
+  "files": [
+   "cr-wobble.mp3"
+  ],
+  "gain": 0.2529,
+  "secs": 1.23,
+  "source": [
+   882278
+  ]
+ },
+ "cr-meow": {
+  "files": [
+   "cr-meow.mp3"
+  ],
+  "gain": 0.2729,
+  "secs": 1.385,
+  "source": [
+   110011
+  ]
+ },
+ "cr-purr": {
+  "files": [
+   "cr-purr.wav"
+  ],
+  "gain": 0.8878,
+  "secs": 4.0,
+  "source": [
+   130968
+  ]
+ },
+ "cr-zap": {
+  "files": [
+   "cr-zap.mp3"
+  ],
+  "gain": 0.3627,
+  "secs": 1.4,
+  "source": [
+   160421
+  ]
+ },
+ "cr-servo": {
+  "files": [
+   "cr-servo.mp3"
+  ],
+  "gain": 0.1776,
+  "secs": 1.2,
+  "source": [
+   160719
+  ]
+ },
+ "cr-clank": {
+  "files": [
+   "cr-clank.mp3"
+  ],
+  "gain": 0.3545,
+  "secs": 0.54,
+  "source": [
+   151624
+  ]
+ },
+ "cr-treads": {
+  "files": [
+   "cr-treads.wav"
+  ],
+  "gain": 0.1723,
+  "secs": 2.0,
+  "source": [
+   425271
+  ]
+ },
+ "cr-chatter": {
+  "files": [
+   "cr-chatter.mp3"
+  ],
+  "gain": 0.2668,
+  "secs": 1.6,
+  "source": [
+   883516
+  ]
+ },
+ "cr-buzz": {
+  "files": [
+   "cr-buzz.mp3"
+  ],
+  "gain": 0.1938,
+  "secs": 1.1,
+  "source": [
+   493163
+  ]
+ },
+ "night-meadow": {
+  "files": [
+   "night-meadow.wav"
+  ],
+  "gain": 0.1523,
+  "secs": 10.0,
+  "source": [
+   32655
+  ]
+ },
+ "night-crickets": {
+  "files": [
+   "night-crickets.wav"
+  ],
+  "gain": 0.1052,
+  "secs": 10.0,
+  "source": [
+   175020
+  ]
+ },
+ "night-snow": {
+  "files": [
+   "night-snow.wav"
+  ],
+  "gain": 0.0959,
+  "secs": 10.0,
+  "source": [
+   22331
+  ]
+ },
+ "night-island": {
+  "files": [
+   "night-island.wav"
+  ],
+  "gain": 0.1249,
+  "secs": 10.0,
+  "source": [
+   516157
+  ]
+ },
+ "owl": {
+  "files": [
+   "owl.mp3"
+  ],
+  "gain": 0.372,
+  "secs": 4.393,
+  "source": [
+   465697
   ]
  }
 }

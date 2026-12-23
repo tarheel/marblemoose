@@ -51,8 +51,21 @@ describe('insert in the middle', () => {
     expect(out.ids).toEqual(['start', 'chute', 'straight', ...BASE.slice(2)]);
     expect(out.colors[2]).toBe(0xff0000);
     same(out);
-    expect(run.insertChoices(6)).toEqual([]);                           // after the last piece: that is plain adding
     expect(run.insertChoices(1)).not.toContain('finish');
+  });
+  test('at the Finish it goes in front, and the Finish stays last', () => {
+    const run = new Run(BASE), out = ok(run.insertAfter(6, 'straight'));
+    expect(out.ids).toEqual([...BASE.slice(0, 6), 'straight', 'finish']);
+    same(out);
+    expect(run.insertChoices(6)).not.toContain('finish');
+    expect(run.insertAfter(6, 'loop')).toMatchObject({ ok: false, at: 6, id: 'loop' });
+  });
+  test('after the last piece of an unfinished run it is plain adding', () => {
+    const run = new Run(['start', 'chute', 'straight']);
+    expect(run.insertChoices(2)).toEqual(expect.arrayContaining(['straight', 'finish', 'station', 'coaster']));
+    expect(run.insertChoices(2)).not.toContain('rail');
+    expect(ok(run.insertAfter(2, 'finish')).ids).toEqual(['start', 'chute', 'straight', 'finish']);
+    expect(new Run(['start', 'straight', 'station', 'rail']).insertChoices(3)).toContain('station-end');
   });
 });
 

@@ -8,12 +8,14 @@ The script downloads each one's high-quality preview (cached in tools/sfx/.cache
   - 'hits'  : cuts out up to three separate hits, so repeats can differ (the game picks one at random);
   - 'whole' : keeps the start, up to a length;
   - 'build' : keeps the stretch that builds up to the loudest moment (a meteor coming in);
+  - 'span'  : keeps the stretch between two times (seconds instead of a length);
   - 'loop'  : finds the steadiest stretch and crossfades its tail into its head, so it loops without a seam
               (saved as WAV, since MP3 adds a gap at each repeat).
 It then sets each file's loudness to match the sound the game made before (recorded by tools/sfx/loudness.cjs and
 weighed as the ear hears it; kept in tools/sfx/levels.json), so the mix stays as it was (as a gain in the manifest), and writes public/sfx/manifest.json.
 
 Needs python3 with numpy, ffmpeg and curl. Run from the repository root: python3 tools/sfx/build.py
+With names after it (python3 tools/sfx/build.py klaxon sirenFire) it builds only those and keeps every other file and entry.
 """
 import json, os, re, subprocess, sys
 import numpy as np
@@ -90,6 +92,65 @@ SOUNDS = {
     'drum-high':    ('whole', 1.5, [581465]),
     'drum-hat':     ('whole', 0.3, [581471]),
     'drum-crash':   ('whole', 3.0, [581472]),
+    # Second round (2026-12-21): the sounds still made up after the first, and knocks for the newer marble materials.
+    'clack-wood':   ('hits', 0.4, [441857]),
+    'clack-stone':  ('hits', 0.4, [319226, 319228, 319227]),
+    'clack-ice':    ('hits', 0.4, [341579]),
+    'clack-slime':  ('one', 0.7, [445109]),
+    'roll':         ('loop', 6.0, [425833]),
+    'roar':         ('loop', 8.0, [19344]),
+    'puff':         ('one', 0.9, [817695]),
+    'whistle':      ('one', 4.0, [854370]),
+    'crossingBell': ('loop', 4.0, [457125]),
+    'beep':         ('span', (0.0, 0.5), [385928]),      # a countdown: three short beeps, then a long tone for "go"
+    'beepGo':       ('span', (3.0, 4.0), [385928]),
+    # Third round (2026-12-21): the black hole's transporter beam ("a Star Trek-like teleporter sound"), and its arrival.
+    'beamOut':      ('span', (0.0, 1.6), [453390]),
+    'beamIn':       ('span', (0.0, 1.2), [735062]),
+    'lane':         ('hits', 0.6, [72571]),
+    'jackpot':      ('whole', 3.0, [72571]),
+    # The giant creatures (2026-12-22, docs/handoffs/CREATURES.md); levels set by hand in levels.json. Built alone with: build.py cr-
+    'cr-roar-mossback': ('one', 3.2, [469123]),
+    'cr-roar-icecrab':  ('one', 2.4, [565024]),
+    'cr-roar-serpent':  ('one', 3.0, [320345]),
+    'cr-roar-crater':   ('one', 3.0, [803044]),
+    'cr-roar-jelly':    ('one', 4.0, [684188]),
+    'cr-roar-gummy':    ('one', 2.4, [147527]),
+    'cr-step':      ('hits', 1.2, [622737]),
+    'cr-thump':     ('one', 1.5, [721601]),
+    'cr-burst':     ('one', 3.5, [222521]),
+    'cr-rocks':     ('one', 2.0, [162674]),
+    'cr-ice':       ('hits', 0.7, [342546]),
+    'cr-snip':      ('one', 1.0, [422623]),
+    'cr-hiss':      ('one', 2.2, [540162]),
+    'cr-squelch':   ('one', 0.9, [360942]),
+    'cr-swing':     ('one', 1.2, [475135]),
+    'cr-toss':      ('one', 2.0, [517877]),
+    'cr-slam':      ('one', 2.5, [430977]),
+    'cr-crunch':    ('one', 0.9, [392883]),
+    'cr-slurp':     ('whole', 2.2, [344593]),
+    'cr-burp':      ('one', 1.6, [132717]),
+    'cr-wobble':    ('one', 1.3, [882278]),
+    'cr-meow':      ('one', 1.5, [110011]),
+    'cr-purr':      ('loop', 4.0, [130968]),
+    'cr-zap':       ('one', 1.4, [160421]),
+    'cr-servo':     ('one', 1.2, [160719]),
+    'cr-clank':     ('one', 0.6, [151624]),
+    'cr-treads':    ('loop', 2.0, [425271]),
+    'cr-chatter':   ('one', 1.6, [883516]),
+    'cr-buzz':      ('one', 1.1, [493163]),
+    # Disasters round 6 (2026-12-22, owner: "a siren or alarm sound, especially if it matches the disaster type"): the real
+    # warning each would bring. Outdoor sirens for the tornado, tsunami and volcano; fire engines far off for a wildfire; a
+    # phone's earthquake early warning; the broadcast alert tone for a thunderstorm; the severe weather signal for hail; a klaxon for a meteor.
+    'sirenTornado': ('span', (1.0, 8.0), [72831]),
+    'sirenTsunami': ('span', (2.5, 10.5), [22370]),
+    'sirenVolcano': ('span', (1.0, 9.0), [54084]),
+    'sirenFire':    ('span', (17.5, 26.0), [337099]),
+    'alertQuake':   ('span', (1.0, 7.0), [188012]),
+    'alertStorm':   ('span', (7.0, 12.0), [370184]),
+    'alertHail':    ('span', (0.0, 6.0), [372251]),
+    'klaxon':       ('span', (0.0, 6.0), [32089]),
+    'rain':         ('loop', 8.0, [200272]),   # the lightning storm's rain, a loop under it
 }
 
 
@@ -98,7 +159,9 @@ def preview(i):
     os.makedirs(CACHE, exist_ok=True)
     path = os.path.join(CACHE, f'{i}.mp3')
     if not os.path.exists(path):
-        page = subprocess.run(['curl', '-sL', '-m', '30', '-A', 'Mozilla/5.0', f'https://freesound.org/s/{i}/'], capture_output=True, text=True).stdout
+        for _ in range(4):                                       # a dropped connection is not a changed license
+            page = subprocess.run(['curl', '-sL', '-m', '30', '-A', 'Mozilla/5.0', f'https://freesound.org/s/{i}/'], capture_output=True, text=True).stdout
+            if 'data-mp3' in page: break
         if 'publicdomain/zero' not in page: sys.exit(f'{i} is not CC0 any more')
         url = re.search(r'data-mp3="([^"]+)"', page)[1].replace('-lq.mp3', '-hq.mp3')
         subprocess.run(['curl', '-s', '-m', '60', '-o', path, url], check=True)
@@ -161,7 +224,8 @@ def loop(x, L):
     return out
 
 
-def cut(kind, L, xs):
+def cut(kind, L, xs, span=None):
+    if kind == 'span': return [fade(xs[0][int(span[0] * SR):int(span[1] * SR)].copy(), 0.002)]
     if kind == 'hits': return [h for x in xs for h in hits(x, L, 3 if len(xs) == 1 else 1)][:3]
     x = xs[0]
     if kind == 'whole': return [fade(x[:L].copy(), 0.001)]
@@ -198,11 +262,20 @@ def main():
         json.dump(levels, open(lpath, 'w'), indent=1)
     levels = json.load(open(lpath))
     os.makedirs(OUT, exist_ok=True)
-    for f in os.listdir(OUT):
-        if f.endswith(('.mp3', '.wav')): os.remove(os.path.join(OUT, f))
+    # Given the start of some names, only those are built and the rest are left as they are.
+    want = tuple(sys.argv[1:]) or ('',); mpath = os.path.join(OUT, 'manifest.json')
+    old = json.load(open(mpath)) if os.path.exists(mpath) else {}
+    # Sounds made by other tools (not in SOUNDS) always stay.
+    keep = {n: m for n, m in old.items() if n not in SOUNDS or not n.startswith(want)}
+    for n, m in old.items():
+        if n not in keep:
+            for f in m['files']:
+                if os.path.exists(os.path.join(OUT, f)): os.remove(os.path.join(OUT, f))
     manifest = {}
     for name, (kind, secs, ids) in SOUNDS.items():
-        clips = cut(kind, int(secs * SR), [preview(i) for i in ids])
+        if name in keep: manifest[name] = keep.pop(name); continue
+        span = secs if kind == 'span' else None
+        clips = cut(kind, 0 if span else int(secs * SR), [preview(i) for i in ids], span)
         # Files peak at 0.9; the manifest's gain makes them as loud as the made-up sound was (both go through the same faders).
         g = 0.9 / max(np.abs(c).max() for c in clips)
         gain = levels[name] / (max(loudness(c) for c in clips) * g)
@@ -216,6 +289,7 @@ def main():
             files.append(fn)
         manifest[name] = {'files': files, 'gain': round(float(gain), 4), 'secs': round(max(len(c) for c in clips) / SR, 3), 'source': ids}
         print(f'{name:13} {kind:5} {len(files)} file(s) {manifest[name]["secs"]:5.2f}s gain {gain:.3f}')
+    manifest.update(keep)
     json.dump(manifest, open(os.path.join(OUT, 'manifest.json'), 'w'), indent=1)
     size = sum(os.path.getsize(os.path.join(OUT, f)) for f in os.listdir(OUT))
     print(f'{len(manifest)} sounds, {size / 1e6:.1f} MB')

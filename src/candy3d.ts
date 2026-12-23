@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { NIGHT_GLOW } from './night3d';
 
 /**
  * The realistic Candy trial's sweets (Candy at Nice and Best): lollipops, gumdrops, candy canes, cotton candy and
@@ -214,8 +215,10 @@ export function candyMaterial(kind: string, atlas: THREE.Texture | null): THREE.
         if (any(lessThan(vCandyPiece, vec3(0.99)))) cTint = vCandyPiece;
         diffuseColor.rgb *= mix(vec3(1.0), cTint, cMask) * cShade * vCandyShade;`)
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(0.8, 0.12, cShine);`)
-      .replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += cTint * cMask * ${glow.toFixed(3)} * cShade;`)
-      .replace('void main() {', 'varying float vCandyShade; varying vec3 vCandyTint; varying vec3 vCandyPiece;\nvoid main() {');
+      .replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += cTint * cMask * (${glow.toFixed(3)} + 0.45 * nightGlow) * cShade;`)
+      .replace('void main() {', 'uniform float nightGlow; varying float vCandyShade; varying vec3 vCandyTint; varying vec3 vCandyPiece;\nvoid main() {');
+    // Sugar glass glows brighter at night (day and night, src/daylight.ts).
+    shader.uniforms.nightGlow = NIGHT_GLOW;
     shader.vertexShader = shader.vertexShader
       .replace('void main() {', 'attribute vec3 ctint; varying float vCandyShade; varying vec3 vCandyTint; varying vec3 vCandyPiece;\nvoid main() {')
       .replace('#include <color_vertex>', `#include <color_vertex>

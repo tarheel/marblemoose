@@ -1,7 +1,8 @@
 import { describe, expect, test, vi } from 'vitest';
 import fs from 'node:fs';
 import { voiceKey, voiceHash } from '../src/voiceKey';
-import { Voice } from '../src/voice';
+import { Voice, clipsFor } from '../src/voice';
+import { allRacerNames } from '../src/core/marbles';
 import { WHY } from '../src/core/run';
 import { RACERS } from '../src/core/constants';
 import { DEFAULT_SETTINGS } from '../src/settings';
@@ -29,6 +30,15 @@ describe("Marblebot's voice", () => {
     const lines = [...Object.values(WHY), ...RACERS.map(r => `${r.name} wins!`)];
     for (const t of lines) expect(clips[voiceHash(voiceKey(t))], t).toBeGreaterThan(0);
     for (const h of Object.keys(clips)) expect(fs.existsSync(`public/voice/${h}.mp3`), h).toBe(true);
+  });
+
+  test('any racer the player makes can be named: the line, or the words around the name and the name itself', () => {
+    const clips = JSON.parse(fs.readFileSync('public/voice/manifest.json', 'utf8')) as Record<string, number>;
+    expect(clipsFor('Red wins!', clips)).toEqual([[voiceHash('red wins')]]);                     // recorded whole
+    expect(clipsFor("Black Cat's eye wins! Your marble won!", clips)).toEqual([[voiceHash('black cats eye wins')], [voiceHash('your marble won')]]);
+    expect(clipsFor('Go, Orange Cat! The camera follows Orange Cat.', clips)).toEqual([[voiceHash('go'), voiceHash('orange cat')], [voiceHash('the camera follows'), voiceHash('orange cat')]]);
+    for (const n of allRacerNames()) for (const t of [`${n} wins!`, `${n} made it home!`, `${n} came 2nd. So close!`, `${n} wins! Your marble won!`])
+      expect(clipsFor(t, clips), t).not.toBeNull();
   });
 
   test('lines wait their turn: a guide line is never cut off, and a button name never interrupts one', async () => {

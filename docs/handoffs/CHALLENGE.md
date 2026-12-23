@@ -79,3 +79,28 @@ the solution's slowest race.
 - Circles widened at the owner's choice (2026-12-18): 1-2 2.4 to 3.0, 1-5 2.6 to 3.5; rings unchanged. Before: 1-2 had 10 of
   1,680 builds in the circle at r 2.4 (19 at 3.0, 25 at 4.0); in 1-5 the rings are the narrow part (76 builds through
   both, 9 in the circle at 2.6, 16 at 3.5).
+
+## Simpler screens, hints from the player's run, a real tutorial (2026-12-21, owner's play notes)
+
+Project thread "Simplify challenge screens and hints", branch `claude/project-thread-edjpdq`. This replaces what is said
+above about the guide in chapter 1, the "not quite" line, near-miss tips said unasked, goal chips and ghost hints.
+
+- **No help unasked.** Levels have no guide and Marblebot says nothing by itself. Hint works at any time, on the first tap.
+- **Hints start from the player's run** (`src/core/hints.ts`). The old ones followed the level's own solution, so another
+  good way was "wrong". `hintFor(level, run, lastRace)`: an unfinished run gets the next piece of a way to finish it
+  (`finishFrom`, a bounded search of about 0.1 s at most here); a finished run that misses a goal gets the one change that
+  fixes it, the piece marked red; else the red pieces come off first. A ghost piece shows where. A run that is ready is
+  told "Press GO to start."; after a race the hint knows how it went.
+- **2-3 is won on time**, so it lists `ways`, the 26 runs of up to five pieces that win in under 5.8 s, and hints lead only
+  to those. A new level with a tight time goal needs the same (race every short build, keep the winners).
+- `test/challengeAgree.test.ts` follows the hints from a sample of runs in every level: each ends in a run that passes.
+- **Bar**: "Chapter 1, Level 2" and "Coins remaining: x of y" (not buttons), Goal (opens the card; green with a tick once
+  every goal about the run is met), Hint, Levels (the Challenges screen; Back to free play is there). Hidden in a race.
+- **Result card**: Next level, or Try again; Levels after the last level. A tap outside it stays in the level.
+- **Tutorial** (`src/core/tutorial.ts`, `Challenges.openTutorial`): Show me how builds Chute, Chute, Loop, Air lift, Finish
+  on a practice run, races, paints and undoes, then turns, slides, zooms and resets the view. Words follow the device
+  (mouse, touch, "One finger pans"). `lesson: true` on its Level turns coins, goals and hints off, and only the asked-for
+  piece goes on. Undoing a piece takes the guide back a step.
+- **Countdown**: `Gate.race(..., hold)` waits for `release`, which main.ts calls once `view.arrived` (at most 3 s).
+- **Smile**: `botFaceHtml(true)` (level and result cards) always smiles but still blinks, looks about and talks.
+- **Logo**: `public/bot/marblebot.webp`, the 3D robot itself (tools/dev/shots/bot_portrait.cjs).

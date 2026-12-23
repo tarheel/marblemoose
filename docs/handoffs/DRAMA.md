@@ -1,5 +1,8 @@
 # Race drama and commentary
 
+**2026-12-21 (owner): commentary dropped and the live slow motion removed** (it looked like the marbles got stuck);
+see docs/handoffs/RACE-FIXES.md. What follows is the original build; the flash, the ooh and the photo remain.
+
 Owner's decisions on the game designer doc (2026-12-20): yes to "lead changes you can feel" (flash the race board
 row, a crowd "ooh"), a photo finish within 0.2 s that slows time and shows a finish-line photo, and race commentary at
 the big moments ("showing the sportscasters themselves later").

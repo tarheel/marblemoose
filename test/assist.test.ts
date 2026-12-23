@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Run, DEMO_RUN } from '../src/core/run';
 import { NEW_START_HEIGHT } from '../src/core/constants';
-import { surprisePiece, finishPieces } from '../src/core/assist';
+import { surprisePiece, finishPieces, ideaPieces } from '../src/core/assist';
 
 // Surprise me and Finish it (core/assist.ts): what they add always goes on, and Finish it always ends the run.
 const ends = (run: Run, ids: string[]) => { for (const id of ids) if (!run.append(id).ok) return false; return run.ended; };
@@ -37,5 +37,26 @@ describe('help for small builders', () => {
     const f = finishPieces(run);
     expect(f).toBeTruthy();
     expect(ends(run, f!)).toBe(true);
+  });
+});
+
+describe('Suggestions tab', () => {
+  it('offers a few pieces that all fit, from different kinds, and the same ones until the run changes', () => {
+    const run = new Run(['start'], NEW_START_HEIGHT);
+    for (let n = 0; n < 5; n++) {
+      const ideas = ideaPieces(run);
+      expect(ideas.length).toBeGreaterThanOrEqual(3);
+      expect(ideas.length).toBeLessThanOrEqual(5);
+      for (const id of ideas) expect(run.check(id).ok, id).toBe(true);
+      expect(ideaPieces(run)).toEqual(ideas);
+      const next = ideas.find(id => id !== 'finish')!;
+      expect(run.append(next).ok).toBe(true);
+    }
+  });
+  it('puts the Finish first once it fits on a run of a few pieces, and offers nothing on a finished run', () => {
+    const run = new Run(['start', 'straight', 'chute', 'straight'], NEW_START_HEIGHT);
+    if (run.check('finish').ok) expect(ideaPieces(run)[0]).toBe('finish');
+    run.append('finish');
+    expect(ideaPieces(run)).toEqual([]);
   });
 });

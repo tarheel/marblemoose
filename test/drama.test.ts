@@ -1,7 +1,5 @@
 import { describe, expect, test } from 'vitest';
 import { RaceDrama, DRAMA, trackLeft, type DramaEvent, type Runner } from '../src/core/drama';
-import { Commentary, allLines, LEAD, PLACES } from '../src/commentary';
-import { RACERS } from '../src/core/constants';
 
 const F = 1 / 60;
 /** Runs the drama for `secs` with racers placed by `at(t)`; collects what it said. */
@@ -58,27 +56,5 @@ describe('race drama', () => {
   test('track left to the finish', () => {
     const P = new Float32Array([0, 0, 0, 3, 4, 0, 3, 4, 2]);
     expect([...trackLeft(P, 3)]).toEqual([7, 2, 0]);
-  });
-});
-
-describe('commentary', () => {
-  test('not twice in a row, lead changes spaced out, quiet when off', () => {
-    let k = 0; const seq = [0.9, 0.1, 0.5, 0.2, 0.7, 0.3, 0.6, 0.8];
-    const c = new Commentary(() => seq[k++ % seq.length]);
-    const a = c.line('lead', 10, 'Red', 'loop');
-    expect(a).not.toBeNull();
-    expect(c.line('lead', 12, 'Blue')).toBeNull();          // too soon after the last call
-    expect(c.line('close', 12.1)).not.toBeNull();          // the finish never waits
-    const b = c.line('lead', 17, 'Red');
-    expect(b![0]).not.toBe(a![0]);
-    c.on = false;
-    expect(c.line('photo', 30, 'Red')).toBeNull();
-  });
-
-  test('every line it can say is in the recording list', () => {
-    const lines = allLines(RACERS.map(x => x.name));
-    expect(lines).toContain('Red takes the lead!');
-    expect(lines).toContain(PLACES.loop);
-    expect(lines.length).toBeGreaterThan(RACERS.length * LEAD.length);
   });
 });

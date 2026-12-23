@@ -13,9 +13,11 @@ import path from 'node:path';
 import { PIECES, CATEGORIES } from '../../src/core/pieces';
 import { WHY, WOULD, WHY_COASTER_SLOW } from '../../src/core/run';
 import { RACERS } from '../../src/core/constants';
-import { allLines } from '../../src/commentary';
+import { allRacerNames, prizes } from '../../src/core/marbles';
 import { DISASTERS } from '../../src/core/disasters';
-import { LEVELS, CHAPTERS, goalText, missFor, missReason, tipLines, isRaceGoal, ghostWords, GHOST_TIP } from '../../src/core/challenge';
+import { LEVELS, CHAPTERS, goalText, levelTitle } from '../../src/core/challenge';
+import { hintLines } from '../../src/core/hints';
+import { TUTORIAL, tutorialSteps } from '../../src/core/tutorial';
 import { LANDS } from '../../src/planetMap';
 import { HELLO } from '../../src/onboard';
 import { voiceKey } from '../../src/voiceKey';
@@ -57,17 +59,26 @@ test('collect lines', () => {
     add(`${r.name} wins!`); add(r.name); add(`${r.name} wins! Your marble won!`); add(`${r.name} made it home!`);
     for (const o of ['2nd', '3rd']) add(`${r.name} came ${o}. So close!`);
   }
-  for (const l of allLines(RACERS.map(r => r.name))) add(l);        // race commentary (src/commentary.ts)
-  for (const d of DISASTERS) { add(d.name); add(`Tap a piece for the ${d.name.toLowerCase()} to hit`); }
+  // Any racer the player makes (src/core/marbles.ts): its name on its own, and the words that go before and after a name,
+  // each sentence split at the name (src/voice.ts clipsFor puts them together).
+  const N = 'Qqname';
+  // "Orange Cat wins!" is said often enough to have its own recording for every name; other lines put the name in.
+  for (const n of allRacerNames()) { add(n); add(`${n} wins!`); }
+  const named = [`${N} wins!`, `${N} wins! Your marble won!`, `${N} made it home!`, `${N} came 2nd. So close!`, `${N} came 3rd. So close!`, `Go, ${N}! The camera follows ${N}.`];
+  for (const l of named) for (const sentence of [l, ...l.split(/(?<=[.!?])\s+/)]) {
+    if (!sentence.includes(N)) { add(sentence); continue; }
+    for (const piece of sentence.split(N)) add(piece.trim());
+  }
+  for (const x of prizes()) { add(`New marble: ${x.name}!`); if ('secret' in x.prize) add(`You found a secret marble: ${x.name}! It's in Select marbles now.`); }
+  for (const d of DISASTERS) { add(d.name); add(d.id === 'ufo' ? 'Tap a piece for the UFO to beam up' : `Tap a piece for the ${d.name.toLowerCase()} to hit`); }
   for (const c of CHAPTERS) { add(c.name); add(c.blurb); }
   for (const l of LEVELS) {
-    add(l.name); add(l.blurb); add(l.hint); add(`Level ${l.id}`); add(`Level ${l.id} passed.`); add(`You have ${l.coins} coins.`);
+    add(l.name); add(l.blurb); add(levelTitle(l)); add(`${levelTitle(l)} passed.`); add(`You have ${l.coins} coins.`);
     for (const g of [...l.goals, ...l.bonus, ...(l.style ?? [])]) add(goalText(l, g));
-    for (const id of new Set(l.solution.slice(1))) { add(ghostWords(id, false)); add(ghostWords(id, true)); }
-    for (const g of l.goals) if (!isRaceGoal(g)) { add(missFor(l, g)); add(missReason(l, g)); }
-    for (const t of tipLines(l)) { add(t); add(`${t} ${GHOST_TIP}`); }
-    for (const s of l.guide ?? []) { add(s.say); add(s.cheer); if (s.until && 'next' in s.until) add(s.until.next); }
+    for (const t of hintLines(l)) add(t);
   }
+  for (const id of TUTORIAL.solution.slice(1)) add(`Not yet! Tap ${PIECES.find(p => p.id === id)?.name} first.`);
+  for (const h of ['mouse', 'touch', 'touch-pan'] as const) for (const s of tutorialSteps(h)) { add(s.say); add(s.cheer); if (s.until && 'next' in s.until) add(s.until.next); }
   for (const s of HELLO) { add(s.say); add(s.cheer); }
   for (const L of LANDS) add(`${L.name} is alive again!`);
   const extra = path.join(root, 'tools/voice/extra.txt');

@@ -8,6 +8,13 @@ export { WALTZ, readPart } from './music';
 import { STUDIO_SONGS, LAND_SONG, CAROUSELS, jackSong, landPlaylist, landStyle, raceThemes } from './studio/songs';
 import { StudioPlayer, bufferJobs, recLoads } from './studio/engine';
 import { SfxBank, type PlayOpts, type Playing } from './sfx';
+import { MARBLE_KINDS, type MarbleKind } from './core/constants';
+
+/** Each marble material's knock recording (public/sfx); the made-up fallback goes by MARBLE_KINDS' `sound`. */
+const CLACKS: Record<MarbleKind, string> = {
+  glass: 'clack-glass', diamond: 'clack-glass', steel: 'clack-steel', bubble: 'clack-bubble', wood: 'clack-wood', cheese: 'clack-wood',
+  stone: 'clack-stone', ice: 'clack-ice', slime: 'clack-slime', mud: 'clack-slime',
+};
 
 /** How loud a tune plays, before the player's music volume: the ambient tunes sit under the sound effects; the Ferris wheel's waltz is a feature. */
 const AMBIENT_LEVEL = 0.6, WALTZ_LEVEL = 1, OLD_WALTZ_LEVEL = 0.35;
@@ -322,6 +329,21 @@ export class Sound {
   private rec(name: string, o: PlayOpts = {}) {
     return this.recorded && !!this.ctx && !!this.master && !!this.bank.play(this.ctx, this.master, name, o);
   }
+  /** Recorded loops that run all the time and are turned up and down (rolling marbles, the coaster's roar), by name. */
+  private loops = new Map<string, Playing>();
+  /**
+   * Sets a running recorded loop to `level` (times its manifest gain) and playback `rate`, starting it the first time.
+   * False if the recording has not loaded, so the caller drives its made-up sound instead.
+   */
+  private loopRec(name: string, level: number, rate: number, glide = 0.1) {
+    if (!this.recorded || !this.ctx || !this.master || !this.bank.has(name)) return false;
+    let p = this.loops.get(name);
+    if (!p) { p = this.bank.play(this.ctx, this.master, name, { loop: true, exact: true, vol: 0 })!; this.loops.set(name, p); }
+    const t = this.ctx.currentTime;
+    p.gain.gain.setTargetAtTime(this.bank.gain(name) * level, t, glide);
+    p.src.playbackRate.setTargetAtTime(rate, t, glide);
+    return true;
+  }
   /** Loudness of music and of sound effects, 0..1 (from the settings). */
   musicVol = 0.5; sfxVol = 1;
   /** The ambient tune chosen in the settings, by id, or 'off'. */
@@ -331,6 +353,7 @@ export class Sound {
   private leaving: (Player | StudioPlayer)[] = [];            // tunes fading out after a change of tune
   private waltz: StudioPlayer | null = null; // the Ferris wheel's tune
   private waltzPace = 1;
+  private waltzKey = 0;       // semitones the waltz is lifted (the full Ferris wheel's secret, src/secrets3d.ts)
   private boxes: StudioPlayer[] = [];        // jack-in-the-box tunes playing
 
   /**
@@ -383,6 +406,21 @@ export class Sound {
     if (!this.ctx) return;
     this.musicBus!.gain.setTargetAtTime(this.musicVol * this.duckF, this.ctx.currentTime, 0.05);
     this.master!.gain.setTargetAtTime(this.sfxVol, this.ctx.currentTime, 0.05);
+  }
+
+  /**
+   * For the toys' secrets (src/secretSounds.ts): the context, the effects fader, a recording by name (false if not loaded)
+   * and a quick tone, all through the effects fader. Null before the first touch.
+   */
+  /** The Ferris wheel's waltz up `semis` semitones (0 puts it back): it starts again in the new key. */
+  waltzLift(semis: number) {
+    if (semis === this.waltzKey) return;
+    this.waltzKey = semis;
+    if (this.waltz) { this.leaving.push(this.waltz); this.waltz = null; }
+  }
+  fx(): { ctx: BaseAudioContext; out: AudioNode; noise: AudioBuffer | null; style: string; rec: (name: string, o?: PlayOpts) => boolean; tone: (type: OscillatorType, from: number, to: number, peak: number, decay: number, delay?: number) => void } | null {
+    if (!this.ctx || !this.master) return null;
+    return { ctx: this.ctx, out: this.master, noise: this.noise, style: this.style, rec: (n, o) => this.rec(n, o), tone: (...a) => this.tone(...a) };
   }
 
   /** Where Marblebot's voice plays (src/voice.ts): the context and its fader; null before the first touch. */
@@ -487,6 +525,7 @@ export class Sound {
   roll(level: number) {
     if (!this.ctx || !this.rollGain || !this.rollTone) return;
     const t = this.ctx.currentTime, l = Math.max(0, Math.min(1, level));
+    if (this.loopRec('roll', l, 0.85 + 0.35 * l, 0.08)) { this.rollGain.gain.setTargetAtTime(0, t, 0.08); return; }
     this.rollGain.gain.setTargetAtTime(0.1 * l, t, 0.08);
     this.rollTone.frequency.setTargetAtTime(220 + 700 * l, t, 0.08);
   }
@@ -615,6 +654,17 @@ export class Sound {
     this.tone('sawtooth', 700, 120, 0.05, secs);
   }
 
+  /** Rebuild played backward: a whoosh rising over `secs` as the pieces fly back up, and a soft clunk as they click into place. */
+  rewind(secs = 1.8) {
+    const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
+    const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = this.noise; src.loop = true; f.type = 'bandpass'; f.Q.value = 1.4;
+    f.frequency.setValueAtTime(280, t); f.frequency.exponentialRampToValueAtTime(2600, t + secs);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.3, t + secs * 0.8); g.gain.exponentialRampToValueAtTime(0.001, t + secs + 0.05);
+    src.connect(f).connect(g).connect(this.master); src.start(t, Math.random()); src.stop(t + secs + 0.1);
+    if (!this.rec('clunk', { at: t + secs - 0.05, vol: 0.7 })) this.tone('sine', 300, 180, 0.3, 0.12, secs);
+  }
+
   /** Disasters: a big impact, a deep thud that drops away under a rumble of dirt. */
   boom() {
     if (this.rec('boom')) return;
@@ -626,9 +676,29 @@ export class Sound {
     src.connect(f).connect(g).connect(this.master); src.start(t); src.stop(t + 2.3);
   }
 
+  /** Disasters: the warning siren or alarm now sounding (core/disasters.ts SIRENS), so a Rebuild can stop it. */
+  private sirenOn: Playing | null = null;
+  /** Disasters: sounds the warning `name` (a recording; there is no made-up one), fading in and out over its length. */
+  siren(name: string) {
+    this.stopSiren();
+    if (!this.recorded || !this.ctx || !this.master || this.muted) return;
+    const secs = this.bank.secs(name); if (!secs) return;
+    this.sirenOn = this.bank.play(this.ctx, this.master, name, { exact: true, fadeIn: 0.3, fadeOut: 1.5, dur: secs });
+  }
+  stopSiren() {
+    const p = this.sirenOn; this.sirenOn = null;
+    if (!p || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    p.gain.gain.cancelScheduledValues(t); p.gain.gain.setTargetAtTime(0, t, 0.15);
+    try { p.src.stop(t + 0.6); } catch { /* already stopped */ }
+  }
+
+  /** Disasters: rain for `secs` (the lightning storm), easing in and out. */
+  rain(secs: number) { this.rec('rain', { loop: true, exact: true, dur: secs, fadeIn: 1.5, fadeOut: 2 }); }
+
   /** Disasters: thunder far away, a soft low roll with no crack. */
-  thunderFar() {
-    if (this.rec('thunderFar', { vol: 2.5 })) return;
+  thunderFar(delay = 0) {
+    if (this.rec('thunderFar', { vol: 2.5, at: (this.ctx?.currentTime ?? 0) + delay })) return;
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
     const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     src.buffer = this.noise; src.loop = true; f.type = 'lowpass'; f.frequency.value = 160; f.Q.value = 0.7;
@@ -638,8 +708,8 @@ export class Sound {
   }
 
   /** Disasters: lightning right here: a tearing crackle, a deafening crack, then a heavy boom that rolls away. */
-  thunder() {
-    if (this.rec('thunder')) return;
+  thunder(delay = 0) {
+    if (this.rec('thunder', { at: (this.ctx?.currentTime ?? 0) + delay })) return;
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
     for (let i = 0; i < 7; i++) {
       const t0 = ctx.currentTime + i * 0.018 + Math.random() * 0.01, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
@@ -713,6 +783,38 @@ export class Sound {
     this.tone('sine', 300, 700, 0.12, 0.18, 0.04);
   }
 
+  /** The giant creatures (core/creatures): what `kind` just did, `k` how big (0 to 1). Recordings only; a thud stands in until they load. */
+  creature(kind: string, what: string, k: number) {
+    const icy = kind === 'icecrab', soft = kind === 'cat', wet = kind === 'crater' || kind === 'jelly', r = (n: string, vol = 1, rate = 1, o: PlayOpts = {}) => this.rec(n, { vol, rate, ...o });
+    const thud = (v: number) => { if (!this.bank.has('cr-step')) { this.tone('sine', 70, 34, 0.3 * v, 0.35); this.burst('lowpass', 260, 0.7, 0.25 * v, 0.3); } };
+    switch (what) {
+      case 'thump': if (kind === 'jelly') r('cr-roar-jelly', 0.35 * k, 0.8); else if (kind === 'robot') r('cr-treads', 1.2 * k, 0.8, { loop: true, dur: 0.6, fadeOut: 0.2 }); else { r('cr-thump', (soft ? 0.35 : 0.9) * k, soft ? 1.1 : 0.8); thud(k); } break;
+      case 'step': if (icy) r('cr-ice', 0.6, 0.85); else if (soft) { if (Math.random() < 0.5) r('cr-thump', 0.22, 1.3); } else { r('cr-step', 0.25 + 0.75 * k, 0.85); thud(k); } break;
+      case 'burst': r('cr-burst', 1, icy ? 1.15 : 0.9); r('cr-slam', 0.7, 0.75); break;
+      case 'dive': case 'sink': r('cr-rocks', 1.3, 0.8); r('cr-burst', 0.5); break;
+      case 'dent': break;
+      case 'splash': r('splash', 0.4 + k, 0.6); break;
+      case 'roar': r(`cr-roar-${kind}`, 1, kind === 'gummy' ? 1.25 : kind === 'mossback' ? 0.82 : kind === 'crater' ? 0.8 : 1, { exact: true }); if (kind === 'serpent') r('cr-hiss', 1); break;
+      case 'swing': r('cr-swing', 0.5 + 0.7 * k, soft ? 1.2 : 0.85); break;
+      case 'slam': r('cr-slam', (soft ? 0.25 : 0.75) * Math.max(0.35, k), soft ? 1.3 : 1); if (wet) r('cr-squelch', 0.8, 0.8); if (kind === 'mossback') r('cr-rocks', 0.7); if (icy) r('cr-ice', 1.2, 0.7); break;
+      case 'snip': r('cr-snip', 1); break;
+      case 'grab': if (kind === 'robot') { r('cr-servo', 1); r('cr-clank', 0.8, 0.9); } else if (wet) r('cr-squelch', 1, 0.9); else if (icy) r('cr-snip', 0.6, 1.2); else r('grab', 1.2, 0.7); break;
+      case 'toss': r('cr-toss', 1); break;
+      case 'set': r('cr-clank', 1, 0.8); r('cr-servo', 0.6, 0.9); break;
+      case 'chomp': r('cr-crunch', 0.3 + 0.8 * k, 0.8); break;
+      case 'slurp': r(kind === 'jelly' ? 'cr-roar-jelly' : 'cr-slurp', k, 0.75); break;
+      case 'burp': r('cr-burp', 1, 0.75); break;
+      case 'bounce': r('cr-wobble', 0.5 + 0.5 * k, 0.75); if (k > 0.8) { r('cr-slam', 0.4, 0.9); thud(0.6); } break;
+      case 'meow': r('cr-meow', 1.1, 0.72, { exact: true }); break;
+      case 'purr': r('cr-purr', 1.2, 0.7, { loop: true, exact: true, dur: 3, fadeIn: 0.4, fadeOut: 0.8 }); break;
+      case 'zap': r('cr-zap', 0.4 + 0.7 * k); if (k > 0.8) r('thunder', 0.3, 1.3); break;
+      case 'bye': r(kind === 'robot' ? 'cr-chatter' : `cr-roar-${kind}`, 0.35, 1.2); break;
+      case 'beep': r('cr-chatter', 0.6 * k + 0.2, 1.15); break;
+      case 'buzz': r('cr-buzz', 1, 0.85); r('cr-chatter', 0.8, 0.75); break;
+      case 'happy': r('cr-chatter', 1, 1.35); r('ding', 0.7); break;
+    }
+  }
+
   /** Disasters: a piece breaking up, a clatter of short knocks. */
   crumble() {
     if (this.rec('crumble')) return;
@@ -720,7 +822,20 @@ export class Sound {
     this.burst('lowpass', 900, 0.3, 0.5, 0.7);
   }
 
-  /** A marble through the black hole and out of the white one: a falling whoosh in, then a twinkle of rising bells out. */
+  /** A marble beamed away at the black hole: a shimmering transporter hum. `secs` is how long it takes to fade. */
+  beamOut(secs: number) {
+    if (this.rec('beamOut', { exact: true, dur: secs + 0.25, fadeOut: 0.35 })) return;
+    [660, 988, 1319, 1976].forEach((f, k) => this.tone('sine', f, f * 1.25, 0.09, secs, k * 0.03));
+    this.burst('bandpass', 2600, 0.12, secs, 2);
+  }
+  /** And arriving at the white hole: a swell with a bright ring at the top, as it turns solid. */
+  beamIn(secs: number) {
+    if (this.rec('beamIn', { exact: true, dur: secs + 0.4, fadeOut: 0.3 })) return;
+    this.tone('sine', 330, 1319, 0.12, secs);
+    [1319, 1760, 2637].forEach((f, k) => this.tone('sine', f, f, 0.14, 0.35, secs * 0.7 + k * 0.06));
+  }
+
+  /** The old one-piece black hole sound: a falling whoosh in, then a twinkle of rising bells out (a lost sock still uses its recording). */
   warp() {
     if (this.rec('warp')) return;
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
@@ -753,12 +868,14 @@ export class Sound {
 
   /** A rollover lane lighting: a quick rising blip, higher for each lane across. */
   lane(which = 0) {
+    if (this.rec('lane', { rate: [1, 1.12, 1.26][which % 3], exact: true })) return;
     const f = [659, 784, 988][which % 3];
     this.tone('square', f, f * 2, 0.08, 0.12); this.tone('sine', f * 2, f * 2, 0.08, 0.15, 0.1);
   }
 
   /** All three lanes lit: a jackpot fanfare, a fast climbing run of bells. */
   jackpot() {
+    if (this.rec('jackpot')) return;
     [523, 659, 784, 1047, 1319, 1568, 2093].forEach((f, k) => this.tone('square', f, f, 0.06, 0.14, k * 0.07));
     [1047, 1319, 1568].forEach(f => this.tone('sine', f, f, 0.12, 0.6, 0.5));
   }
@@ -870,7 +987,10 @@ export class Sound {
     else if (mood === 'wow') n(700, 0.32, 0, 1700);
     else { n(880, 0.08, 0); n(1320, 0.1, 0.1); }
   }
-  beep(go: boolean) { this.tone('square', go ? 1320 : 880, go ? 1320 : 880, 0.16, go ? 0.6 : 0.18); }
+  beep(go: boolean) {
+    if (this.rec(go ? 'beepGo' : 'beep', { exact: true })) return;
+    this.tone('square', go ? 1320 : 880, go ? 1320 : 880, 0.16, go ? 0.6 : 0.18);
+  }
 
   /** The winner: a quick rising fanfare. */
   fanfare() {
@@ -910,6 +1030,7 @@ export class Sound {
   whistle(voice = 0) {
     const ctx = this.ctx; if (!ctx || !this.master || !this.noise) return;
     const r = Math.random(), blasts = r < 0.15 ? 1 : r < 0.85 ? 2 : 3, lengths = [0.3, 0.55, 0.9], shift = [1, 0.89, 1.12, 0.94][voice % 4];
+    if (this.rec('whistle', { rate: shift, exact: true })) return;     // each engine has its own pitch
     let t = ctx.currentTime;
     for (let b = 0; b < blasts; b++) {
       const len = lengths[Math.floor(Math.random() * lengths.length)];
@@ -937,13 +1058,15 @@ export class Sound {
    * A marble hitting something. strength 0..1. A steel marble clanks lower and rings a little; a bubble marble gives a
    * light, high tick; a glass one the usual clack.
    */
-  clack(strength: number, kind: 'steel' | 'glass' | 'bubble' = 'glass') {
+  clack(strength: number, kind: MarbleKind = 'glass') {
+    const sound = MARBLE_KINDS[kind]?.sound ?? 'glass';
     const s = Math.max(0.05, Math.min(1, strength));
-    if (kind === 'steel') {
+    if (this.rec(CLACKS[kind] ?? 'clack-glass', { vol: s / 0.8 })) return;     // recordings are levelled at strength 0.8
+    if (sound === 'steel') {
       this.burst('bandpass', 1300 + Math.random() * 500, 0.4 * s, 0.04, 2.5);
       this.tone('sine', 1150 + Math.random() * 250, 1080, 0.14 * s, 0.11);
       this.tone('sine', 2870 + Math.random() * 300, 2800, 0.05 * s, 0.08);
-    } else if (kind === 'bubble') {
+    } else if (sound === 'bubble') {
       this.burst('bandpass', 4300 + Math.random() * 1500, 0.22 * s, 0.02, 3);
       this.tone('sine', 3300 + Math.random() * 600, 2900, 0.07 * s, 0.018);
     } else {
@@ -1037,6 +1160,7 @@ export class Sound {
       this.whine.connect(this.whineGain).connect(this.master); this.whine.start();
     }
     const t = this.now(), l = Math.max(0, Math.min(1, level));
+    if (this.loopRec('roar', Math.pow(l, 1.3), 0.75 + 0.4 * l, 0.12)) { this.roarGain.gain.setTargetAtTime(0, t, 0.12); this.whineGain!.gain.setTargetAtTime(0, t, 0.15); return; }
     this.roarGain.gain.setTargetAtTime(0.4 * Math.pow(l, 1.3), t, 0.12);
     this.roarTone!.frequency.setTargetAtTime(160 + 900 * l, t, 0.12);
     this.whine!.frequency.setTargetAtTime(240 + 520 * l, t, 0.15);
@@ -1103,6 +1227,7 @@ export class Sound {
 
   /** A harness letting go: a puff of air. */
   puff() {
+    if (this.ctx && this.rec('puff', { at: this.now() })) return;
     if (!this.ctx || !this.master || !this.noise) return;
     const ctx = this.ctx, t = this.now(), src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     src.buffer = this.noise; f.type = 'bandpass'; f.Q.value = 1.2;
@@ -1129,6 +1254,7 @@ export class Sound {
     const t = this.now();
     if (t < this.crossingUntil) return;
     this.crossingUntil = t + secs;
+    if (this.rec('crossingBell', { at: t, loop: true, exact: true, dur: secs, fadeOut: 0.3 })) return;
     for (let d = 0; d < secs; d += 0.34) { this.ping(t + d, 'sine', 1180, 1176, 0.11, 0.3); this.ping(t + d, 'sine', 1180 * 2.76, 1180 * 2.72, 0.03, 0.12); }
   }
 
@@ -1247,7 +1373,11 @@ export class Sound {
     const wp = Math.round(Math.max(0.75, Math.min(1.3, pace)) * 20) / 20;
     const waltz = CAROUSELS[this.style] ?? CAROUSELS.meadow;
     if (this.waltz && ((wheel && wp !== this.waltzPace) || this.waltz.song.id !== waltz.id)) { this.leaving.push(this.waltz); this.waltz = null; }
-    if (!this.waltz) { this.waltzPace = wp; this.waltz = new StudioPlayer({ ...waltz, bpm: waltz.bpm * wp }, ctx, this.musicBus); }
+    if (!this.waltz) {
+      this.waltzPace = wp;
+      const k = this.waltzKey, tracks = k ? waltz.tracks.map(t => t.kit ? t : { ...t, notes: t.notes.map(e => ({ ...e, m: e.m + k })) }) : waltz.tracks;
+      this.waltz = new StudioPlayer({ ...waltz, bpm: waltz.bpm * wp, tracks }, ctx, this.musicBus);
+    }
     this.waltz.update(wheel ? WALTZ_LEVEL : 0, wheel ? 0.15 : 0.5);
     for (const b of this.boxes) b.update(1, 0.005);
     this.boxes = this.boxes.filter(b => { if (!b.ended) return true; b.stop(); return false; });

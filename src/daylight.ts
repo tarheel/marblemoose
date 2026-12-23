@@ -101,11 +101,11 @@ const K = (h: number, top: number | null, hor: number | null, sun: number | null
 
 const KEYS: Record<DayKind, Key[]> = {
   earth: [
-    K(-18, 0x050a1c, 0x121d3d, 0xa9bbff, 0x5d74b8, 0x1d2436, 0x262e48, 0x141a2c, 0.46, 0.55, 0.9),
-    K(-9, 0x0b1838, 0x283664, 0xa9bbff, 0x6a7cc0, 0x232a40, 0x3a4060, 0x262c48, 0.5, 0.55, 0.8),
-    K(-4, 0x22407a, 0x8a6f9a, 0xffb48a, 0x8c88b8, 0x3a3848, 0x8a7a98, 0x5a5478, 0.88, 0.65, 0.55),
-    K(0, 0x3d68a8, 0xf09a6a, 0xff8a45, 0xffc7a8, 0x7a6a60, 0xffb08c, 0xc08c70, 0.88, 0.75, 0.3),
-    K(6, 0x5a88c8, 0xf5c49a, 0xffc27a, 0xffe2c8, null, 0xffdcc0, 0xf0d0b0, 0.92, 0.85, 0.12),
+    K(-18, 0x050a1c, 0x121d3d, 0xa9bbff, 0x6c82c0, 0x232a3e, 0x262e48, 0x141a2c, 0.48, 0.55, 0.9),
+    K(-9, 0x0b1838, 0x283664, 0xa9bbff, 0x6a7cc0, 0x232a40, 0x3a4060, 0x262c48, 0.52, 0.55, 0.8),
+    K(-4, 0x22407a, 0x8a6f9a, 0xffb48a, 0x8c88b8, 0x3a3848, 0x8a7a98, 0x5a5478, 0.92, 0.65, 0.55),
+    K(0, 0x3d68a8, 0xf09a6a, 0xff8a45, 0xffc7a8, 0x7a6a60, 0xffb08c, 0xc08c70, 0.92, 0.75, 0.3),
+    K(6, 0x5a88c8, 0xf5c49a, 0xffc27a, 0xffe2c8, null, 0xffdcc0, 0xf0d0b0, 0.94, 0.85, 0.12),
     K(16, null, null, null, null, null, 0xffffff, 0xffffff, 1, 1, 0),
   ],
   // Candy: a cotton-candy sunset and a lavender night, lighter than Earth's.
@@ -121,7 +121,7 @@ const KEYS: Record<DayKind, Key[]> = {
   moon: [
     K(-18, null, null, 0xb8c8ff, 0x8a98c8, 0x2a2e3a, 0xffffff, 0x404858, 0.5, 0.35, 0),
     K(-2, null, null, 0xb8c8ff, 0x8a98c8, 0x2a2e3a, 0xffffff, 0x404858, 0.5, 0.35, 0),
-    K(1, null, null, null, null, null, 0xffffff, 0xffffff, 0.8, 0.8, 0),
+    K(0.5, null, null, null, null, null, 0xffffff, 0xffffff, 0.92, 0.92, 0),
     K(8, null, null, null, null, null, 0xffffff, 0xffffff, 1, 1, 0),
   ],
   // Jupiter: a small far sun sets amber behind the haze; the night is dim and violet.
@@ -187,7 +187,7 @@ export function dayLook(kind: DayKind, sunEl: number, moonLit: number, base: Day
   // The sun's light: gone just after it sets (on the Moon, at once: no air to scatter it), a little weaker while low.
   const sunK = airless ? smooth(-1, 1.5, sunEl) : smooth(-1.5, 5, sunEl) * (0.7 + 0.3 * smooth(5, 25, sunEl));
   // The moonlight (or on the Moon, earthshine): there once the sun's light has gone, stronger with more of the moon lit.
-  const moonK = (airless ? 1 - smooth(-3, -1, sunEl) : 1 - smooth(-7, -2, sunEl)) * (airless ? 0.38 : 0.34 * (0.8 + 0.2 * moonLit));
+  const moonK = (airless ? 1 - smooth(-3, -1, sunEl) : 1 - smooth(-7, -2, sunEl)) * (airless ? 0.38 : 0.38 * (0.8 + 0.2 * moonLit));
   out.sunLit = sunEl > (airless ? -1 : -2) ? 1 : 0;
   out.sunK = out.sunLit ? sunK : moonK;
   out.stars = kind === 'moon' ? 1 : 1 - smooth(-12, -4, sunEl);
@@ -200,6 +200,18 @@ export function dayLook(kind: DayKind, sunEl: number, moonLit: number, base: Day
   return out;
 }
 
+/**
+ * How strong shadows are (0 to 1) for the sun's and moon's heights (degrees) and how much of the moon is lit. By day,
+ * full. At night they come from the moon, so they fade as it sets or thins: with no moon to be seen, nothing casts a
+ * shadow (owner, 2026-12-21). On the Moon the Earth is always up, and its earthshine keeps them.
+ */
+export function shadowStrength(kind: DayKind, sunEl: number, moonEl: number, moonLit: number): number {
+  if (kind === 'moon') return 1;
+  const byMoon = 1 - smooth(-7, -2, sunEl);                     // the moon's light taking over from the sun's (as moonK)
+  const moon = smooth(-2, 8, moonEl) * smooth(0.08, 0.4, moonLit);
+  return 1 - byMoon * (1 - moon);
+}
+
 /** The palette a skin uses. */
 export function dayKind(skin: string, world: string): DayKind {
   if (skin === 'moon' || world === 'moon') return 'moon';
@@ -208,7 +220,7 @@ export function dayKind(skin: string, world: string): DayKind {
 }
 
 /** The lowest the scene's direct light comes from, so shadows stay on the shadow map (degrees). */
-export const MIN_LIGHT_UP = 14;
+export const MIN_LIGHT_UP = 20;
 
 /**
  * Where the scene's light comes from, as an offset from what it lights (like SkyView.sunAt): the sun's compass
@@ -216,7 +228,7 @@ export const MIN_LIGHT_UP = 14;
  * to `design`'s at noon; after dusk the moon's direction (or, with the moon down, a high glow from the north side).
  * `sunLit` picks sun or moon. Writes into `out`.
  */
-export function lightFrom(sky: SkyTime, design: THREE.Vector3, sunLit: number, southern: boolean, out: THREE.Vector3): THREE.Vector3 {
+export function lightFrom(sky: SkyTime, design: THREE.Vector3, sunLit: number, southern: boolean, out: THREE.Vector3, nightFrom?: THREE.Vector3): THREE.Vector3 {
   const len = design.length(), dAz = Math.atan2(design.x, -design.z), dUp = Math.atan2(design.y, Math.hypot(design.x, design.z));
   const noonAz = southern ? 0 : Math.PI, min = MIN_LIGHT_UP * RAD;
   const turn = (az: number) => dAz + az - noonAz;
@@ -224,6 +236,10 @@ export function lightFrom(sky: SkyTime, design: THREE.Vector3, sunLit: number, s
   if (sunLit) {
     const k = Math.max(0, Math.min(1, sky.sun.el / Math.max(sky.noonEl, 10 * RAD)));
     set(out, turn(sky.sun.az), min + (Math.max(dUp, min) - min) * Math.sin(k * Math.PI / 2));
+  } else if (nightFrom) {
+    // A fixed night light (the Earth's glow on the Moon): from its compass direction, 25 degrees up.
+    const az = Math.atan2(nightFrom.x, -nightFrom.z);
+    set(out, az, 25 * RAD);
   } else {
     // The moon where it is (held between 25 degrees and the day's own light height), blending into a high glow when it is down.
     const w = smooth(-3 * RAD, 6 * RAD, sky.moon.el);
@@ -234,6 +250,15 @@ export function lightFrom(sky: SkyTime, design: THREE.Vector3, sunLit: number, s
   return out.multiplyScalar(len);
 }
 const tmpV = new THREE.Vector3();
+
+/**
+ * A direction in the scene (unit) for a compass direction and height in the real sky, turned as the light is (solar
+ * noon's direction is `design`'s compass direction).
+ */
+export function sceneDir(az: number, el: number, design: THREE.Vector3, southern: boolean, out: THREE.Vector3): THREE.Vector3 {
+  const a = Math.atan2(design.x, -design.z) + az - (southern ? 0 : Math.PI);
+  return out.set(Math.sin(a) * Math.cos(el), Math.sin(el), -Math.cos(a) * Math.cos(el));
+}
 
 /**
  * Where the sun is drawn in the sky (a unit direction): the light's compass direction, at the real height until it

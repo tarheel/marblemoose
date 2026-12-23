@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Run } from './core/run';
 import { troughMesh, coverMesh, Swept } from './core/sweep';
-import { R, WALL, MR, WorldName, RACERS } from './core/constants';
+import { R, WALL, MR, WorldName, RACERS, type Racer } from './core/constants';
+import { marbleTexture, hasPicture } from './marbleTexture';
 import type { Angles } from './core/vantage';
-import { Coaster, type Machine } from './core/machines';
+import { Coaster, Trains, type Machine } from './core/machines';
 import { buildMachineView, MachineView } from './machines3d';
 import { fixedLook } from './fixed3d';
 import { WaterEffects } from './water3d';
@@ -21,7 +22,11 @@ import { RareView } from './rare3d';
 import type { Quality } from './perf';
 import { setLooksLevel, setLooksEnv, relook, plastic, lathe, ball, merged, kept, type Piece } from './looks';
 import { RealLook } from './real3d';
-import { DayClock, dayLook, dayKind, lightFrom, newDayLook, sunDrawnAt, type DayBase, type DayKind, type SkyTime } from './daylight';
+import { DayClock, dayLook, dayKind, lightFrom, shadowStrength, newDayLook, sunDrawnAt, sceneDir, type DayBase, type DayKind, type SkyTime } from './daylight';
+import { NightSky, NIGHT_GLOW, glowAtNight } from './night3d';
+import { MoonSky } from './moonSky3d';
+import { Outline } from './outline';
+import { layTracks } from './core/rails';
 import { TOWER, planSupports, towerBeams, type Plan, type Support, type V3 } from './towers';
 import { tunnelsOf, type Tunnels } from './core/tunnels';
 import { tunnelMeshes, portalPatches, keepOut, ghostBroken, MarbleGhosts, VehicleGhosts, GROUND_ORDER, TUNNEL3D, type VehicleGhost } from './tunnels3d';
@@ -66,6 +71,7 @@ export class View {
   private marker: THREE.Mesh;
   private marbleGeo = new THREE.SphereGeometry(MR, 28, 20);
   private marbleMats: THREE.MeshStandardMaterial[];
+  private swirl!: THREE.Texture;
   /** The graphics level being drawn (see setQuality), the built-in room the shiny marbles reflect, and the environment in use. */
   private quality: Quality = 'best';
   private room: THREE.Texture;
@@ -80,13 +86,12 @@ export class View {
   private machineViews: MachineView[] = [];
   /** Railway and coaster middles, sampled, with the piece of each sample: rails have no glass to pick, so taps test these. */
   private railHits: { at: THREE.Vector3; piece: number }[] = [];
-  /** The glow over the chosen piece, and a red one over a piece that would no longer fit. */
-  private marks = { sel: new THREE.Group(), warn: new THREE.Group() };
+  /** The glowing outline round the chosen piece, and a red one round a piece that would no longer fit (outline.ts). */
+  private marks = { sel: new Outline(0xffe14d, 0xff9a00), warn: new Outline(0xff4d2e, 0xff4d2e) };
+  /** The pieces outlined now. */
+  private marked: { sel: number[]; warn: number[] } = { sel: [], warn: [] };
   private warnUntil = 0;
-  /** A big arrow bobbing over the chosen piece, and the box round the chosen piece (for moving the camera to it). */
-  private selArrow: THREE.Group;
-  /** Until when the chosen piece's glow stays off (just after it was painted, so the new color shows). */
-  private selQuietUntil = 0;
+  /** The box round the chosen piece (for moving the camera to it). */
   private selBox: THREE.Box3 | null = null;
   private machineGroup = new THREE.Group();
   /** Disasters: how hard the camera shakes now (set every frame by the disasters' drawing), and what setBroken hides. */
@@ -94,6 +99,8 @@ export class View {
   /** How dark a storm has made the sky, 0 to 1 (set every frame by the disasters' drawing); `flash` lights it up for a moment. */
   dark = 0;
   flash = 0;
+  /** Dust in the air (a sandstorm): how thick, 0 to 1, its color, and where it starts and swallows everything at its thickest. */
+  readonly haze = { k: 0, color: new THREE.Color(0xa8662c), near: 4, far: 90 };
   private props: { mesh: THREE.InstancedMesh; piece: number[]; mats: THREE.Matrix4[] }[] = [];
   /** What each support post (props[0]) is drawn as: a post of some thickness or a tower (towers.ts). */
   private postPlan: Plan[] = [];
@@ -109,6 +116,8 @@ export class View {
   private runGround: Terrain = FLAT;
   /** The scenery skin (a look: palette and props, see core/scenery.ts), the world look it goes with, its props, and the run they make way for. */
   private skin: SkinId = DEFAULT_SKIN;
+  /** The scenery skin showing. */
+  get skinId(): SkinId { return this.skin; }
   private world: WorldName = 'earth';
   readonly scenery = new SceneryView();
   /** The sky: a gradient dome, the sun, and far things in it per skin (sky3d.ts). `sky.setStorm(0..1)` grays it; nothing calls that today. */
@@ -128,6 +137,9 @@ export class View {
   /** Where the light comes from now (an offset from what it lights) and where the sun is drawn. */
   private lightAt = new THREE.Vector3();
   private sunDrawn = new THREE.Vector3();
+  private sunReal = new THREE.Vector3();
+  /** The real stars and the moon (night3d.ts). */
+  readonly nightSky = new NightSky(f => ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/') + f);
   /** Passers-by: animals and figures that wander past, never touching the run (life3d.ts, core/wander.ts). */
   readonly life = new LifeView();
   /** The rare dancing creature (src/rare3d.ts), 2026-12-20. */
@@ -217,29 +229,12 @@ export class View {
     const pmrem = new THREE.PMREMGenerator(this.renderer), room = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     pmrem.dispose();
     this.room = this.env = room;
-    this.marbleMats = RACERS.map(({ color, kind }) => kind === 'steel'
-      ? new THREE.MeshStandardMaterial({ color: new THREE.Color(color).lerp(new THREE.Color(0xc9d0d8), 0.55), roughness: 0.16, metalness: 1, envMap: room, envMapIntensity: 1.3 })
-      : kind === 'bubble'
-        ? new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.18, roughness: 0.03, metalness: 0, transparent: true, opacity: 0.62, envMap: room, envMapIntensity: 1.2 })
-        : new THREE.MeshStandardMaterial({ color, map: swirl, roughness: 0.2, metalness: 0.05 }));
+    this.swirl = swirl;
+    this.marbleMats = RACERS.map(r => this.marbleMat(r));
 
     this.marker = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.9, 20), new THREE.MeshStandardMaterial({ color: INK, roughness: 0.5 }));
-    this.selArrow = new THREE.Group();
-    {
-      const mat = new THREE.MeshBasicMaterial({ color: 0xffd23f, depthTest: false, depthWrite: false, transparent: true });
-      const edge = new THREE.MeshBasicMaterial({ color: INK, depthTest: false, depthWrite: false, transparent: true });
-      const head = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.1, 24), mat), shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 1.1, 16), mat);
-      head.rotation.x = Math.PI; head.position.y = 0.55; shaft.position.y = 1.6;
-      const rim = new THREE.Mesh(new THREE.ConeGeometry(0.9, 1.3, 24), edge); rim.rotation.x = Math.PI; rim.position.y = 0.6;
-      const rimShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 1.3, 16), edge); rimShaft.position.y = 1.6;
-      // The dark outline draws first, the yellow over it: readable on grass, sand, snow and sky.
-      rim.renderOrder = rimShaft.renderOrder = 10001; head.renderOrder = shaft.renderOrder = 10002;
-      this.selArrow.add(rim, rimShaft, head, shaft);
-      this.selArrow.visible = false;
-    }
-    this.scene.add(this.selArrow);
     this.scene.add(this.ghosts.mesh, this.vehicleGhosts.mesh);
-    this.scene.add(this.track, this.machineGroup, this.marker, this.marks.sel, this.marks.warn, this.scenery.group, this.sky.group, this.sky.world, this.life.group, this.rare.group);
+    this.scene.add(this.track, this.machineGroup, this.marker, this.scenery.group, this.sky.group, this.sky.world, this.nightSky.group, this.life.group, this.rare.group);
     this.real = new RealLook(this.renderer, this.camera, this.scene, () => this.applyReal());
     this.setWorld('earth');
     this.setQuality('simple');
@@ -322,15 +317,25 @@ export class View {
     this.dayKind = dayKind(this.skin, name); this.dayStars = this.stars.visible;
   }
 
+  /**
+   * Whether a point is inside a tunnel (under the shown run's land): for marbles that glow in tunnels (glowAtNight's
+   * `boost`). How dark it is out in the open is `day.night`.
+   */
+  underground(p: THREE.Vector3): boolean {
+    return !!this.tunnels && !!this.land.grid && p.y + MR < this.land.height(p.x, p.z) - 0.05;
+  }
+
   /** Shows the clock's sky at once on the next frame, with no easing (after a test, or for pictures). */
   daySnap() { this.skyShown = null; }
+  /** Whether the sky shown is dark: the sun more than 6 degrees below the horizon. */
+  isNight() { return !!this.skyShown && this.skyShown.sun.el < -6 * Math.PI / 180; }
 
   /**
    * The time of day, each frame: eases the sky shown toward the clock's (`snap` jumps straight there), then sets the
    * lights' colors, the fog, the stars and the sky from it. The lights' strengths are set in render, as parts of these.
    */
   private applyDay(dt: number, snap = false) {
-    const want = this.clock.sky();
+    const now = this.clock.time(), want = this.clock.sky(now);
     let S = this.skyShown;
     if (!S || snap) S = this.skyShown = { sun: { ...want.sun }, moon: { ...want.moon }, noonEl: want.noonEl };
     else {
@@ -341,11 +346,16 @@ export class View {
     }
     const D = dayLook(this.dayKind, S.sun.el * 180 / Math.PI, S.moon.lit, this.dayBase, this.day), south = this.clock.place.lat < 0;
     const design = this.sky.sunAt;
-    lightFrom(S, design, D.sunLit, south, this.lightAt);
+    lightFrom(S, design, D.sunLit, south, this.lightAt, this.dayKind === 'moon' ? MoonSky.EARTH_AT : undefined);
+    this.sun.shadow.intensity = shadowStrength(this.dayKind, S.sun.el * 180 / Math.PI, S.moon.el * 180 / Math.PI, S.moon.lit);
     sunDrawnAt(S, design, SKY_LOOKS[this.skin]?.sunUp ?? 0.16, south, this.sunDrawn);
     (this.scene.fog as THREE.Fog).color.copy(D.fog);
     this.hemi.color.copy(D.hemi); this.hemi.groundColor.copy(D.bounce); this.sun.color.copy(D.sunColor);
-    const starsOn = this.dayStars || (D.stars > 0.01 && this.dayKind !== 'moon'), sm = this.stars.material as THREE.PointsMaterial;
+    sceneDir(S.sun.az, S.sun.el, design, south, this.sunReal);
+    this.nightSky.update(now, this.clock.place, design, this.sunReal, S.moon, D, this.dayKind, this.camera.position, this.renderer.getPixelRatio());
+    NIGHT_GLOW.value = D.night;
+    // The view's own scattered stars: the Moon's (always), and elsewhere at night until the real ones are in.
+    const starsOn = this.dayKind === 'moon' ? this.dayStars : D.stars > 0.01 && !this.nightSky.starsShown, sm = this.stars.material as THREE.PointsMaterial;
     this.stars.visible = starsOn;
     const op = this.dayStars ? 1 : D.stars;
     if (sm.opacity !== op) { sm.opacity = op; sm.transparent = op < 1; }
@@ -455,6 +465,7 @@ export class View {
       (Array.isArray(m.material) ? m.material : [m.material]).forEach(mat => { if (!mat?.userData.keep) mat?.dispose(); });   // the looks kit's shared ones stay
     }
     const sw = run.swept;
+    this.marked = { sel: [], warn: [] }; this.outline('sel'); this.outline('warn');       // the pieces drawn are thrown away: whoever changed the run marks again
     this.sw = sw; this.run = run; this.props = []; this.lineGroups = [];
     const tn = tunnelsOf(run), bored = (tn?.key ?? '') !== (this.tunnels?.key ?? '');
     this.tunnels = tn; this.tunnelGhost = null; this.tunnelLit.lining = this.tunnelLit.day = null;
@@ -476,7 +487,7 @@ export class View {
     whole.setAttribute('position', new THREE.BufferAttribute(t.positions, 3));
     whole.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     whole.setIndex(new THREE.BufferAttribute(t.indices, 1)); whole.computeVertexNormals();
-    const troughMat = () => { const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: LIGHT[this.quality].trough, side: THREE.DoubleSide, transparent: true, opacity: TROUGH_OPACITY, depthWrite: false }); m.userData.trough = true; return m; };
+    const troughMat = () => { const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: LIGHT[this.quality].trough, side: THREE.DoubleSide, transparent: true, opacity: TROUGH_OPACITY, depthWrite: false }); m.userData.trough = true; return glowAtNight(m, 0.35); };
     run.placements.forEach((p, ix) => {
       const from = t.segStart[ix ? p.from - 1 : 0], to = t.segStart[p.to];
       if (to <= from) return;
@@ -718,10 +729,17 @@ export class View {
     this.machineGroup.clear();
     // Coaster cars take the station's paint if it has one, and a strong blue if not (the rainbow's white or yellow looks washed out on them).
     const land = this.tunnels ? this.tunnels.drawn(run.terrain) : run.terrain, ground = (x: number, z: number) => land.height(x, z);
-    this.machineViews = machines.map(m => buildMachineView(m, m instanceof Coaster ? run.colors[m.piece] ?? COASTER_PAINT.cars : run.colorOf(m.piece), ground));
-    for (const v of this.machineViews) this.machineGroup.add(v.group);
+    this.machineViews = machines.map(m => buildMachineView(m, m instanceof Coaster ? run.colors[m.piece] ?? COASTER_PAINT.cars : m instanceof Trains ? run.colors[m.piece] ?? -1 : run.colorOf(m.piece), ground));
+    this.machineViews.forEach((v, i) => { v.group.userData.piece = machines[i].piece; this.machineGroup.add(v.group); });
     this.vehicles = this.machineViews.flatMap(v => v.vehicles ?? []);
+    this.onMachines?.(machines, run);
+    this.outline('sel'); this.outline('warn');
   }
+  /** Told each time the mechanisms are drawn again (the toys' secrets decorate them). */
+  onMachines: ((machines: Machine[], run: Run) => void) | null = null;
+
+  /** The mechanisms' drawings, in the order of the machines given to setMachines (the toys' secrets decorate them). */
+  get machineViewList(): readonly MachineView[] { return this.machineViews; }
 
   /** Which piece is under this point on the screen? -1 if none. */
   pick(clientX: number, clientY: number): number {
@@ -737,7 +755,11 @@ export class View {
       if (t <= 0 || t >= rd) continue;
       if (v.addScaledVector(dir, -t).lengthSq() < 1.6 * 1.6) { rd = t; rail = h.piece; }
     }
+    // A mechanism's own drawing (a gumball machine's base, the jack's box, a wheel's frame) is its piece too: the track
+    // inside it alone was a small target (owner, 2026-12-21: tapping the gumball machine's base did nothing).
+    const toy = this.machineHit();
     const near = Math.min(hit?.distance ?? Infinity, lid?.distance ?? Infinity);
+    if (toy && toy.distance < Math.min(near, rail >= 0 ? rd : Infinity)) return toy.piece;
     if (rail >= 0 && rd < near) return rail;
     if (hit && (!lid || hit.distance <= lid.distance)) return this.glass.find(g => g.mesh === hit.object)?.piece ?? -1;
     if (!lid || !this.sw) return -1;
@@ -750,48 +772,120 @@ export class View {
     return best < 0 ? -1 : this.sw.piece[best];
   }
 
-  /**
-   * Glows over a piece: 'sel' for the chosen piece (until changed), 'warn' (red, for a moment) for a piece that would no
-   * longer fit. `lines` are its middle from Run.centerOf; empty clears it.
-   */
-  /** The chosen piece's glow goes quiet for a couple of seconds: it has just been painted. */
-  quietSel(secs = 2.5) { this.selQuietUntil = this.time + secs; }
-  mark(kind: 'sel' | 'warn', lines: number[][]) {
-    const g = this.marks[kind];
-    for (const o of [...g.children]) { const m = o as THREE.Mesh; m.geometry.dispose(); (m.material as THREE.Material).dispose(); g.remove(m); }
-    for (const pts of lines) {
-      const n = pts.length / 3;
-      if (n < 2) continue;
-      const step = Math.max(1, Math.floor(n / 160)), vs: THREE.Vector3[] = [];
-      for (let i = 0; i < n; i += step) vs.push(new THREE.Vector3(pts[3 * i], pts[3 * i + 1], pts[3 * i + 2]));
-      if ((n - 1) % step) vs.push(new THREE.Vector3(pts[3 * n - 3], pts[3 * n - 2], pts[3 * n - 1]));
-      const curve = new THREE.CatmullRomCurve3(vs), segs = Math.min(400, vs.length * 3);
-      const geo = new THREE.TubeGeometry(curve, segs, R + WALL + 0.18, 12, false);
-      const mat = new THREE.MeshBasicMaterial({ color: kind === 'sel' ? 0xffd23f : 0xff4d2e, transparent: true, opacity: 0.5, depthWrite: false, depthTest: false });
-      const mesh = new THREE.Mesh(geo, mat); mesh.renderOrder = 10000;
-      g.add(mesh);
-      if (kind === 'sel') {
-        // A wide soft halo round the glow, so the chosen piece shows from far off too.
-        const halo = new THREE.Mesh(new THREE.TubeGeometry(curve, segs, R + WALL + 0.75, 12, false),
-          new THREE.MeshBasicMaterial({ color: 0xfff3a0, transparent: true, opacity: 0.2, depthWrite: false, depthTest: false }));
-        halo.renderOrder = 9999; halo.userData.halo = true;
-        g.add(halo);
-      }
+  /** The nearest mechanism drawing the pick ray meets (visible solid meshes only), and its piece. */
+  private machineHit(): { distance: number; piece: number } | null {
+    for (const h of this.ray.intersectObject(this.machineGroup, true)) {
+      if (!(h.object as THREE.Mesh).isMesh) continue;
+      let o: THREE.Object3D | null = h.object, shown = true, piece: unknown;
+      while (o && o !== this.machineGroup) { if (!o.visible) shown = false; if (o.parent === this.machineGroup) piece = o.userData.piece; o = o.parent; }
+      if (shown && typeof piece === 'number') return { distance: h.distance, piece };
     }
-    if (kind === 'sel') {
-      const all = lines.filter(l => l.length >= 6);
-      this.selBox = all.length ? new THREE.Box3() : null;
-      for (const pts of all) for (let i = 0; i < pts.length; i += 3) this.selBox!.expandByPoint(new THREE.Vector3(pts[i], pts[i + 1], pts[i + 2]));
-      this.selArrow.visible = !!this.selBox;
-      if (this.selBox) {
-        // Over the middle sample of the piece (always on it, where a spiral's box middle may be empty air).
-        const l = all[0], m = 3 * Math.floor(l.length / 6);
-        this.selArrow.position.set(l[m], this.selBox.max.y + 1.2, l[m + 2]);
-        this.selArrow.userData.y = this.selBox.max.y + 1.2;
-      }
-    }
-    if (kind === 'warn') this.warnUntil = this.time + 2.2;
+    return null;
   }
+
+  /**
+   * Outlines whole pieces: 'sel' for the chosen piece (or a whole line), until changed; 'warn' (red, for `secs`) for a
+   * piece that would no longer fit. No pieces clears it.
+   */
+  mark(kind: 'sel' | 'warn', pieces: number[], secs = 2.2) {
+    this.marked[kind] = pieces;
+    this.outline(kind);
+    if (kind === 'warn') { this.warnUntil = this.time + secs; return; }
+    const lines = pieces.flatMap(ix => this.run?.centerOf(ix) ?? []).filter(l => l.length >= 6);
+    this.selBox = lines.length ? new THREE.Box3() : null;
+    for (const pts of lines) for (let i = 0; i < pts.length; i += 3) this.selBox!.expandByPoint(new THREE.Vector3(pts[i], pts[i + 1], pts[i + 2]));
+  }
+  /** Gathers what is drawn of the marked pieces for their outline. Again after the run or its mechanisms are redrawn. */
+  private outline(kind: 'sel' | 'warn') {
+    const want = new Set(this.marked[kind]), run = this.run, sw = this.sw;
+    if (!want.size || !run || !sw) { if (this.marks[kind].on) this.marks[kind].set([]); return; }
+    const things: THREE.Object3D[] = this.glass.filter(g => want.has(g.piece)).map(g => g.mesh), shapes: THREE.BufferGeometry[] = [];
+    for (const v of this.machineViews) if (!v.vehicles && want.has(v.group.userData.piece as number)) things.push(v.group);     // (not a line's trains: they are all along it)
+    const shape = (at: Float32Array) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(at, 3)); shapes.push(g); return g; };
+    // Stations: a railway's is a shape of its own, a coaster's a stretch of the shape it shares with the supports.
+    for (const lines of this.lineGroups) lines.traverse(o => {
+      if (want.has(o.userData.piece as number)) things.push(o);
+      for (const p of (o.userData.parts ?? []) as { piece: number; from: number; to: number }[]) {
+        if (want.has(p.piece)) shape(((o as THREE.Mesh).geometry.getAttribute('position').array as Float32Array).slice(3 * p.from, 3 * p.to));
+      }
+    });
+    // A clear tube or cover is one shape for the whole run: only these pieces' part of it.
+    if (this.cover) {
+      const brk = Uint8Array.from(sw.brk);
+      for (let i = 1; i < sw.n; i++) if (!want.has(sw.piece[i])) brk[i] = 1;
+      const cv = coverMesh({ ...sw, brk });
+      if (cv.indices.length) shape(cv.positions).setIndex(new THREE.BufferAttribute(cv.indices, 1));
+    }
+    // Rails too are one shape for a whole line: a tube along each track stands in for them.
+    const rails: { pts: ArrayLike<number>; piece: number[] }[] = run.lines.flatMap(l => (l.kind === 'rail' ? layTracks(l).tracks : []));
+    for (const g of this.lineGroups) rails.push(...(g.userData.tracks ?? []));
+    for (const t of rails) {
+      let pts: THREE.Vector3[] = [];
+      const end = () => { if (pts.length > 1) shapes.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), Math.min(300, 2 * pts.length), 0.5, 8, false)); pts = []; };
+      for (let k = 0; k < t.piece.length; k++) {
+        if (!want.has(t.piece[k])) { end(); continue; }
+        const p = new THREE.Vector3(t.pts[3 * k], t.pts[3 * k + 1] - 0.1, t.pts[3 * k + 2]), last = pts[pts.length - 1];
+        if (!last || last.distanceToSquared(p) > 0.09 || !want.has(t.piece[k + 1])) pts.push(p);
+      }
+      end();
+    }
+    this.marks[kind].set(things, shapes);
+  }
+
+  /**
+   * A racer's material. Each looks like what it is made of: steel shines like a ball bearing (it reflects a soft room, its
+   * color a tint over the metal), glass has the swirl, bubble glass is clear, its color only a tint. The newer materials
+   * (src/core/marbles.ts) borrow the nearest of those until their own drawings come: wood, stone, cheese and mud are
+   * matte, diamond, ice and slime clear.
+   */
+  private marbleMat(r: Racer): THREE.MeshStandardMaterial {
+    const m = this.prizeLook(r, this.plainMat(r));
+    m.userData.envI = m.envMapIntensity;          // its daytime shine; dimmed with the daylight (see shineByDay)
+    return m;
+  }
+
+  /**
+   * A marble's own reflection (its envMap) is a daytime picture, which the scene's environment intensity does not reach.
+   * So it is dimmed with the daylight as the scene's is: at night a steel marble stopped shining like a daytime mirror and
+   * looked clear, its color lost (owner, 2026-12-21).
+   */
+  private shineByDay(k: number) {
+    for (const m of this.marbleMats) { const want = (m.userData.envI ?? 1) * k; if (Math.abs(m.envMapIntensity - want) > 0.005) m.envMapIntensity = want; }
+  }
+
+  /** What a prize design does on top of its picture: glow (in tunnels too), shine like metal, or let the light through. */
+  private prizeLook(r: Racer, m: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+    const env = this.quality === 'simple' || !this.env ? this.room : this.env;
+    const glow = ({ glow: 1.1, lava: 0.9, comet: 0.6, hologram: 0.45, galaxy: 0.3 } as Record<string, number>)[r.design ?? ''];
+    if (glow && m.map) { m.emissive.set(0xffffff); m.emissiveMap = m.map; m.emissiveIntensity = glow; }
+    if (r.design === 'gold' || r.design === 'disco') Object.assign(m, { metalness: 0.9, roughness: r.design === 'disco' ? 0.08 : 0.22, envMap: env, envMapIntensity: 1.6 });
+    if (r.design === 'ghost') Object.assign(m, { transparent: true, opacity: Math.min(m.opacity, 0.45), depthWrite: false });
+    return m;
+  }
+
+  private plainMat(r: Racer): THREE.MeshStandardMaterial {
+    const { kind } = r, env = this.quality === 'simple' || !this.env ? this.room : this.env;
+    // A design (a face, a cat, a pattern) is a picture wrapped round the ball, its color already in it (marbleTexture.ts).
+    const map = hasPicture(r) ? marbleTexture(r) : null, color = map ? 0xffffff : r.color;
+    if (map) {
+      if (kind === 'steel') return new THREE.MeshStandardMaterial({ map, color: 0xd8dde3, roughness: 0.2, metalness: 0.75, envMap: env, envMapIntensity: 1.2 });
+      const clear = ({ bubble: 0.72, diamond: 0.85, ice: 0.85, slime: 0.9 } as Record<string, number>)[kind];
+      const rough = ({ wood: 0.6, stone: 0.85, cheese: 0.7, mud: 0.95, ice: 0.25 } as Record<string, number>)[kind] ?? 0.2;
+      return new THREE.MeshStandardMaterial({ map, color, roughness: rough, metalness: 0.05, transparent: clear !== undefined, opacity: clear ?? 1, envMap: clear !== undefined ? env : null, envMapIntensity: kind === 'diamond' ? 2 : 1 });
+    }
+    // Steel: the racer's color over the metal, strong enough to name it (Black and Blue once both read as silver).
+    if (kind === 'steel') return new THREE.MeshStandardMaterial({ color: new THREE.Color(color).lerp(new THREE.Color(0xc9d0d8), color === 0xffffff ? 0.55 : 0.22), roughness: 0.16, metalness: 1, envMap: env, envMapIntensity: 1.3 });
+    if (kind === 'bubble' || kind === 'diamond' || kind === 'ice' || kind === 'slime') {
+      const clear = { bubble: 0.7, diamond: 0.75, ice: 0.8, slime: 0.85 }[kind];
+      return new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: kind === 'bubble' ? 0.3 : 0.18, roughness: kind === 'ice' ? 0.25 : 0.03, metalness: 0, transparent: true, opacity: clear, envMap: env, envMapIntensity: kind === 'diamond' ? 2 : 1.2 });
+    }
+    const matte = { wood: 0.6, stone: 0.85, cheese: 0.7, mud: 0.95 }[kind as 'wood'];
+    if (matte !== undefined) return new THREE.MeshStandardMaterial({ color, roughness: matte, metalness: 0 });
+    return new THREE.MeshStandardMaterial({ color, map: this.swirl, roughness: 0.2, metalness: 0.05 });
+  }
+
+  /** Redraws the racers after the lineup changed (src/core/marbles.ts setLineup). Marbles already on the track keep their look. */
+  racersChanged() { this.marbleMats = RACERS.map(r => this.marbleMat(r)); }
 
   /** A marble to draw: racer k's color, or any color. */
   private marbleMeshes = new Set<THREE.Mesh>();
@@ -828,7 +922,8 @@ export class View {
     const cy = (Math.max(ground, y0 - 4) + y1) / 2, wide = Math.hypot(x1 - x0, z1 - z0), tall = y1 - Math.max(ground, y0 - 4);
     const radius = clamp(Math.max(wide, tall * 1.5) * 1.25 + 8, 16, 150);
     this.focus.set((x0 + x1) / 2, cy, (z0 + z1) / 2);
-    if (smooth) { this.zoomTo(radius); this.goal = { theta: this.cam.theta, phi: 1.2 }; }
+    // Low enough to show the sky over the run, not only the ground under it (owner, 2026-12-21).
+    if (smooth) { this.zoomTo(radius); this.goal = { theta: this.cam.theta, phi: 1.32 }; }
     else { this.target.copy(this.focus); this.cam.radius = radius; }
   }
 
@@ -836,7 +931,7 @@ export class View {
   showSelected() {
     const b = this.selBox; if (!b) return;
     const c = b.getCenter(new THREE.Vector3()), size = b.getSize(new THREE.Vector3());
-    this.focus.set(c.x, c.y + size.y * 0.25 + 1, c.z);                // a little above its middle, so the arrow over it shows too
+    this.focus.set(c.x, c.y + size.y * 0.25 + 1, c.z);                // a little above its middle, so it sits above the bar
     this.zoomTo(clamp(Math.hypot(size.x, size.y, size.z) * 2 + 12, 16, 70));
   }
 
@@ -863,6 +958,11 @@ export class View {
     }
   }
   /** Eases the camera to this distance. */
+  /** Has the camera about reached where it is going (what it follows, its distance and its angle)? */
+  get arrived(): boolean {
+    return this.target.distanceTo(this.focus) < 0.8 && (this.radiusGoal === null || Math.abs(this.radiusGoal - this.cam.radius) < 0.12 * this.radiusGoal)
+      && (!this.goal || (Math.abs(this.goal.theta - this.cam.theta) < 0.12 && Math.abs(this.goal.phi - this.cam.phi) < 0.12));
+  }
   zoomTo(radius: number) { this.radiusGoal = clamp(radius, 6, 160); }
   twist(angle: number) { this.moved.around += Math.abs(angle) * 100; this.goal = null; this.cam.theta += angle; }
   /**
@@ -914,6 +1014,42 @@ export class View {
     for (let t = 0; t < secs; t += step) { this.sky.update(step, this.camera.position, this.skyLook); this.life.tick(step, this.target); this.rare.tick(step, this.camera); }
   }
 
+  /**
+   * A picture of the scene from somewhere else (the coaster's ride photo), `w` by `h`; null if it cannot be made. Draws over
+   * the game's own picture, so call it just before `render`, which draws that again.
+   */
+  snapshot(eye: readonly number[], look: readonly number[], w: number, h: number, fov = 42): HTMLCanvasElement | null {
+    const cam = this.photoCam ??= new THREE.PerspectiveCamera(), c = this.renderer.domElement;
+    Object.assign(cam, { fov, aspect: c.width / c.height, near: 0.1, far: this.camera.far });
+    cam.position.set(eye[0], eye[1], eye[2]); cam.up.set(0, 1, 0); cam.lookAt(look[0], look[1], look[2]);
+    cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    const mark = this.marker.visible, auto = this.sun.shadow.autoUpdate;
+    this.marker.visible = false;
+    this.sun.shadow.autoUpdate = false;
+    const out = document.createElement('canvas'); out.width = w; out.height = h;
+    try {
+      this.scenery.cull(cam, this.snapD);
+      this.renderer.render(this.scene, cam);
+      const ch = Math.min(c.height, c.width * h / w), cw = ch * w / h;
+      out.getContext('2d')?.drawImage(c, (c.width - cw) / 2, (c.height - ch) / 2, cw, ch, 0, 0, w, h);
+      return out;
+    } catch { return null; } finally { this.marker.visible = mark; this.sun.shadow.autoUpdate = auto; }
+  }
+  private photoCam: THREE.PerspectiveCamera | null = null;
+
+  /** Lays the haze over the fog, the sky light and the sunlight (applyDay sets their colors afresh every frame); the fog's own reach comes back with k at 0. */
+  private hazed: { near: number; far: number } | null = null;
+  private applyHaze() {
+    const H = this.haze, fog = this.scene.fog as THREE.Fog, k = H.k;
+    if (k <= 0) { if (this.hazed) { fog.near = this.hazed.near; fog.far = this.hazed.far; this.hazed = null; } return; }
+    this.hazed ??= { near: fog.near, far: fog.far };
+    const lit = Math.max(0.12, 1 - 0.8 * this.day.night), c = this.hazeColor.copy(H.color).multiplyScalar(lit);
+    fog.color.lerp(c, Math.min(1, k * 1.5));
+    fog.near = this.hazed.near + (H.near - this.hazed.near) * Math.min(1, k * 1.5); fog.far = H.far + (this.hazed.far - H.far) * (1 - k) ** 3;
+    this.hemi.color.lerp(H.color, 0.7 * k); this.hemi.groundColor.lerp(H.color, 0.5 * k); this.sun.color.lerp(H.color, 0.6 * k);
+  }
+  private hazeColor = new THREE.Color();
+
   render(dt: number, simClock = 0) {
     this.time += dt;
     for (const v of this.machineViews) v.update(simClock);
@@ -942,6 +1078,10 @@ export class View {
     this.hemi.intensity = L.hemi * D.hemiK * (1 - 0.65 * this.dark) + 3 * this.flash;
     this.sun.intensity = L.sun * D.sunK * (1 - 0.8 * this.dark) + 2 * this.flash;
     if (L.env) this.scene.environmentIntensity = L.env * D.envK * (1 - 0.65 * this.dark) + 0.3 * this.flash;
+    this.shineByDay(Math.max(0.12, D.envK * D.envK * (1 - 0.65 * this.dark)));
+    this.applyHaze();
+    // At Nice and Best (tone mapped), the eye adapts to the dark: a night is shown a little brighter, so it stays easy to build in.
+    this.renderer.toneMappingExposure = this.quality === 'simple' ? 1 : 1 + 0.6 * D.night;
     if (this.shake > 0) { const k = this.shake; this.camera.position.x += (Math.random() - 0.5) * k; this.camera.position.y += (Math.random() - 0.5) * k; this.camera.position.z += (Math.random() - 0.5) * k; }
     const shade = this.rideView(dt);
     const sa = this.lightAt;
@@ -969,18 +1109,7 @@ export class View {
     this.life.tick(dt, this.target, this.camera.position);
     this.rare.tick(dt, this.camera);
     if (this.marker.visible) this.marker.scale.setScalar(1 + 0.15 * Math.sin(this.time * 5));
-    // The chosen piece pulses, fading right out at the bottom of each beat so its own paint shows; just after it is
-    // painted the glow stays off for a moment (quietSel). A warning blinks, then goes.
-    const beat = 0.5 + 0.5 * Math.sin(this.time * 3.2), quiet = this.time < this.selQuietUntil ? 0 : 1;
-    for (const o of this.marks.sel.children) ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = quiet * (o.userData.halo ? 0.2 * beat : 0.5 * beat);
-    if (this.selArrow.visible) {
-      // Bigger when the camera is further off, so it reads at any zoom; bobs up and down.
-      const k = clamp(this.camera.position.distanceTo(this.selArrow.position) / 22, 0.8, 5);
-      this.selArrow.scale.setScalar(k);
-      this.selArrow.position.y = this.selArrow.userData.y + k * (0.5 + 0.4 * Math.sin(this.time * 5));
-    }
-    if (this.marks.warn.children.length && this.time > this.warnUntil) this.mark('warn', []);
-    for (const o of this.marks.warn.children) ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = Math.sin(this.time * 9) > 0 ? 0.6 : 0.25;
+    if (this.marked.warn.length && this.time > this.warnUntil) this.mark('warn', []);
     this.glass.sort((a, b) => b.at.distanceToSquared(this.camera.position) - a.at.distanceToSquared(this.camera.position));
     this.glass.forEach((g, i) => { g.mesh.renderOrder = i + 1; });
     if (this.cover) this.cover.renderOrder = this.glass.length + 2;
@@ -1000,5 +1129,8 @@ export class View {
     this.camera.updateMatrixWorld();
     this.scenery.cull(this.camera, this.snapD);
     this.renderer.render(this.scene, this.camera);
+    // The chosen piece's outline glows gently; a warning blinks.
+    this.marks.sel.draw(this.renderer, this.camera, 0.75 + 0.25 * Math.sin(this.time * 3.2));
+    if (Math.sin(this.time * 9) > -0.4) this.marks.warn.draw(this.renderer, this.camera, 1);
   }
 }

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import * as THREE from 'three';
-import { sunAt, moonAt, sunDay, placeOf } from '../src/core/sunclock';
-import { DayClock, dayLook, dayKind, lightFrom, MIN_LIGHT_UP, type DayBase, type SkyTime } from '../src/daylight';
+import { sunAt, moonAt, sunDay, placeOf, starAt } from '../src/core/sunclock';
+import { DayClock, dayLook, dayKind, lightFrom, shadowStrength, MIN_LIGHT_UP, type DayBase, type SkyTime } from '../src/daylight';
 
 const RAD = Math.PI / 180;
 /** "HH:MM" local time of `t` in a zone `off` hours from UTC. */
@@ -38,6 +38,16 @@ describe('sun clock', () => {
   test('the moon is full and new on the right dates', () => {
     for (const d of ['2026-03-03', '2026-08-28', '2026-12-24']) expect(moonAt(Date.parse(d + 'T12:00:00Z'), { lat: 0, lon: 0 }).lit).toBeGreaterThan(0.97);
     for (const d of ['2026-02-17', '2026-08-12']) expect(moonAt(Date.parse(d + 'T12:00:00Z'), { lat: 0, lon: 0 }).lit).toBeLessThan(0.03);
+  });
+
+  test('stars: the pole star stands as high as the latitude, due north; Sirius rises and sets', () => {
+    const la = placeOf('America/Los_Angeles', -480), t = Date.parse('2026-12-21T08:00:00Z');
+    const polaris = starAt(t, la, (2 + 31 / 60) * 15 * RAD, 89.26 * RAD);
+    expect(polaris.el / RAD).toBeCloseTo(34.1, 0);
+    expect(Math.min(polaris.az, 2 * Math.PI - polaris.az) / RAD).toBeLessThan(2);
+    // Sirius (6h45m, -16.7): up at local midnight in December, down at noon.
+    expect(starAt(t, la, 6.75 * 15 * RAD, -16.7 * RAD).el).toBeGreaterThan(0);
+    expect(starAt(t + 12 * 3600000, la, 6.75 * 15 * RAD, -16.7 * RAD).el).toBeLessThan(0);
   });
 
   test('a zone not in the table is placed by its offset and region', () => {
@@ -99,5 +109,15 @@ describe('time of day', () => {
     expect(dayKind('candy', 'earth')).toBe('candy');
     expect(dayKind('moon', 'moon')).toBe('moon');
     expect(dayKind('meadow', 'jupiter')).toBe('jupiter');
+  });
+});
+
+describe('shadows at night', () => {
+  test('full by day; at night only with a moon up and lit; always on the Moon', () => {
+    expect(shadowStrength('earth', 30, -40, 0.1)).toBe(1);
+    expect(shadowStrength('earth', -20, -10, 1)).toBe(0);           // no moon in the sky
+    expect(shadowStrength('earth', -20, 40, 0.02)).toBe(0);         // a new moon
+    expect(shadowStrength('earth', -20, 40, 1)).toBe(1);            // a full moon high up
+    expect(shadowStrength('moon', -20, -10, 0)).toBe(1);
   });
 });

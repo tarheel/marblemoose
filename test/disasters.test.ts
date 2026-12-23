@@ -4,7 +4,7 @@ import { Run } from '../src/core/run';
 import { Sim, STEP } from '../src/core/sim';
 import { Gate } from '../src/core/machines';
 import { WORLDS } from '../src/core/constants';
-import { DISASTERS, DisasterKind, Flood, breakable, startDisaster, withLines, pointsOf, standing, fallsAfter, Earthquake, FAULT, cracksIn, rng } from '../src/core/disasters';
+import { DISASTERS, DisasterKind, Flood, Hail, HAIL_END, breakable, startDisaster, withLines, pointsOf, standing, fallsAfter, Earthquake, FAULT, cracksIn, rng } from '../src/core/disasters';
 
 const G = WORLDS.jupiter.g;
 // Runs with a bit of everything: plain track, loops and lifts, mechanisms, a railway and a coaster. After Rebuild a race
@@ -145,15 +145,22 @@ describe('disasters', () => {
     }
   }, 120000);
 
-  it('hail breaks nothing and leaves no hailstone behind', async () => {
+  it('hail builds up to a few large stones, each bringing down at most the piece it falls on, and leaves no hailstone behind', async () => {
     const { run, sim } = await laid(RUNS[1]);
     gate(sim).race(sim, 10);
     for (let t = 0; t < 2; t += STEP) { sim.step(); sim.events.length = 0; }
     const bodies = sim.world.bodies.len() - sim.marbles.length;
-    const d = play(sim, 'hail', run, 5);
-    expect(d.hit).toEqual([]);
-    expect(sim.broken.size).toBe(0);
-    expect(sim.world.bodies.len() - sim.marbles.length).toBe(bodies);
+    const d = play(sim, 'hail', run, 5) as Hail;
+    expect(d.finale.length).toBe(Math.min(HAIL_END.count, d.finale.length));
+    expect(d.finale.length).toBeGreaterThan(0);
+    const aimed = new Set(d.finale.map(f => f.piece));
+    // The first hit of each large stone takes its own piece (and what only it held up comes down by the toppling rule).
+    const lines = new Set(withLines(run, [...aimed]));
+    for (const p of d.hit) expect(lines.has(p), `piece ${p} broken but not under a large stone`).toBe(true);
+    expect(d.hit.length).toBeGreaterThan(0);
+    expect(d.events.filter(e => e.type === 'hailstone' && e.big).length).toBeGreaterThan(0);
+    expect(d.stones.length).toBe(0);
+    expect(sim.world.bodies.len() - sim.marbles.length).toBeLessThanOrEqual(bodies);
     expect(d.events.filter(e => e.type === 'hailstone').length).toBeGreaterThan(10);
   }, 120000);
 

@@ -2,6 +2,10 @@
 
 Stream: branch `claude/project-thread-fxgziz`, 2026-12-17. Statements are facts unless marked **(speculation)**.
 
+2026-12-21: the first tab, Ideas, is now Suggestions; Swap and Add after are Replace and Insert piece after; helpers (Random piece, Finish it for me) come last, past a divider.
+
+2026-12-21, later: tabs with nothing to offer are grayed out, never hidden. A finished run takes more pieces: they go in before the Finish (`Run.insertSpot`, `beforeFinish` in main.ts). Follow is now Follow during race. The note button beside Menu is a shortcut for the Sound switch in Settings.
+
 ## What was built
 
 - Six tabs in a row directly over the piece strip: Track, Thrills, Lifts, Toys, Trains, Coaster, each with a line drawing and its name. Only the chosen tab's cards show. It starts on Track, and the chosen tab stays chosen while adding pieces. Tapping a tab scrolls the strip back to its start.

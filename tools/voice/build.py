@@ -34,6 +34,22 @@ SAY_AS = {'GO': 'go', 'GO!': 'go!', 'Marblebot': 'Marble-bot', 'OK': 'okay'}
 def spoken(text):
     return re.sub(r"[A-Za-z][\w!'-]*", lambda m: SAY_AS.get(m.group(0), m.group(0)), text)
 
+# Words no respelling fixes, by their sounds: the voice's reading (espeak, British) and what it should say. Owner,
+# 2026-12-21: gondola was said gon-DOLE-ah; it is GON-duh-luh. A line with one of these words is spoken from its sounds.
+# After adding one, re-record its lines: python3 tools/voice/build.py --redo gondola
+SOUND_AS = {'gondola': ('ɡəndˈəʊlə', 'ɡˈɒndələ')}
+
+def sounds_fixed(k, text):
+    """The line's sounds with SOUND_AS applied, or None if it has none of those words."""
+    words = [w for w in SOUND_AS if re.search(r'\b' + w + r'\b', text, re.I)]
+    if not words: return None
+    ph = k.tokenizer.phonemize(spoken(text), LANG)
+    for w in words:
+        bad, good = SOUND_AS[w]
+        if bad not in ph: raise SystemExit(f'SOUND_AS: no {bad!r} for {w!r} in {ph!r} ({text!r})')
+        ph = ph.replace(bad, good)
+    return ph
+
 def comb(x, sr, ms, g):
     d = int(sr * ms / 1000)
     return signal.lfilter([1], [1] + [0] * (d - 1) + [-g], x)
@@ -101,9 +117,32 @@ def deblip(a, sr, text):
             return b
     return a
 
+def dehiss(a, sr, text):
+    """Kokoro often ends a phrase with a breathy hiss after the last word, which the pitch shift turns into an "s"
+    (owner, 2026-12-21: "Your marble won" sounded like "wons"). The hiss is cut: trailing 10 ms frames that are
+    nearly all high frequencies. Kept when the last word really ends in a hissing sound ("pieces", "finish")."""
+    last = re.sub(r"[^a-z]", "", (re.findall(r"[A-Za-z']+", text) or [''])[-1].lower())
+    if re.search(r"(s|x|z|ce|se|sh|ch|ge|ss|ts|tz|f|th)$", last): return a
+    hop = int(0.01 * sr); n = len(a) // hop
+    if n < 10: return a
+    top = max(np.sqrt(np.mean(a[i * hop:(i + 1) * hop] ** 2)) for i in range(n))
+    f = np.fft.rfftfreq(hop, 1 / sr)
+    end = n
+    for i in range(n - 1, n // 2, -1):
+        w = a[i * hop:(i + 1) * hop]; e = np.sqrt(np.mean(w ** 2))
+        if e < 0.03 * top: end = i; continue          # silence after it
+        S = np.abs(np.fft.rfft(w)) ** 2
+        if S[f > 3500].sum() / (S.sum() + 1e-12) > 0.6: end = i; continue
+        break
+    cut = end * hop
+    if cut >= len(a) - hop: return a
+    b = a[:cut].copy(); fl = min(int(0.03 * sr), len(b)); b[-fl:] *= np.linspace(1, 0, fl)
+    return b
+
 def phrase(k, text, speed, semis):
-    a, sr = k.create(spoken(text), voice=VOICE, speed=speed, lang=LANG)
-    a = deblip(a, sr, text)
+    ph = sounds_fixed(k, text)
+    a, sr = k.create(ph, voice=VOICE, speed=speed, lang=LANG, is_phonemes=True) if ph else k.create(spoken(text), voice=VOICE, speed=speed, lang=LANG)
+    a = dehiss(deblip(a, sr, text), sr, text)
     pad = np.zeros(int(0.15 * sr))
     y = trim(little_robot(np.concatenate([pad, a, pad]), sr, semis), sr, 0.02)
     f = int(0.006 * sr); ramp = np.linspace(0, 1, f)
@@ -134,6 +173,11 @@ def main():
     lines = json.load(open(os.path.join(HERE, 'lines.json')))
     man_path = os.path.join(OUT, 'manifest.json')
     old = {} if '--all' in sys.argv or not os.path.exists(man_path) else json.load(open(man_path))
+    # --redo WORD: record again every line with that word (after a SOUND_AS or SAY_AS change).
+    if '--redo' in sys.argv:
+        w = sys.argv[sys.argv.index('--redo') + 1]
+        for t in json.load(open(os.path.join(HERE, 'lines.json'))):
+            if re.search(r'\b' + re.escape(w) + r'\b', t, re.I): old.pop(fnv(key(t)), None)
     man, todo = {}, []
     for t in lines:
         h = fnv(key(t))

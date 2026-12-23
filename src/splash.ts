@@ -25,7 +25,7 @@ export class Splash {
       ${logoSvg()}
       <ol class="splash-how">
         <li><span class="ico card-ico" aria-hidden="true"><svg viewBox="0 0 56 56"><path d="M10 42h12c10 0 10-14 18-20s8-6 8-12"/><circle cx="10" cy="42" r="5"/></svg></span>Tap pieces at the bottom to build a run.</li>
-        <li><span class="ico go-ico" aria-hidden="true">GO</span>Press GO to drop the marbles.</li>
+        <li><span class="ico go-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z"/></svg></span>Press GO to drop the marbles.</li>
         <li><span class="ico tap-ico" aria-hidden="true"><svg viewBox="0 0 100 100">${marbleSvg('splash-m', '#ff5fa2', '#a8205e')}</svg></span>Tap a piece of your run to change it.</li>
       </ol>
       <div class="splash-buttons">

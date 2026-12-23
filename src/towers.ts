@@ -22,6 +22,8 @@ export const TOWER = {
   topHalf: 0.13, under: 0.14,
   /** A tower's foot corners stay within this share of the distance to the next support (so neighbors never meet). */
   apart: 0.45,
+  /** Tall supports nearer than this to a tower already planned (the tallest are planned first) stay thick posts; and the air kept between a tower's foot square and any other support. */
+  bunch: 7, air: 0.3,
   /** Rings: the first this far above the highest foot, then every `panel` times the side there, between these. */
   firstRing: 0.35, panel: 1.4, shortest: 2.0, longest: 3.5, clearTop: 1.0,
   /** Sizes: leg and brace radius, the hub ball at each joint, the foot's size against a post's foot. */
@@ -104,23 +106,36 @@ export function hasRoom(t: Tower, s: Support, blocked: (x: number, z: number, be
 }
 
 /**
- * Plans every support of a run: short ones stay posts (thickened from TOWER.thickFrom), tall ones become towers as wide
+ * Plans every support of a run: short ones stay posts (thickened from TOWER.thickFrom), tall ones become towers (one to a
+ * bunch: see TOWER.bunch) as wide
  * as they have room for: TOWER.lean of their height, at most TOWER.most, no further than TOWER.apart of the way to the
  * next support, and narrower (by quarters) where something is in the way; a tower narrower than TOWER.least is a thick post.
  */
 export function planSupports(list: Support[], ground: (x: number, z: number) => number, blocked: (k: number, x: number, z: number, below: number) => boolean): Plan[] {
-  return list.map((s, k) => {
-    const h = s.top - s.ground;
-    if (h < TOWER.from) return { kind: 'post', thick: thickness(h) };
+  const plans: Plan[] = list.map(s => ({ kind: 'post', thick: thickness(s.top - s.ground) }));
+  // Tallest first: where tall supports bunch up (under a spiral), one of each bunch is a tower and the rest stay thick
+  // posts, so the towers never stand in a thicket.
+  const tall = list.map((_s, k) => k).filter(k => list[k].top - list[k].ground >= TOWER.from).sort((a, b) => (list[b].top - list[b].ground) - (list[a].top - list[a].ground) || a - b);
+  const towers: number[] = [];
+  for (const k of tall) {
+    const s = list[k], h = s.top - s.ground;
     let near = Infinity;
-    list.forEach((o, j) => { if (j !== k) near = Math.min(near, Math.hypot(o.x - s.x, o.z - s.z)); });
+    for (const j of towers) near = Math.min(near, Math.hypot(list[j].x - s.x, list[j].z - s.z));
+    if (near < TOWER.bunch) continue;
+    // No other support may stand inside the foot square (with a little air round it).
+    const inside = (half: number) => list.some((o, j) => {
+      if (j === k) return false;
+      const dx = o.x - s.x, dz = o.z - s.z;
+      return Math.max(Math.abs(dx * s.ax + dz * s.az), Math.abs(-dx * s.az + dz * s.ax)) < half + TOWER.air;
+    });
     let half = Math.min(TOWER.lean * h, TOWER.most, (TOWER.apart * near) / Math.SQRT2);
     for (; half >= TOWER.least; half *= 0.75) {
+      if (inside(half)) continue;
       const tower = towerShape(s, half, ground);
-      if (hasRoom(tower, s, (x, z, below) => blocked(k, x, z, below))) return { kind: 'tower', tower };
+      if (hasRoom(tower, s, (x, z, below) => blocked(k, x, z, below))) { plans[k] = { kind: 'tower', tower }; towers.push(k); break; }
     }
-    return { kind: 'post', thick: TOWER.thick };
-  });
+  }
+  return plans;
 }
 
 /** The straight members of a tower: its legs, and its rings and braces (each face, a diagonal between rings, alternating). */

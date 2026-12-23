@@ -13,7 +13,7 @@ with sync_playwright() as p:
         for _ in range(20):
             if pg.evaluate('!!window.__cb'): break
             pg.wait_for_timeout(300)
-        pg.evaluate("window.__r=marblemoose.view.render.bind(marblemoose.view); window.__t=performance.now(); marblemoose.view.render=()=>{}; document.getElementById('follow').click(); document.getElementById('ride').click(); if(%s>0) document.getElementById('go').click()" % t)
+        pg.evaluate("window.__r=marblemoose.view.render.bind(marblemoose.view); window.__t=performance.now(); marblemoose.view.render=()=>{}; document.getElementById('follow').click(); document.getElementById('ride').click(); if(%s>0) marblemoose.go()" % t)
         pg.evaluate("n=>{for(let i=0;i<n;i++){const f=window.__cb; window.__cb=null; window.__t+=50; f(window.__t);} }", int(t/0.05)+1)
         pg.evaluate("([th,ph,rad,fx,fy,fz])=>{const v=marblemoose.view; v.goal=null; v.radiusGoal=null; v.cam.theta=th; v.cam.phi=ph; v.cam.radius=rad; v.focus.set(fx,fy,fz); v.target.copy(v.focus);}",[th,ph,rad,fx,fy,fz])
         url=pg.evaluate("(()=>{window.__info=JSON.stringify({ride:!!marblemoose.view.ride, follow:document.getElementById('follow').getAttribute('aria-pressed'), rideBtn:document.getElementById('ride').getAttribute('aria-pressed'), hidden:document.getElementById('ride').hidden, phase:marblemoose.sim.machines.find(m=>m.kind==='coaster').phase}); window.__r(1.0, marblemoose.sim.clock); window.__r(0.001, marblemoose.sim.clock); return document.querySelector('canvas').toDataURL('image/jpeg',0.9)})()")

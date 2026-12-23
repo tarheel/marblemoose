@@ -25,6 +25,13 @@ import type { TapId } from './botLines';
 const HEAD_Y = 2.82;
 /** Rolling speed, and beyond what distance it pops over instead of rolling. */
 const SPEED = 6, POP_FROM = 28;
+/**
+ * Its lift (owner, 2026-12-21: on the ground under a high run it was easy to miss, just lurking there): a toy scissor
+ * lift under its treads raises it to about the height of the piece it stands beside, its head a little over the track.
+ * `below` is how far under the track's height the platform stops; lower than `least` it stays on the ground; at most
+ * `most` high; `speed` in world units a second; the scissor's stages are at most `stage` high, of bars `bar` long.
+ */
+export const LIFT = { below: 2.4, least: 1.8, most: 30, speed: 7, stage: 1.5, bar: 2.3, stages: 24 };
 
 /** What it is doing now: a move with its own time. */
 type Act = TapId | 'cheer' | 'nod' | 'bounce' | 'ask' | 'peek' | 'chest' | 'duck' | 'fall' | 'surprise' | 'lean';
@@ -55,8 +62,6 @@ export class BotView {
   private confetti: THREE.Points;
   private bits: Float32Array;
   private t = 0;
-  private nextWave = 8;
-  private waveT = 0;
   private blink = 3;
   private ground = 0;
   private terrain: Terrain | null = null;
@@ -184,34 +189,80 @@ export class BotView {
     R.add(this.confetti);
 
     this.group.add(R);
+    this.buildLift(gun, rubber);
+    this.group.add(this.lift);
     this.group.scale.setScalar(1.15);
   }
   private upper = new THREE.Group();
+  /** The scissor lift: platform, bars and base (drawn hanging down from where it stands, see setLift). */
+  private lift = new THREE.Group();
+  private liftBars!: THREE.InstancedMesh;
+  private liftBase!: THREE.Group;
+  /** The lift's height now and wanted, in world units. */
+  private liftH = 0;
+  private liftGoal = 0;
   /** 0 to 1: how far it has ducked out of the camera's way. */
   private away = 0;
+
+  /** A toy scissor lift in safety yellow: a platform with a striped edge, crossed bars, a base on small wheels. */
+  private buildLift(gun: THREE.Material, rubber: THREE.Material) {
+    const yellow = new THREE.MeshStandardMaterial({ color: 0xffc21a, metalness: 0.3, roughness: 0.45 });
+    const L = this.lift, mesh = (g: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = true; return o; };
+    L.add(mesh(roundedBox(2.4, 0.22, 2.0, 0.06), yellow, 0, -0.11, 0));
+    for (const z of [-1.02, 1.02]) L.add(mesh(new THREE.BoxGeometry(2.4, 0.08, 0.05), gun, 0, -0.11, z));
+    this.liftBars = new THREE.InstancedMesh(new THREE.BoxGeometry(LIFT.bar, 0.13, 0.13), new THREE.MeshStandardMaterial({ color: 0xc4cad3, metalness: 0.25, roughness: 0.4 }), LIFT.stages * 4);
+    this.liftBars.castShadow = true; this.liftBars.frustumCulled = false;
+    L.add(this.liftBars);
+    const base = this.liftBase = new THREE.Group();
+    base.add(mesh(roundedBox(2.4, 0.3, 2.0, 0.08), yellow, 0, 0.3, 0));
+    for (const x of [-0.95, 0.95]) for (const z of [-0.85, 0.85]) { const w = mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.14, 16), rubber, x, 0.17, z); w.rotation.x = Math.PI / 2; base.add(w); }
+    L.add(base);
+    L.visible = false;
+  }
+
+  /** Draws the lift `h` world units high (its platform at the robot's feet, its base on the ground). */
+  private setLift(h: number) {
+    const k = this.group.scale.x || 1, local = h / k;
+    this.lift.visible = local > 0.05;
+    if (!this.lift.visible) return;
+    const top = -0.22, bottom = -local + 0.45, span = Math.max(0.01, top - bottom);
+    const n = Math.min(LIFT.stages, Math.max(1, Math.ceil(span / LIFT.stage))), hs = span / n;
+    const ang = Math.asin(Math.min(0.97, hs / LIFT.bar)), m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+    let i = 0;
+    for (let s = 0; s < n; s++) for (const z of [-0.92, 0.92]) for (const sign of [1, -1]) {
+      q.setFromAxisAngle(Z_AXIS, sign * ang); v.set(0, top - (s + 0.5) * hs, z);
+      this.liftBars.setMatrixAt(i++, m.compose(v, q, one));
+    }
+    this.liftBars.count = i; this.liftBars.instanceMatrix.needsUpdate = true;
+    this.liftBase.position.y = -local;
+  }
+
+  /** How high the lift takes it beside a piece whose height is `y`, standing on ground at `g`. */
+  private liftFor(y: number, g: number) { const h = y - LIFT.below - g; return h < LIFT.least ? 0 : Math.min(LIFT.most, h); }
 
   /**
    * Where to stand beside a point of the run (`at`, the way forward `yaw`): the spot round it with the most room from
    * low track, preferring spots no nearer the camera (`eye`) than the point, so it never stands in front of the run.
+   * Its lift counts: track lower than the top of its head there is in the way.
    */
-  private spot(run: Run, terrain: Terrain, at: { x: number; z: number; yaw: number }, eye?: THREE.Vector3): { x: number; z: number } {
+  private spot(run: Run, terrain: Terrain, at: { x: number; y: number; z: number; yaw: number }, eye?: THREE.Vector3): { x: number; z: number; lift: number } {
     const fx = Math.cos(at.yaw), fz = Math.sin(at.yaw);             // the run's way forward (a piece's +x)
     const pts: number[] = [];
     for (let i = 0; i < run.ids.length; i++) for (const line of run.centerOf(i)) for (let k = 0; k < line.length; k += 9) pts.push(line[k], line[k + 1], line[k + 2]);
-    let best = { x: at.x - fz * 4, z: at.z + fx * 4 }, score = -Infinity;
+    let best = { x: at.x - fz * 4, z: at.z + fx * 4, lift: 0 }, score = -Infinity;
     const eyeTo = eye ? Math.hypot(eye.x - at.x, eye.z - at.z) : 0;
     for (const [side, back] of [[1, 1.5], [-1, 1.5], [1, -1], [-1, -1], [1, 4], [-1, 4], [0, 5], [1, -3], [-1, -3]]) {
       const x = at.x + side * fz * 4 - fx * back, z = at.z - side * fx * 4 - fz * back;
-      const g = surface(terrain, x, z);
+      const g = surface(terrain, x, z), lift = this.liftFor(at.y, g);
       let near = Infinity;
       for (let k = 0; k < pts.length; k += 3) {
-        if (pts[k + 1] - g > 6) continue;                              // track high overhead is no trouble
+        if (pts[k + 1] - g > lift + 6) continue;                       // track high over its head is no trouble
         near = Math.min(near, Math.hypot(pts[k] - x, pts[k + 2] - z));
       }
       // Room counts up to 4 (more is no better); in front of the run (nearer the camera than it) counts against.
       let s = Math.min(near, 4);
       if (eye && Math.hypot(eye.x - x, eye.z - z) < eyeTo - 1.5) s -= 2.5;
-      if (s > score) { score = s; best = { x, z }; }
+      if (s > score) { score = s; best = { x, z, lift }; }
     }
     return best;
   }
@@ -226,7 +277,8 @@ export class BotView {
     const s = this.spot(run, terrain, at);
     this.goal.set(s.x, s.z); this.popT = -1;
     this.ground = surface(terrain, s.x, s.z);
-    this.group.position.set(s.x, this.ground, s.z);
+    this.liftGoal = this.liftH = s.lift; this.setLift(this.liftH);
+    this.group.position.set(s.x, this.ground + this.liftH, s.z);
     return { x: s.x, z: s.z, r: 2 };
   }
 
@@ -242,6 +294,7 @@ export class BotView {
     if (this.racing) return null;
     const s = this.spot(run, terrain, p, eye);
     const d = Math.hypot(s.x - this.group.position.x, s.z - this.group.position.z);
+    this.liftGoal = s.lift;
     if (d < 1.5) { this.play('bounce'); return null; }
     this.goal.set(s.x, s.z);
     if (d > POP_FROM) this.popT = 0;
@@ -309,7 +362,7 @@ export class BotView {
     if (this.popT >= 0) {
       this.popT += dt;
       if (this.popT < 0.25) scale *= 1 - this.popT / 0.25;
-      else { if (d > 0.01) P.x = this.goal.x, P.z = this.goal.y; scale *= Math.min(1, (this.popT - 0.25) / 0.25); if (this.popT > 0.5) this.popT = -1; }
+      else { if (d > 0.01) { P.x = this.goal.x; P.z = this.goal.y; this.liftH = this.liftGoal; } scale *= Math.min(1, (this.popT - 0.25) / 0.25); if (this.popT > 0.5) this.popT = -1; }
     } else if (d > 0.05) {
       const step = Math.min(d, SPEED * dt * Math.min(1, d / 1.5 + 0.3));
       P.x += (dx / d) * step; P.z += (dz / d) * step; moving = true;
@@ -328,6 +381,12 @@ export class BotView {
     G.visible = scale > 0.01;
     G.scale.setScalar(Math.max(0.001, scale));
     if (this.terrain) this.ground = surface(this.terrain, P.x, P.z);
+    // The lift rises or sinks to where it is wanted (all the way, at the speed of a toy's motor).
+    if (this.liftH !== this.liftGoal) {
+      const step = LIFT.speed * dt;
+      this.liftH = Math.abs(this.liftGoal - this.liftH) <= step ? this.liftGoal : this.liftH + Math.sign(this.liftGoal - this.liftH) * step;
+    }
+    this.setLift(this.liftH);
 
     // Facing: the way it rolls; else the camera, unless what it looks at is well behind it.
     const toCam = Math.atan2(eye.x - P.x, eye.z - P.z);
@@ -394,11 +453,6 @@ export class BotView {
       goal.rx = -1.0 + Math.sin(this.t * 4) * 0.12; goal.rz = -0.2 + Math.cos(this.t * 4) * 0.12; goal.frz = -0.9;
       balls = 1; mood = 'sleepy';
       const ball = this.balls[0]; ball.position.set(-0.05, 0.6, 1.0);
-    } else {
-      // Now and then, a wave of the right arm (not while racing, rolling or watching closely).
-      this.nextWave -= dt;
-      if (this.nextWave <= 0 && !moving && !this.racing) { this.waveT = 1.6; this.nextWave = 10 + Math.random() * 10; }
-      if (this.waveT > 0) { this.waveT -= dt; goal.rz = 2.3; goal.frz = 0.5 + Math.sin((1.6 - this.waveT) * 10) * 0.35; mood = 'happy'; }
     }
     this.balls.forEach((b, i) => { b.visible = i < balls; });
     if (this.countT > 0) { this.countT -= dt; mood = this.digit ? 'count' : 'happy'; }
@@ -410,7 +464,7 @@ export class BotView {
     this.foreR.rotation.set(p.frx, 0, p.frz); this.foreL.rotation.set(p.flx, 0, p.flz);
     this.upper.rotation.x = p.lean; this.upper.position.y = 0.6 - p.sink;
     this.rig.rotation.set(tip, spin + shake, 0);
-    P.y = this.ground + hop;
+    P.y = this.ground + this.liftH + hop;
     this.head.rotation.set(p.nod, headYaw, Math.sin(this.t * 1.1) * 0.05 + p.tilt);
     this.head.position.y = HEAD_Y - 0.6 + Math.sin(this.t * 2.2) * 0.02;
     // Confetti falls for a few seconds after a win.
@@ -449,3 +503,4 @@ export class BotView {
 }
 
 const ease = (x: number) => x * x * (3 - 2 * x);
+const Z_AXIS = new THREE.Vector3(0, 0, 1);

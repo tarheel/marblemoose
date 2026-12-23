@@ -1,4 +1,5 @@
 import { voiceKey, voiceHash } from './voiceKey';
+import { allRacerNames } from './core/marbles';
 
 /**
  * Marblebot's voice. Lines are recorded ahead of time (tools/voice: the Kokoro voice "Alice" with a light "little robot"
@@ -31,6 +32,8 @@ const REPEAT_MS = 1500;
 const QUEUE_MAX = 2, STALE_MS = 6000;
 /** A breath between one line and the next. */
 const GAP_MS = 250;
+/** The breath between two sentences said from separate clips. */
+const SENTENCE_GAP = 220;
 
 interface Item { text: string; kind: LineKind; at: number; keep?: boolean; asked?: boolean }
 
@@ -138,21 +141,28 @@ export class Voice {
     const o = this.out.voiceOut(it.asked); if (!o) return;       // no sound before the first touch
     await this.load();
     if (g !== this.gen) return;
-    const h = voiceHash(voiceKey(it.text));
-    if (!this.clips || !(h in this.clips)) {
+    const said = this.clips ? clipsFor(it.text, this.clips) : null;
+    if (!said) {
       this.missing.add(it.text);
       if (it.kind === 'guide' && this.clips) return this.fallback(it.text, g);
       return;
     }
-    const buf = await this.clip(o.ctx, h);
-    if (!buf || g !== this.gen) return;
-    const src = o.ctx.createBufferSource(); src.buffer = buf; src.connect(o.bus);
-    this.src = src; this.out.duck(true); this.onTalk(buf.duration);
-    await new Promise<void>(done => {
-      const t = setTimeout(done, buf.duration * 1000 + 1000);      // in case "ended" never comes
-      src.onended = () => { clearTimeout(t); if (this.src === src) this.src = null; done(); };
-      src.start();
-    });
+    // Clips of one sentence follow straight on; sentences have a short breath between them.
+    const hs = said.flatMap((s, i) => (i ? ['', ...s] : s));
+    const bufs = await Promise.all(hs.map(h => (h ? this.clip(o.ctx, h) : Promise.resolve(null))));
+    if (bufs.some((b, i) => hs[i] && !b) || g !== this.gen) return;
+    this.out.duck(true); this.onTalk(bufs.reduce((n, b) => n + (b ? b.duration : SENTENCE_GAP / 1000), 0));
+    for (const buf of bufs) {
+      if (g !== this.gen) return;
+      if (!buf) { await new Promise(r => setTimeout(r, SENTENCE_GAP)); continue; }
+      const src = o.ctx.createBufferSource(); src.buffer = buf; src.connect(o.bus);
+      this.src = src;
+      await new Promise<void>(done => {
+        const t = setTimeout(done, buf!.duration * 1000 + 1000);      // in case "ended" never comes
+        src.onended = () => { clearTimeout(t); if (this.src === src) this.src = null; done(); };
+        src.start();
+      });
+    }
   }
 
   private cut() {
@@ -189,6 +199,32 @@ export class Voice {
       if (g === this.gen) synth.speak(u); else end();
     });
   }
+}
+
+/** Racer names as keys, longest first (so "red cat" is found before "red"). */
+let nameKeys: string[] | null = null;
+
+/**
+ * The clips that say a line: its own recording, or, for a line with a racer's name in it ("Orange Cat wins!"), the
+ * words before the name, the name, and the words after, each recorded on its own (a lineup can hold hundreds of names,
+ * too many to record every line with each). Null if the line cannot be said.
+ */
+export function clipsFor(text: string, clips: Record<string, number>): string[][] | null {
+  const whole = voiceHash(voiceKey(text));
+  if (whole in clips) return [[whole]];
+  nameKeys ??= allRacerNames().map(voiceKey).filter(Boolean).sort((a, b) => b.length - a.length);
+  const out: string[][] = [];
+  for (const sentence of text.split(/(?<=[.!?])\s+/)) {
+    const key = voiceKey(sentence); if (!key) continue;
+    if (voiceHash(key) in clips) { out.push([voiceHash(key)]); continue; }
+    const n = nameKeys.find(n => (' ' + key + ' ').includes(' ' + n + ' '));
+    if (!n) return null;
+    const at = (' ' + key + ' ').indexOf(' ' + n + ' ');
+    const parts = [key.slice(0, at).trim(), n, key.slice(at + n.length).trim()].filter(Boolean).map(voiceHash);
+    if (!parts.every(h => h in clips)) return null;
+    out.push(parts);
+  }
+  return out.length ? out : null;
 }
 
 /** What a tapped control is called, most specific first: its own label, then its visible words. */

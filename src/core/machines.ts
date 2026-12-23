@@ -16,7 +16,7 @@ import { GONDOLA, gondolaPath, gondolaLength, DUCK } from './pieces';
 
 /** Something a mechanism did that the game may want to make a noise or a picture for. */
 /** `chuff` and `whistle` come from train `which`; a chuff's `strength` is how fast it is going (0..1). */
-export interface MachineEvent { type: 'plop' | 'flush' | 'drum' | 'boing' | 'feed' | 'load' | 'chuff' | 'whistle' | 'coin' | 'crank' | 'beep' | 'start' | 'croak' | 'spit' | 'bumper' | 'flip' | 'sling' | 'lane' | 'jackpot' | 'rumble' | 'erupt' | 'domino' | 'release' | 'warp' | 'fling' | 'wind' | 'countdown' | 'launch' | 'hatch' | 'land' | 'whirr' | 'grab' | 'prize' | 'slip' | 'quack' | 'wobble' | 'jingle' | 'pop' | 'lid'; piece: number; which?: number; strength?: number }
+export interface MachineEvent { type: 'plop' | 'flush' | 'drum' | 'boing' | 'feed' | 'load' | 'chuff' | 'whistle' | 'coin' | 'crank' | 'beep' | 'start' | 'croak' | 'spit' | 'bumper' | 'flip' | 'sling' | 'lane' | 'jackpot' | 'rumble' | 'erupt' | 'domino' | 'release' | 'beamout' | 'beamin' | 'warp' | 'fling' | 'wind' | 'countdown' | 'launch' | 'hatch' | 'land' | 'whirr' | 'grab' | 'prize' | 'slip' | 'quack' | 'wobble' | 'jingle' | 'pop' | 'lid'; piece: number; which?: number; strength?: number }
 
 /**
  * A mechanism only ever moves its own parts: a plug, a trapdoor, a drum, a bucket. Marbles are never
@@ -1429,6 +1429,8 @@ export class Gate implements Machine {
   /** Seconds into the countdown, or -1 when not counting. The light changes at 0, BEAT, 2 BEAT; the gate opens at 3 BEAT. */
   count = -1;
   open = false;
+  /** Lined up, but the countdown waits for `release` (the game holds it until the camera has reached the start). */
+  holding = false;
   static readonly BEAT = 0.75;
   private wall: RAPIER_NS.Collider;
   private openFor = 0;
@@ -1439,7 +1441,7 @@ export class Gate implements Machine {
     this.wall = sim.addFixed(R.ColliderDesc.cuboid(0.04, 0.5, spec.halfWide).setTranslation(g.x, g.y + 0.45, g.z)
       .setRotation({ w: Math.cos(half), x: 0, y: Math.sin(half), z: 0 }).setFriction(grip(0.3)).setRestitution(0.1));
   }
-  adopt(old: Machine) { if (old instanceof Gate) { this.count = old.count; this.open = old.open; this.openFor = old.openFor; this.wall.setEnabled(!this.open); } }
+  adopt(old: Machine) { if (old instanceof Gate) { this.count = old.count; this.open = old.open; this.holding = old.holding; this.openFor = old.openFor; this.wall.setEnabled(!this.open); } }
   dispose() {}
 
   /** Is anyone still in the pen (waiting, or not yet through the gate)? */
@@ -1467,20 +1469,28 @@ export class Gate implements Machine {
   /**
    * Lines up n racers (at most one per spot) and starts the countdown. Returns them. `spotOrder`, if given, says which spot
    * each racer stands at (racer k at spot `spotOrder[k]`; see `randomSpots`); the default is racer k at spot k, which tests rely on.
+   * With `hold` the countdown waits for `release`.
    */
-  race(sim: Sim, n: number, spotOrder?: number[]): Marble[] {
+  race(sim: Sim, n: number, spotOrder?: number[], hold = false): Marble[] {
     const spots = this.spec.spots, out = spots.slice(0, n).map((_, k) => sim.spawnAt(spots[spotOrder?.[k] ?? k] ?? spots[k], k));
-    this.count = 0;
-    sim.emit({ type: 'beep', piece: this.piece, which: 0 });
+    this.count = 0; this.holding = true;
+    if (!hold) this.release(sim);
     return out;
+  }
+  /** Starts the countdown of a race lined up with `hold`. */
+  release(sim: Sim) {
+    if (!this.holding) return;
+    this.holding = false;
+    sim.emit({ type: 'beep', piece: this.piece, which: 0 });
   }
 
   /** Which lamp is lit: -1 none, 0 and 1 red, 2 green. */
-  get lamp(): number { return this.open ? 2 : this.count < 0 ? -1 : Math.min(2, Math.floor(this.count / Gate.BEAT)); }
+  get lamp(): number { return this.open ? 2 : this.count < 0 || this.holding ? -1 : Math.min(2, Math.floor(this.count / Gate.BEAT)); }
 
   step(sim: Sim, dt: number) {
     const waiting = this.inPen(sim);
     for (const m of waiting) m.held = true;
+    if (this.holding) { if (!waiting.length) { this.holding = false; this.count = -1; } return; }                         // taken off again (Stop)
     if (this.count >= 0) {
       const before = this.count;
       this.count += dt;
@@ -1743,6 +1753,8 @@ export class Duck implements Machine {
   readonly piece: number;
   /** 'dock' (waiting under the feeder), 'out' (paddling forward), 'wobble', 'back'. */
   phase: 'dock' | 'out' | 'wobble' | 'back' = 'dock';
+  /** Marbles in its hollow, as of the last step (drawing only: the toys' secrets listen for a full duck). */
+  riders = 0;
   /** How far forward it is (0 at the dock), how far it leans over to its left, and its bob, for drawing. */
   along = 0; roll = 0; bob = 0;
   /** Seconds (Earth) of paddling, for drawing its feet. */
@@ -1809,6 +1821,7 @@ export class Duck implements Machine {
     for (const m of sim.marbles) if (m.at >= 0 && m.at < s.out && sim.pieceOf(m.at) === s.piece) m.held = true;
     const ease = (u: number) => { const t = Math.min(1, Math.max(0, u)); return t * t * (3 - 2 * t); };
     const { n, falling, settling } = this.aboard(sim);
+    this.riders = n;
     const ready = this.feed.update(sim, dt);
     this.clock += e;
     if (this.phase === 'dock') {

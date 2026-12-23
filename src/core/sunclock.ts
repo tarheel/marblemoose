@@ -61,6 +61,12 @@ export function sunAt(t: number, at: Place): SkyPos {
   return place(sidereal(d, -at.lon * RAD) - c.ra, at.lat * RAD, c.dec);
 }
 
+/** Where a star (right ascension and declination, radians) is at time `t` from `at`; no air bending. */
+export function starAt(t: number, at: Place, ra: number, dec: number): SkyPos {
+  const d = days(t);
+  return place(sidereal(d, -at.lon * RAD) - ra, at.lat * RAD, dec);
+}
+
 /** Where the moon is at time `t` from `at`, and how it is lit. */
 export function moonAt(t: number, at: Place): MoonPos {
   const d = days(t), m = moonCoords(d), s = sunCoords(d);
