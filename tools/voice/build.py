@@ -5,7 +5,7 @@ public/voice/manifest.json ({hash: seconds}). Only new lines are recorded; clips
 Voice: Kokoro v1.0 (Apache 2.0), the British voice "bf_alice", 5% faster, then the "little robot" effect the owner
 chose (2026-12-18): three semitones higher and a light ring of two short metal echoes (combs at 3.1 and 4.7 ms).
 
-    pip install kokoro-onnx soundfile scipy librosa      (and ffmpeg)
+    pip install kokoro-onnx soundfile scipy librosa pyworld      (and ffmpeg)
     python3 tools/voice/build.py                         (downloads the model, 350 MB, to ~/.cache/kokoro once)
     python3 tools/voice/build.py --all                   (re-record everything, after changing the voice)
 """
@@ -131,9 +131,10 @@ def hiss_allowed(ph):
     if ph[-1] in 'tkpd' and ph[-2:-1] and ph[-2] in 'szʃf': ok += 160    # "first": the s runs into the t
     return ok
 
-def ending(a, sr, stop=False):
+def ending(a, sr, stop=0.15):
     """The end of a phrase, in 10 ms frames: where the voice stops (its last frame with real low sound), and for each
-    frame its hiss, the level above 2.5 kHz (1 = the phrase's loudest frame)."""
+    frame its hiss, the level above 2.5 kHz (1 = the phrase's loudest frame). `stop`: how loud a sound after the last
+    hiss may be and still not count as the word (stray)."""
     hop = int(0.01 * sr); n = len(a) // hop
     S = np.abs(np.fft.rfft(a[:n * hop].reshape(n, hop) * np.hanning(hop), axis=1)) ** 2
     f = np.fft.rfftfreq(hop, 1 / sr); low, high = S[:, f < 2500].sum(1) ** 0.5, S[:, f >= 2500].sum(1) ** 0.5
@@ -144,28 +145,30 @@ def ending(a, sr, stop=False):
     # word: go back over any hiss with nothing louder than that after it.
     hiss = (high > low) & (high > 0.015 * top); end = v
     # (With a "t" of its own after the voice, what comes before is the word: in "Cat" the first hiss is the c.)
-    if v < n and (high[v:] * hiss[v:]).max() > 0.05 * top: stop = False
+    if v < n and (high[v:] * hiss[v:]).max() > 0.05 * top: stop = 0.15
     for i in range(end - 1, max(0, end - 35), -1):
-        if low[i] > (0.55 if stop and i > end - 22 else 0.15) * top: break
+        if low[i] > (stop if i > end - 22 else 0.15) * top: break
         if hiss[i] and (low[i:end].max() <= 0.15 * top or hiss[max(0, i - 3):i + 1].all()): v = i
         elif v < end and not hiss[i]: break          # the start of that hiss
     return v, high / top, hop
 
-def is_stop(ph):
-    """The phrase ends in t, k, p or d, and nothing earlier in its last word hisses ("set": there the hiss is the s)."""
+def stray(ph):
+    """How loud a stray "uh" after the last sound may be: only a last t, k, p or d has one. Less if something earlier in
+    the word hisses ("set"), as what follows that hiss may be the word itself."""
     w = re.sub(r'[^\w]', '', ph.split()[-1]) if ph.split() else ''
-    return w[-1:] in tuple('tkpd') and not re.search('[szʃʒfθ]', w)
+    return 0.15 if w[-1:] not in tuple('tkpd') else 0.35 if re.search('[szʃʒfθ]', w) else 0.55
 
 def hiss_ms(a, sr, ph):
     """How long the hiss after the voice lasts."""
-    v, high, _ = ending(a, sr, is_stop(ph)); return int((high[v:] > 0.015).sum()) * 10
+    v, high, _ = ending(a, sr, stray(ph)); return int((high[v:] > 0.015).sum()) * 10
 
-def dehiss(a, sr, ph):
+def dehiss(a, sr, ph, ok=None):
     """Kokoro often ends a phrase with a breathy hiss after the last word, heard as an "s" (owner, 2026-12-21: "Your
     marble won" sounded like "wons"; it must be in no line at all). After the voice stops, only as much hiss is kept as
     the last sound needs: a "t" its burst, an "s" its length, a vowel or an "n" nothing (just its low sound dying away).
     phrase() then refuses a take that still has more."""
-    ok = hiss_allowed(ph); v, high, hop = ending(a, sr, is_stop(ph))
+    if ok is None: ok = hiss_allowed(ph)
+    v, high, hop = ending(a, sr, stray(ph))
     if ok:
         on = np.where(high[v:] > 0.015)[0]           # past the silence before a "t"
         if not len(on): return a
@@ -182,18 +185,87 @@ def dehiss(a, sr, ph):
     b[at:] = (b[at:] * (1 - x) + soft[at:] * x) * np.linspace(1, 0, fl)
     return b
 
+def drop_uh(a, sr, ph):
+    """A one-syllable word ending in k or p can get a stray faint "uh" too ("Stuck-uh"), with no hiss before it: cut at
+    the silence of the k when nothing louder than that comes after."""
+    w = re.sub(r'[^\w]', '', re.sub('[ˈˌː]', '', ph.split()[-1] if ph.split() else ''))
+    if w[-1:] not in tuple('kp') or len(re.findall('[aeiouæɑɒɔəɛɜɪʊʌɐ]+', w)) != 1: return a
+    hop = int(0.01 * sr); n = len(a) // hop
+    e = np.sqrt(np.mean(a[:n * hop].reshape(n, hop) ** 2, axis=1)); e /= e.max()
+    for i in range(n - 1, max(0, n - 60), -1):
+        if e[i] > 0.32: return a
+        if (e[max(0, i - 5):i + 1] < 0.1).all() and (e[i:] > 0.08).sum() >= 8:
+            return a[:i * hop] * np.minimum(1, np.arange(i * hop, 0, -1) / (0.02 * sr))
+    return a
+
+# The burst of a "t" (or k, p) that ends a word: its level (1 = the phrase's loudest moment), how fast it dies away (ms)
+# and its lowest and highest sound (Hz). Before it, a moment of silence (ms).
+TAP = {'t': (0.45, 12, 2200, 6500), 'k': (0.3, 12, 1200, 3500), 'p': (0.2, 8, 500, 2500)}
+TAP_GAP = 45
+
+def ends_in_t(ph):
+    """The phrase ends in a "t" of its own (not the t of "first" or "lift", which the s or f runs into)."""
+    w = re.sub(r'[^\w]', '', re.sub('[ˈˌː]', '', ph.split()[-1] if ph.split() else ''))
+    return w[-1:] == 't' and w[-2:-1] not in tuple('szʃfθ')
+
+def tap(y, sr, ph, sound='t'):
+    """Puts a clean "t" at the end (owner, 2026-12-23: in "Paint" it was too faint). Kokoro's own t is a long hiss heard
+    as "ts", and cut short it is hardly heard. A real t is a moment of silence, then a sharp burst that dies at once."""
+    level, ms, lowest, highest = TAP[sound]
+    v, _, hop = ending(y, sr, stray(ph)); at = v * hop + int(TAP_GAP / 1000 * sr)
+    n = int(0.06 * sr); t = np.arange(n) / sr * 1000
+    burst = signal.sosfilt(signal.butter(3, [lowest, highest], 'bandpass', fs=sr, output='sos'), np.random.default_rng(3).standard_normal(n + 200))[200:]
+    burst *= np.minimum(1, t / 0.7) * np.exp(-t / ms)
+    loud = max(np.sqrt(np.mean(y[i:i + hop] ** 2)) for i in range(0, max(1, len(y) - hop), hop))
+    burst *= level * loud / np.sqrt(np.mean(burst[:hop] ** 2))
+    out = np.zeros(at + n); m = min(len(y), at); out[:m] = y[:m]
+    f = min(int(0.02 * sr), m); out[m - f:m] *= np.linspace(1, 0, f)
+    out[at:] += burst
+    return out
+
+RISE = {'ms': 340, 'low': 0.85, 'high': 1.55}
+
+def rises(text):
+    """A question answered yes or no, or a "right?" on the end, goes up at the end; "What...?" and "Who...?" go down."""
+    t = re.sub(r'[^a-z ]', '', text.lower()).strip()
+    return text.rstrip('"”').endswith('?') and not re.match(r'(and )?(what|whats|who|when|where|why|which|how)\b', t)
+
+def ask(a, sr):
+    """Makes the voice go up at the end: Kokoro says every question like a statement (owner, 2026-12-23). The pitch of the
+    last word is redrawn, a small dip and then a clear rise; the rest of the phrase is left as it was."""
+    import pyworld
+    a = np.ascontiguousarray(a, dtype=np.float64)
+    f0, t = pyworld.harvest(a, sr); mid = max(200, np.median(f0[f0 > 0]))
+    f0[(f0 > 0) & (f0 < 0.6 * mid)] *= 2             # a creaky end reads an octave low
+    on = np.where(f0 > 0)[0]; last = on[-1]
+    first = max(last - int(RISE['ms'] / 5), on[0])
+    x = np.clip((np.arange(len(f0)) - first) / max(1, last - first), 0, 1)
+    start = np.clip(f0[first] / mid if f0[first] else 1, 0.8, 1.15)
+    way = np.where(x < 0.3, start + (RISE['low'] - start) * x / 0.3, RISE['low'] * (RISE['high'] / RISE['low']) ** ((x - 0.3).clip(0) / 0.7))
+    new = np.where((f0 > 0) & (x > 0), way * mid, f0)
+    y = pyworld.synthesize(new, pyworld.cheaptrick(a, f0, t, sr), pyworld.d4c(a, f0, t, sr), sr)[:len(a)]
+    y = np.pad(y, (0, len(a) - len(y)))
+    w = np.clip((np.arange(len(a)) / sr * 1000 - t[first] * 1000) / 15, 0, 1)
+    return a * (1 - w) + y * w
+
 def phrase(k, text, speed, semis):
     ph = sounds_fixed(k, text) or k.tokenizer.phonemize(spoken(text), LANG)
     a, sr = k.create(ph, voice=VOICE, speed=speed, lang=LANG, is_phonemes=True)
-    a = dehiss(deblip(a, sr, text), sr, ph)
+    ok = 0 if ends_in_t(ph) else hiss_allowed(ph)    # a last "t" is put in by tap() at the end
+    a = deblip(a, sr, text); b = drop_uh(a, sr, ph); cut = len(b) < len(a)
+    if cut: ok = 0                                   # its k or p went with the "uh": tap() puts one back
+    a = dehiss(b, sr, ph, ok)
+    if rises(text): a = ask(a, sr)
     pad = np.zeros(int(0.15 * sr))
     y = trim(little_robot(np.concatenate([pad, a, pad]), sr, semis), sr, 0.02)
-    for _ in range(3): y = dehiss(y, sr, ph)       # again: the effect smears a short burst ("t") into a longer one
+    for _ in range(3): y = dehiss(y, sr, ph, ok)     # again: the effect smears a short burst into a longer one
     y = trim(y, sr, 0.02)
     f = int(0.006 * sr); ramp = np.linspace(0, 1, f)
     y[:f] *= ramp; y[-f:] *= ramp[::-1]
-    if hiss_ms(y, sr, ph) > hiss_allowed(ph) + HISS_TOLERANCE:
+    if hiss_ms(y, sr, ph) > ok + HISS_TOLERANCE:
         raise SystemExit(f'{text!r} still ends in {hiss_ms(y, sr, ph):.0f} ms of hiss (sounds {ph!r})')
+    if ends_in_t(ph): y = tap(y, sr, ph)
+    elif cut: y = tap(y, sr, ph, re.sub(r'[^\w]', '', ph)[-1])
     return y, sr
 
 def render(k, text, st=None):
