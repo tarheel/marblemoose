@@ -3,10 +3,10 @@
   "files": [
    "clack-glass.mp3"
   ],
-  "gain": 0.0641,
-  "secs": 0.239,
+  "gain": 0.0468,
+  "secs": 0.147,
   "source": [
-   240313
+   "875428:1"
   ]
  },
  "clack-steel": {
@@ -655,26 +655,34 @@
   "files": [
    "clack-stone-1.mp3",
    "clack-stone-2.mp3",
-   "clack-stone-3.mp3"
+   "clack-stone-3.mp3",
+   "clack-stone-4.mp3",
+   "clack-stone-5.mp3"
   ],
-  "gain": 0.1874,
-  "secs": 0.289,
+  "gain": 0.16,
+  "secs": 0.389,
   "source": [
-   319226,
-   319228,
-   319227
+   "431019:1",
+   "319226:1",
+   "319228:1",
+   "319227:1",
+   "504389:1"
   ]
  },
  "clack-ice": {
   "files": [
    "clack-ice-1.mp3",
    "clack-ice-2.mp3",
-   "clack-ice-3.mp3"
+   "clack-ice-3.mp3",
+   "clack-ice-4.mp3"
   ],
-  "gain": 0.0346,
-  "secs": 0.097,
+  "gain": 0.0546,
+  "secs": 0.197,
   "source": [
-   341579
+   "341579:1",
+   "437324:1",
+   "437324:2",
+   "437324:3"
   ]
  },
  "clack-slime": {
@@ -691,10 +699,10 @@
   "files": [
    "roll.wav"
   ],
-  "gain": 0.1296,
+  "gain": 0.0983,
   "secs": 6.0,
   "source": [
-   425833
+   407178
   ]
  },
  "roar": {
@@ -711,10 +719,10 @@
   "files": [
    "puff.mp3"
   ],
-  "gain": 0.0551,
-  "secs": 0.73,
+  "gain": 0.146,
+  "secs": 0.538,
   "source": [
-   817695
+   185515
   ]
  },
  "whistle": {
@@ -731,30 +739,10 @@
   "files": [
    "crossingBell.wav"
   ],
-  "gain": 0.0353,
-  "secs": 4.0,
+  "gain": 0.0396,
+  "secs": 3.841,
   "source": [
    457125
-  ]
- },
- "beep": {
-  "files": [
-   "beep.mp3"
-  ],
-  "gain": 0.0604,
-  "secs": 0.5,
-  "source": [
-   385928
-  ]
- },
- "beepGo": {
-  "files": [
-   "beepGo.mp3"
-  ],
-  "gain": 0.0513,
-  "secs": 1.0,
-  "source": [
-   385928
   ]
  },
  "beamOut": {

@@ -9,6 +9,8 @@ The script downloads each one's high-quality preview (cached in tools/sfx/.cache
   - 'hit1'  : the same, but each take stops where any later knock starts (marble knocks: one knock per take);
   - 'whole' : keeps the start, up to a length;
   - 'build' : keeps the stretch that builds up to the loudest moment (a meteor coming in);
+  - 'takes' : ids are 'id:k', take k of that recording as 'hit1' cuts it (the owner chose single takes on the picker);
+  - 'beats' : a loop of a whole number of beats of something that repeats steadily (a bell), so it loops in time;
   - 'span'  : keeps the stretch between two times (seconds instead of a length);
   - 'loop'  : finds the steadiest stretch and crossfades its tail into its head, so it loops without a seam
               (saved as WAV, since MP3 adds a gap at each repeat).
@@ -28,7 +30,7 @@ CACHE = os.path.join(ROOT, 'tools', 'sfx', '.cache')
 
 # name: (kind, max seconds, [freesound ids]). Several ids under 'hits' pool their hits.
 SOUNDS = {
-    'clack-glass':  ('hit1', 0.5, [240313]),
+    'clack-glass':  ('takes', 0.5, ['875428:1']),
     'clack-steel':  ('hit1', 0.6, [212195]),
     'clack-bubble': ('hit1', 0.4, [269718]),
     'splash':       ('one', 1.5, [321490]),
@@ -95,16 +97,14 @@ SOUNDS = {
     'drum-crash':   ('whole', 3.0, [581472]),
     # Second round (2026-12-21): the sounds still made up after the first, and knocks for the newer marble materials.
     'clack-wood':   ('hit1', 0.4, [441857]),
-    'clack-stone':  ('hit1', 0.4, [319226, 319228, 319227]),
-    'clack-ice':    ('hit1', 0.4, [341579]),
+    'clack-stone':  ('takes', 0.4, ['431019:1', '319226:1', '319228:1', '319227:1', '504389:1']),
+    'clack-ice':    ('takes', 0.4, ['341579:1', '437324:1', '437324:2', '437324:3']),
     'clack-slime':  ('one', 0.7, [445109]),
-    'roll':         ('loop', 6.0, [425833]),
+    'roll':         ('loop', 6.0, [407178]),
     'roar':         ('loop', 8.0, [19344]),
-    'puff':         ('one', 0.9, [817695]),
+    'puff':         ('one', 0.9, [185515]),
     'whistle':      ('one', 4.0, [854370]),
-    'crossingBell': ('loop', 4.0, [457125]),
-    'beep':         ('span', (0.0, 0.5), [385928]),      # a countdown: three short beeps, then a long tone for "go"
-    'beepGo':       ('span', (3.0, 4.0), [385928]),
+    'crossingBell': ('beats', 4.0, [457125]),
     # Third round (2026-12-21): the black hole's transporter beam ("a Star Trek-like teleporter sound"), and its arrival.
     'beamOut':      ('span', (0.0, 1.6), [453390]),
     'beamIn':       ('span', (0.0, 1.2), [735062]),
@@ -241,7 +241,24 @@ def single(y):
     return fade(y[a * w:end * w].copy(), 0.001, 0.015)
 
 
+def beats(x, L):
+    """A loop of a sound that repeats at a steady beat (a bell ringing): a whole number of beats, starting just before a
+    beat, so each repeat lands on the beat. A short crossfade hides the join."""
+    w = 220; s0 = int(0.1 * len(x)); seg = x[s0:s0 + min(len(x) - s0, 8 * SR)]
+    e = np.sqrt((seg[:len(seg) // w * w].reshape(-1, w) ** 2).mean(1)); d = np.maximum(np.diff(e, prepend=e[0]), 0); d = d - d.mean()
+    ac = np.correlate(d, d, 'full')[len(d) - 1:]; lo, hi = int(0.15 * SR / w), int(1.5 * SR / w)
+    per = (lo + int(np.argmax(ac[lo:hi]))) * w                    # samples per beat
+    on = int(np.argmax(d[:per // w + 1])) * w                    # a beat's start in the first beat's span
+    start = s0 + max(0, on - int(0.01 * SR)); n = max(1, L // per); X = min(int(0.03 * SR), per // 4)
+    y = x[start:start + n * per + X].copy()
+    t = np.linspace(0, 1, X); out = y[:n * per].copy()
+    out[:X] = y[:X] * np.sqrt(t) + y[n * per:n * per + X] * np.sqrt(1 - t)
+    print(f'  beat {per / SR:.3f}s x {n}')
+    return out
+
+
 def cut(kind, L, xs, span=None):
+    if kind == 'beats': return [beats(xs[0], L)]
     if kind == 'hit1': return [single(h) for x in xs for h in hits(x, L, 3 if len(xs) == 1 else 1)][:3]
     if kind == 'span': return [fade(xs[0][int(span[0] * SR):int(span[1] * SR)].copy(), 0.002)]
     if kind == 'hits': return [h for x in xs for h in hits(x, L, 3 if len(xs) == 1 else 1)][:3]
@@ -293,13 +310,15 @@ def main():
     for name, (kind, secs, ids) in SOUNDS.items():
         if name in keep: manifest[name] = keep.pop(name); continue
         span = secs if kind == 'span' else None
-        clips = cut(kind, 0 if span else int(secs * SR), [preview(i) for i in ids], span)
+        if kind == 'takes':          # chosen takes: 'id:k' is take k (strongest first) of that recording, cut to one knock
+            clips = [single(hits(preview(int(t.split(':')[0])), int(secs * SR), 3)[int(t.split(':')[1]) - 1]) for t in ids]
+        else: clips = cut(kind, 0 if span else int(secs * SR), [preview(i) for i in ids], span)
         # Files peak at 0.9; the manifest's gain makes them as loud as the made-up sound was (both go through the same faders).
         g = 0.9 / max(np.abs(c).max() for c in clips)
         gain = levels[name] / (max(loudness(c) for c in clips) * g)
         files = []
         for k, c in enumerate(clips):
-            ext = 'wav' if kind == 'loop' else 'mp3'
+            ext = 'wav' if kind in ('loop', 'beats') else 'mp3'
             fn = f'{name}{"-" + str(k + 1) if len(clips) > 1 else ""}.{ext}'
             enc = ['-ar', '32000', '-c:a', 'pcm_s16le'] if ext == 'wav' else ['-b:a', '96k']
             subprocess.run(['ffmpeg', '-v', 'quiet', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '1', '-i', '-'] + enc + [os.path.join(OUT, fn)],
