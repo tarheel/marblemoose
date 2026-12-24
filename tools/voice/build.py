@@ -181,7 +181,10 @@ def drags(words, start, end):
     return False
 
 # Pauses and held sounds, in ms (owner, 2026-12-24: a gap inside "gondola", "ssssaved run", no pause at a comma).
-AT_COMMA, NO_COMMA, HELD = 170, 65, 105
+AT_COMMA, AT_COLON, NO_COMMA, HELD = 170, 230, 65, 105
+# A fading sound, a short silence and a new start add up to a pause even when the silence is short: "blows ... a bubble"
+# (owner, 2026-12-24). So this is the longest a line may stay soft between two words, before a vowel and before the rest.
+SOFT_VOWEL, SOFT = 80, 130
 
 def runs(m):
     """Where a row of yes and no is yes: pairs of start and end."""
@@ -194,7 +197,7 @@ def splice(a, b, k=120):
     return np.concatenate([a[:len(a) - k], a[len(a) - k:] * np.cos(w) + b[:k] * np.sin(w), b[k:]])
 
 def tidy(text, x, words):
-    """Shortens gaps that no comma asks for and hissing sounds held too long, and gives every comma the same pause.
+    """Shortens gaps that no comma asks for and hissing sounds held too long, and gives every comma the same pause (a colon, a longer one).
     Only the middle of a silence or of a steady hiss is cut, so no join is heard. Also says how long the pauses
     are (s), and whether every comma has one."""
     hop = SR // 200; n = len(x) // hop
@@ -208,17 +211,30 @@ def tidy(text, x, words):
     said, commas, clear = text.split(), {}, True
     if len(said) == len(words):
         for i, w in enumerate(said[:-1]):
-            if not w.endswith(','): continue
+            if not w.endswith((',', ':')): continue
             at = words[i + 1][1] * SR / hop
             near = [q for q in quiet if q[0] - 40 < at < q[1] + 40 and q[1] - q[0] >= 6 and q not in commas]
-            if near: commas[max(near, key=lambda q: q[1] - q[0])] = True
+            if near: commas[max(near, key=lambda q: q[1] - q[0])] = AT_COLON if w.endswith(':') else AT_COMMA
             else: clear = False
     cut, paused = [], 0
     for a, b in quiet + hiss:
-        want = AT_COMMA if (a, b) in commas else HELD if (a, b) in hiss else NO_COMMA
+        want = commas[a, b] if (a, b) in commas else HELD if (a, b) in hiss else NO_COMMA
         have = (b - a) * 5
         if (a, b) in commas: paused += want / 1000
         if have > want + 10 or (a, b) in commas: cut.append(((a + b) // 2 * hop, (want - have) * SR // 1000))
+    for i, w in enumerate(said[:-1] if len(said) == len(words) else []):
+        if w.endswith((',', ':')): continue
+        at = words[i + 1][1] * SR / hop
+        near = [q for q in runs(e < 0.2) if q[0] - 16 < at < q[1] + 16 and q[0] > first and q[1] < last and (e[q[0]:q[1]] < 0.06).any()]
+        if not near: continue
+        a, b = max(near, key=lambda q: q[1] - q[0])
+        if any(c[0] < b and a < c[1] for c in commas): continue
+        vowel = re.match('[aeiouæɑɒɔəɚɛɜɝɪʊʌɐᵻ]', sounds(said[i + 1]))
+        inside = [c for c in cut if a * hop <= c[0] <= b * hop]           # already cut here: what is left counts
+        have, want = (b - a) * 5 + sum(c[1] for c in inside) * 1000 // SR, SOFT_VOWEL if vowel else SOFT
+        if have > want + 10:
+            cut = [c for c in cut if c not in inside]
+            cut.append(((a + b) // 2 * hop, (want - (b - a) * 5) * SR // 1000))
     for mid, d in sorted(cut, reverse=True):
         if d < 0: x = splice(x[:mid + d // 2 + 60], x[mid - d // 2 - 60:])
         elif d: x = splice(splice(x[:mid], np.zeros(d + 240)), x[mid:])
@@ -277,8 +293,8 @@ def phrase(text):
     ph = M['sounds'].phonemize(spoken(text), 'en-us')
     best, pace, marks = None, 1, 3 if len(text.split()) > 3 else 2 if cheers(text) else 1
     for n in range(2 * LIVELY_TAKES):
-        # After that, more only while every take hissed or had a bad pace or pause, or for a word or two said on its own that is not clear yet.
-        if n >= (LIVELY_TAKES if cheers(text) or asks(text) else TAKES) and best and best['even'] and (len(text.split()) > 2 or best['dry'] == best['wet'] == 1): break
+        # After that, more only while every take hissed, had a bad pace or pause or was misheard, or for a word or two said on its own that is not clear yet.
+        if n >= (LIVELY_TAKES if cheers(text) or asks(text) else TAKES) and best and best['even'] and best['wet'] > 0.9 and (len(text.split()) > 2 or best['dry'] == best['wet'] == 1): break
         x, short = say(text, marks, pace), 0
         if hisses(x, ph): continue
         x, paused, clear = tidy(text, x, hear(x)[1])
