@@ -49,7 +49,7 @@ def fnv(k):  # same as voiceHash in src/voiceKey.ts
 # How the voice is told to say words it gets wrong (whole words, any case). Owner, 2026-12-23: "chute" starts like
 # "shoot", not "choose". "Trebuchet" as written ends in a "t".
 # "Gondola" is GON-duh-luh, not gon-DOLE-ah (alone it comes out right as written). The owner picked this one of four by ear.
-SAY_AS = {'gondola': 'gonned-uh-la', 'chute': 'shoot', 'chutes': 'shoots', 'trebuchet': 'treb-you-shay', 'marblebot': 'Marble-bot', 'ok': 'okay', 'go': 'go'}
+SAY_AS = {'gondola': 'gondla', 'chute': 'shoot', 'chutes': 'shoots', 'trebuchet': 'treb-you-shay', 'marblebot': 'Marble-bot', 'ok': 'okay', 'go': 'go'}
 # The same for a phrase that is only that word. ("Shoot" alone can come out as a rude word; "Shute" does not.)
 ALONE_AS = {'chute': 'Shute', 'gondola': 'Gondola'}
 
@@ -180,6 +180,50 @@ def drags(words, start, end):
         if (words[i + 1][1] if i < len(words) - 1 else end) - at > most: return True
     return False
 
+# Pauses and held sounds, in ms (owner, 2026-12-24: a gap inside "gondola", "ssssaved run", no pause at a comma).
+AT_COMMA, NO_COMMA, HELD = 170, 65, 105
+
+def runs(m):
+    """Where a row of yes and no is yes: pairs of start and end."""
+    e = np.flatnonzero(np.diff(np.concatenate([[0], m.astype(int), [0]])))
+    return list(zip(e[::2], e[1::2]))
+
+def splice(a, b, k=120):
+    """Joins two pieces of sound with a short fade between them."""
+    k = min(k, len(a), len(b)); w = np.linspace(0, np.pi / 2, k)
+    return np.concatenate([a[:len(a) - k], a[len(a) - k:] * np.cos(w) + b[:k] * np.sin(w), b[k:]])
+
+def tidy(text, x, words):
+    """Shortens gaps that no comma asks for and hissing sounds held too long, and gives every comma the same pause.
+    Only the middle of a silence or of a steady hiss is cut, so no join is heard. Also says how long the pauses
+    are (s), and whether every comma has one."""
+    hop = SR // 200; n = len(x) // hop
+    F = x[:n * hop].reshape(n, hop); e = np.sqrt((F ** 2).mean(1)); e = e / np.sort(e)[-10]
+    S = np.abs(np.fft.rfft(F * np.hanning(hop), axis=1)) ** 2
+    high = S[:, np.fft.rfftfreq(hop, 1 / SR) > 3000].sum(1) / (S.sum(1) + 1e-12)
+    on = np.where(e > 0.06)[0]; first, last = on[0], on[-1]
+    quiet = [(a, b) for a, b in runs(e < 0.06) if a > first and b <= last]
+    hiss = [(a, b) for a, b in runs((e >= 0.06) & (high > 0.5)) if a > first and b < last - 10]
+    # Where the commas are: before the word that follows each, when the recognizer heard the same number of words.
+    said, commas, clear = text.split(), {}, True
+    if len(said) == len(words):
+        for i, w in enumerate(said[:-1]):
+            if not w.endswith(','): continue
+            at = words[i + 1][1] * SR / hop
+            near = [q for q in quiet if q[0] - 40 < at < q[1] + 40 and q[1] - q[0] >= 6 and q not in commas]
+            if near: commas[max(near, key=lambda q: q[1] - q[0])] = True
+            else: clear = False
+    cut, paused = [], 0
+    for a, b in quiet + hiss:
+        want = AT_COMMA if (a, b) in commas else HELD if (a, b) in hiss else NO_COMMA
+        have = (b - a) * 5
+        if (a, b) in commas: paused += want / 1000
+        if have > want + 10 or (a, b) in commas: cut.append(((a + b) // 2 * hop, (want - have) * SR // 1000))
+    for mid, d in sorted(cut, reverse=True):
+        if d < 0: x = splice(x[:mid + d // 2 + 60], x[mid - d // 2 - 60:])
+        elif d: x = splice(splice(x[:mid], np.zeros(d + 240)), x[mid:])
+    return x, paused, clear
+
 # ---- saying and listening ----
 
 M = {}
@@ -205,6 +249,7 @@ def say(text, marks=3, pace=1):
     # One "!" hardly changes this voice, three do (and sometimes too much, in a short cheer). The same for "?".
     t = re.sub('!+', '!' * marks, spoken(text))
     if asks(text) and yes_or_no(text): t = re.sub(r'\?+', '?' * marks, t)
+    if asks(text): t = re.sub(r',(?= \w+\?+$)', ';', t)                    # "They come back, right?" ran together
     a = M['say'].generate(t, c)
     return level(resample_poly(np.array(a.samples, dtype=np.float64), round(SR / (a.sample_rate * up) * 2000), 2000))
 
@@ -232,21 +277,22 @@ def phrase(text):
     ph = M['sounds'].phonemize(spoken(text), 'en-us')
     best, pace, marks = None, 1, 3 if len(text.split()) > 3 else 2 if cheers(text) else 1
     for n in range(2 * LIVELY_TAKES):
-        # After that, more only while every take hissed, or for a word or two said on its own that is not clear yet.
-        if n >= (LIVELY_TAKES if cheers(text) or asks(text) else TAKES) and best and (len(text.split()) > 2 or best['dry'] == best['wet'] == 1): break
+        # After that, more only while every take hissed or had a bad pace or pause, or for a word or two said on its own that is not clear yet.
+        if n >= (LIVELY_TAKES if cheers(text) or asks(text) else TAKES) and best and best['even'] and (len(text.split()) > 2 or best['dry'] == best['wet'] == 1): break
         x, short = say(text, marks, pace), 0
         if hisses(x, ph): continue
+        x, paused, clear = tidy(text, x, hear(x)[1])
         if asks(text): short = missing(text, x)
         heard, words = hear(x)
         dry, feel = alike(text, heard), min(1, feeling(text, x)) - min(short, 8) / 10
         on = np.where(np.abs(x) > 0.02)[0] / SR
         # The first take shows how fast the line goes; the next ones are said at the right pace. About a second of every
         # take is silence, however long the line, so the words change much more than the speed does: work with the words.
-        n_syl, said, whole = syllables(text), on[-1] - on[0], len(x) / SR
+        n_syl, said, whole = syllables(text), on[-1] - on[0] - paused, len(x) / SR
         lo, hi = PACE['?' if asks(text) else '!' if cheers(text) and len(text.split()) > 3 else '.']
         off = n_syl > 2 and not lo <= n_syl / said <= hi
         if off: pace *= whole / (n_syl / ((lo or hi - 0.4) + hi) * 2 + whole - said)
-        even = not off and (asks(text) or not drags(words, on[0], on[-1]))
+        even = clear and not off and (asks(text) or not drags(words, on[0], on[-1]))
         if cheers(text) and feel < 1: marks = max(1, marks - 1) if feel == -3 else min(3, marks + 1)
         if best and best['even'] and dry + 0.05 < best['dry']: continue
         y = finish(x)
