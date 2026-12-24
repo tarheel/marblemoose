@@ -18,14 +18,15 @@ import { DISASTERS } from '../../src/core/disasters';
 import { LEVELS, CHAPTERS, goalText, levelTitle } from '../../src/core/challenge';
 import { hintLines } from '../../src/core/hints';
 import { TUTORIAL, tutorialSteps } from '../../src/core/tutorial';
+import { SKINS } from '../../src/core/scenery';
 import { LANDS } from '../../src/planetMap';
 import { HELLO } from '../../src/onboard';
 import { voiceKey } from '../../src/voiceKey';
 
 const RARE = new Set(['rails', 'coaster', 'short', 'unknown']);
 const root = path.resolve(__dirname, '../..');
-/** Files whose words are never shown to players (test pages, reports, music data). */
-const SKIP = /(testScenes|perf|studio|songs|music|loudness|sfx|audio)\b/;
+/** Files whose words are never shown to players (test pages, reports, music data; the toys' secrets have had no book since 2026-12-22; scenery props). */
+const SKIP = /(secrets|dances|scenery|testScenes|perf|studio|songs|music|loudness|sfx|audio)\b/;
 /** A quoted string looks like words for people: starts with a capital or digit, has a lower-case word, no code characters. */
 const wordy = (s: string) => !s.includes('&') && /^[A-Z0-9"“].*[a-z]{2}/.test(s) && !/[a-z]\/[A-Z]|[<>{}=_\\$|]|\.(ts|css|json|mp3|png|jpg|webp)\b|^[A-Z][a-z]+[A-Z]|^[A-G][#b]?\d|\/\d/.test(s) && !/\bcursive\b|\bsans-serif\b/.test(s) && s.length < 240;     // not font lists
 
@@ -80,6 +81,7 @@ test('collect lines', () => {
   for (const id of TUTORIAL.solution.slice(1)) add(`Not yet! Tap ${PIECES.find(p => p.id === id)?.name} first.`);
   for (const h of ['mouse', 'touch', 'touch-pan'] as const) for (const s of tutorialSteps(h)) { add(s.say); add(s.cheer); if (s.until && 'next' in s.until) add(s.until.next); }
   for (const s of HELLO) { add(s.say); add(s.cheer); }
+  for (const k of Object.values(SKINS)) add(k.name);
   for (const L of LANDS) add(`${L.name} is alive again!`);
   const extra = path.join(root, 'tools/voice/extra.txt');
   if (fs.existsSync(extra)) for (const s of fs.readFileSync(extra, 'utf8').split('\n')) if (!s.startsWith('#')) add(s);
