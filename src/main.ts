@@ -352,7 +352,7 @@ async function boot() {
     const slid = beforeFinish(id);
     if (slid) {
       const at = run.ids.length - 1, no = slid.ok ? ch?.refusal(slid.run, run.ids) : null;
-      if (!slid.ok) { say(slid.at === at ? WHY[slid.why] : `The ${nameOf(slid.id)} after it ${WOULD[slid.why]}.`, 3200); shake(b); return; }
+      if (!slid.ok) { say(slid.at === at ? WHY[slid.why] : `The next ${nameOf(slid.id)} ${WOULD[slid.why]}.`, 3200); shake(b); return; }
       if (no) { say(no.say); shake(b); return; }
       hint.hidden = true;
       commit(slid.run); paintable(at);
@@ -538,7 +538,7 @@ async function boot() {
     if ((r.why as string) === 'later') return 'Not now. You can change everything in your own run.';
     if ((r.why as string) === 'tree') return 'The tree is in the way.';
     if (r.at < t.i + t.add) return `That ${nameOf(r.id)} ${WOULD[r.why]} here.`;
-    return `The ${nameOf(r.id)} after it ${WOULD[r.why]}.`;
+    return `The next ${nameOf(r.id)} ${WOULD[r.why]}.`;
   }
   /** Says why an edit was refused, and makes the piece that would not fit blink red. */
   function refuse(r: EditResult, t: Tried, b?: HTMLElement) {

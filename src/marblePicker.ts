@@ -62,7 +62,7 @@ export class MarblePicker {
   open(i = this.host.mine()) {
     this.specs = lineup();
     this.sel = Math.max(0, Math.min(i, this.host.count() - 1));
-    this.row = null; this.msg = 'Tap Design, Color, or Made of to change it.';
+    this.row = null; this.msg = 'Tap any row to change it.';
     this.sheet.hidden = false;
     this.draw();
   }

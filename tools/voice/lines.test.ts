@@ -49,7 +49,7 @@ test('collect lines', () => {
   for (const p of PIECES) {
     add(p.name); add(`Surprise! ${p.name}!`);
     // Refusals that can happen to any piece (rails, coaster, short and unknown are about lines and stations: rare, and left to the device's voice).
-    for (const [why, w] of Object.entries(WOULD)) if (!RARE.has(why)) { add(`That ${name(p.id)} ${w} here.`); add(`The ${name(p.id)} after it ${w}.`); }
+    for (const [why, w] of Object.entries(WOULD)) if (!RARE.has(why)) { add(`That ${name(p.id)} ${w} here.`); add(`The next ${name(p.id)} ${w}.`); }
     add(`The ${name(p.id)} would be too high.`); add(`The ${name(p.id)} would be too low.`);
   }
   for (const c of CATEGORIES) add(c.name);

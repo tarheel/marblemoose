@@ -10,7 +10,7 @@ import type { GuideStep, Look } from './core/challenge';
 
 /** Marblebot's first hello in free play, on a blank run (a new player's first Play). Same step rules as a level's guide. */
 export const HELLO: GuideStep[] = [
-  { say: "Hi! I'm Marblebot. Let's build a marble run! Tap a piece down here to add it.", point: { card: 'straight' }, until: { built: 1 }, cheer: 'Nice!' },
+  { say: "Hi, I'm Marblebot! Let's build a marble run! Tap a piece down here to add it.", point: { card: 'straight' }, until: { built: 1 }, cheer: 'Nice!' },
   { say: 'Keep adding pieces. Turns, chutes, toys, anything you like!', point: { tab: 'toys' }, until: { built: 4 }, cheer: 'Looking good!' },
   { say: 'When you\'re ready, add a Finish. That\'s where the marbles land.', point: { card: 'finish' }, until: { ended: true }, cheer: 'Great run!' },
   { say: 'Press GO to drop the marbles!', point: { el: '#go' }, until: { race: true } },

@@ -21,7 +21,7 @@ const SLIDE: Record<Hands, string> = { mouse: 'Hold Shift and drag to move the v
 const ZOOM: Record<Hands, string> = { mouse: 'Turn the mouse wheel to zoom in and out.', touch: 'Pinch two fingers to zoom in and out.', 'touch-pan': 'Pinch two fingers to zoom in and out.' };
 
 export const tutorialSteps = (hands: Hands): GuideStep[] => [
-  { say: "Hi! I'm Marblebot. Let's build a marble run with a loop!", until: { next: "Let's go!" } },
+  { say: "Hi, I'm Marblebot! Let's build a marble run with a loop!", until: { next: "Let's go!" } },
   { say: 'Tap Chute. It\'s steep, so marbles go fast.', point: { card: 'chute' }, until: { has: 'chute' }, cheer: 'Nice!' },
   { say: 'A loop needs lots of speed. Tap Chute again.', point: { card: 'chute' }, until: { has: 'chute', n: 2 }, cheer: 'Now it\'s fast!' },
   { say: 'The tabs hold different kinds of pieces. Open Thrills and tap Loop.', point: { card: 'loop' }, until: { has: 'loop' }, cheer: 'Loop the loop!' },
