@@ -62,7 +62,7 @@ def spoken(text, alone_too=True):
     return re.sub(r"[A-Za-z]+", say, text)
 
 def sentences(text):
-    return [p.strip() for p in re.split(r'(?<=[.!?:;])\s+(?=["“A-Z0-9])', text) if p.strip()] or [text]
+    return [p.strip() for p in re.split(r'(?<=[.!?:;])\s+(?=["“A-Z0-9])', text) if re.search(r'\w', p)] or [text]
 
 # ---- the robot effect ----
 
