@@ -48,7 +48,7 @@ export const SECRETS: Secret[] = [
   S('frog-fly', ['frog'], 'chance', 'Snack time', 'Between loads, the frog catches a fly.', 'The frog looks hungry between loads.', true),
   S('frog-chorus', ['frog'], 'clock', 'Frog chorus', 'At night, frogs croak back from the grass.', 'Frogs sing at a certain time.', true),
   S('frog-burp', ['frog'], 'crowd', 'Big burp', 'A full mouth ends in a big burp.', 'What if the frog eats a lot?', true),
-  S('tramp-judges', ['trampoline'], 'chance', 'The judges', 'Judges hold up scores after a throw.', 'Who is scoring those jumps?', true),
+  S('tramp-judges', ['trampoline'], 'chance', 'The judges', 'Judges hold up scores after a throw.', 'Who\'s scoring those jumps?', true),
   S('tramp-moon', ['trampoline'], 'world', 'Moon boing', 'On the Moon the boings go low and slow.', 'Try the trampoline somewhere far away.', true),
   S('volcano-big', ['volcano'], 'crowd', 'Big eruption', 'Three in the crater makes a big eruption.', 'The volcano wants more marbles.', true),
   S('volcano-sweets', ['volcano'], 'world', 'Sweet volcano', 'In Candy, it erupts sprinkles. At night, a marshmallow toasts.', 'The volcano changes with the land.', true),

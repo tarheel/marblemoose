@@ -416,7 +416,7 @@ async function boot() {
     const was = run, len = run.ids.length;
     if (run.ended) { say('Your run is finished. Press GO!'); return; }
     const ids = finishPieces(run);
-    if (!ids) { say('I could not find a way to finish from here. Try Undo.'); bot.play('ask'); return; }
+    if (!ids) { say('I couldn\'t find a way to finish from here. Try Undo.'); bot.play('ask'); return; }
     // It may add several pieces, so it asks first (owner, 2026-12-21).
     if (!(await ask('Shall Marblebot finish the run for you? Undo takes it back.', 'Finish it for me'))) return;
     if (run !== was || run.ids.length !== len) return;               // changed while asking
@@ -615,14 +615,14 @@ async function boot() {
     if (run.swapChoices(ix).length) return null;
     const def = pieceDef(run.ids[ix]), line = def?.line === 'coaster' ? 'coaster' : 'railway';
     if (ix === 0) return inLevel ? 'The start stays where it is.' : 'The start stays. Use Higher or Lower to move it.';
-    if (def?.role === 'station') return `A station cannot be replaced. Remove it to take the whole ${line} away.`;
-    if (def?.ends) return `The end of the ${line} cannot be replaced. Remove it, then finish the ${line} another way.`;
+    if (def?.role === 'station') return `A station can't be replaced. Remove it to take the whole ${line} away.`;
+    if (def?.ends) return `The end of the ${line} can't be replaced. Remove it, then finish the ${line} another way.`;
     return 'Nothing can go in its place.';
   }
   /** Moves the start (and so the whole run) up or down, if every piece still fits there. */
   function moveStart(by: number) {
     const h = run.startHeight + by;
-    if (h < START_MIN || h > START_MAX) { say(by > 0 ? 'That is as high as the start goes.' : 'That is as low as the start goes.'); return; }
+    if (h < START_MIN || h > START_MAX) { say(by > 0 ? 'That\'s as high as the start goes.' : 'That\'s as low as the start goes.'); return; }
     const next = new Run(run.ids, h, run.colors, terrain);
     if (next.ids.length < run.ids.length) {
       const k = next.ids.length;
@@ -875,7 +875,7 @@ async function boot() {
   const talkBox = document.createElement('p'); talkBox.className = 'set-label'; talkBox.textContent = 'Marblebot talks'; sounds.appendChild(talkBox);
   panel.choices(sounds, 'Marblebot talks', [{ id: 'all', label: 'Everything' }, { id: 'guide', label: 'Guide only' }, { id: 'off', label: 'Off' }], settings.talk, id => {
     settings.talk = id as Talk; talker.talk = settings.talk; keep();
-    if (id === 'off') talker.stop(); else talker.speak(id === 'all' ? 'I will say what you tap, and help you build.' : 'I will help you build.');
+    if (id === 'off') talker.stop(); else talker.speak(id === 'all' ? 'I\'ll say what you tap, and help you build.' : 'I\'ll help you build.');
   }, true);
   const talkChoices = sounds.querySelector<HTMLElement>('.choices.even')!;
   const tunes = panel.section('music', 'Music');
@@ -917,7 +917,7 @@ async function boot() {
     settings.timeOfDay = id as TimeOfDay; view.clock.mode = settings.timeOfDay; view.clock.setFast(0); keep();
   }, true);
   const timeNote = document.createElement('p'); timeNote.className = 'set-note';
-  timeNote.textContent = 'Real follows the sun and moon where you are: sunrise, day, sunset and a moonlit night. The others keep the sky at that time.';
+  timeNote.textContent = 'Real follows the sun and moon where you are: sunrise, day, sunset, and a moonlit night. The others keep the sky at that time.';
   timeSet.appendChild(timeNote);
   // Graphics: for a grown-up. The level, a frame rate readout, and test scenes that measure how well this device draws.
   /** Draws at the level now wanted, and redraws the mechanisms so their toy looks (looks.ts) match it. */
@@ -1263,7 +1263,7 @@ async function boot() {
       // Aiming a disaster: a tap on a piece it can hit starts it there.
       const ix = view.pick(e.clientX, e.clientY);
       if (ix >= 0 && breakable(run, sim.broken).includes(ix)) launchDisaster(aiming, ix);
-      else say(ix >= 0 ? 'That one cannot break. Tap another piece.' : 'Tap a piece of the track.');
+      else say(ix >= 0 ? 'That one can\'t break. Tap another piece.' : 'Tap a piece of the track.');
     } else if (tap && tap.moved < 10 && performance.now() - tap.t < 450 && !demo?.on) {
       const ix = view.pick(e.clientX, e.clientY);
       if (ix >= 0) secrets.tap(ix, sim);
@@ -1807,6 +1807,6 @@ async function boot() {
 
 boot().catch(err => {
   const hint = document.getElementById('hint');
-  if (hint) { hint.textContent = 'The game could not start on this device.'; hint.hidden = false; }
+  if (hint) { hint.textContent = 'The game couldn\'t start on this device.'; hint.hidden = false; }
   console.error(err);
 });

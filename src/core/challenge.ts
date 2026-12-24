@@ -97,8 +97,8 @@ export interface Level {
 
 export interface Chapter { n: number; name: string; blurb: string }
 export const CHAPTERS: Chapter[] = [
-  { n: 1, name: 'First runs', blurb: 'Short runs, turns and gold rings.' },
-  { n: 2, name: 'Need for speed', blurb: 'Loops, drops and fast races.' },
+  { n: 1, name: 'First runs', blurb: 'Short runs, turns, and gold rings.' },
+  { n: 2, name: 'Need for speed', blurb: 'Loops, drops, and fast races.' },
 ];
 
 const TRACK = ['straight', 'long', 'curve-l', 'curve-r', 'finish'];
@@ -266,7 +266,7 @@ export const buildDone = (l: Level, run: Run) => run.ended && l.goals.every(g =>
 /** What is wrong with a finished run that misses this goal, without what to do about it (the Hint button's tip follows it). */
 export function missReason(l: Level, g: Goal): string {
   switch (g.kind) {
-    case 'circle': return 'Oops, the finish is not in the circle.';
+    case 'circle': return 'Oops, the finish isn\'t in the circle.';
     case 'ring': return (l.rings?.length ?? 0) > 1 ? `The track missed ring ${g.ring + 1}.` : 'The track missed the ring.';
     case 'use': return `You still need ${goalText(l, g).replace(/^Use /, '')}.`;
     default: return `${goalText(l, g)}: not yet.`;

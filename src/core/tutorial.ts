@@ -22,8 +22,8 @@ const ZOOM: Record<Hands, string> = { mouse: 'Turn the mouse wheel to zoom in an
 
 export const tutorialSteps = (hands: Hands): GuideStep[] => [
   { say: "Hi! I'm Marblebot. Let's build a marble run with a loop!", until: { next: "Let's go!" } },
-  { say: 'Tap Chute. It is steep, so marbles go fast.', point: { card: 'chute' }, until: { has: 'chute' }, cheer: 'Nice!' },
-  { say: 'A loop needs lots of speed. Tap Chute again.', point: { card: 'chute' }, until: { has: 'chute', n: 2 }, cheer: 'Now it is fast!' },
+  { say: 'Tap Chute. It\'s steep, so marbles go fast.', point: { card: 'chute' }, until: { has: 'chute' }, cheer: 'Nice!' },
+  { say: 'A loop needs lots of speed. Tap Chute again.', point: { card: 'chute' }, until: { has: 'chute', n: 2 }, cheer: 'Now it\'s fast!' },
   { say: 'The tabs hold different kinds of pieces. Open Thrills and tap Loop.', point: { card: 'loop' }, until: { has: 'loop' }, cheer: 'Loop the loop!' },
   { say: 'Now the run is close to the ground. Open Lifts and tap Air lift to blow the marbles back up.', point: { card: 'lift' }, until: { has: 'lift' }, cheer: 'Whoosh!' },
   { say: 'Every run ends with a Finish. Open Track and tap Finish.', point: { card: 'finish' }, until: { ended: true }, cheer: 'You built a run!' },

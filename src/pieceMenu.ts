@@ -78,7 +78,7 @@ export class PieceMenu {
     if (this.choices) {
       if (!this.has(cat)) { this.o.say('None of these fit there.'); this.o.shake(t); return; }
     } else if (this.line && cat !== LINE_TAB[this.line]) { this.o.say(LOCKED[this.line]); this.o.shake(t); return; }
-    else if (!this.any(cat)) { this.o.say(this.allow ? 'This level does not use those.' : 'Your run is finished. Press GO!'); this.o.shake(t); return; }
+    else if (!this.any(cat)) { this.o.say(this.allow ? 'This level doesn\'t use those.' : 'Your run is finished. Press GO!'); this.o.shake(t); return; }
     if (cat === this.tab) return;
     this.tab = cat;
     this.strip.scrollLeft = 0;

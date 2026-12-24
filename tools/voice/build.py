@@ -2,7 +2,7 @@
 Records Marblebot's lines (tools/voice/lines.json, made by lines.test.ts) as small MP3s in public/voice, and writes
 public/voice/manifest.json ({hash: seconds}). Only new lines are recorded; clips for lines that are gone are removed.
 
-Voice (owner, 2026-12-23): Supertonic 3, preset voice 4 ("C" on his listening page), four half steps higher, with the
+Voice (owner, 2026-12-23): Supertonic 3, preset voice 4 ("C" on his listening page), five half steps higher, with the
 "Doubled 4" robot effect. No ending is ever cut or patched: a take that is not right is thrown away and said again.
 Every take is checked by a speech recognizer (Parakeet) before and after the effect, and for a hiss after the last word.
 
@@ -27,7 +27,8 @@ SPEAKER = 'sherpa-onnx-supertonic-3-tts-int8-2026-05-11'
 LISTENER = 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8'
 SR = 24000
 
-VOICE, SEMITONES, SPEED, STEPS = 4, 4, 1.05, 16
+# (Six half steps up and more, the recognizer loses most one-word lines; five is as clear as four.)
+VOICE, SEMITONES, SPEED, STEPS = 4, 5, 1.05, 16
 # The pause after a sentence (s), by how it ends.
 GAPS = {'.': 0.22, '!': 0.24, '?': 0.27, ':': 0.17, ';': 0.17}
 # How many times a phrase may be said to get a good take: plain ones, and ones with an expression to catch.
@@ -44,9 +45,10 @@ def fnv(k):  # same as voiceHash in src/voiceKey.ts
 
 # How the voice is told to say words it gets wrong (whole words, any case). Owner, 2026-12-23: "chute" starts like
 # "shoot", not "choose". "Trebuchet" as written ends in a "t".
-SAY_AS = {'chute': 'shoot', 'chutes': 'shoots', 'trebuchet': 'treb-you-shay', 'marblebot': 'Marble-bot', 'ok': 'okay', 'go': 'go'}
+# "Gondola" is GON-duh-luh, not gon-DOLE-ah (alone it comes out right as written).
+SAY_AS = {'gondola': 'gon-duh-luh', 'chute': 'shoot', 'chutes': 'shoots', 'trebuchet': 'treb-you-shay', 'marblebot': 'Marble-bot', 'ok': 'okay', 'go': 'go'}
 # The same for a phrase that is only that word. ("Shoot" alone can come out as a rude word; "Shute" does not.)
-ALONE_AS = {'chute': 'Shute'}
+ALONE_AS = {'chute': 'Shute', 'gondola': 'Gondola'}
 
 def spoken(text, alone_too=True):
     alone = re.sub(r'\W', '', text).lower()
@@ -75,7 +77,7 @@ def wobble(x, ms, depth, hz, phase=0):
 def octave_down(x):
     import pyworld
     x = np.ascontiguousarray(x, dtype=np.float64)
-    f, t = pyworld.harvest(x, SR, f0_floor=90, f0_ceil=650)
+    f, t = pyworld.harvest(x, SR, f0_floor=100, f0_ceil=1000)
     y = pyworld.synthesize(f * 0.5, pyworld.cheaptrick(x, f, t, SR), pyworld.d4c(x, f, t, SR), SR)
     return np.pad(y, (0, max(0, len(x) - len(y))))[:len(x)]
 
@@ -122,26 +124,60 @@ def hiss_ms(a, ph):
 
 def hisses(a, ph): return hiss_ms(a, ph) > HISS_OK.get(last_sound(ph), 0) + HISS_TOLERANCE
 
-def rises(text):
-    """A question answered yes or no, or a "right?" on the end, goes up at the end; "What...?" and "Who...?" need not."""
+def yes_or_no(text):
+    """A question answered yes or no, or a "right?" on the end: it goes well up at the end. "What...?" and "Who...?" go up less."""
     t = re.sub(r'[^a-z ]', '', text.lower()).strip()
-    return text.rstrip('"”').endswith('?') and not re.match(r'(and )?(what|whats|who|when|where|why|which|how)\b', t)
+    return not re.match(r'(and )?(what|whats|who|whos|when|where|why|which|how)\b', t)
 
-def pitch(x):
-    """In half steps above 200 Hz: the middle, the spread, and the last quarter second against the middle."""
+def asks(text): return text.rstrip('"”').endswith('?')
+def cheers(text): return text.rstrip('"”').endswith('!')
+
+def melody(x):
+    """The voice's pitch over time, in half steps above 200 Hz: times, pitches, where it is voiced, and its middle."""
     import pyworld
-    f = pyworld.harvest(np.ascontiguousarray(x, dtype=np.float64), SR, f0_floor=110, f0_ceil=700)[0]
-    f = f[f > 0]
-    if len(f) < 8: return 0, 0, 0
-    s = 12 * np.log2(f / 200); m = np.median(s)
-    return m, np.percentile(s, 95) - np.percentile(s, 5), np.median(s[-12:]) - m
+    f, t = pyworld.harvest(np.ascontiguousarray(x, dtype=np.float64), SR, f0_floor=120, f0_ceil=800)
+    loud = np.array([np.sqrt(np.mean(x[max(0, int(a * SR) - 240):int(a * SR) + 240] ** 2) + 1e-12) for a in t])
+    on = (f > 0) & (loud > 0.06 * loud.max())
+    if on.sum() < 20: return None
+    s = 12 * np.log2(np.where(on, f, 1) / 200); m = np.median(s[on])
+    return t, np.where(s < m - 9, s + 12, s), on, m                      # a creaky end reads an octave low
+
+def ending(x):
+    """How far the end is above the lowest point of the last third of a second, above the middle, and when it ends."""
+    k = melody(x)
+    if not k: return 0, 0, 0
+    t, s, on, m = k; i = np.where(on)[0]; last = t[i[-1]]; end = np.median(s[i[-8:]])
+    return end - s[i][t[i] > last - 0.35].min(), end - m, last
+
+def lift(text, x):
+    """A question that does not go up at the end enough: its last third of a second is played faster and faster, which
+    raises it. Returns the take and how much was missing (half steps)."""
+    up, over, last = ending(x)
+    short = max(5 - up, 4 - over) if yes_or_no(text) else 3 - up
+    if not last or short <= 0: return x, 0
+    t = np.arange(len(x)) / SR; k = np.clip((t - (last - 0.32)) / 0.32, 0, 1); k = k * k * (3 - 2 * k)
+    k *= np.clip(1 - (t - last) / 0.04, 0, 1)
+    when = np.cumsum(2 ** (-min(short, 5) * k / 12))
+    fine = resample_poly(x, 4, 1); at = np.interp(np.arange(int(when[-1])), when, np.arange(len(x)))
+    return np.interp(at * 4, np.arange(len(fine)), fine), short
 
 def feeling(text, x):
     """How well a take has the expression its last mark asks for (1 or more is plenty)."""
-    m, spread, end = pitch(x)
-    if text.rstrip('"”').endswith('!'): return -3 if m > 9 else m / 3 + (spread - 11) / 12     # 9 and up is a shriek
-    if rises(text): return end / 2
+    if cheers(text):
+        k = melody(x)
+        if not k: return 0
+        _, s, on, m = k; up = m - (SEMITONES - 2.8)                      # above how it says a plain sentence
+        return -3 if up > 4.5 else up / 2 + (np.percentile(s[on], 95) - np.percentile(s[on], 5) - 11) / 12   # more is a shriek
     return 1
+
+def drags(words, end):
+    """Whether a word in the middle of a sentence takes much longer than its sounds need (owner, 2026-12-23: "marbles")."""
+    if len(words) < 3: return False
+    for i, (w, at) in enumerate(words):
+        most = 0.3 + 0.075 * len(sounds(w)) + (0.35 if re.search(r'\W$', w) and i < len(words) - 1 else 0)
+        if i == len(words) - 1: most = max(0.75, most + 0.2)
+        if (words[i + 1][1] if i < len(words) - 1 else end) - at > most: return True
+    return False
 
 # ---- saying and listening ----
 
@@ -161,18 +197,28 @@ def start():
         d + 'tokens.txt', num_threads=1, model_type='nemo_transducer')
     M['sounds'] = Tokenizer(); M['s'] = s
 
-def say(text):
-    """One take. It is spoken slower and played faster, which raises the voice with no filter and keeps the pace."""
+def say(text, marks=3):
+    """One take, with this many marks at the end of a cheer or a yes-or-no question. It is spoken slower and played faster, which raises the voice with no filter and keeps the pace."""
     up = 2 ** (SEMITONES / 12)
     c = M['s'].GenerationConfig(); c.sid = VOICE; c.num_steps = STEPS; c.speed = SPEED / up; c.extra = {'lang': 'en'}
-    a = M['say'].generate(re.sub('!+', '!!!', spoken(text)), c)          # one "!" hardly changes this voice, three do
+    # One "!" hardly changes this voice, three do (and sometimes too much, in a short cheer). The same for "?".
+    t = re.sub('!+', '!' * marks, spoken(text))
+    if asks(text) and yes_or_no(text): t = re.sub(r'\?+', '?' * marks, t)
+    # More marks also make it slow down, more the longer the sentence ("marbles" dragged): the speed makes up for it.
+    if re.search(r'[!?]{2}$', t) and len(t.split()) > 3: c.speed *= (1.15, 1.35)[marks - 2]
+    a = M['say'].generate(t, c)
     return level(resample_poly(np.array(a.samples, dtype=np.float64), round(SR / (a.sample_rate * up) * 2000), 2000))
 
 def hear(y):
+    """What the recognizer hears: the text, and each word with when it starts (s)."""
     st = M['hear'].create_stream()
     st.accept_waveform(16000, np.concatenate([np.zeros(4000), resample_poly(y, 2, 3), np.zeros(8000)]).astype(np.float32))
     M['hear'].decode_stream(st)
-    return st.result.text
+    words = []
+    for t, at in zip(st.result.tokens, st.result.timestamps):
+        if t[0] in ' ▁' or not words: words.append([t.strip(' ▁'), max(0, at - 0.25)])
+        else: words[-1][0] += t
+    return st.result.text, words
 
 def sounds(text): return re.sub(r'[^\w]', '', re.sub('[ˈˌː]', '', M['sounds'].phonemize(spoken(text, False), 'en-us')))
 
@@ -183,23 +229,27 @@ def alike(said, heard):
 def path(text): return os.path.join(PHRASES, hashlib.md5(text.encode()).hexdigest())
 
 def phrase(text):
-    """Says a phrase until a take is clear before and after the effect, ends clean, and has its expression."""
+    """Says a phrase until a take is clear before and after the effect, ends clean, keeps its pace and has its expression."""
     ph = M['sounds'].phonemize(spoken(text), 'en-us')
-    want = text.rstrip('"”').endswith('!') or rises(text)
-    best = None
+    best, marks = None, 3 if len(text.split()) > 3 else 2 if cheers(text) else 1
     for n in range(2 * LIVELY_TAKES):
-        if n >= (LIVELY_TAKES if want else TAKES) and best: break        # more only while every take hissed
-        x = say(text)
+        # After that, more only while every take hissed, or for a word or two said on its own that is not clear yet.
+        if n >= (LIVELY_TAKES if cheers(text) or asks(text) else TAKES) and best and (len(text.split()) > 2 or best['dry'] == best['wet'] == 1): break
+        x, short = say(text, marks), 0
         if hisses(x, ph): continue
-        dry, feel = alike(text, hear(x)), min(1, feeling(text, x))
+        if asks(text): x, short = lift(text, x)
+        heard, words = hear(x)
+        dry, feel = alike(text, heard), min(1, feeling(text, x)) - min(short, 8) / 10
+        even = not drags(words, np.where(np.abs(x) > 0.02)[0][-1] / SR)
+        if cheers(text) and feel < 1: marks = max(1, marks - 1) if feel == -3 else min(3, marks + 1)
         if best and dry + 0.05 < best['dry']: continue
         y = finish(x)
         if hisses(y, ph): continue
-        heard = hear(y); wet = alike(text, heard)
-        score = 2 * (dry == 1) + 2 * (wet == 1) + dry + wet + feel
+        heard, _ = hear(y); wet = alike(text, heard)
+        score = float(2 * (dry == 1) + 2 * (wet == 1) + dry + wet + feel + 3 * even)
         if not best or score > best['score']:
-            best = dict(text=text, score=score, dry=dry, wet=wet, feel=round(float(feel), 2), heard=heard, takes=n + 1, y=y)
-        if dry == 1 and wet == 1 and feel >= 1: break
+            best = dict(text=text, score=score, dry=dry, wet=wet, feel=round(float(feel), 2), even=even, heard=heard, takes=n + 1, y=y)
+        if dry == 1 and wet == 1 and feel >= 1 and even: break
     if not best: return dict(text=text, failed=True)
     sf.write(path(text) + '.wav', best.pop('y'), SR, subtype='PCM_16')
     json.dump(best, open(path(text) + '.json', 'w'))
@@ -251,7 +301,7 @@ def main():
     for f in os.listdir(OUT):
         if f.endswith('.mp3') and f[:-4] not in man: os.remove(os.path.join(OUT, f))
     json.dump(dict(sorted(man.items())), open(man_path, 'w'), separators=(',', ':'))
-    unsure = [r for r in (json.load(open(path(p) + '.json')) for t in todo.values() for p in sentences(t) if key(p)) if r['wet'] < 0.8]
+    unsure = [r for r in (json.load(open(path(p) + '.json')) for t in todo.values() for p in sentences(t) if key(p)) if r['wet'] < 0.8 or not r['even']]
     for r in sorted(unsure, key=lambda r: r['wet']): print('listen to:', r['text'], '| heard as', r['heard'])
     print('done', len(man), 'clips')
 

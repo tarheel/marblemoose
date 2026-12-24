@@ -132,7 +132,7 @@ class Visitor {
   async openById(id: string) {
     const d = await gql<{ build: Shared | null }>(`query($id: ID!, $v: ID) { build(id: $id, viewerProfileId: $v) { ${FIELDS} } }`, { id, v: player()?.id ?? null });
     if (d?.build) this.start(d.build);
-    else this.game.say('That shared run could not be found.');
+    else this.game.say('That shared run couldn\'t be found.');
   }
 
   start(b: Shared) {
@@ -160,14 +160,14 @@ class Visitor {
   private async togglePlus() {
     const b = this.build, me = player();
     if (!b) return;
-    if (!me) { this.game.say(readStore().token ? 'Pick who is playing in Settings.' : 'Ask a grown-up to sign in first.'); return; }
+    if (!me) { this.game.say(readStore().token ? 'Pick who\'s playing in Settings.' : 'Ask a grown-up to sign in first.'); return; }
     const m = b.plusedByMe ? 'removePlusOne' : 'plusOne';
     const d = await gql<Record<string, { error: string | null; build: { plusCount: number; plusedByMe: boolean } | null }>>(
       `mutation($b: ID!, $p: ID!) { ${m}(buildId: $b, profileId: $p) { error build { plusCount plusedByMe } } }`, { b: b.id, p: me.id });
     const r = d?.[m];
     if (r?.build) { b.plusCount = r.build.plusCount; b.plusedByMe = r.build.plusedByMe; this.drawPlus(); }
     else if (r?.error === 'INVALID') this.game.say('That one is from your own family.');
-    else this.game.say('That did not work. Try again later.');
+    else this.game.say('That didn\'t work. Try again later.');
   }
 
   private back() {

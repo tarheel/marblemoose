@@ -20,9 +20,9 @@ export const LINES = {
   /** A loop or corkscrew goes in. */
   loop: ['A loop! My favorite shape.', 'Upside down? Brave marbles.', 'Round and round. I approve.', null, null],
   /** A big toy goes in (a volcano, a rocket, the claw crane...). */
-  big: ['Whoa. That is a big one.', 'Oh, I have to see this.', 'My sensors are tingling.', 'Awesomeness at 97 percent.', null, null],
+  big: ['Whoa. That\'s a big one.', 'Oh, I have to see this.', 'My sensors are tingling.', 'Awesomeness at 97 percent.', null, null],
   /** The finish goes in. */
-  finish: ['A finish! Now we can race.', 'The marbles will be so happy.', 'Done? Press GO when you are ready.', null],
+  finish: ['A finish! Now we can race.', 'The marbles will be so happy.', 'Done? Press GO when you\'re ready.', null],
   /** The run reaches 10, 20, 30 pieces. */
   ten: ['Ten pieces. I counted.'],
   twenty: ['Twenty pieces. I counted twice.'],
@@ -34,7 +34,7 @@ export const LINES = {
   /** A disaster starts. */
   disaster: ['Oh no!', 'The Great Clatter all over again!', 'Oh no. Oh, wow.', null, null],
   /** The player has done nothing for a while. */
-  idle: ['Have you seen a marble with a chip on it? Just asking.', 'Hmm. What goes next, I wonder?', 'I will just polish this marble.', null],
+  idle: ['Have you seen a marble with a chip on it? Just asking.', 'Hmm. What goes next, I wonder?', 'I\'ll just polish this marble.', null],
   /** Running bits: at most once a visit each. */
   joke: ['Why did the marble cross the track? It was on a roll. Beep boop!'],
   chip: ['Is that... no. No chip.'],
@@ -62,7 +62,7 @@ export const TAPS = [
   { id: 'nod', say: 'Yes. Very yes.' },
   { id: 'heart', say: 'I like you too.' },
   { id: 'flex', say: 'Strong robot arms. For carrying marbles.' },
-  { id: 'joke', say: 'What is a marble\'s favorite game? Roll call. Beep boop!' },
+  { id: 'joke', say: 'What\'s a marble\'s favorite game? Roll call. Beep boop!' },
 ] as const;
 
 /** On the seventh tap of a visit, always: it counted. */

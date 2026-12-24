@@ -9,15 +9,15 @@ const PUBLISH = `mutation($b: ID!, $n: [String!]!) { publishBuild(buildId: $b, n
 
 export async function share(slot: Slot, say: (t: string, hold?: number) => void, after: () => void) {
   const me = player();
-  if (!me) { say('Ask a grown-up to pick who is playing.'); return; }
+  if (!me) { say('Ask a grown-up to pick who\'s playing.'); return; }
   if (!me.canPublish) { say('Ask a grown-up to turn sharing on.'); return; }
   if (!slot.bid) {
     await pushPending();
     slot = listSlots().find(s => s.savedAt === slot.savedAt) ?? slot;
-    if (!slot.bid) { say('Could not reach the internet. Try again later.'); return; }
+    if (!slot.bid) { say('Couldn\'t reach the internet. Try again later.'); return; }
   }
   const words = await wordLists();
-  if (!words) { say('Could not reach the internet. Try again later.'); return; }
+  if (!words) { say('Couldn\'t reach the internet. Try again later.'); return; }
 
   const sh = makeSheet('share', 'Share your run', 'wide');
   sh.onClose = () => sh.sheet.remove();
@@ -67,8 +67,8 @@ export async function share(slot: Slot, say: (t: string, hold?: number) => void,
     go.disabled = false;
     msg.textContent = r?.error === 'NAME_TAKEN' ? 'That name is taken. Change a word, or roll the dice.'
       : r?.error === 'SHARING_OFF' ? 'Ask a grown-up to turn sharing on.'
-      : r?.error === 'LIMIT' ? 'That is the most runs one player can share. A grown-up can unshare some.'
-      : r?.error === 'RATE_LIMITED' ? 'That is a lot of sharing for one day. Try again tomorrow.'
-      : 'That did not work. Try again later.';
+      : r?.error === 'LIMIT' ? 'That\'s the most runs one player can share. A grown-up can unshare some.'
+      : r?.error === 'RATE_LIMITED' ? 'That\'s a lot of sharing for one day. Try again tomorrow.'
+      : 'That didn\'t work. Try again later.';
   }
 }

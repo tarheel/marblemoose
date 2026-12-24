@@ -45,7 +45,7 @@ export function parentCorner(game: ParentGame) {
 
     h('What the game keeps');
     p('Nothing leaves this iPad unless a grown-up signs in. Runs and settings are kept in the browser on this device.');
-    if (game.cloud) p('After a grown-up signs in, the server keeps: the grown-up\'s email (from Google), each player\'s name made from word lists (no real names, ages or photos), and the runs saved or shared. No ads, no tracking, nothing sold.');
+    if (game.cloud) p('After a grown-up signs in, the server keeps: the grown-up\'s email (from Google), each player\'s name made from word lists (no real names, ages, or photos), and the runs saved or shared. No ads, no tracking, nothing sold.');
     p('The page loads its lettering from Google Fonts, so Google sees that the page was opened, as with most websites.');
 
     h('Sound');
@@ -80,7 +80,7 @@ export function parentCorner(game: ParentGame) {
 
       h('Account');
       if (cloud.signedIn()) {
-        p('Players, who may share, shared runs, linked devices, signing out and deleting the account.');
+        p('Players, who may share, shared runs, linked devices, signing out, and deleting the account.');
         body.append(button('Players and devices', () => { sh.close(); cloud.manage(); }));
       } else {
         p('Sign in with Google to save runs online and share them. This iPad stays linked, so children never type a password.');
@@ -89,7 +89,7 @@ export function parentCorner(game: ParentGame) {
     }
 
     h('Tip');
-    p('In Safari, tap Share, then Add to Home Screen. The game opens full screen, and Safari will not clear saved runs after a week without a visit.');
+    p('In Safari, tap Share, then Add to Home Screen. The game opens full screen, and Safari won\'t clear saved runs after a week without a visit.');
     sh.open();
   }
 }
