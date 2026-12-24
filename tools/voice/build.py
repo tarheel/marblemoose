@@ -33,6 +33,9 @@ VOICE, SEMITONES, SPEED, STEPS = 4, 5, 1.05, 16
 GAPS = {'.': 0.22, '!': 0.24, '?': 0.27, ':': 0.17, ';': 0.17}
 # How many times a phrase may be said to get a good take: plain ones, and ones with an expression to catch.
 TAKES, LIVELY_TAKES = 6, 8
+# The fastest a line may go, in sounds a second (a plain sentence goes at about 14.5). Owner, 2026-12-23: many of the
+# questions were "delivered very fast". A take that is faster is said again more slowly.
+FASTEST = 16.5
 
 def key(text):  # same as src/voiceKey.ts
     return re.sub(r'[^a-z0-9]+', ' ', re.sub(r"[’']", '', text.lower())).strip()
@@ -45,8 +48,8 @@ def fnv(k):  # same as voiceHash in src/voiceKey.ts
 
 # How the voice is told to say words it gets wrong (whole words, any case). Owner, 2026-12-23: "chute" starts like
 # "shoot", not "choose". "Trebuchet" as written ends in a "t".
-# "Gondola" is GON-duh-luh, not gon-DOLE-ah (alone it comes out right as written).
-SAY_AS = {'gondola': 'gon-duh-luh', 'chute': 'shoot', 'chutes': 'shoots', 'trebuchet': 'treb-you-shay', 'marblebot': 'Marble-bot', 'ok': 'okay', 'go': 'go'}
+# "Gondola" is GON-duh-luh, not gon-DOLE-ah (alone it comes out right as written); "gon-duh-luh" was gon-DOO-luh.
+SAY_AS = {'gondola': 'gondla', 'chute': 'shoot', 'chutes': 'shoots', 'trebuchet': 'treb-you-shay', 'marblebot': 'Marble-bot', 'ok': 'okay', 'go': 'go'}
 # The same for a phrase that is only that word. ("Shoot" alone can come out as a rude word; "Shute" does not.)
 ALONE_AS = {'chute': 'Shute', 'gondola': 'Gondola'}
 
@@ -157,7 +160,7 @@ def lift(text, x):
     if not last or short <= 0: return x, 0
     t = np.arange(len(x)) / SR; k = np.clip((t - (last - 0.32)) / 0.32, 0, 1); k = k * k * (3 - 2 * k)
     k *= np.clip(1 - (t - last) / 0.04, 0, 1)
-    when = np.cumsum(2 ** (-min(short, 5) * k / 12))
+    when = np.cumsum(2 ** (-min(short, 3) * k / 12))
     fine = resample_poly(x, 4, 1); at = np.interp(np.arange(int(when[-1])), when, np.arange(len(x)))
     return np.interp(at * 4, np.arange(len(fine)), fine), short
 
@@ -198,15 +201,19 @@ def start():
         d + 'tokens.txt', num_threads=1, model_type='nemo_transducer')
     M['sounds'] = Tokenizer(); M['s'] = s
 
-def say(text, marks=3):
+def say(text, marks=3, pace=1):
     """One take, with this many marks at the end of a cheer or a yes-or-no question. It is spoken slower and played faster, which raises the voice with no filter and keeps the pace."""
     up = 2 ** (SEMITONES / 12)
-    c = M['s'].GenerationConfig(); c.sid = VOICE; c.num_steps = STEPS; c.speed = SPEED / up; c.extra = {'lang': 'en'}
+    c = M['s'].GenerationConfig(); c.sid = VOICE; c.num_steps = STEPS; c.speed = SPEED / up * pace; c.extra = {'lang': 'en'}
     # One "!" hardly changes this voice, three do (and sometimes too much, in a short cheer). The same for "?".
     t = re.sub('!+', '!' * marks, spoken(text))
     if asks(text) and yes_or_no(text): t = re.sub(r'\?+', '?' * marks, t)
-    # More marks also make it slow down, more the longer the sentence ("marbles" dragged): the speed makes up for it.
-    if re.search(r'[!?]{2}$', t) and len(t.split()) > 3: c.speed *= (1.15, 1.35)[marks - 2]
+    # More marks also make it slow down, a cheer much more than a question ("marbles" dragged). How much is measured on
+    # quick rough takes, and the speed makes up for it: all of it in a question, most of it in a cheer.
+    if marks > 1 and re.search(r'[!?]{2}$', t) and len(t.split()) > 3:
+        c.num_steps = 1
+        slower = len(M['say'].generate(t, c).samples) / len(M['say'].generate(re.sub(r'([!?])+$', r'\1', t), c).samples)
+        c.num_steps = STEPS; c.speed *= max(1, slower) ** (1 if asks(text) else 0.7)
     a = M['say'].generate(t, c)
     return level(resample_poly(np.array(a.samples, dtype=np.float64), round(SR / (a.sample_rate * up) * 2000), 2000))
 
@@ -232,17 +239,19 @@ def path(text): return os.path.join(PHRASES, hashlib.md5(text.encode()).hexdiges
 def phrase(text):
     """Says a phrase until a take is clear before and after the effect, ends clean, keeps its pace and has its expression."""
     ph = M['sounds'].phonemize(spoken(text), 'en-us')
-    best, marks = None, 3 if len(text.split()) > 3 else 2 if cheers(text) else 1
+    best, pace, marks = None, 1, 3 if len(text.split()) > 3 else 2 if cheers(text) else 1
     for n in range(2 * LIVELY_TAKES):
         # After that, more only while every take hissed, or for a word or two said on its own that is not clear yet.
         if n >= (LIVELY_TAKES if cheers(text) or asks(text) else TAKES) and best and (len(text.split()) > 2 or best['dry'] == best['wet'] == 1): break
-        x, short = say(text, marks), 0
+        x, short = say(text, marks, pace), 0
         if hisses(x, ph): continue
         if asks(text): x, short = lift(text, x)
         heard, words = hear(x)
         dry, feel = alike(text, heard), min(1, feeling(text, x)) - min(short, 8) / 10
         on = np.where(np.abs(x) > 0.02)[0] / SR
-        even = not drags(words, on[0], on[-1])
+        rate = len(sounds(text)) / (on[-1] - on[0]); fast = rate > FASTEST and len(sounds(text)) > 7
+        if fast: pace *= 0.95 * FASTEST / rate
+        even = not fast and not drags(words, on[0], on[-1])
         if cheers(text) and feel < 1: marks = max(1, marks - 1) if feel == -3 else min(3, marks + 1)
         if best and dry + 0.05 < best['dry']: continue
         y = finish(x)
