@@ -170,10 +170,11 @@ def feeling(text, x):
         return -3 if up > 4.5 else up / 2 + (np.percentile(s[on], 95) - np.percentile(s[on], 5) - 11) / 12   # more is a shriek
     return 1
 
-def drags(words, end):
+def drags(words, start, end):
     """Whether a word in the middle of a sentence takes much longer than its sounds need (owner, 2026-12-23: "marbles")."""
     if len(words) < 3: return False
     for i, (w, at) in enumerate(words):
+        if i == 0: at = max(at, start)                                   # not the silence before it
         most = 0.3 + 0.075 * len(sounds(w)) + (0.35 if re.search(r'\W$', w) and i < len(words) - 1 else 0)
         if i == len(words) - 1: most = max(0.75, most + 0.2)
         if (words[i + 1][1] if i < len(words) - 1 else end) - at > most: return True
@@ -240,7 +241,8 @@ def phrase(text):
         if asks(text): x, short = lift(text, x)
         heard, words = hear(x)
         dry, feel = alike(text, heard), min(1, feeling(text, x)) - min(short, 8) / 10
-        even = not drags(words, np.where(np.abs(x) > 0.02)[0][-1] / SR)
+        on = np.where(np.abs(x) > 0.02)[0] / SR
+        even = not drags(words, on[0], on[-1])
         if cheers(text) and feel < 1: marks = max(1, marks - 1) if feel == -3 else min(3, marks + 1)
         if best and dry + 0.05 < best['dry']: continue
         y = finish(x)
