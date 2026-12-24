@@ -32,10 +32,10 @@ VOICE, SEMITONES, SPEED, STEPS = 4, 5, 1.05, 16
 # The pause after a sentence (s), by how it ends.
 GAPS = {'.': 0.22, '!': 0.24, '?': 0.27, ':': 0.17, ';': 0.17}
 # How many times a phrase may be said to get a good take: plain ones, and ones with an expression to catch.
-TAKES, LIVELY_TAKES = 6, 8
-# The fastest a line may go, in sounds a second (a plain sentence goes at about 14.5). Owner, 2026-12-23: many of the
-# questions were "delivered very fast". A take that is faster is said again more slowly.
-FASTEST = 16.5
+TAKES, LIVELY_TAKES = 6, 10
+# How fast a line may go (slowest, fastest), in syllables a second. Not in sounds: "Have you seen a cow fly?" has few, and
+# rushed by at 6.2 syllables a second while passing for normal (owner, 2026-12-23: "obviously faster than normal speech").
+PACE = {'?': (4.0, 4.6), '!': (3.8, 5.0), '.': (0, 5.0)}
 
 def key(text):  # same as src/voiceKey.ts
     return re.sub(r'[^a-z0-9]+', ' ', re.sub(r"[’']", '', text.lower())).strip()
@@ -48,8 +48,8 @@ def fnv(k):  # same as voiceHash in src/voiceKey.ts
 
 # How the voice is told to say words it gets wrong (whole words, any case). Owner, 2026-12-23: "chute" starts like
 # "shoot", not "choose". "Trebuchet" as written ends in a "t".
-# "Gondola" is GON-duh-luh, not gon-DOLE-ah (alone it comes out right as written); "gon-duh-luh" was gon-DOO-luh.
-SAY_AS = {'gondola': 'gondla', 'chute': 'shoot', 'chutes': 'shoots', 'trebuchet': 'treb-you-shay', 'marblebot': 'Marble-bot', 'ok': 'okay', 'go': 'go'}
+# "Gondola" is GON-duh-luh, not gon-DOLE-ah (alone it comes out right as written). The owner picked this one of four by ear.
+SAY_AS = {'gondola': 'gonned-uh-la', 'chute': 'shoot', 'chutes': 'shoots', 'trebuchet': 'treb-you-shay', 'marblebot': 'Marble-bot', 'ok': 'okay', 'go': 'go'}
 # The same for a phrase that is only that word. ("Shoot" alone can come out as a rude word; "Shute" does not.)
 ALONE_AS = {'chute': 'Shute', 'gondola': 'Gondola'}
 
@@ -152,17 +152,14 @@ def ending(x):
     t, s, on, m = k; i = np.where(on)[0]; last = t[i[-1]]; end = np.median(s[i[-8:]])
     return end - s[i][t[i] > last - 0.35].min(), end - m, last
 
-def lift(text, x):
-    """A question that does not go up at the end enough: its last third of a second is played faster and faster, which
-    raises it. Returns the take and how much was missing (half steps)."""
-    up, over, last = ending(x)
-    short = max(5 - up, 4 - over) if yes_or_no(text) else 3 - up
-    if not last or short <= 0: return x, 0
-    t = np.arange(len(x)) / SR; k = np.clip((t - (last - 0.32)) / 0.32, 0, 1); k = k * k * (3 - 2 * k)
-    k *= np.clip(1 - (t - last) / 0.04, 0, 1)
-    when = np.cumsum(2 ** (-min(short, 3) * k / 12))
-    fine = resample_poly(x, 4, 1); at = np.interp(np.arange(int(when[-1])), when, np.arange(len(x)))
-    return np.interp(at * 4, np.arange(len(fine)), fine), short
+def missing(text, x):
+    """How much higher a question should end (half steps). Its end is never raised afterward: that also hurried it."""
+    up, over, _ = ending(x)
+    return max(0, max(5 - up, 4 - over) if yes_or_no(text) else 3 - up)
+
+def syllables(text):
+    ph = re.sub('[ˈˌː]', '', M['sounds'].phonemize(spoken(text, False), 'en-us'))
+    return sum(max(1, len(re.findall('[aeiouæɑɒɔəɚɛɜɝɪʊʌɐᵻ]+', w))) for w in ph.split())
 
 def feeling(text, x):
     """How well a take has the expression its last mark asks for (1 or more is plenty)."""
@@ -208,12 +205,6 @@ def say(text, marks=3, pace=1):
     # One "!" hardly changes this voice, three do (and sometimes too much, in a short cheer). The same for "?".
     t = re.sub('!+', '!' * marks, spoken(text))
     if asks(text) and yes_or_no(text): t = re.sub(r'\?+', '?' * marks, t)
-    # More marks also make it slow down, a cheer much more than a question ("marbles" dragged). How much is measured on
-    # quick rough takes, and the speed makes up for it: all of it in a question, most of it in a cheer.
-    if marks > 1 and re.search(r'[!?]{2}$', t) and len(t.split()) > 3:
-        c.num_steps = 1
-        slower = len(M['say'].generate(t, c).samples) / len(M['say'].generate(re.sub(r'([!?])+$', r'\1', t), c).samples)
-        c.num_steps = STEPS; c.speed *= max(1, slower) ** (1 if asks(text) else 0.7)
     a = M['say'].generate(t, c)
     return level(resample_poly(np.array(a.samples, dtype=np.float64), round(SR / (a.sample_rate * up) * 2000), 2000))
 
@@ -245,15 +236,19 @@ def phrase(text):
         if n >= (LIVELY_TAKES if cheers(text) or asks(text) else TAKES) and best and (len(text.split()) > 2 or best['dry'] == best['wet'] == 1): break
         x, short = say(text, marks, pace), 0
         if hisses(x, ph): continue
-        if asks(text): x, short = lift(text, x)
+        if asks(text): short = missing(text, x)
         heard, words = hear(x)
         dry, feel = alike(text, heard), min(1, feeling(text, x)) - min(short, 8) / 10
         on = np.where(np.abs(x) > 0.02)[0] / SR
-        rate = len(sounds(text)) / (on[-1] - on[0]); fast = rate > FASTEST and len(sounds(text)) > 7
-        if fast: pace *= 0.95 * FASTEST / rate
-        even = not fast and not drags(words, on[0], on[-1])
+        # The first take shows how fast the line goes; the next ones are said at the right pace. About a second of every
+        # take is silence, however long the line, so the words change much more than the speed does: work with the words.
+        n_syl, said, whole = syllables(text), on[-1] - on[0], len(x) / SR
+        lo, hi = PACE['?' if asks(text) else '!' if cheers(text) and len(text.split()) > 3 else '.']
+        off = n_syl > 2 and not lo <= n_syl / said <= hi
+        if off: pace *= whole / (n_syl / ((lo or hi - 0.4) + hi) * 2 + whole - said)
+        even = not off and (asks(text) or not drags(words, on[0], on[-1]))
         if cheers(text) and feel < 1: marks = max(1, marks - 1) if feel == -3 else min(3, marks + 1)
-        if best and dry + 0.05 < best['dry']: continue
+        if best and best['even'] and dry + 0.05 < best['dry']: continue
         y = finish(x)
         if hisses(y, ph): continue
         heard, _ = hear(y); wet = alike(text, heard)
