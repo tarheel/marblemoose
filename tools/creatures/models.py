@@ -1,6 +1,7 @@
 """The creatures' bodies, each our own design (see sculpt.py). Sizes are board units unless a scale is given."""
 import numpy as np
 from sculpt import Model, fbm, noise, worley, step, mix, hexc
+from cat import cat, tiger
 
 SIDES = (('L', -1), ('R', 1))
 def rgba(c, a=0.0):
@@ -206,64 +207,4 @@ def gummy():
     m.paint = paint
     return m, dict(cell=0.13, tris=26000, reach=1.6, scale=1.1)
 
-# ---------------------------------------------------------------- the giant house cat, a brown tabby (modelled in centimetres, then scaled)
-def cat():
-    m = Model('cat', k=2.2, soft=0.9); B = m.bone
-    B('hips', None, (-14, 20, 0)); B('spine', 'hips', (-4, 20.3, 0)); B('chest', 'spine', (7, 20.5, 0)); B('neck', 'chest', (17, 22.8, 0)); B('head', 'neck', (24.5, 29.5, 0)); B('jaw', 'head', (28.0, 28.0, 0))
-    m.ell('chest', (12, 18.8, 0), (7.6, 7.6, 5.5), tag=1); m.ell('chest', (4.5, 18.6, 0), (9, 7.4, 6.0), tag=1); m.ell('spine', (-5.5, 18.6, 0), (9.5, 6.8, 5.8), tag=1); m.ell('hips', (-16, 19.6, 0), (7.4, 6.8, 5.6), tag=1)
-    m.limb('chest', (13, 19.5, 0), (18.5, 23, 0), 5.8, 4.9, tag=1); m.limb('neck', (17, 22.5, 0), (24, 29.6, 0), 4.9, 4.1, tag=1); m.ell('chest', (17.2, 19.2, 0), (3.6, 5.6, 4.0), tag=1)
-    # Head: a round skull, full cheeks, a short straight nose, whisker pads and a small chin.
-    m.ell('head', (26.2, 31.4, 0), (4.7, 4.25, 4.45), tag=2); m.ell('head', (27.4, 29.6, 2.4), (2.9, 2.5, 2.2), k=1.6, tag=2); m.ell('head', (27.4, 29.6, -2.4), (2.9, 2.5, 2.2), k=1.6, tag=2)
-    m.limb('head', (28.6, 32.0, 0), (31.6, 30.0, 0), 1.75, 1.05, k=1.5, tag=2); m.ell('head', (31.95, 30.0, 0), (0.55, 0.42, 0.72), k=0.35, tag=3)
-    m.ell('head', (31.2, 28.95, 0.95), (1.45, 1.05, 1.15), k=0.7, tag=4); m.ell('head', (31.2, 28.95, -0.95), (1.45, 1.05, 1.15), k=0.7, tag=4)
-    m.ell('jaw', (30.4, 27.35, 0), (1.75, 0.95, 1.35), k=0.6, tag=4); m.ell('jaw', (28.2, 27.6, 0), (2.4, 1.1, 1.9), k=1.2, tag=2)
-    m.ell('head', (31.2, 28.0, 0), (1.9, 0.1, 1.35), k=0.12, cut=True, tag=7)
-    m.mark('mouth', 'head', (32.2, 28.2, 0), 1.0); m.mark('nose', 'head', (32.3, 30.0, 0), 0.6)
-    for S, s in SIDES:
-        m.ell('head', (29.9, 32.0, s * 2.15), (1.15, 1.25, 1.25), k=0.5, cut=True, tag=9); m.mark('eye' + S, 'head', (28.85, 31.9, s * 1.95), 1.3)
-        m.limb('head', (29.4, 33.35, s * 1.2), (29.0, 33.1, s * 3.1), 0.62, 0.5, k=0.7, tag=2); m.limb('head', (29.9, 30.85, s * 1.5), (29.4, 31.0, s * 3.1), 0.5, 0.45, k=0.6, tag=2)
-        B('ear' + S, 'head', (25.0, 34.6, s * 2.7)); e = 'ear' + S
-        m.limb(e, (24.9, 34.2, s * 2.7), (24.6, 38.6, s * 4.1), 2.15, 0.32, k=0.8, tag=5, flat=(0, 0.42)); m.limb(e, (26.0, 35.2, s * 2.95), (25.35, 37.9, s * 3.95), 1.25, 0.25, k=0.3, cut=True, tag=6, flat=(0, 0.5))
-        B('armA' + S, 'chest', (12.5, 17.5, s * 3.6)); B('armB' + S, 'armA' + S, (9.6, 10.8, s * 4.0)); B('armC' + S, 'armB' + S, (11.2, 3.4, s * 3.9))
-        m.ell('armA' + S, (12.4, 17.0, s * 3.5), (4.0, 5.4, 2.7), k=2.0, tag=1); m.limb('armA' + S, (12.0, 15.0, s * 3.8), (9.7, 10.8, s * 4.0), 2.6, 1.95, k=1.4, tag=1)
-        m.limb('armB' + S, (9.7, 10.8, s * 4.0), (11.2, 3.6, s * 3.9), 1.95, 1.4, k=1.0, tag=1); m.ell('armC' + S, (12.4, 1.65, s * 3.9), (2.4, 1.6, 1.95), k=1.2, tag=1)
-        B('legA' + S, 'hips', (-16.5, 19.0, s * 3.4)); B('legB' + S, 'legA' + S, (-11.8, 11.2, s * 4.6)); B('legC' + S, 'legB' + S, (-19.6, 6.8, s * 4.3)); B('legD' + S, 'legC' + S, (-17.6, 1.8, s * 4.3))
-        m.ell('legA' + S, (-15.2, 16.2, s * 3.9), (5.2, 5.9, 2.9), (0, 0, 0.35), k=2.2, tag=1); m.limb('legA' + S, (-14.5, 14.5, s * 4.3), (-12.0, 11.4, s * 4.6), 3.4, 2.4, k=1.5, tag=1)
-        m.limb('legB' + S, (-12.0, 11.3, s * 4.6), (-19.3, 6.9, s * 4.3), 2.3, 1.3, k=1.1, tag=1); m.limb('legC' + S, (-19.6, 6.8, s * 4.3), (-17.8, 1.9, s * 4.3), 1.25, 1.2, k=0.7, tag=1); m.ell('legD' + S, (-16.0, 1.45, s * 4.3), (2.8, 1.4, 1.75), k=1.0, tag=1)
-        for x0, b, z0 in ((14.0, 'armC', 3.9), (-13.9, 'legD', 4.3)):
-            for j, z in enumerate((-1.25, -0.43, 0.43, 1.25)): m.ell(b + S, (x0 - 0.35 * abs(z) ** 2 * 0.6 + 0.2, 1.15, s * z0 + z), (0.95, 0.95, 0.52), k=0.22, tag=1)
-    pts = [np.array([-22.0, 22.5, 0.0])]
-    for i in range(9): a = [0.35, 0.05, -0.35, -0.6, -0.6, -0.35, 0.05, 0.45, 0.7][i]; pts.append(pts[-1] + 3.7 * np.array([-np.cos(a), np.sin(a), 0]))
-    for i in range(9): B(f'tail{i}', 'hips' if i == 0 else f'tail{i-1}', pts[i]); m.limb(f'tail{i}', pts[i], pts[i + 1], 1.75 - 0.07 * i, 1.68 - 0.07 * i, k=0.6 if i else 2.0, tag=6)
-    m.displace = lambda p, d: np.where(np.abs(d) < 3, -(fbm(p * [1, 1, 1.4], 0.25, 3) - 0.5) * 0.5, 0)
-    P = np.array(pts, np.float32)
-    def paint(o):
-        p, t, c = o['p'], o['tag'], o['cut']; x, y, z = p[:, 0], p[:, 1], p[:, 2]; az = np.abs(z); w = (fbm(p, 0.16, 3, 4) - 0.5) * 7; fine = fbm(p, 1.6, 3, 7)
-        base = mix(hexc(0x8d7252), hexc(0xb59a74), fine); dark = hexc(0x2e2219); pale = hexc(0xe8dccb)
-        col = base; low = 1 - step(11.5, 15.5, y + w * 0.3); torso = (t == 1) & (y > 11) & (x < 19) & (x > -25)
-        s1 = step(0.12, 0.62, np.sin((x + w * 0.9 + 0.35 * (y - 18) * np.sign(x + 2)) * 0.98)) * step(12.5, 15.5, y) * (0.35 + 0.65 * step(0.4, 0.6, fbm(p, 0.3, 2, 13)))    # mackerel stripes down the sides
-        spine = (1 - step(0.5, 1.6, az + (fine - 0.5))) * step(22, 24.5, y + 0.0) * (x < 18)
-        legs = ((t == 1) & (y <= 13)); s2 = step(0.2, 0.7, np.sin((y + w * 0.35 + 0.25 * az) * 1.75)) * step(3.2, 4.4, y)
-        st = np.where(torso, np.maximum(s1, spine), 0); st = np.where(legs, np.maximum(s2 * 0.85, st * step(11, 13, y)), st)
-        neck = (x > 16) & (x < 24) & (t == 1); st = np.where(neck, step(0.25, 0.7, np.sin((x + y) * 1.0 + w * 0.6)) * 0.8, st)
-        # Tail: rings and a dark tip, by how far along it is.
-        dt = np.linalg.norm(p[:, None] - P[None], axis=-1); along = dt.argmin(1) + 0.0; q = P[np.minimum(dt.argmin(1), 8)]; dirs = P[np.minimum(dt.argmin(1), 8) + 1] - q; along = np.minimum(dt.argmin(1), 8) + np.einsum('ij,ij->i', p - q, dirs) / 13.7
-        st = np.where(t == 6, np.maximum(step(0.15, 0.6, np.sin(along * 4.6)), step(7.9, 8.4, along)), st)
-        # Head: the M on the brow, cheek lines from the eyes, pale round the eyes, white chin and whisker pads.
-        hd = (t == 2) | (t == 5); hx = x - 26.2; brow = step(33.0, 34.0, y) ; mm = step(0.45, 0.8, np.cos(z * 2.35)) * brow * (x > 23)
-        cheek = np.exp(-((y - 31.0 + (az - 3.3) * 0.55) / 0.42) ** 2) * step(3.0, 3.6, az) + np.exp(-((y - 28.9 + (az - 3.0) * 0.3) / 0.4) ** 2) * step(3.0, 3.8, az)
-        st = np.where(t == 2, np.maximum(mm * 0.85, np.clip(cheek, 0, 1) * 0.85), st); st = np.where(t == 5, 0.25 + 0.5 * step(37.0, 38.4, y), st)
-        col = mix(col, dark, np.clip(st, 0, 1) * 0.88)
-        belly = np.where((t == 1) & (x > -24), low * (o['n'][:, 1] < 0.3) * (y > 9.5), 0) * 1.0; col = mix(col, pale, belly * 0.65); bib = (t == 1) * step(17.5, 19.5, x) * (1 - step(20.5, 24.5, y)); col = mix(col, pale, bib * 0.75)
-        ring = np.exp(-((np.sqrt((y - 31.95) ** 2 + (az - 2.15) ** 2) - 1.75) / 0.5) ** 2) * (x > 28); col = mix(col, pale, ring * 0.7 * hd)
-        muzz = np.where(t == 4, 1.0, 0) ; muzz = np.maximum(muzz, (t == 2) * (1 - step(27.6, 29.2, y)) * (x > 26.5)); col = mix(col, hexc(0xf3ece1), muzz * 0.9)
-        nb = (t == 2) * (az < 1.1) * step(30.3, 31.2, y) * (y < 33) * (x > 28.5); col = mix(col, hexc(0xa9825b), nb * 0.7)
-        paw = (y < 3.4) * (t == 1); col = mix(col, hexc(0xcdb594), paw * 0.6)
-        col = mix(col, hexc(0xc9756e), (t == 3) * 0.95); col = mix(col, hexc(0xd9a496), (c == 6) * 0.75); col = mix(col, hexc(0x43201f), (c == 7) * 0.95); col = mix(col, hexc(0x1c1512), (c == 9) * 0.9)
-        fur = np.where(t == 3, 0, np.where(t == 4, 0.18, np.where(t == 2, 0.4, np.where(t == 5, 0.25, np.where(t == 6, 0.85, 0.75))))); fur = np.where(legs, np.minimum(fur, 0.2 + 0.05 * y), fur); fur = np.where((c == 7) | (c == 9), 0, fur); fur = np.where(c == 6, 0.12, fur)
-        fur = fur * (1 - 0.85 * np.exp(-((np.sqrt((y - 31.95) ** 2 + (az - 2.15) ** 2) / 2.0) ** 4)) * (x > 28)); fur = np.where(bib > 0.4, 1.0, fur)
-        return rgba(col, fur)
-    m.paint = paint
-    return m, dict(cell=0.33, tris=52000, reach=4.5, scale=0.42)
-
-ALL = dict(mossback=mossback, icecrab=icecrab, serpent=serpent, crater=crater, tentacle=tentacle, gummy=gummy, cat=cat)
+ALL = dict(mossback=mossback, icecrab=icecrab, serpent=serpent, crater=crater, tentacle=tentacle, gummy=gummy, cat=cat, tiger=tiger)

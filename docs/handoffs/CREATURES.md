@@ -24,9 +24,14 @@ nothing. Original designs only (not a copy of any famous monster). Pieces stay w
   `nav.ts`: finds ways round the track on a 2-unit grid (start and finish never crossed). `index.ts`: names, icons, scenes.
 - `src/core/disasters.ts`: `CreatureAttack` wraps one as a `Disaster`. `Disaster.held` (piece to `Held`) is how anything carries
   a piece: set it before breaking the piece, move it, then give it `v` to let it go. `quiet` keeps Marblebot silent.
-- `src/creatures/`: drawing. `puppets.ts` poses each skeleton so its hands and feet are where the core says (`pose.ts` has the
+- `src/creatures/`: drawing. `puppets.ts` (`sculpted.ts` is what they share) poses each skeleton so its hands and feet are where the core says (`pose.ts` has the
   joint math); `jelly.ts` and `robot.ts` are built in code; `view.ts` does dust, footprints, the roar's ring, trees; `model.ts` and
   `looks.ts` load bodies and make hide, fur, ice and eyes. Fur is thin shells: none at Simple, 7 at Nice, 12 at Best.
+- The cat: `src/creatures/cat.ts` (pose, face, `COATS`), `coat.ts` (combed fur: shells whose hairs lean along a baked lie,
+  read from one small block of noise), `tools/creatures/cat.py` (body, and `COATS`: a list of markings each). The seed picks the
+  look (`Creature.luck`): four coats, each only a colors file for the same body (`cat-<coat>.bin`), or a stuffed tiger with its own
+  body on the same bones. To add a coat: an entry in both `COATS`, then `bake.py cat`. To pose it alone:
+  `tools/creatures/preview.cjs` (see its second example). A coat's name must stay the same in both places.
 - `public/creatures/*.bin`: bodies sculpted by `tools/creatures` (`python3 tools/creatures/bake.py [name]`; needs numpy,
   scikit-image, fast-simplification). Fetched when the disasters' list opens; the attack runs on if one fails to load.
 - Sounds: `Sound.creature` in `src/audio.ts`; recordings named `cr-` in `tools/sfx/build.py` (all CC0, build.py cr-).

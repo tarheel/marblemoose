@@ -129,6 +129,12 @@ export const MOUNTAIN_COSTS: { name: string; probe: Probe }[] = [
   { name: 'Ground one color', probe: 'ground-plain' },
   { name: 'Ground grass only', probe: 'ground-grass' },
   { name: 'Ground depth first', probe: 'ground-depth' },
+  // Cheaper versions of the ground, to see which is worth its change of look (the three above are only yardsticks).
+  { name: 'Ground plain light', probe: 'ground-lambert' },
+  { name: 'Ground rock one side', probe: 'ground-rock1' },
+  { name: 'Ground plain photos', probe: 'ground-aniso1' },
+  { name: 'Softer (Mountain)', probe: 'soft-pixels' },
+  { name: 'Half shadows (Mtn)', probe: 'half-shadows' },
   { name: 'No shadows (Mountain)', probe: 'no-shadows' },
   { name: 'No scenery (Mountain)', probe: 'no-scenery' },
 ];
@@ -223,7 +229,7 @@ export function formatCosts(rows: SceneResult[], info: ReportInfo, cancelled = f
     if (plain.length) lines.push(`${base}, each time it was played: ${plain.join(' ')}`);
   }
   lines.push(
-    ...wrap('How to read it: the ten-machine scene (and for tunnel ghosts, towers and passers-by the Tunnels scene) is played with one thing left out, and with everything on just before and just after (plain: those two frame rates). The last two rows are other scenes played between plays of the Tunnels scene: its run on flat land (no tunnels, no Mountain) and the ten machines on the Mountain (no tunnels); their gain is how much faster they are than the Tunnels scene. The rows after those are the ten machines on the Mountain with its ground drawn in one plain color, with grass alone (no rock or snow), and with its depth drawn first (so ground hidden behind a nearer slope is not shaded), then with no shadows and no scenery there. Gain is the frame rate won by leaving the thing out, against the middle of its two plain plays, so the biggest gain is the most expensive thing on this device. If the plain numbers differ a lot from each other, the device itself was speeding up and slowing down (heat, other apps) and gains smaller than that difference mean nothing. A screen that tops out at 60 hides gains above it.', 66),
+    ...wrap('How to read it: the ten-machine scene (and for tunnel ghosts, towers and passers-by the Tunnels scene) is played with one thing left out, and with everything on just before and just after (plain: those two frame rates). The last two rows are other scenes played between plays of the Tunnels scene: its run on flat land (no tunnels, no Mountain) and the ten machines on the Mountain (no tunnels); their gain is how much faster they are than the Tunnels scene. The rows after those are the ten machines on the Mountain with its ground drawn in one plain color, with grass alone (no rock or snow), and with its depth drawn first (so ground hidden behind a nearer slope is not shaded), then three cheaper versions of that ground (plain diffuse light; rock laid on from one side, not two; its photos read without the extra samples for slanted ground), the softer picture and the shadow map drawn every other picture, and last no shadows and no scenery there. Gain is the frame rate won by leaving the thing out, against the middle of its two plain plays, so the biggest gain is the most expensive thing on this device. If the plain numbers differ a lot from each other, the device itself was speeding up and slowing down (heat, other apps) and gains smaller than that difference mean nothing. A screen that tops out at 60 hides gains above it.', 66),
     '',
     ...(info.sound ? [`Sound ${info.sound}`] : []),
     `Graphics: ${info.graphics}`,

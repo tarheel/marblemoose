@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { wrapEven } from './core/wrapEven';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { C, A, F, N, HAND, type Pose } from './core/dances';
 
@@ -577,10 +578,9 @@ export function signCanvas(text: string, seed = 1, W = 512, Hh = 384): HTMLCanva
   let size = 96, lines: string[] = [];
   for (; size > 24; size -= 4) {
     g.font = `bold ${size}px ${fam}`;
-    lines = []; let cur = '';
-    for (const w of words) { const t = cur ? cur + ' ' + w : w; if (g.measureText(t).width > W * 0.72 && cur) { lines.push(cur); cur = w; } else cur = t; }
-    if (cur) lines.push(cur);
-    if (lines.length * size * 1.08 <= Hh * 0.8 && lines.every(l => g.measureText(l).width <= W * 0.74)) break;
+    const width = (l: string) => g.measureText(l).width;
+    lines = wrapEven(words, W * 0.72, width);
+    if (lines.length * size * 1.08 <= Hh * 0.8 && lines.every(l => width(l) <= W * 0.74)) break;
   }
   g.textBaseline = 'middle'; g.lineJoin = 'round';
   const lh = size * 1.08, top = Hh / 2 - (lines.length - 1) * lh / 2 + size * 0.04;

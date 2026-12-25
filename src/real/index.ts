@@ -11,7 +11,7 @@ import type { RealSkin, RealParts } from './types';
 
 export type { RealSkin, RealParts } from './types';
 
-/** Each skin with a realistic look, and how to load its spec (a dynamic import, so its code is fetched only when used). */
+/** Each skin with a realistic look, and how to load its spec (a dynamic import, so tests in Node do without three.js; the game has them all from the start, see real3d.ts). */
 export const REAL_SKINS: Partial<Record<SkinId, () => Promise<RealSkin>>> = {
   meadow: () => import('./meadow').then(m => m.MEADOW),
   desert: () => import('./desert').then(m => m.DESERT),
