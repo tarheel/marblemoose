@@ -53,7 +53,7 @@ const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 
 /** Everything drawn: the ground, the track, marbles, and a camera that orbits a point it glides toward. */
 /** One thing left out of the picture, for the cost test (see View.probe). */
-export type Probe = 'none' | 'no-shadows' | 'no-scenery-shadows' | 'no-scenery' | 'no-sky' | 'no-pieces' | 'old-meadow' | 'soft-pixels' | 'small-shadow-map' | 'no-env' | 'no-tone' | 'half-shadows' | 'no-ghosts' | 'no-towers' | 'no-passers';
+export type Probe = 'none' | 'no-shadows' | 'no-scenery-shadows' | 'no-scenery' | 'no-sky' | 'no-pieces' | 'old-meadow' | 'soft-pixels' | 'small-shadow-map' | 'no-env' | 'no-tone' | 'half-shadows' | 'no-ghosts' | 'no-towers' | 'no-passers' | 'ground-plain' | 'ground-grass' | 'ground-depth' | 'ground-lambert' | 'ground-rock1' | 'ground-aniso1';
 
 export class View {
   readonly renderer: THREE.WebGLRenderer;
@@ -410,6 +410,40 @@ export class View {
       const list = p === 'no-towers' ? this.towers : [this.ghosts.mesh, this.vehicleGhosts.mesh, ...(this.tunnelGhost ? [this.tunnelGhost] : [])], was = list.map(o => o.layers.mask);
       for (const o of list) o.layers.mask = 0;
       this.unprobe = () => list.forEach((o, i) => { o.layers.mask = was[i]; });
+    }
+    else if (p === 'ground-aniso1') {
+      // The ground's photos read plainly (no extra samples where the ground is seen at a slant).
+      const ts = this.real.groundPhotos(), was = ts.map(t => t.anisotropy);
+      for (const t of ts) { t.anisotropy = 1; t.needsUpdate = true; }
+      this.unprobe = () => ts.forEach((t, i) => { t.anisotropy = was[i]; t.needsUpdate = true; });
+    }
+    else if ((p === 'ground-lambert' || p === 'ground-rock1') && this.shaped) {
+      // Cheaper versions of the shaped ground's material (terrain3d.ts realGround's `trial`).
+      const trial = this.real.groundTrial(p === 'ground-lambert' ? 'lambert' : 'rockOne'), undo: (() => void)[] = [], shaped = this.shaped;
+      if (trial) shaped.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && m.geometry.getAttribute('splat')) { const was = m.material; m.material = trial; undo.push(() => { m.material = was; }); } });
+      this.unprobe = () => { if (this.shaped === shaped) for (const f of undo) f(); };
+    }
+    else if ((p === 'ground-plain' || p === 'ground-grass' || p === 'ground-depth') && this.shaped) {
+      // The shaped ground's cost on a device, three ways (2026-12-25: the Mountain cost the owner's iPad 10 frames a
+      // second): one plain lit color in place of its photos; grass alone (no rock, sand or snow weights, so the shader
+      // skips those photos); and its depth drawn first, so no pixel of it hidden by a nearer slope is shaded.
+      const shaped = this.shaped, undo: (() => void)[] = [], grounds: THREE.Mesh[] = [];
+      shaped.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && m.geometry.getAttribute('splat')) grounds.push(m); });
+      for (const m of grounds) {
+        if (p === 'ground-plain') {
+          const was = m.material, plain = new THREE.MeshLambertMaterial({ color: 0x7f8a5e });
+          m.material = plain; undo.push(() => { m.material = was; plain.dispose(); });
+        } else if (p === 'ground-grass') {
+          const at = m.geometry.getAttribute('splat') as THREE.BufferAttribute, was = (at.array as Float32Array).slice();
+          (at.array as Float32Array).fill(0); at.needsUpdate = true;
+          undo.push(() => { (at.array as Float32Array).set(was); at.needsUpdate = true; });
+        } else {
+          const mat = new THREE.MeshBasicMaterial({ colorWrite: false }), first = new THREE.Mesh(m.geometry, mat);
+          first.renderOrder = m.renderOrder - 1; first.matrixAutoUpdate = false; first.matrix.copy(m.matrix);
+          (m.parent ?? shaped).add(first); undo.push(() => { first.removeFromParent(); mat.dispose(); });
+        }
+      }
+      this.unprobe = () => { if (this.shaped === shaped) for (const f of undo) f(); };
     }
     else if (p === 'no-sky') out(this.sky.group, this.sky.world);
     else if (p === 'no-pieces') out(this.machineGroup);
@@ -786,6 +820,26 @@ export class View {
     return best < 0 ? -1 : this.sw.piece[best];
   }
 
+  /**
+   * A forgiving pick for aiming (owner, 2026-12-25: taps on a chute kept missing): the piece under the point if it is one
+   * of `allowed`, else the allowed piece whose track passes nearest the point on the screen, within `px` pixels.
+   */
+  pickNear(clientX: number, clientY: number, allowed: ReadonlySet<number>, px = 48): number {
+    const exact = this.pick(clientX, clientY);
+    if (allowed.has(exact) || !this.sw) return exact;
+    const r = this.canvas.getBoundingClientRect(), v = new THREE.Vector3();
+    let best = -1, bd = px * px;
+    for (let i = 0; i < this.sw.n; i++) {
+      const piece = this.sw.piece[i];
+      if (!allowed.has(piece)) continue;
+      v.set(this.sw.P[3 * i], this.sw.P[3 * i + 1], this.sw.P[3 * i + 2]).project(this.camera);
+      if (v.z > 1) continue;                                          // behind the camera
+      const sx = r.left + (v.x + 1) / 2 * r.width, sy = r.top + (1 - v.y) / 2 * r.height, d = (sx - clientX) ** 2 + (sy - clientY) ** 2;
+      if (d < bd) { bd = d; best = piece; }
+    }
+    return best >= 0 ? best : exact;
+  }
+
   /** The nearest mechanism drawing the pick ray meets (visible solid meshes only), and its piece. */
   private machineHit(): { distance: number; piece: number } | null {
     for (const h of this.ray.intersectObject(this.machineGroup, true)) {
@@ -927,6 +981,15 @@ export class View {
    * level's circle, rings and trees, so the goal is on screen with the run).
    */
   frame(run: Run, smooth = false, extra: number[] = []) {
+    const { centre, radius } = this.span(run, extra);
+    this.focus.copy(centre);
+    // Low enough to show the sky over the run, not only the ground under it (owner, 2026-12-21).
+    if (smooth) { this.zoomTo(radius); this.goal = { theta: this.cam.theta, phi: 1.32 }; }
+    else { this.target.copy(this.focus); this.cam.radius = radius; }
+  }
+
+  /** Where to look and how far back to stand to see the whole run (and `extra` points), without moving the camera. */
+  span(run: Run, extra: number[] = []): { centre: THREE.Vector3; radius: number } {
     const P = extra.length ? [...run.swept.P, ...extra] : run.swept.P;
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (let i = 0; i < P.length; i += 3) {
@@ -938,10 +1001,7 @@ export class View {
     const ground = Math.min(y0, run.terrain.height((x0 + x1) / 2, (z0 + z1) / 2));
     const cy = (Math.max(ground, y0 - 4) + y1) / 2, wide = Math.hypot(x1 - x0, z1 - z0), tall = y1 - Math.max(ground, y0 - 4);
     const radius = clamp(Math.max(wide, tall * 1.5) * 1.25 + 8, 16, 150);
-    this.focus.set((x0 + x1) / 2, cy, (z0 + z1) / 2);
-    // Low enough to show the sky over the run, not only the ground under it (owner, 2026-12-21).
-    if (smooth) { this.zoomTo(radius); this.goal = { theta: this.cam.theta, phi: 1.32 }; }
-    else { this.target.copy(this.focus); this.cam.radius = radius; }
+    return { centre: new THREE.Vector3((x0 + x1) / 2, cy, (z0 + z1) / 2), radius };
   }
 
   /** The room the chosen piece takes in the world, or null. */

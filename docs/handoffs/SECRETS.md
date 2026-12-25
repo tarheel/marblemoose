@@ -11,7 +11,8 @@ in did not work. Secrets are now quiet surprises.)
 - **A secret never changes who wins.** Everything is drawing and sound: no secret moves a marble or changes a
   mechanism's timing, so races, challenge levels and every physics test play exactly as before. (The doc's "Ride"
   secrets, the claw grabbing a toy and the pinball tilt, are done as drawing: the toy rides along beside the marble.)
-- Learnable triggers (three marbles at once, midnight) beat pure chance; chances stay rare (1 in 4 to 1 in 25).
+- Learnable triggers (three marbles at once, midnight) beat pure chance; every secret that happens by itself or by chance is 1 in 100 (`RARE`, Louis 2026-12-25); looks like the
+  nightcap come up for a whole race, 1 race in 100. Taps and clock secrets are not held back.
 - Quiet surprises (Louis, 2026-12-22): no Secrets book, no "found" notes. `SecretLog` still records which happened and
   keeps the running counts (duck riders, train laps). The catalog's names and hints are kept for reference.
 
@@ -42,13 +43,13 @@ midnight ghost train (12:00 to 12:15 AM, the player's clock).
 
 ## Built (batch 2)
 
-Duckling every 25th rider and the duck's nightcap (9 PM to 6 AM); claw SO CLOSE and its coin jingle (tap); gumball
-real gumball bubble (every 50th coin); royal flush (poop marble), plunger (five plops in 4 s), toilet lid at
+Duckling every 100th rider and the duck's nightcap (9 PM to 6 AM); claw SO CLOSE and its coin jingle (tap); gumball
+real gumball bubble (every 100th coin); royal flush (poop marble), plunger (five plops in 4 s), toilet lid at
 night between races; drum solo (four hits in 1.5 s) and the last marble's rimshot; frog chorus at night and its burp;
 low Moon boings; volcano KABOOM (three in the crater), Candy sprinkles, night marshmallow, smoke ring (tap); well echo
 (tap); stretched marble, lost sock, wormhole between two black holes; Lazy Susan dinner bell (tap, empty); pile-up JAM
 and crossing guard; pinball TILT (two taps); plinko DEAD CENTER and giggling pegs; rainbow Twister (five inside); jack's
-music box (tap); astronaut, flag every 10th flight, Moon alien, space helmets for face marbles; trebuchet test cabbage
+music box (tap); astronaut, flag every 100th flight, Moon alien, space helmets for face marbles; trebuchet test cabbage
 and HUZZAH; full Ferris wheel (the waltz up two semitones for a turn, `Sound.waltzLift`, a crash, flashing lights) and
 night chase lights; hamster's seed between races and its wave (tap); gondola passenger and yodel.
 
@@ -62,13 +63,13 @@ from their physics bodies, so a wobble would mean touching the physics).
 
 `src/secretsTrack.ts` (`TrackSecrets`): air lift sock or leaf and its hiccup (four inside); WHEEE in the loop (three);
 dizzy stars on face marbles out of a corkscrew, helix or spiral; HIGH FIVE side by side on the lanes; a gnome every
-50th marble over the cobbles; "ooh" over the bumps; the chute's falling whistle; a bugle before some races; DEAD HEAT;
+100th marble over the cobbles; "ooh" over the bumps; the chute's falling whistle; a bugle before some races; DEAD HEAT;
 the coaster's ride photo (riders' faces on a tall drop, see RACE-END.md) and loop cheer (four aboard); a duckie with a duck right after a toilet; the
 frog prince's crown (frog next to the well; `parts.head` with `userData.crown` on the frog's view); fire Twister after
 a volcano; star trail for a rocket after a black hole; every toy in one run makes Marblebot dance (`SecretHost.bot`);
 toasted pizza marble; the duck's panic at a cat marble; a wolf on a real full moon at night; the Ferris wheel's noon
 bell; ten quick taps on Marblebot. In railSights3d.ts: the bird on the signal arm, the water tank's rainbow, cows at
-the old gates, crossing cars that honk and every 20th trip an ice cream truck (`sightSound` hooks). In secrets3d.ts:
+the old gates, crossing cars that honk and every 100th trip an ice cream truck (`sightSound` hooks). In secrets3d.ts:
 the gold engine every 100th lap.
 
 Not built: the rare creature riding the gondola or wheel (needs the rare creatures' models in a small size).

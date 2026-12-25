@@ -3,6 +3,8 @@
 // Usage: node tunnel_shot.cjs '<json jobs>'
 // job: {tag, ids, start, map:{id,seed}, skin, graphics: 'simple'|'nice'|'best', out, w, h, port (5231),
 //   hideBot (it moves by itself: for pixel comparisons), cost (the counters again without the tunnels' meshes),
+//   now: '2026-06-21T12:00:00' (holds the clock there and seeds Math.random: the game's light follows the time of day, so
+//   two pictures taken at different times differ everywhere without it; needed for pixel comparisons),
 //   plainGround (the ground drawn as with no tunnels, and none of the tunnels' meshes: to compare),
 //   still: {theta, phi, radius, focus: [x,y,z] | 'portal0' | 'portal1' | 'mid' (the tunnel's middle) | 'cut' (a cutting) | 'end' | 'start'}
 //   or play: {secs: [t1, t2, ...], ride: bool, follow: bool, count, cam: {theta, phi, radius, focus} (a fixed camera, as
@@ -25,6 +27,11 @@ const jobs = JSON.parse(process.argv[2]);
     if (j.start) cur.start = j.start;
     const store = { v: 2, next: 1, current: cur, slots: [] };
     const sett = { v: 1, sound: false, music: 'off', musicVol: 0.5, sfxVol: 1, skin: j.skin || 'meadow', graphics: j.graphics || 'simple', talk: 'off' };
+    if (j.now) await pg.addInitScript(at => {
+      const D = Date, t = new D(at).getTime(); let q = 12345;
+      window.Date = class extends D { constructor(...a) { if (a.length) super(...a); else super(t); } static now() { return t; } };
+      Math.random = () => { q = Math.imul(q ^ (q >>> 15), 2246822519) + 0x6d2b79f5 | 0; return ((q ^ (q >>> 13)) >>> 0) / 4294967296; };
+    }, j.now);
     await pg.addInitScript(([s, t]) => {
       const real = requestAnimationFrame.bind(window); window.__cb = null; window.__man = false;
       window.requestAnimationFrame = f => { if (window.__man) { window.__cb = f; return 0; } return real(f); };
