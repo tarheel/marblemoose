@@ -13,7 +13,7 @@ nothing. Original designs only (not a copy of any famous monster). Pieces stay w
 | `crater` | Moon | opens a crater beside the run; six arms whip and wave pieces about; breathes marbles in and burps them out |
 | `jelly` | Jupiter | floats over: shocks pieces, lifts one off, draws marbles up under its bell |
 | `gummy` | Candy | bounces in, belly flops, slurps marbles you can see inside it, burps them out |
-| `cat` | all | walks in, sits, pushes a piece over while looking at the player, bats marbles, licks a paw, walks off tail up |
+| `cat` | all | gallops in, sits, pushes a piece over while looking at the player, bats marbles, licks a paw, walks off tail up |
 | `robot` | all | rolls in on treads, scans the run, lifts pieces out and lays them in a neat row |
 
 ## Where things are
@@ -31,9 +31,21 @@ nothing. Original designs only (not a copy of any famous monster). Pieces stay w
   scikit-image, fast-simplification). Fetched when the disasters' list opens; the attack runs on if one fails to load.
 - Sounds: `Sound.creature` in `src/audio.ts`; recordings named `cr-` in `tools/sfx/build.py` (all CC0, build.py cr-).
 
+## Play test, 2026-12-25 (owner)
+
+- They come from the horizon and go back to it (`fromAfar`, `comeIn`, `goAway`), running far off and walking near the run. Only
+  the serpent and the crater beast use the ground. `Creature.faint` draws them smaller while far off, so none pops in or out.
+- Nothing passes through track. `parts()` gives a body as balls; `touch()` knocks over any piece (or post) they meet, that very
+  step, shoved the way that part was going. `gentle` is the piece a head or hand is busy with. `goFor` moves on to another piece
+  if the body knocked the first one over on the way. The test fails if a body is ever inside whole track.
+- Running gait: `Build.bound` (stride), `beat` (when each foot lands), `top` (speed); `run` and `phase` tell the drawing.
+- The rival robot was invisible when a new version of the game went live while a page was open: its code was a separate file with
+  a name of that version, gone by then. It and the jellyfish are now part of the game's main file. Do not `import()` a puppet.
+- Sounds: `mix` in `tools/sfx/build.py` lays recordings over each other (`cr-far-*` on the horizon, `cr-step`, `cr-tread`, `cr-growl`).
+
 ## Good to know
 
 - Everything random in core comes from the disaster's seed, so See replay shows the same attack.
 - `Nav.from` must keep its costs in 64 bits: rounded to 32, some maps sent it round in circles for ten seconds.
-- An attack takes 16 to 35 seconds; no new move starts after `ENOUGH` seconds. The test allows 40.
+- An attack takes 16 to 38 seconds; no new move starts after `ENOUGH` seconds. The test allows 40.
 - Pictures: `tools/dev/shots/disaster_shot.cjs` with `"settle":2500,"useShot":true`; bodies alone: `tools/creatures/preview.cjs`.

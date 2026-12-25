@@ -795,13 +795,16 @@ export class Sound {
     const icy = kind === 'icecrab', soft = kind === 'cat', wet = kind === 'crater' || kind === 'jelly', r = (n: string, vol = 1, rate = 1, o: PlayOpts = {}) => this.rec(n, { vol, rate, ...o });
     const thud = (v: number) => { if (!this.bank.has('cr-step')) { this.tone('sine', 70, 34, 0.3 * v, 0.35); this.burst('lowpass', 260, 0.7, 0.25 * v, 0.3); } };
     switch (what) {
-      case 'thump': if (kind === 'jelly') r('cr-roar-jelly', 0.35 * k, 0.8); else if (kind === 'robot') r('cr-treads', 1.2 * k, 0.8, { loop: true, dur: 0.6, fadeOut: 0.2 }); else { r('cr-thump', (soft ? 0.35 : 0.9) * k, soft ? 1.1 : 0.8); thud(k); } break;
-      case 'step': if (icy) r('cr-ice', 0.6, 0.85); else if (soft) { if (Math.random() < 0.5) r('cr-thump', 0.22, 1.3); } else { r('cr-step', 0.25 + 0.75 * k, 0.85); thud(k); } break;
+      case 'far': if (kind === 'jelly') { r('cr-roar-jelly', 0.9, 0.55, { exact: true }); r('thunderFar', 0.8); } else r(kind === 'cat' ? 'cr-far-cat' : kind === 'robot' ? 'cr-far-robot' : 'cr-far-beast', 1, kind === 'gummy' ? 1.12 : kind === 'mossback' ? 0.92 : 1, { exact: true }); break;
+      case 'thump': if (kind === 'jelly') r('cr-roar-jelly', 0.35 * k, 0.8); else if (kind === 'robot') r('cr-treads', 1.2 * k, 0.8, { loop: true, dur: 0.6, fadeOut: 0.2 }); else { r('cr-step', 0.95 * k, 0.8); thud(k); } break;
+      case 'step': if (kind === 'robot') { r('cr-tread', 0.3 + k, 1); if (Math.random() < 0.4) r('cr-clank', 0.4 * k, 0.7); break; }
+        if (icy) r('cr-ice', 0.3 + 0.7 * k, 0.8); r('cr-step', (icy ? 0.6 : soft ? 0.9 : 1) * (0.15 + 0.95 * k), icy ? 1.35 : soft ? 1.15 : 0.92); thud(k); break;
       case 'burst': r('cr-burst', 1, icy ? 1.15 : 0.9); r('cr-slam', 0.7, 0.75); break;
       case 'dive': case 'sink': r('cr-rocks', 1.3, 0.8); r('cr-burst', 0.5); break;
       case 'dent': break;
       case 'splash': r('splash', 0.4 + k, 0.6); break;
-      case 'roar': r(`cr-roar-${kind}`, 1, kind === 'gummy' ? 1.25 : kind === 'mossback' ? 0.82 : kind === 'crater' ? 0.8 : 1, { exact: true }); if (kind === 'serpent') r('cr-hiss', 1); break;
+      case 'roar': if (kind !== 'jelly') r('cr-growl', 0.9, kind === 'gummy' ? 1.1 : kind === 'icecrab' ? 1.15 : 0.95, { exact: true });
+        r(`cr-roar-${kind}`, 1, kind === 'gummy' ? 0.85 : kind === 'mossback' ? 0.82 : kind === 'crater' ? 0.8 : 1, { exact: true }); if (kind === 'serpent') r('cr-hiss', 1); break;
       case 'swing': r('cr-swing', 0.5 + 0.7 * k, soft ? 1.2 : 0.85); break;
       case 'slam': r('cr-slam', (soft ? 0.25 : 0.75) * Math.max(0.35, k), soft ? 1.3 : 1); if (wet) r('cr-squelch', 0.8, 0.8); if (kind === 'mossback') r('cr-rocks', 0.7); if (icy) r('cr-ice', 1.2, 0.7); break;
       case 'snip': r('cr-snip', 1); break;
@@ -812,7 +815,7 @@ export class Sound {
       case 'slurp': r(kind === 'jelly' ? 'cr-roar-jelly' : 'cr-slurp', k, 0.75); break;
       case 'burp': r('cr-burp', 1, 0.75); break;
       case 'bounce': r('cr-wobble', 0.5 + 0.5 * k, 0.75); if (k > 0.8) { r('cr-slam', 0.4, 0.9); thud(0.6); } break;
-      case 'meow': r('cr-meow', 1.1, 0.72, { exact: true }); break;
+      case 'meow': r('cr-meow', 1.1, 0.6, { exact: true }); r('cr-growl', 0.5, 1.2, { exact: true }); break;
       case 'purr': r('cr-purr', 1.2, 0.7, { loop: true, exact: true, dur: 3, fadeIn: 0.4, fadeOut: 0.8 }); break;
       case 'zap': r('cr-zap', 0.4 + 0.7 * k); if (k > 0.8) r('thunder', 0.3, 1.3); break;
       case 'bye': r(kind === 'robot' ? 'cr-chatter' : `cr-roar-${kind}`, 0.35, 1.2); break;
