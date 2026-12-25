@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { play, pace, clean, CLEAN, rapier } from './helpers';
 import { Run } from '../src/core/run';
 import { Sim, STEP } from '../src/core/sim';
-import { Wheel } from '../src/core/machines';
+import { Gate, Wheel } from '../src/core/machines';
 import { WORLDS } from '../src/core/constants';
 import { WALTZ, readPart } from '../src/audio';
 
@@ -132,3 +132,22 @@ test('rebuilding the track (what adding or changing a piece does) keeps every me
     expect(sim.home, id).toBe(1);
   }
 });
+
+test('taking the marbles off at any moment (Stop) leaves every mechanism working', async () => {
+  // A mechanism that remembers a marble must let go of it when it is taken off: asking a removed body where it is crashes
+  // Rapier ("unreachable") and the game with it. The volcano mid-blast and the gumball machine's hand did (play-test,
+  // 2026-12-24).
+  for (const id of ['volcano', 'gumball', 'hole', 'trampoline', 'trebuchet', 'rocket', 'claw', 'duck', 'gondola', 'jack', 'frog']) {
+    const R = await rapier(), run = new Run(['start', 'straight', id, 'straight', 'finish'], 22), sim = new Sim(R);
+    sim.setGravity(WORLDS.jupiter.g);
+    sim.setTrack(run.swept, run.extras, run.finish, run.machines);
+    const gate = sim.machines.find(m => m instanceof Gate) as Gate;
+    // Every quarter of a second through the first marbles' visit.
+    for (let at = 2; at < 8; at += 0.25) {
+      gate.race(sim, 6);
+      for (let t = 0; t < at; t += STEP) sim.step();
+      sim.clearMarbles();
+      expect(() => { for (let t = 0; t < 1.2; t += STEP) sim.step(); }, `${id}, stopped at ${at} s`).not.toThrow();
+    }
+  }
+}, 900000);
