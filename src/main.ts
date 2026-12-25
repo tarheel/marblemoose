@@ -7,7 +7,7 @@ import './style.css';
 import './challenge.css';
 import { Run, WHY, WHY_COASTER_SLOW, WOULD, EditResult } from './core/run';
 import { Sim, Marble, STEP, along, offTrack } from './core/sim';
-import { Wheel, Trains, Gumball, Tornado, Gate, Volcano, Coaster, Trebuchet } from './core/machines';
+import { Wheel, Trains, Gumball, Tornado, Gate, Volcano, Coaster, Trebuchet, type Machine } from './core/machines';
 import { pieceGeom, pieceDef, PIECES } from './core/pieces';
 import { PieceMenu } from './pieceMenu';
 import { PieceHandles } from './pieceHandles';
@@ -67,7 +67,7 @@ import { BotBubble } from './botBubble';
 import { LOOPS, BIG_TOYS, type Moment } from './botLines';
 import { Voice, controlNames, type Talk } from './voice';
 import { voice as guideVoice, readAloud } from './guide';
-import { levelTerrain, spent, price } from './core/challenge';
+import { levelTerrain, levelGravity, spent, price, type Level } from './core/challenge';
 import { surprisePiece, finishPieces, ideaPieces } from './core/assist';
 import { GestureCard, GhostHand, HELLO, gestureOf, seen, markSeen } from './onboard';
 import { SecretsView } from './secrets3d';
@@ -138,6 +138,7 @@ async function boot() {
   // Disasters (core/disasters.ts): the one happening now, if any, and its drawing. Rebuild shows while anything is broken.
   const fx = new DisasterView(view);
   let heardSlaps = 0;
+  let nextKnock = 0;
   let disaster: Disaster | null = null;
   /** Whether the camera is following a marble or watching a disaster this frame (then zooming keeps that in the middle). */
   let tracking = false;
@@ -149,7 +150,7 @@ async function boot() {
   const tape = new DisasterTape();
   /** How long Rebuild's backward play takes (seconds). */
   const REWIND_SECS = 1.8;
-  let began: { kind: DisasterKind; seed: number; aim: number; before: number[]; ground: Terrain } | null = null;
+  let began: { kind: DisasterKind; seed: number; aim: number; before: number[]; ground: Terrain; trains: { piece: number; put: (m: Machine) => void }[] } | null = null;
   let replaying: { meshes: Map<number, THREE.Mesh> } | null = null;
   let endFor: Disaster | null = null, overFor = 0, tapeT = 0;
   const endCard = new DisasterEnd({ replay: () => replayDisaster(), rebuild: () => $('rebuild').click() });
@@ -160,6 +161,8 @@ async function boot() {
     rebuilt(false);
     if (b.before.length) { sim.breakPieces(b.before); view.setBroken(sim.broken); view.setMachines(sim.machines, run); }
     if (b.ground !== run.terrain) { sim.setTerrain(b.ground); view.setGround(b.ground); }
+    // The trains start from where they were then.
+    for (const { piece, put } of b.trains) { const m = sim.machines.find(q => q.piece === piece); if (m) put(m); }
     replaying = { meshes: new Map() };
     launchDisaster(b.kind, b.aim, b.seed);
     // From another side than the first time.
@@ -180,8 +183,9 @@ async function boot() {
       for (const [id, mesh] of replaying.meshes) if (!seen.has(id)) mesh.visible = false;
     } else if (endFor !== d) tape.record(tapeT, sim.marbles);
     if (!d.done || endFor === d) return;
-    // Once the damage is done, the camera pulls back to show the whole run again (owner, 2026-12-25).
-    if (overFor === 0 && !testing) view.frame(run, true);
+    // Once the damage is done, the camera pulls back to show the whole run again (owner, 2026-12-25). It lets go of the marble
+    // it was following, or that would pull it straight back; Follow, or the next GO, takes it up again.
+    if (overFor === 0 && !testing) { setFollow(false); view.frame(run, true); }
     overFor += dt;
     if (overFor < 1.5 || (replaying && tapeT < tape.end)) return;
     endFor = d;
@@ -717,7 +721,9 @@ async function boot() {
   const gravityOf = (skin: SkinId) => WORLDS[SKIN_WORLD[skin] ?? 'earth'].g * FASTER;
   let inLevel = false;                                              // challenge levels always play at the usual pace: their race times are set for it
   /** Sets the gravity the scenery `skin` plays at. Mid-race too: the machines read it every step. */
-  function applyGravity(skin: SkinId) { sim.setGravity(inLevel ? PLAY.g : gravityOf(skin)); }
+  /** The level being played, while in one: its scenery and gravity, if it sets them (core/challenge.ts levelGravity). */
+  let level: Level | null = null;
+  function applyGravity(skin: SkinId) { sim.setGravity(inLevel ? (level ? levelGravity(level) : PLAY.g) : gravityOf(skin)); }
   function setWorld(name: WorldName) {
     world = name;
     document.body.dataset.world = PLAY.look;
@@ -865,7 +871,7 @@ async function boot() {
     clearParked();                                                  // a disaster may throw the Finish about
     seed ??= (Math.random() * 2 ** 32) >>> 0;
     endCard.hide(); endFor = null; overFor = 0; tapeT = 0;
-    if (!replaying) { tape.clear(); began = { kind: id, seed, aim, before: [...sim.broken], ground: sim.terrain }; }
+    if (!replaying) { tape.clear(); began = { kind: id, seed, aim, before: [...sim.broken], ground: sim.terrain, trains: sim.machines.flatMap(m => (m instanceof Trains || m instanceof Coaster ? [{ piece: m.piece, put: m.mark() }] : [])) }; }
     disaster = startDisaster(id, run, seed, sim.broken, aim);
     { const d0: Disaster = disaster; if (d0 instanceof Beavers) d0.setTrees(view.scenery.props().filter(p => p.group === 'tree').map(p => ({ id: p.id, x: p.x, z: p.z, h: p.h }))); }
     const siren = SIRENS[id]; if (siren) sound.siren(siren);
@@ -874,7 +880,7 @@ async function boot() {
     // Move the camera to a good view of it: its own distance and height, and for some, looking toward where it comes from.
     const f = disaster.focus, shot = disaster.shot;
     // The world reacts, a little: birds burst out of the trees near it, and walkers stop to look, then hurry on.
-    { const at = f ?? view.focus; fx.flush(at.x, at.z); view.life.scare(at.x, at.z); }
+    { const at = f ?? view.focus; fx.flush(at.x, at.z); fx.prepare(run); view.life.scare(at.x, at.z); }
     // Wide enough to take in most of the run, so the action round it is not missed (owner, 2026-12-25: too zoomed in).
     // A giant creature keeps its own, nearer shot: it is the show.
     const span = view.span(run), creature = !!creatureAt(id) || !!(shot as { near?: boolean }).near;
@@ -1492,6 +1498,7 @@ async function boot() {
         else if (e.type === 'flood') sound.flood(e.secs);
         else if (e.type === 'rise') sound.rumble(e.secs, 0.5, 2);
         else if (e.type === 'erupt') { sound.erupt(); sound.boom(); }
+        else if (e.type === 'fireball') { sound.boom(); sound.erupt(); sound.rumble(5, 0.05, 2.5); }
         else if (e.type === 'bomb') sound.boom();
         else if (e.type === 'ashbolt') sound.thunderFar(Math.hypot(e.x - view.camera.position.x, e.y - view.camera.position.y, e.z - view.camera.position.z) / 343);
         else if (e.type === 'lava') sound.hiss(0.4);
@@ -1501,11 +1508,16 @@ async function boot() {
         else if (e.type === 'break') broke = true;
       }
       disaster.events.length = 0;
-      if (broke) { sound.crumble(); view.setBroken(sim.broken); view.setMachines(sim.machines, run); }
+      if (broke) { sound.crumble(); view.setBroken(sim.broken); view.setMachines(sim.machines, run, true); }
     }
     const wasRewinding = fx.rewinding;
     fx.update(paused ? 0 : dt, disaster);
+    fx.pull = sim.g / G0;
+    for (; fx.explosions > 0; fx.explosions--) sound.boom();
+    { const k = fx.takeKnock(); if (k > 2.5 && clock > nextKnock) { nextKnock = clock + 0.12; sound.domino(Math.min(1, k / 12)); } }     // wreckage clattering down
     if (fx.slaps > heardSlaps) { heardSlaps = fx.slaps; sound.slap(); }
+    // Trains and coaster cars that ran off a gap fly back to the line with the rest.
+    if (fx.rewinding) for (const m of sim.machines) if (m instanceof Trains || m instanceof Coaster) m.wreck.gather(fx.rewound);
     if (wasRewinding && !fx.rewinding) rebuilt(false);
     if (disaster && !paused) disasterTape(dt);
     const capped = steps === 8;
@@ -1576,6 +1588,7 @@ async function boot() {
       else if (e.type === 'feed') sound.tick();
       else if (e.type === 'chuff') { if (e.which === nearestTrain(e.piece)) sound.chuff(e.strength ?? 1); }   // one engine heard at a time, not a clatter
       else if (e.type === 'whistle') sound.whistle(e.which);
+      else if (e.type === 'derail') sound.crumble();
       else sound.ding();
     }
     secrets.hear(sim.events, sim);
@@ -1651,11 +1664,13 @@ async function boot() {
     }
     tracking = !!(watch || (follow && lead));
     // The ride view, if the followed marble is riding a coaster or a train; otherwise (or if anything is odd) the usual camera.
-    const riding = riddenCoaster(lead);
+    // Not while a disaster is happening: riding along in a wagon, one would miss it.
+    const riding = watch ? null : riddenCoaster(lead);
     aboard = null;
     const placed = follow && lead ? place.update(run.swept, lead.at, lead.body.translation(), lead.body.linvel(), paused ? 0 : dt) : -1;
     const bores = tunnelsOf(run);
-    if (riding ? rideEye(riding, eye) : trainRide(lead)) { rideAt.eye.fromArray(eye.eye); rideAt.look.fromArray(eye.look); rideAt.up.fromArray(eye.up); rideAt.deep = bores ? lineDeep(bores, eye.eye[0], eye.eye[1], eye.eye[2]) : 0; view.ride = rideAt; }
+    if (watch) view.ride = null;
+    else if (riding ? rideEye(riding, eye) : trainRide(lead)) { rideAt.eye.fromArray(eye.eye); rideAt.look.fromArray(eye.look); rideAt.up.fromArray(eye.up); rideAt.deep = bores ? lineDeep(bores, eye.eye[0], eye.eye[1], eye.eye[2]) : 0; view.ride = rideAt; }
     else if (follow && lead && bores && tunnelEye(bores, run.swept, placed, place.v, rideAt, behind())) view.ride = rideAt;   // through a tunnel
     else if (behind() && follow && lead && !lead.home && marbleEye(run.swept, lead.at >= 0 ? placed : -1, lead.body.translation(), lead.body.linvel(), rideAt)) view.ride = rideAt;   // behind the marble itself
     else view.ride = null;
@@ -1664,7 +1679,7 @@ async function boot() {
     handsOff = touches.size ? 0 : handsOff + dt;
     sinceLook += dt;
     // In a tunnel the marble shows through the hill (its ghost), so the camera stays put; in a cutting the ground is cut away.
-    if (follow && lead && !view.ride && lead.at >= 0 && sinceLook > 0.2 && !bores?.bored(lead.at)) {
+    if (follow && lead && !watch && !view.ride && lead.at >= 0 && sinceLook > 0.2 && !bores?.bored(lead.at)) {
       const p = lead.body.translation(), sw = run.swept, angles = view.goal ?? view.cam, land = bores ? bores.drawn(run.terrain) : run.terrain;
       hidden = blocked(sw, run.occluders, eyeAt(p, angles, view.cam.radius, land), p, lead.at, land) ? hidden + sinceLook : 0;
       sinceLook = 0;
@@ -1775,7 +1790,9 @@ async function boot() {
   let minePaint: number | null = null;
   ch = new Challenges({
     enter(l, start) {
-      inLevel = true;
+      // A level with its own scenery (the Moon) shows it; going on to a level without one brings the player's back.
+      if ((l.skin ?? settings.skin) !== (level?.skin ?? settings.skin)) view.setSkin(l.skin ?? settings.skin);
+      inLevel = true; level = l; applyGravity(settings.skin);
       if (!mine) minePaint = paint;
       if (!mine) mine = { ids: run.ids.slice(), colors: run.colors.slice(), world, count, terrain, start: run.startHeight, past: past.splice(0) };
       past.length = 0;
@@ -1786,7 +1803,10 @@ async function boot() {
     },
     leave() {
       const b = mine; mine = null; inLevel = false;
+      const own = level?.skin; level = null;
       resetRace(); menu.limit(null); view.scenery.restore();
+      if (own) view.setSkin(settings.skin);
+      applyGravity(settings.skin);
       if (b) { load(b.ids, b.world, b.count, b.colors, b.terrain, b.start); past.length = 0; past.push(...b.past); showUndo(); }
       choosePot(minePaint);                              // a color picked in there (the tutorial asks for one) would paint every piece after
       say('Back to your own run.');

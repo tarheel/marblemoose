@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { LINE_LOOK, type VehicleGhost } from './tunnels3d';
 import type { Run } from './core/run';
+import type { Crash } from './machines3d';
 import { RAIL, STATION, HOPPER, Track, layTracks } from './core/rails';
 import { Trains, TRAIN, SlideGate, VehiclePose } from './core/machines';
 import { plastic, paint, chrome, steel, wood, roundedBox, post, lathe, ball, merged, kept, part, type Piece } from './looks';
@@ -89,12 +90,15 @@ const pierShape = () => kept('rail-pier', () => {
   return g;
 });
 
+/** What to draw of the lines after a disaster: which pieces, and (for a copy to topple) the piers and supports apart, each as its own. */
+export interface LinePart { has: (piece: number) => boolean; piers?: THREE.Object3D[] }
+
 /**
  * Everything drawn for the railways in a run: ballast, ties and rails along each track, concrete
- * piers down to the ground, and the stations.
+ * piers down to the ground, and the stations. With `only`, just those pieces' stretches of it.
  */
-export function buildRails(run: Run, postBlocked: (x: number, z: number, below: number) => boolean, ground: (x: number, z: number) => number = () => 0): { group: THREE.Group } {
-  const group = new THREE.Group();
+export function buildRails(run: Run, postBlocked: (x: number, z: number, below: number) => boolean, ground: (x: number, z: number) => number = () => 0, only: LinePart = { has: () => true }): { group: THREE.Group } {
+  const group = new THREE.Group(), has = only.has;
   const dummy = new THREE.Object3D(), ties: THREE.Matrix4[] = [], bars: THREE.Matrix4[] = [], piers: THREE.Matrix4[] = [], tints: number[] = [];
   for (const line of run.lines) {
     if (line.kind !== 'rail') continue;                       // the coaster is drawn in coaster3d.ts
@@ -107,10 +111,10 @@ export function buildRails(run: Run, postBlocked: (x: number, z: number, below: 
         const f = frame(t, i), x = t.pts[3 * i], y = t.pts[3 * i + 1] + Y, z = t.pts[3 * i + 2];
         pos.push(x - f.rx * S, y - 0.12, z - f.rz * S, x - f.rx * W, y, z - f.rz * W, x + f.rx * W, y, z + f.rz * W, x + f.rx * S, y - 0.12, z + f.rz * S);
       }
-      for (let i = 0; i < seg; i++) { const a = 4 * i, b = 4 * ((i + 1) % n); for (let k = 0; k < 3; k++) idx.push(a + k, b + k, a + k + 1, a + k + 1, b + k, b + k + 1); }
+      for (let i = 0; i < seg; i++) { if (!has(t.piece[i])) continue; const a = 4 * i, b = 4 * ((i + 1) % n); for (let k = 0; k < 3; k++) idx.push(a + k, b + k, a + k + 1, a + k + 1, b + k, b + k + 1); }
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
-      const bed = new THREE.Mesh(g, BALLAST); bed.receiveShadow = true; group.add(bed);
+      if (idx.length) { const bed = new THREE.Mesh(g, BALLAST); bed.receiveShadow = true; bed.userData.gravel = true; group.add(bed); }
       // Ties every so often, the rails as short straight bars from point to point, and a pier every couple of units.
       let since = 0, sincePier = 1.5;
       for (let i = 0; i < seg; i++) {
@@ -119,23 +123,24 @@ export function buildRails(run: Run, postBlocked: (x: number, z: number, below: 
         for (const side of [-1, 1]) {
           const o = (side * RAIL.gauge) / 2;
           dummy.position.set((a.x + b.x) / 2 + f.rx * o, (a.y + b.y) / 2 - 0.05, (a.z + b.z) / 2 + f.rz * o);
-          dummy.rotation.set(0, -yaw, pitch, 'YZX'); dummy.scale.set(len + 0.01, 1, 1); dummy.updateMatrix(); bars.push(dummy.matrix.clone());
+          dummy.rotation.set(0, -yaw, pitch, 'YZX'); dummy.scale.set(len + 0.01, 1, 1); dummy.updateMatrix(); if (has(t.piece[i])) bars.push(dummy.matrix.clone());
         }
         since += len; sincePier += len;
         if (since >= 0.34) {
           since = 0;
-          dummy.position.set(a.x, a.y - 0.16, a.z); dummy.rotation.set(0, -yaw, pitch, 'YZX'); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); ties.push(dummy.matrix.clone());
+          dummy.position.set(a.x, a.y - 0.16, a.z); dummy.rotation.set(0, -yaw, pitch, 'YZX'); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); if (has(t.piece[i])) ties.push(dummy.matrix.clone());
         }
         const h = a.y - RAIL.base - 0.12, foot = ground(a.x, a.z);
         if (sincePier >= 2.2 && h - foot > 0.25 && !postBlocked(a.x, a.z, h)) {
           sincePier = 0;
-          dummy.position.set(a.x, (h + foot) / 2, a.z); dummy.rotation.set(0, -yaw, 0); dummy.scale.set(1, h - foot, 1); dummy.updateMatrix(); piers.push(dummy.matrix.clone()); tints.push(run.colors[t.piece[i]] ?? PIER);
+          dummy.position.set(a.x, (h + foot) / 2, a.z); dummy.rotation.set(0, -yaw, 0); dummy.scale.set(1, h - foot, 1); dummy.updateMatrix(); if (has(t.piece[i])) { piers.push(dummy.matrix.clone()); tints.push(run.colors[t.piece[i]] ?? PIER); }
         }
       }
     }
     // The stations, in their own frames at the two ends of the line, each on a few piers.
     const c = line.center, k = c.length / 3;
     const stand = (first: boolean, i: number, j: number) => {
+      if (!has(first ? line.from : line.to)) return;
       const g = station(first, run.colors[first ? line.from : line.to] ?? null);
       g.userData.piece = first ? line.from : line.to;                  // for the chosen piece's outline
       g.position.set(c[3 * i], c[3 * i + 1], c[3 * i + 2]);
@@ -150,7 +155,7 @@ export function buildRails(run: Run, postBlocked: (x: number, z: number, below: 
     };
     if (k > 1) stand(true, 0, 1);
     if (line.to >= 0 && k > 1) stand(false, k - 1, k - 2);     // heading from its end back along the line, turned round
-    buildSights(run, line, group, ground);                     // crossings, signals and the like (railSights3d.ts)
+    buildSights(run, line, group, ground, has, !only.piers);                     // crossings, signals and the like (railSights3d.ts)
   }
   const at = new THREE.Vector3(), turn = new THREE.Quaternion(), size = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
   const instanced = (geo: THREE.BufferGeometry, m: THREE.Material, list: THREE.Matrix4[], colors?: number[]) => {
@@ -164,6 +169,15 @@ export function buildRails(run: Run, postBlocked: (x: number, z: number, below: 
   instanced(kept('rail-bar', () => new THREE.BoxGeometry(1, 0.08, 0.06)), steel(), bars);
   // Piers: cream posts with rounded edges, a green cap under the deck or ballast and a green foot on the ground, each
   // inside the post's own length.
+  if (only.piers) {
+    for (const [i, m] of piers.entries()) {
+      m.decompose(at, turn, size);
+      const g = new THREE.Group(), p = part(pierShape(), plastic(tints[i])); p.scale.y = size.y; g.add(p);
+      for (const s of [1, -1]) { const cap = part(roundedBox(0.42, 0.09, 0.42, 0.03, 1), plastic(S_GREEN)); cap.position.y = s * (size.y / 2 - 0.045); g.add(cap); }
+      g.position.copy(at); g.quaternion.copy(turn); only.piers.push(g);
+    }
+    return { group };
+  }
   instanced(pierShape(), plastic(0xffffff), piers, tints);   // white, tinted per pier (cream unless painted)
   const ends = (top: boolean) => piers.map(m => {
     m.decompose(at, turn, size);
@@ -266,19 +280,19 @@ function wagon(tint: number): THREE.Group {
 }
 
 /** The trains on one line, and the loading gate, moved to where the physics has them. */
-export function trainsView(tr: Trains, livery = -1): { group: THREE.Group; update(clock?: number): void; vehicles: VehicleGhost[] } {
-  const group = new THREE.Group(), parts: { engine: THREE.Group; car: THREE.Group }[] = [];
+export function trainsView(tr: Trains, livery = -1): { group: THREE.Group; update(clock?: number): void; vehicles: VehicleGhost[]; crashes(): Crash[] } {
+  const group = new THREE.Group(), stand = new THREE.Group(), parts: { engine: THREE.Group; car: THREE.Group }[] = [];
   for (let k = 0; k < tr.count; k++) {
     const e = engine(livery >= 0 ? livery : LIVERY[k % LIVERY.length]), c = wagon(k % 2 ? 0x7d5a3c : 0x8b4a32);
     group.add(e, c); parts.push({ engine: e, car: c });
   }
   // The gate: a red plate across the end of the queue tube that slides up into a housing to let marbles go.
   const l = tr.spec.loader, ux = Math.cos(l.yaw), uz = Math.sin(l.yaw);
-  const gate = part(roundedBox(0.08, 0.9, 0.9, 0.03, 2), plastic(0xc8352a)); gate.rotation.y = -l.yaw; gate.castShadow = false; group.add(gate);
-  const housing = part(roundedBox(0.16, 0.5, 1.0, 0.05, 2), paint(0x3a3f4a)); housing.castShadow = false; housing.position.set(l.gate.x + ux * 0.05, l.gate.y + 0.95, l.gate.z + uz * 0.05); housing.rotation.y = -l.yaw; group.add(housing);
+  const gate = part(roundedBox(0.08, 0.9, 0.9, 0.03, 2), plastic(0xc8352a)); gate.rotation.y = -l.yaw; gate.castShadow = false; stand.add(gate); group.add(stand); stand.visible = tr.station;
+  const housing = part(roundedBox(0.16, 0.5, 1.0, 0.05, 2), paint(0x3a3f4a)); housing.castShadow = false; housing.position.set(l.gate.x + ux * 0.05, l.gate.y + 0.95, l.gate.z + uz * 0.05); housing.rotation.y = -l.yaw; stand.add(housing);
   // The chute's door: a clear disc partway down the chute that slides out sideways.
   const D = TRAIN.door, door = new THREE.Mesh(new THREE.CylinderGeometry(HOPPER.r - 0.02, HOPPER.r - 0.02, D.thick, 24), new THREE.MeshStandardMaterial({ color: 0xcfeaff, transparent: true, opacity: 0.45 }));
-  group.add(door);
+  stand.add(door);
   // Steam: a puff from the chimney with every chuff, and lazy ones while a train stands at a station, only while the line is busy.
   const puffs: { mesh: THREE.Mesh; age: number; drift: THREE.Vector3 }[] = [], PUFF = 1.6, seen: number[] = [];
   const puffGeo = new THREE.SphereGeometry(0.22, 10, 8);
@@ -302,12 +316,12 @@ export function trainsView(tr: Trains, livery = -1): { group: THREE.Group; updat
   const put = (o: THREE.Object3D, p: VehiclePose) => { o.position.set(p.x, p.y, p.z); o.quaternion.set(p.q.x, p.q.y, p.q.z, p.q.w); };
   const update = (clock = 0) => {
     const dt = Math.min(0.1, Math.max(0, clock - lastClock)); lastClock = clock;
-    tr.poses().forEach((p, k) => { put(parts[k].engine, p.engine); put(parts[k].car, p.car); });
+    tr.poses().forEach((p, k) => { put(parts[k].engine, p.engine); put(parts[k].car, p.car); parts[k].engine.visible = !tr.wreck.smashed.has(2 * k); parts[k].car.visible = !tr.wreck.smashed.has(2 * k + 1); });
     for (let k = 0; k < tr.count; k++) {
       const n = tr.puffs[k] ?? 0;
       if (seen[k] === undefined) seen[k] = n;
       if (n !== seen[k]) { seen[k] = n; puff(k, 1); }
-      else if (tr.active && tr.carAt(k).stopped && Math.random() < dt * 1.5) puff(k, 0.3);
+      else if (tr.active && !tr.wreck.has(2 * k) && tr.carAt(k).stopped && Math.random() < dt * 1.5) puff(k, 0.3);
     }
     for (const p of puffs) {
       if (p.age >= PUFF) { p.mesh.visible = false; continue; }
@@ -318,7 +332,7 @@ export function trainsView(tr: Trains, livery = -1): { group: THREE.Group; updat
       p.mesh.userData.steam = 0.85 * (1 - u) * Math.min(1, u * 8);
     }
     // The line's crossings, signals and the like, from where each train is: the back of its car to the front of its engine.
-    animateSights(tr.piece, Array.from({ length: tr.count }, (_, k) => { const s = tr.carAt(k).s; return { tail: s - TRAIN.car / 2, head: s + TRAIN.car / 2 + TRAIN.gap + TRAIN.engine }; }), tr.loop.length, clock);
+    animateSights(tr.piece, Array.from({ length: tr.count }, (_, k) => k).filter(k => !tr.wreck.has(2 * k + 1)).map(k => { const s = tr.carAt(k).s; return { tail: s - TRAIN.car / 2, head: s + TRAIN.car / 2 + TRAIN.gap + TRAIN.engine }; }), tr.loop.length, clock);
     gate.position.set(l.gate.x + ux * 0.05, l.gate.y + tr.gateEdge - SlideGate.G.shut, l.gate.z + uz * 0.05);
     const d = tr.doorOpen * D.slide;
     door.position.set(l.c.x - uz * d, l.c.y - D.below - D.thick / 2, l.c.z + ux * d);
@@ -330,5 +344,6 @@ export function trainsView(tr: Trains, livery = -1): { group: THREE.Group; updat
     { obj: p.engine, x: 0, y: 0.55, len: TRAIN.engine, high: 1.1, wide: 0.8, color: ghostColor },
     { obj: p.car, x: 0, y: (H.floor + H.end) / 2, len: 2 * H.halfLen + 0.2, high: H.floor + H.end, wide: 2 * H.halfWide + 0.2, color: ghostColor },
   ]);
-  return { group, update, vehicles };
+  const crashes = (): Crash[] => tr.wreck.takeHits().map(h => ({ obj: h.k & 1 ? parts[h.k >> 1].car : parts[h.k >> 1].engine, kind: h.k & 1 ? 'wagon' : 'engine', at: h.at, v: h.v, home: () => tr.homeOf(h.k) }));
+  return { group, update, vehicles, crashes };
 }

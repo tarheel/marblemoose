@@ -51,13 +51,13 @@ function bar(a: THREE.Vector3, b: THREE.Vector3, t: number, d = t): Piece {
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
 /** Builds the sights on one line into `group`, and registers their movement with the line's trains. */
-export function buildSights(run: Run, line: Line, group: THREE.Group, ground: (x: number, z: number) => number) {
+export function buildSights(run: Run, line: Line, group: THREE.Group, ground: (x: number, z: number) => number, has: (piece: number) => boolean = () => true, moves = true) {
   const list: Animate[] = [];
-  animators.set(line.from, list);
+  if (moves) animators.set(line.from, list);          // (a copy to topple stands still)
   const c = line.center, seen = new Set<number>();
   const closed = line.to >= 0, track = closed ? layTracks(line).tracks[0] : null, loop = track ? new Loop(track.pts) : null;
   for (const pc of line.piece) {
-    if (seen.has(pc)) continue;
+    if (seen.has(pc) || !has(pc)) continue;
     seen.add(pc);
     const kind = SIGHT_OF[run.placements[pc]?.geom.def.id ?? ''];
     if (!kind) continue;

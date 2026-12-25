@@ -9,6 +9,7 @@ import { ROCKET, CLAW } from './core/pieces';
 import { trainsView } from './rails3d';
 import { coasterView } from './coaster3d';
 import type { VehicleGhost } from './tunnels3d';
+import type { Placed } from './core/machines';
 import { holeView } from './hole3d';
 import { trampolineView } from './trampoline3d';
 import { Trampoline } from './core/trampoline';
@@ -21,8 +22,11 @@ import { chrome, paint, paint as kitPaint, plastic, rubber, steel, wood, clear, 
 
 /** The moving and decorative parts of a mechanism. The fixed solid parts marbles touch are drawn with the track. */
 /** `vehicles`: a line's trains or cars, for their ghosts in a tunnel (tunnels3d.ts). */
+/** A group marked `userData.unit` comes off whole when a disaster breaks the piece: 'soft' (rubber or fur, it bounces) or 'fuel' (it explodes where it lands). */
 /** `parts`: moving parts other code may decorate (the toys' secrets swap the jack-in-the-box's head). */
-export interface MachineView { group: THREE.Group; update(clock: number): void; vehicles?: VehicleGhost[]; parts?: Record<string, THREE.Object3D> }
+export interface MachineView { group: THREE.Group; update(clock: number): void; vehicles?: VehicleGhost[]; parts?: Record<string, THREE.Object3D>; crashes?(): Crash[] }
+/** A train's engine or wagon, or a coaster's car, has just hit the ground hard after running off a broken line: its drawing, where and how fast, and where on the line it belongs. */
+export interface Crash { obj: THREE.Object3D; kind: 'engine' | 'wagon' | 'car'; at: Placed; v: { x: number; y: number; z: number }; home(): Placed }
 
 const INK = 0x1b2238;
 const UP = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
@@ -133,7 +137,7 @@ function toiletView(t: Toilet, color: number): MachineView {
   seat.rotation.x = Math.PI / 2; seat.scale.z = 0.35; seat.position.y = 0.34;
   const lid = part(roundedBox(TANK.deep + 0.14, 0.12, 2 * TANK.half + 0.14, 0.05), white, s.rimR + TANK.deep / 2, TANK.top + 0.06, 0);
   const water = new THREE.Mesh(new THREE.CircleGeometry(s.rimR - 0.12, 32), mat(0x4db8ff, { transparent: true, opacity: 0.5, roughness: 0.1, depthWrite: false }));
-  water.rotation.x = -Math.PI / 2;
+  water.rotation.x = -Math.PI / 2; water.userData.air = 'water';
   const swirl = new THREE.Mesh(new THREE.RingGeometry(0.25, s.rimR - 0.3, 24, 1, 0, 4.2), mat(0xffffff, { transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }));
   swirl.rotation.x = -Math.PI / 2;
   // The flush lever, on the front of the tank near its corner. It points in along the face (+Z) and swings down.
@@ -326,7 +330,7 @@ function tornadoView(t: Tornado): MachineView {
   for (let i = 0; i < BANDS; i++) {
     const u = i / (BANDS - 1), r0 = 0.5 + s.radius * 0.6 + u * 1.6, r1 = r0 + 1.6 / BANDS;
     const band = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, s.high / BANDS + 0.05, 24, 1, true, 0, Math.PI * 1.4), windMats[i % 2]);
-    band.position.y = -0.6 + (u * (s.high + 1.2)); band.renderOrder = 3; group.add(band); bands.push(band);
+    band.position.y = -0.6 + (u * (s.high + 1.2)); band.renderOrder = 3; band.userData.air = 'dust'; group.add(band); bands.push(band);
   }
   // The storm cloud on top: big soft lumps round a core, as one shape (still a little see-through: the spiral's top,
   // where marbles leave it, runs into it).
@@ -337,7 +341,7 @@ function tornadoView(t: Tornado): MachineView {
     for (let k = 0; k < 7; k++) { const a = (k / 7) * Math.PI * 2, r = 1.1 + (k % 3) * 0.25; out.push({ geo: ball(r, 16), at: [Math.cos(a) * 1.8, (k % 2) * 0.3, Math.sin(a) * 1.8], size: [1, 0.55, 1] }); }
     for (let k = 0; k < 5; k++) { const a = (k / 5) * Math.PI * 2 + 0.4; out.push({ geo: ball(0.8, 12), at: [Math.cos(a) * 1.0, 0.55 + (k % 2) * 0.15, Math.sin(a) * 1.0], size: [1, 0.75, 1] }); }
     return out;
-  }), grayCloud));
+  }), grayCloud)); cloud.children[0].userData.air = 'cloud';
   // Debris: leaves and splinters (one instanced shape each, moved every frame as the pieces were), and one small toy cow.
   const debris: { k: number; leaf: boolean; r: number; y: number; a: number; w: number }[] = [];
   const leaves = new THREE.InstancedMesh(kept('twister-leaf', () => new THREE.SphereGeometry(0.1, 8, 4).scale(1, 0.25, 0.6)), plastic(0x5aa83a), 5);
@@ -362,7 +366,7 @@ function tornadoView(t: Tornado): MachineView {
   ], plastic(INK));
   cowPart('pink', () => [{ geo: roundedBox(0.07, 0.1, 0.13, 0.035, 1), at: [0.41, 0.03, 0] }, { geo: ball(0.05, 8), at: [-0.08, -0.13, 0], size: [1, 0.6, 1] }], plastic(0xf2a0b0));
   cowPart('horns', () => [{ geo: kept('twister-horn', () => new THREE.ConeGeometry(0.025, 0.07, 6)), at: [0.3, 0.18, 0.06] }, { geo: kept('twister-horn', () => new THREE.ConeGeometry(0.025, 0.07, 6)), at: [0.3, 0.18, -0.06] }], plastic(0xfff1c9));
-  group.add(cow);
+  cow.userData.unit = 'soft'; group.add(cow);
   const cowAt = { r: 2.1, y: s.high * 0.6, a: 0, w: 1.3 };
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), at = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), none = new THREE.Vector3(0, 0, 0);
   let spin = 0, last = 0;
@@ -679,7 +683,7 @@ function jackView(j: Jack, color: number, ground: Ground): MachineView {
   floorM.position.set(0, -J.floor / 2, 0); floorM.rotation.z = -J.lean; clown.add(floorM);
   const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.06, 32), mat(color, { roughness: 0.4 })); brim.position.set(0.0, -J.floor - 0.03, 0); brim.rotation.z = -J.lean; clown.add(brim);
   // The head under the hat (round face toward the front, red nose, rosy cheeks, a smile, fluffy hair either side).
-  const head = new THREE.Group(); head.rotation.z = -J.lean; head.position.set(-0.55 * sn, -J.floor - 0.55 * cs, 0); clown.add(head);
+  const head = new THREE.Group(); head.userData.unit = 'soft'; head.rotation.z = -J.lean; head.position.set(-0.55 * sn, -J.floor - 0.55 * cs, 0); clown.add(head);
   const ball = (r: number, m: THREE.Material, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1) => { const b = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), m); b.position.set(x, y, z); b.scale.set(sx, sy, sz); b.castShadow = true; head.add(b); return b; };
   ball(0.52, mat(0xfff1dc, { roughness: 0.6 }), 0, 0, 0);
   ball(0.11, mat(0xff2d2d, { roughness: 0.3 }), 0.52, 0.0, 0);
@@ -878,7 +882,7 @@ function frogView(f: Frog): MachineView {
   const skin = mat(0x4f9d2d, { roughness: 0.4 }), mouth = mat(0xd9576b, { roughness: 0.6 });
   const gold = mat(0xe8b923, { roughness: 0.2 }), black = mat(0x0b0b0b, { roughness: 0.2 }), tan = mat(0xa9a35a, { roughness: 0.5 }), web = new THREE.MeshStandardMaterial({ color: 0x6fae45, roughness: 0.5, side: THREE.DoubleSide });
   const TOP = 0x5f9a2b, UNDER = 0xe3e9a8, SPOT = 0x41762a;
-  group.add(frog);
+  group.add(frog); frog.userData.unit = 'soft';
   // The lily pad it sits on, which stays put.
   const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.05, 28, 1, false, 0.4, Math.PI * 2 - 0.8), mat(0x3e8e3e, { roughness: 0.8 }));
   pad.position.set(s.c.x, s.c.y - 0.12, s.c.z); group.add(pad);
@@ -1232,7 +1236,7 @@ function wheelView(w: Wheel, color: number, ground: Ground): MachineView {
   // The hamster, running flat out at the bottom of the wheel (it is what turns it, of course). Looks only. It is big, leans
   // into the run, pumps all four legs fast, bobs, flaps its ears and tongue, and kicks up dust, speed streaks and sweat, so
   // it reads as frantic from a normal camera height and not only from a low one.
-  const pet = new THREE.Group(), torso = new THREE.Group(), legs: THREE.Object3D[] = [], arms: THREE.Object3D[] = [], ears: THREE.Object3D[] = [];
+  const pet = new THREE.Group(), torso = Object.assign(new THREE.Group(), { userData: { unit: 'soft' } }), legs: THREE.Object3D[] = [], arms: THREE.Object3D[] = [], ears: THREE.Object3D[] = [];
   let tongue: THREE.Object3D | null = null, streaks: THREE.Mesh[] = [], puffs: THREE.Mesh[] = [], drops: THREE.Mesh[] = [];
   if (hamster) {
     const fur = mat(0xd9923f, { roughness: 0.9 }), patch = mat(0xa8602a, { roughness: 0.9 }), cream = mat(0xfff1dc, { roughness: 0.9 }), pinkM = mat(0xf2a0b0), dark = mat(INK), white = mat(0xffffff, { roughness: 0.3 });
@@ -1267,11 +1271,11 @@ function wheelView(w: Wheel, color: number, ground: Ground): MachineView {
     bakeInto(torso, [...torso.children.filter(o => o !== head && !legs.includes(o) && !arms.includes(o)), ...head.children.filter(o => o !== tongue && !ears.includes(o))]);
     // Speed streaks behind, dust puffs off its feet and sweat flying off its head.
     const streakM = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false });
-    for (let k = 0; k < 4; k++) { const st = new THREE.Mesh(new THREE.BoxGeometry(1, 0.025, 0.025), streakM.clone()); st.position.set(-0.8, 0.25 + k * 0.17, (k % 2 ? 1 : -1) * (0.15 + 0.04 * k)); pet.add(st); streaks.push(st); }
+    for (let k = 0; k < 4; k++) { const st = new THREE.Mesh(new THREE.BoxGeometry(1, 0.025, 0.025), streakM.clone()); st.userData.air = 'dust'; st.position.set(-0.8, 0.25 + k * 0.17, (k % 2 ? 1 : -1) * (0.15 + 0.04 * k)); pet.add(st); streaks.push(st); }
     const dustM = new THREE.MeshBasicMaterial({ color: 0xf1e3c8, transparent: true, opacity: 0.6, depthWrite: false });
-    for (let k = 0; k < 5; k++) { const d = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), dustM.clone()); pet.add(d); puffs.push(d); }
+    for (let k = 0; k < 5; k++) { const d = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), dustM.clone()); d.userData.air = 'dust'; pet.add(d); puffs.push(d); }
     const dropM = new THREE.MeshBasicMaterial({ color: 0x7fd1ff, transparent: true, opacity: 0.85, depthWrite: false });
-    for (let k = 0; k < 3; k++) { const d = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), dropM.clone()); d.scale.set(0.8, 1.3, 0.8); pet.add(d); drops.push(d); }
+    for (let k = 0; k < 3; k++) { const d = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), dropM.clone()); d.userData.air = 'dust'; d.scale.set(0.8, 1.3, 0.8); pet.add(d); drops.push(d); }
     pet.scale.setScalar(3.1); pet.position.set(0, -R + 0.05, 0);
     pet.rotation.y = Math.PI;              // facing against the way the rungs pass underneath
     frame.add(pet);
@@ -1345,7 +1349,7 @@ function rocketView(r: Rocket, color: number): MachineView {
     return m;
   });
   // The rocket itself, in its own frame (the bay floor's middle at the origin).
-  const ship = new THREE.Group(); base.add(ship);
+  const ship = new THREE.Group(); base.add(ship); ship.userData.unit = 'fuel';
   const band = B.high + 0.1;
   add(ship, new THREE.CylinderGeometry(H, H, 0.35, 32), white, 0, -0.05 - 0.175, 0);                     // below the bay
   add(ship, new THREE.CylinderGeometry(H, H * 0.92, 0.75, 32), white, 0, -0.4 - 0.375, 0);                // engine section
@@ -1588,7 +1592,7 @@ function clawView(cl: Claw, color: number, ground: Ground): MachineView {
   // only. They leave clear the bowl round the hole and the lane from the feeder, where marbles roll, and stay under the
   // claw's shut fingers wherever it can go (it keeps to within 0.35 of the middle rail, and opens them only over the bowl).
   const floorAt = (x: number, z: number) => Math.max(0, Math.hypot(x, z) - C.pit.hole) * C.pit.slope;
-  const rnd = seeded(s.piece * 31 + 7), placed: { x: number; z: number; r: number; top: number }[] = [];
+  const rnd = seeded(s.piece * 31 + 7), placed: { x: number; z: number; r: number; top: number; high: number }[] = [];
   const reach = (x: number, z: number, r: number) => Math.abs(z) - r < 0.35 + 0.34 && x + r > -0.4 - 0.34;
   const EGG = [0xff5fa2, 0x5fd3ff, 0xffe066, 0x8ee07a, 0xc08cff, 0xff9a4d];
   const put = (item: THREE.Object3D, r: number, high: number, tries = 80) => {
@@ -1599,7 +1603,7 @@ function clawView(cl: Claw, color: number, ground: Ground): MachineView {
       let y = floorAt(x, z) - 0.02;
       for (const o of placed) { const d = Math.hypot(o.x - x, o.z - z); if (d < (o.r + r) * 0.85) y = Math.max(y, o.top - high * 0.6 - (d / (o.r + r)) * 0.2); }
       if (y + high > (reach(x, z, r) ? 1.08 : 1.8)) continue;
-      item.position.set(x, y, z); cab.add(item); placed.push({ x, z, r, top: y + high });
+      item.position.set(x, y, z); cab.add(item); placed.push({ x, z, r, top: y + high, high });
       return true;
     }
     return false;
@@ -1635,7 +1639,7 @@ function clawView(cl: Claw, color: number, ground: Ground): MachineView {
   // prizes, several hundred meshes) baked into one shape per look; the lamps, the bridge, the trolley and the joystick move.
   const moving = new Set<THREE.Object3D>([bridge, trolley, joystick, ...lamps]), still = new THREE.Group();
   for (const o of [...cab.children]) if (!moving.has(o)) still.add(o);
-  const baked = bake(still); cab.add(baked);
+  const baked = bake(still); baked.userData.prizes = placed.map(p => ({ x: p.x, y: p.top - p.high / 2, z: p.z, r: Math.max(p.r, p.high / 2) * 1.3 })); cab.add(baked);
   dropBaked(still, baked);
   // The claw: a gold head with its cap (one shape), and three chrome fingers with hooks, each finger's shaft and hook one
   // shape drawn three times (instanced) and its gold knuckle the same, placed each frame where the machine has the finger.
@@ -1891,11 +1895,11 @@ function duckView(d: Duck, color: number): MachineView {
   for (const side of [-1, 1]) feet.push(ball(0.13, orange, 1.4, 0.3, 1, -0.1, -0.82, side * 0.25));
   const paddles = new THREE.InstancedMesh(feet[0].geometry, orange, 2); paddles.castShadow = true; body.add(paddles);
   feet.forEach((f, i) => { body.remove(f); f.updateMatrix(); paddles.setMatrixAt(i, f.matrix); });
-  duck.add(body); group.add(duck);
+  duck.add(body); group.add(duck); duck.userData.unit = 'soft';
   // The water in the bath, from its back wall to where it narrows into the track, with a few soap bubbles on it.
   const len = D.back + D.reach + D.ahead, water = new THREE.Mesh(new THREE.PlaneGeometry(len, 2 * D.half - 0.08),
     mat(0x58b6ec, { transparent: true, opacity: 0.45, roughness: 0.05, depthWrite: false, side: THREE.DoubleSide }));
-  water.rotation.x = -Math.PI / 2; water.renderOrder = 3;
+  water.rotation.x = -Math.PI / 2; water.renderOrder = 3; water.userData.air = 'water';
   const bath = new THREE.Group(); bath.position.set(s.dock.x, s.dock.y - D.water, s.dock.z); bath.rotation.y = -s.yaw;
   water.position.x = len / 2 - D.back; bath.add(water);
   const foam = mat(0xffffff, { transparent: true, opacity: 0.85, roughness: 0.2 });

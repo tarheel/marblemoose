@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import { REAL_SKINS, FETCH_AFTER_FRAMES, filesFor, wantsReal, ALL_PARTS, PARTS_FALLBACK } from './real/index';
 import type { RealSkin, RealParts, RealFile, RealFiles } from './real/types';
+// Every look's code ships in the game's main file, though real/index.ts asks for it with import(): as files of their own
+// they were gone after the next version went live, and a page opened before that lost its scenery (vite.config.ts checks).
+import './real/meadow';
+import './real/desert';
+import './real/snow';
+import './real/moon';
+import './real/jupiter';
+import './real/candy';
 import { realGround, patchTexture, type GroundMaps } from './terrain3d';
 import { photoSkyMaterial, SKY_LOOKS, type RealSky } from './sky3d';
 import type { RealLife } from './life3d';
@@ -88,6 +96,7 @@ export class RealLook implements RealProps {
 
   /** Says what is shown now; returns whether the realistic look is on (wanted, and everything for it in and prepared). */
   want(skin: SkinId, quality: Quality): boolean {
+    if (skin !== this.skin && this.looks.get(skin)?.failed) this.looks.delete(skin);      // a download that failed gets another try when the scenery is chosen again
     this.skin = skin; this.quality = quality;
     this.wanted = wantsReal(skin, quality) && this.partsOn.real ? quality : null;
     if (this.wanted && !this.looks.has(skin)) this.load(skin);

@@ -16,7 +16,7 @@ import { GONDOLA, gondolaPath, gondolaLength, DUCK } from './pieces';
 
 /** Something a mechanism did that the game may want to make a noise or a picture for. */
 /** `chuff` and `whistle` come from train `which`; a chuff's `strength` is how fast it is going (0..1). */
-export interface MachineEvent { type: 'plop' | 'flush' | 'drum' | 'boing' | 'feed' | 'load' | 'chuff' | 'whistle' | 'coin' | 'crank' | 'beep' | 'start' | 'croak' | 'spit' | 'bumper' | 'flip' | 'sling' | 'lane' | 'jackpot' | 'rumble' | 'erupt' | 'domino' | 'release' | 'beamout' | 'beamin' | 'warp' | 'fling' | 'wind' | 'countdown' | 'launch' | 'hatch' | 'land' | 'whirr' | 'grab' | 'prize' | 'slip' | 'quack' | 'wobble' | 'jingle' | 'pop' | 'lid'; piece: number; which?: number; strength?: number }
+export interface MachineEvent { type: 'plop' | 'flush' | 'drum' | 'boing' | 'feed' | 'load' | 'chuff' | 'whistle' | 'derail' | 'coin' | 'crank' | 'beep' | 'start' | 'croak' | 'spit' | 'bumper' | 'flip' | 'sling' | 'lane' | 'jackpot' | 'rumble' | 'erupt' | 'domino' | 'release' | 'beamout' | 'beamin' | 'warp' | 'fling' | 'wind' | 'countdown' | 'launch' | 'hatch' | 'land' | 'whirr' | 'grab' | 'prize' | 'slip' | 'quack' | 'wobble' | 'jingle' | 'pop' | 'lid'; piece: number; which?: number; strength?: number }
 
 /**
  * A mechanism only ever moves its own parts: a plug, a trapdoor, a drum, a bucket. Marbles are never
@@ -30,6 +30,11 @@ export interface Machine {
   adopt?(old: Machine): void;
   /** Removes anything the machine added to the world besides fixed solids. */
   dispose?(sim: Sim): void;
+  /**
+   * Some pieces of the run have just been broken (all of them so far: `broken`). Only for mechanisms that reach over many
+   * pieces (railways and coasters): they are kept, and see to it themselves. Any other goes when its own piece breaks.
+   */
+  struck?(sim: Sim, broken: ReadonlySet<number>): void;
 }
 
 type BowlSpec = Extract<PlacedMachine, { kind: 'toilet' }>;
@@ -1965,6 +1970,78 @@ function trackEndBlockers(sim: Sim, E: Vec, yaw: number, chuteY: number) {
   }
 }
 
+/** The turn that undoes this one. */
+const qinv = (q: Q): Q => ({ w: q.w, x: -q.x, y: -q.y, z: -q.z });
+const qlerp = (a: Q, b: Q, u: number): Q => {
+  const s = a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z < 0 ? -1 : 1;
+  const q = { w: a.w + (s * b.w - a.w) * u, x: a.x + (s * b.x - a.x) * u, y: a.y + (s * b.y - a.y) * u, z: a.z + (s * b.z - a.z) * u }, l = Math.hypot(q.w, q.x, q.y, q.z) || 1;
+  return { w: q.w / l, x: q.x / l, y: q.y / l, z: q.z / l };
+};
+export type Placed = { x: number; y: number; z: number; q: Q };
+
+/**
+ * Engines, wagons and coaster cars that have run off a gap in their line (owner, 2026-12-25: a disaster breaks only the
+ * part of a line it hits). Until its middle is over the gap a vehicle runs on to its timetable; then it is let go with the
+ * speed and turn it had, and falls and tumbles like any solid thing, spilling its marbles. On Rebuild it is drawn flying
+ * back to its place on the line (`gather`).
+ */
+export class Wreck {
+  private off = new Map<number, RAPIER_NS.RigidBody>();
+  private from: Map<number, Placed> | null = null;
+  private back = 0;
+  /** How fast each vehicle off the line was going a step ago, until it has hit the ground hard. */
+  private speed = new Map<number, Vec>();
+  /** The vehicles that have hit the ground hard, since the drawing last took them: `at` full speed `v`. */
+  private hits: { k: number; at: Placed; v: Vec }[] = [];
+  /** The vehicles smashed by it: out of the race, no longer solid; the drawing shows their parts instead. */
+  readonly smashed = new Set<number>();
+  get size() { return this.off.size; }
+  has(k: number) { return this.off.has(k); }
+  /** A step: notes who has just hit the ground (not water) hard. `smash`: what does is smashed. */
+  watch(sim: Sim, smash: boolean) {
+    for (const [k, was] of this.speed) {
+      const b = this.off.get(k)!, v = b.linvel(), p = b.translation(), jolt = Math.hypot(v.x - was.x, v.y - was.y, v.z - was.z);
+      const g = (sim.tunnels?.ground(sim.terrain) ?? sim.terrain).height(p.x, p.z);
+      if (jolt > 4 * sim.scale && p.y < g + 1.6 && g > sim.terrain.water) {
+        const q = b.rotation();
+        this.speed.delete(k); this.hits.push({ k, at: { x: p.x, y: p.y, z: p.z, q: { x: q.x, y: q.y, z: q.z, w: q.w } }, v: was });
+        if (smash) { this.smashed.add(k); b.setEnabled(false); }
+      } else this.speed.set(k, { x: v.x, y: v.y, z: v.z });
+    }
+  }
+  takeHits() { const h = this.hits; if (h.length) this.hits = []; return h; }
+  /** Lets vehicle `k` go: it was at `was` a step (`dt` seconds) ago and is at `now`. */
+  drop(sim: Sim, k: number, body: RAPIER_NS.RigidBody, was: Placed, now: Placed, dt: number) {
+    if (this.off.has(k)) return;
+    this.off.set(k, body);
+    const d = qmul(now.q, qinv(was.q)), s = (d.w < 0 ? -2 : 2) / dt, most = 12 * sim.scale;
+    const cap = (v: Vec, m: number) => { const l = Math.hypot(v.x, v.y, v.z), f = l > m ? m / l : 1; return { x: v.x * f, y: v.y * f, z: v.z * f }; };
+    body.setBodyType(sim.RAPIER.RigidBodyType.Dynamic, true);
+    body.setTranslation({ x: now.x, y: now.y, z: now.z }, true); body.setRotation(now.q, true);
+    body.setLinvel(cap({ x: (now.x - was.x) / dt, y: (now.y - was.y) / dt, z: (now.z - was.z) / dt }, 40 * sim.scale), true);
+    body.setAngvel(cap({ x: d.x * s, y: d.y * s, z: d.z * s }, most), true);
+    body.setLinearDamping(0.05); body.setAngularDamping(0.4 * sim.scale);
+    body.enableCcd(true);
+    const v = body.linvel(); this.speed.set(k, { x: v.x, y: v.y, z: v.z });
+  }
+  /** Where vehicle `k` lies now; on its way back to `home` during a Rebuild. */
+  at(k: number, home: Placed): Placed {
+    const b = this.off.get(k)!, f = this.from?.get(k);
+    if (!f) { const p = b.translation(), q = b.rotation(); return { x: p.x, y: p.y, z: p.z, q: { x: q.x, y: q.y, z: q.z, w: q.w } }; }
+    const u = this.back, e = u * u * (3 - 2 * u), far = Math.hypot(home.x - f.x, home.y - f.y, home.z - f.z);
+    return { x: f.x + (home.x - f.x) * e, y: f.y + (home.y - f.y) * e + Math.sin(Math.PI * e) * Math.min(1.2, 0.3 * far), z: f.z + (home.z - f.z) * e, q: qlerp(f.q, home.q, e) };
+  }
+  /** Rebuild, played backward: `k` from 0 (lying there) to 1 (back on the line). Drawing only. */
+  gather(k: number) {
+    if (!this.from) {
+      const f = new Map<number, Placed>();
+      for (const [i, b] of this.off) { const p = b.translation(), q = b.rotation(); f.set(i, { x: p.x, y: p.y, z: p.z, q: { x: q.x, y: q.y, z: q.z, w: q.w } }); }
+      this.from = f;
+    }
+    this.back = k;
+  }
+}
+
 /**
  * A station's loading gate: a plate across the end of the marble track in (at `at`, heading `yaw`), as wide and tall as the
  * tube, which slides up to open and down to shut. It is a moving part of the station, so it is a kinematic body. Shared by the
@@ -2146,6 +2223,11 @@ export class Trains implements Machine {
   private full = false;
   /** How many marbles have dropped through the door for the train being loaded. */
   get loaded() { return this.through.size; }
+  /** Vehicles off the line at a gap (engine of train k: 2k, its wagon: 2k + 1), and which of the loop's points are gone. */
+  readonly wreck = new Wreck();
+  private gone: Uint8Array | null = null;
+  /** The first station still stands (its gate and the chute's door are there). */
+  station = true;
 
   constructor(readonly spec: TrainSpec, sim: Sim) {
     const R = sim.RAPIER, T = TRAIN;
@@ -2190,7 +2272,31 @@ export class Trains implements Machine {
   }
 
   adopt(old: Machine) { if (old instanceof Trains) { this.tau = old.tau; this.gate.adopt(old.gate); this.door.open = old.door.open; this.door.move(true); this.through = old.through; this.loading = old.loading; this.full = old.full; this.place(true); } }
-  dispose(sim: Sim) { for (const b of this.bodies) { sim.world.removeRigidBody(b.engine); sim.world.removeRigidBody(b.car); } this.bodies = []; this.gate.dispose(sim); this.door.dispose(sim); }
+  dispose(sim: Sim) { for (const b of this.bodies) { sim.world.removeRigidBody(b.engine); sim.world.removeRigidBody(b.car); } this.bodies = []; this.shut(sim); }
+  private shut(sim: Sim) { if (this.station) { this.gate.dispose(sim); this.door.dispose(sim); this.station = false; } }
+  /** The timetable's place, to carry on from in a replay. */
+  mark(): (m: Machine) => void { const tau = this.tau; return m => { if (m instanceof Trains) { m.tau = tau; m.place(true); } }; }
+  struck(sim: Sim, broken: ReadonlySet<number>) {
+    if (!this.spec.pieces.some(p => broken.has(p))) return;
+    this.gone = Uint8Array.from(this.spec.pieces, p => (broken.has(p) ? 1 : 0));
+    if (broken.has(this.piece)) this.shut(sim);
+  }
+  /** No wagon is left on the line. */
+  get wrecked() { return this.wreck.size > 0 && this.bodies.every((_, k) => this.wreck.has(2 * k + 1)); }
+  /** Lets go of the vehicles that have come to a gap. `was`: where they were a step ago. */
+  private derail(sim: Sim, was: { engine: VehiclePose; car: VehiclePose }[], dt: number) {
+    const now = this.laidPoses(), T = TRAIN;
+    let any = false;
+    this.bodies.forEach((b, k) => {
+      const s = this.carAt(k).s;
+      for (const [id, body, at, a, z] of [[2 * k, b.engine, s + T.car / 2 + T.gap + T.engine / 2, was[k].engine, now[k].engine], [2 * k + 1, b.car, s, was[k].car, now[k].car]] as const) {
+        if (this.wreck.has(id) || !this.gone![this.loop.index(at)]) continue;
+        this.wreck.drop(sim, id, body, a, z, dt); any = true;
+      }
+    });
+    if (any) sim.emit({ type: 'derail', piece: this.piece });
+  }
+
 
   /** How far round the loop the middle of train k's car is; whether it is stopped, at which station, and for how long so far. */
   carAt(k: number): { s: number; stopped: boolean; station: number; since: number } {
@@ -2223,8 +2329,19 @@ export class Trains implements Machine {
     return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2, yaw, pitch, q };
   }
 
-  /** Engine then car, for each train. A car at the far station tips toward its right, which there is the outside of the loop. */
+  /** Engine then car, for each train, wherever they are: on the line, or lying where they fell. */
   poses(): { engine: VehiclePose; car: VehiclePose }[] {
+    const out = this.laidPoses();
+    if (this.wreck.size) out.forEach((o, k) => {
+      if (this.wreck.has(2 * k)) Object.assign(o.engine, this.wreck.at(2 * k, o.engine));
+      if (this.wreck.has(2 * k + 1)) Object.assign(o.car, this.wreck.at(2 * k + 1, o.car));
+    });
+    return out;
+  }
+  /** Where vehicle `id` (2k: train k's engine, 2k + 1: its wagon) belongs on the line now. */
+  homeOf(id: number): Placed { const p = this.laidPoses()[id >> 1]; return id & 1 ? p.car : p.engine; }
+  /** Where the timetable has them. A car at the far station tips toward its right, which there is the outside of the loop. */
+  private laidPoses(): { engine: VehiclePose; car: VehiclePose }[] {
     const T = TRAIN, H = T.hold, out: { engine: VehiclePose; car: VehiclePose }[] = [];
     for (let k = 0; k < this.count; k++) {
       const c = this.carAt(k), car = this.pose(c.s, T.car);
@@ -2236,8 +2353,8 @@ export class Trains implements Machine {
   }
 
   private place(jump: boolean) {
-    const ps = this.poses();
-    this.bodies.forEach((b, k) => { moveBody(b.engine, ps[k].engine, jump); moveBody(b.car, ps[k].car, jump); });
+    const ps = this.laidPoses();
+    this.bodies.forEach((b, k) => { if (!this.wreck.has(2 * k)) moveBody(b.engine, ps[k].engine, jump); if (!this.wreck.has(2 * k + 1)) moveBody(b.car, ps[k].car, jump); });
   }
 
   /**
@@ -2252,6 +2369,7 @@ export class Trains implements Machine {
     };
     const poses = this.poses();
     for (let k = 0; k < this.count; k++) {
+      if (this.wreck.has(2 * k)) continue;                  // off the line: no more chuffs or whistles
       const c = this.carAt(k), was = this.wasStopped[k] ?? c.stopped;
       this.wasStopped[k] = c.stopped;
       // Speed from the timetable: how far this train goes in the next moment, and whether it is slowing.
@@ -2263,6 +2381,7 @@ export class Trains implements Machine {
       if (!this.active) { this.chuffGap[k] = 0; continue; }
       if ((was && !c.stopped) || startedBraking) whistle(k);
       for (let j = k + 1; j < this.count; j++) {
+        if (this.wreck.has(2 * j)) continue;
         const a = poses[k].engine, b = poses[j].engine, key = `${k}:${j}`, close = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < T.passing;
         if (close && !this.near.has(key)) { this.near.add(key); whistle(k); }
         if (!close) this.near.delete(key);
@@ -2287,20 +2406,24 @@ export class Trains implements Machine {
   }
 
   step(sim: Sim, dt: number) {
+    const was = this.gone ? this.laidPoses() : null;
     this.tau += dt * Math.sqrt(sim.g / G0);
+    if (was) { this.wreck.watch(sim, true); this.derail(sim, was, dt); }
     this.place(false);
+    // With no wagon left, or no station, nobody waits for one: the station's gate and door stand open and marbles run on out.
+    const wrecked = this.wrecked, serving = this.station && !wrecked;
     const l = this.spec.loader, T = TRAIN, ux = Math.cos(l.yaw), uz = Math.sin(l.yaw);
     // Marbles queueing for the gate, in the funnel, or riding in a car are waiting on purpose.
     let rolling = false, busy = false, falling = 0;
     const A = this.loop.at(this.legs[0].at), B = this.loop.at(this.legs[1].at);
     for (const m of sim.marbles) {
       const p = m.body.translation();
-      if (m.at >= l.queue[0] && m.at <= l.queue[1]) { m.held = true; busy = true; }
+      if (serving && m.at >= l.queue[0] && m.at <= l.queue[1]) { m.held = true; busy = true; }
       if (!m.home && Math.hypot(p.x - B.x, p.z - B.z) < RAIL.turn + RAIL.exitAhead + 0.5 && p.y < B.y + 1.5 && p.y > B.y - RAIL.dropB - 1) busy = true;   // at the far station, getting off
       const along = (p.x - l.gate.x) * ux + (p.z - l.gate.z) * uz, dx = p.x - l.c.x, dz = p.z - l.c.z;
       const v = m.body.linvel();
       if (Math.abs(along - 0.05) < MR + 0.06 && Math.abs(p.y - l.gate.y) < 0.7 && v.x * ux + v.z * uz > 0.15) rolling = true;     // rolling across the gate's line right now
-      if (dx * dx + dz * dz < l.rimR * l.rimR && p.y < l.c.y + 0.3) {
+      if (serving && dx * dx + dz * dz < l.rimR * l.rimR && p.y < l.c.y + 0.3) {
         if (p.y > l.c.y - HOPPER.long - 0.3) m.held = true;
         if (this.loading >= 0 && p.y < this.door.y - MR && p.y > A.y) this.through.add(m);     // has dropped through the door, into the car below
         else if (p.y >= this.door.y - MR && this.door.open > 0) falling++;                 // on its way down to the open door
@@ -2309,7 +2432,8 @@ export class Trains implements Machine {
     // Marbles in a car ride with continuous collision detection off, as in the coaster's cars: with it on, the engine held a
     // marble against the moving car's floor and walls, a little more each step, until it was sunk in a corner; when the car
     // tipped at the far station it did not roll out but was carried up and over and flung past the tray.
-    for (const b of this.bodies) {
+    for (const [k, b] of this.bodies.entries()) {
+      if (this.wreck.has(2 * k + 1)) continue;             // off the line: they are on their own
       const c = b.car.translation(), r = b.car.rotation();
       for (const m of sim.marbles) {
         const p = m.body.translation(), local = qrot({ w: r.w, x: -r.x, y: -r.y, z: -r.z }, { x: p.x - c.x, y: p.y - c.y, z: p.z - c.z });
@@ -2325,14 +2449,15 @@ export class Trains implements Machine {
     let loadTime = false, doorTime = false, reopenTime = false;
     for (let k = 0; k < this.count; k++) {
       const c = this.carAt(k);
-      if (c.station !== 0) continue;
+      if (c.station !== 0 || this.wreck.has(2 * k + 1)) continue;
       if (this.loading !== k) { this.loading = k; this.through = new Set(); this.full = false; }
       if (c.since > T.gate.open && c.since < T.gate.shut) loadTime = true;
       if (c.since > T.gate.open && c.since < T.gate.door) doorTime = true;
       if (c.since > T.gate.open && c.since < T.gate.reopen) reopenTime = true;
     }
     if (this.through.size + falling >= T.load) this.full = true;          // once a load is on its way, the door stays shut for this car
-    const rate = Math.sqrt(sim.g / G0), doorOpen = doorTime && !this.full, gateOpen = loadTime && doorOpen;
+    const rate = Math.sqrt(sim.g / G0), doorOpen = wrecked || (doorTime && !this.full), gateOpen = wrecked || (loadTime && doorOpen);
+    if (!this.station) { this.sounds(sim, dt); return; }
     if (gateOpen && !this.gate.open) for (const m of sim.marbles) if (m.at >= l.queue[0]) m.body.wakeUp();
     this.gate.step(sim, gateOpen, dt, rate, loadTime, rolling);
     this.door.step(sim, doorOpen, dt, rate, reopenTime, true, 0);
@@ -2405,8 +2530,13 @@ export class Coaster implements Machine {
   private through = new Set<Marble>();
   private bodies: RAPIER_NS.RigidBody[] = [];
   /** Each car's harness: its body, and how far it is swung up from shut (radians). */
-  private bars: RAPIER_NS.RigidBody[] = [];
+  private bars: (RAPIER_NS.RigidBody | null)[] = [];
   bar = [COASTER.bar.open, COASTER.bar.open];
+  /** Cars off the line at a gap, and which of the track's samples are gone. */
+  readonly wreck = new Wreck();
+  private gone: Uint8Array | null = null;
+  /** The first station still stands (its gate and the chute's door are there). */
+  station = true;
   /** Whether each harness is meant to be down (it comes down only as far as the marbles let it). */
   private barWant = [false, false];
   constructor(readonly spec: CoasterSpec, sim: Sim) {
@@ -2503,7 +2633,7 @@ export class Coaster implements Machine {
    * tray may no longer be), and only then takes up the new line.
    */
   adopt(old: Machine) {
-    if (!(old instanceof Coaster)) return;
+    if (!(old instanceof Coaster) || old.gone) return;       // after a wreck, a fresh train
     this.phase = old.phase; this.t = old.t; this.from = old.from; this.bay = old.bay; this.creep = old.creep; this.tips = old.tips;
     this.ready = old.ready; this.through = old.through; this.runEmpty = old.runEmpty; this.gate.adopt(old.gate); this.chuteDoor.open = old.door; this.chuteDoor.move(true); this.flare = old.flare; this.bar = [...old.bar]; this.barWant = [...old.barWant]; this.barsSettled = old.barsSettled;
     this.riders = old.riders;
@@ -2521,7 +2651,35 @@ export class Coaster implements Machine {
   static same(a: CoasterTrack, b: CoasterTrack) {
     return a === b || (a.n === b.n && a.finished === b.finished && Math.abs(a.length - b.length) < 1e-9 && a.P[3 * a.n - 3] === b.P[3 * b.n - 3] && a.P[3 * a.n - 1] === b.P[3 * b.n - 1] && a.P[3 * a.n - 2] === b.P[3 * b.n - 2]);
   }
-  dispose(sim: Sim) { for (const b of this.bodies) sim.world.removeRigidBody(b); this.bodies = []; for (const b of this.bars) sim.world.removeRigidBody(b); this.bars = []; this.gate.dispose(sim); this.chuteDoor.dispose(sim); }
+  dispose(sim: Sim) { for (const b of this.bodies) sim.world.removeRigidBody(b); this.bodies = []; for (const b of this.bars) if (b) sim.world.removeRigidBody(b); this.bars = []; this.shut(sim); }
+  private shut(sim: Sim) { if (this.station) { this.gate.dispose(sim); this.chuteDoor.dispose(sim); this.station = false; } }
+  /** Where the train is in its cycle, to carry on from in a replay. */
+  mark(): (m: Machine) => void {
+    const { phase, t, bay, creep, tips, from, flare } = this, bar = [...this.bar], barWant = [...this.barWant], whole = this.ride === this.track && !this.wreck.size;
+    return m => { if (whole && m instanceof Coaster) { Object.assign(m, { phase, t, bay, creep, tips, from, flare, bar: [...bar], barWant: [...barWant], barsSettled: false }); m.place(true); } };
+  }
+  struck(sim: Sim, broken: ReadonlySet<number>) {
+    const pieces = this.spec.pieces;
+    if (!pieces.some(p => broken.has(p))) return;
+    // (Finishing a ride on a line that has since changed: it is not known which part of that went, so it all counts as gone.)
+    this.gone = Coaster.same(this.ride, this.track) ? Uint8Array.from(this.track.src, i => (broken.has(pieces[i]) ? 1 : 0)) : new Uint8Array(this.ride.n).fill(1);
+    if (broken.has(this.piece)) this.shut(sim);
+  }
+  /** Neither car is left on the line. */
+  get wrecked() { return this.wreck.size === 2; }
+  /** Lets go of the cars that have come to a gap, their harnesses with them. `was`: where they were a step ago. */
+  private derail(sim: Sim, was: Placed[], dt: number) {
+    const now = this.laidPoses(), s = this.s(), tr = this.ride, gone = this.gone!;
+    let any = false;
+    this.bodies.forEach((b, k) => {
+      const i = Math.max(0, Math.min(gone.length - 1, Math.round((s + (k ? -1 : 1) * PITCH / 2) / tr.ds)));
+      if (this.wreck.has(k) || !gone[i]) return;
+      this.wreck.drop(sim, k, b, was[k], now[k], dt); any = true;
+      this.barWant[k] = false; this.barsSettled = false;
+      for (const j of [2 * k, 2 * k + 1]) { const bar = this.bars[j]; if (bar) sim.world.removeRigidBody(bar); this.bars[j] = null; }
+    });
+    if (any) sim.emit({ type: 'derail', piece: this.piece });
+  }
 
   /** Where the train's middle waits while the front car is loaded: one car length short of where it leaves from. */
   get sLoad() { return this.ride.s0 - PITCH; }
@@ -2556,8 +2714,22 @@ export class Coaster implements Machine {
   /** Coming home on a changed line: the ride's timetable backward, from wherever the train was on it. */
   private homeDur() { return this.ride.duration; }
 
-  /** Both cars' poses: front car first. Origins on the rails under the middle of each car's tub. */
+  /** Both cars' poses, front car first, wherever they are: on the line, or lying where they fell. Origins on the rails under the middle of each car's tub. */
   poses(): (VehiclePose & { up: Vec })[] {
+    const out = this.laidPoses();
+    if (this.wreck.size) {
+      const home = this.fresh();
+      out.forEach((o, k) => { if (this.wreck.has(k)) { Object.assign(o, this.wreck.at(k, home[k])); o.up = qrot(o.q, { x: 0, y: 1, z: 0 }); } });
+    }
+    return out;
+  }
+  /** Where a train just built stands: in the station, the front car under the chute. Wrecked cars fly back there on Rebuild. */
+  private fresh(): Placed[] {
+    return this.home0 ??= [0, -PITCH].map(d => { const p = this.track.carPose(this.track.s0 - PITCH / 2 + d); return { x: p.x, y: p.y, z: p.z, q: p.q }; });
+  }
+  private home0: Placed[] | null = null;
+  /** Where the timetable has them. */
+  private laidPoses(): (VehiclePose & { up: Vec })[] {
     const tr = this.ride, s = this.s(), C = COASTER.car, tip = this.phase === 'tip' ? dumpAngle(this.t, COASTER.tip) : 0;
     return [s + PITCH / 2, s - PITCH / 2].map(cs => {
       const p = tr.carPose(cs), pose = { x: p.x, y: p.y, z: p.z, q: p.q };
@@ -2581,9 +2753,9 @@ export class Coaster implements Machine {
   }
 
   private place(jump: boolean) {
-    const ps = this.poses(), bs = this.barPoses(ps);
-    this.bodies.forEach((b, k) => moveBody(b, ps[k], jump));
-    this.bars.forEach((b, k) => moveBody(b, bs[k], jump));
+    const ps = this.laidPoses(), bs = this.barPoses(ps);
+    this.bodies.forEach((b, k) => { if (!this.wreck.has(k)) moveBody(b, ps[k], jump); });
+    this.bars.forEach((b, k) => { if (b) moveBody(b, bs[k], jump); });
   }
 
   /**
@@ -2622,6 +2794,7 @@ export class Coaster implements Machine {
   aboard(sim: Sim): Map<Marble, number> {
     const C = COASTER.car, T = C.tub, out = new Map<Marble, number>();
     this.bodies.forEach((b, k) => {
+      if (this.wreck.has(k)) return;                       // off the line: they are on their own
       const c = b.translation(), r = b.rotation(), inv = { w: r.w, x: -r.x, y: -r.y, z: -r.z };
       for (const m of sim.marbles) {
         if (m.home) continue;
@@ -2723,13 +2896,25 @@ export class Coaster implements Machine {
   }
   private go() { this.phase = 'out'; this.t = 0; this.ready = 0; this.through = new Set(); }
 
+  /** The station is gone, or no car is left: nobody waits for a ride. Its gate and door, if they stand, are open, and marbles run on out. */
+  private unserved(sim: Sim, dt: number, rate: number) {
+    const aboard = this.aboard(sim);
+    this.riders = aboard.size;
+    for (const m of aboard.keys()) { m.held = true; m.riding = true; m.reach = Math.max(m.reach, this.spec.queue[1]); }
+    if (!this.station) return;
+    this.gate.step(sim, true, dt, rate, false, false);
+    this.chuteDoor.step(sim, true, dt, rate, false);
+  }
+
   step(sim: Sim, dt: number) {
-    const rate = Math.sqrt(sim.g / G0), L = COASTER_LOAD;
-    this.advance(dt * rate, sim);
+    const rate = Math.sqrt(sim.g / G0), L = COASTER_LOAD, was = this.gone ? this.laidPoses() : null;
+    if (!this.wrecked) this.advance(dt * rate, sim);
+    if (was) { this.wreck.watch(sim, false); this.derail(sim, was, dt); }       // its cars carry riders: they land whole
     this.moveBars(sim, dt * rate);
     const flareWant = (this.phase === 'stop' && this.barsSettled && !this.barWant[0]) || (this.phase === 'tip' && this.t < Coaster.tipTime);
     this.flare = Math.max(0, Math.min(1, this.flare + (flareWant ? 1 : -1) * 1.2 * dt * rate));
     this.place(false);
+    if (!this.station || this.wrecked) { this.unserved(sim, dt, rate); return; }
     const seen = this.look(sim);
     // Everyone queueing, in the chute, or aboard is waiting on purpose. A marble aboard has gone past the gate.
     for (const m of [...seen.queue, ...seen.chute]) m.held = true;

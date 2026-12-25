@@ -123,7 +123,8 @@ async function main() {
       if (!r) fail(l.id, 'solution: no result card'); else if (r.stars !== 3) fail(l.id, `solution: ${r.stars} stars`, r.goals.join(' | ')); else pass(l.id, 'solution: 3 stars');
     }
     // Wrong: the owner's run on 1-2, and on every level the solution without its last piece before the finish.
-    const wrong = [l.solution.slice(0, -2).concat('finish')];
+    // A rail or coaster line must end at its far station before the Finish, so a run that drops that Station can't be built.
+    const wrong = ['station-end', 'cst-end'].includes(l.solution.at(-2)) ? [] : [l.solution.slice(0, -2).concat('finish')];
     if (l.id === '1-2') wrong.unshift(['start', 'curve-l', 'curve-r', 'long', 'finish']);
     for (const ids of wrong) {
       if (ids.length < 2) continue;

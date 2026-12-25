@@ -53,7 +53,7 @@ describe('coaster looks', () => {
 
   test('sounds: bell at dispatch, chain only on the lift, screams on drops and the loop only, none on the haul back', () => {
     const tr = line(LOOP), notes = RideNotes.of(tr);
-    const fake = { phase: 'wait', creep: -1, bar: [COASTER.bar.open, COASTER.bar.open], ride: tr, at: tr.s0, s() { return this.at; } };
+    const fake = { phase: 'wait', creep: -1, bar: [COASTER.bar.open, COASTER.bar.open], ride: tr, at: tr.s0, s() { return this.at; }, wreck: { size: 0 } };
     const heard: Record<string, number> = {}, when: [string, number][] = [];
     let now = 0;
     const note = (k: string) => { heard[k] = (heard[k] ?? 0) + 1; when.push([k, fake.at]); };

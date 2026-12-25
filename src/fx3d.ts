@@ -96,6 +96,8 @@ export function softDisc(fade = 0.18): THREE.Texture {
 
 /** What a puff does over its life. Colours are hex; `end` is the colour it turns to (fire cools from yellow to red). */
 export interface Puff {
+  /** Its largest size, in place of the pool's own limit (for a few huge ones). */
+  most?: number;
   p: THREE.Vector3; v: THREE.Vector3;
   /** Size (across, in metres) at birth and at death. */
   size: number; grow: number;
@@ -220,7 +222,7 @@ export class Particles {
     this.live.forEach((q, i) => {
       const k = q.t / q.life, fi = q.fadeIn ?? 0.12;
       const env = k < fi ? k / fi : Math.pow(1 - (k - fi) / (1 - fi), 1.2);
-      const size = Math.min(this.biggest, q.size + (q.grow - q.size) * (1 - (1 - k) * (1 - k)));
+      const size = Math.min(q.most ?? this.biggest, q.size + (q.grow - q.size) * (1 - (1 - k) * (1 - k)));
       c.copy(q.c0).lerp(q.c1, Math.min(1, k * 1.4));
       this.pos[3 * i] = q.p.x; this.pos[3 * i + 1] = q.p.y; this.pos[3 * i + 2] = q.p.z;
       this.col[4 * i] = c.r; this.col[4 * i + 1] = c.g; this.col[4 * i + 2] = c.b; this.col[4 * i + 3] = q.alpha * env;
@@ -362,7 +364,7 @@ export function volcanoMesh(tall: number, sink: number, foot = tall * 1.5): THRE
   const R = foot, pts: THREE.Vector2[] = [];
   for (let i = 0; i <= 30; i++) {
     const k = i / 30, y = -sink + (tall + sink) * k;
-    const r = 3.2 + (R - 3.2) * Math.pow(1 - k, 1.8) + (y < 0 ? (-y / sink) * R * 0.3 : 0);
+    const r = 3.2 + (R - 3.2) * (0.35 * (1 - k) + 0.65 * Math.pow(1 - k, 1.9)) + (y < 0 ? (-y / sink) * R * 0.3 : 0);
     pts.push(new THREE.Vector2(r, y));
   }
   pts.push(new THREE.Vector2(2.6, tall - 0.4), new THREE.Vector2(0.01, tall - 2.5));          // the crater's lip, and its bowl

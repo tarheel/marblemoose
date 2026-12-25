@@ -1,6 +1,8 @@
 import { Run } from './run';
 import { pieceDef, catOf, type Cat } from './pieces';
 import { FLAT, terrainOf, type Terrain } from './terrain';
+import { WORLDS } from './constants';
+import type { SkinId } from './scenery';
 
 /*
  * Challenge mode: levels with goals. No drawing here, so tests can check every level in Node.
@@ -93,6 +95,11 @@ export interface Level {
   ways?: string[][];
   /** The practice run "Show me how" opens (core/tutorial.ts): not a level. No coins, goals, hints or stars. */
   lesson?: boolean;
+  /**
+   * The scenery a level plays in, and so its gravity (chapter 8, Space: the Moon). Left out, a level plays in the player's
+   * own scenery at the usual pace.
+   */
+  skin?: SkinId;
 }
 
 export interface Chapter { n: number; name: string; blurb: string }
@@ -101,6 +108,10 @@ export const CHAPTERS: Chapter[] = [
   { n: 2, name: 'Need for speed', blurb: 'Loops, drops, and fast races.' },
   { n: 3, name: 'Tight spots', blurb: 'Puzzles: find the one piece that fits.' },
   { n: 4, name: 'Going up', blurb: 'Lifts take your run up high.' },
+  { n: 5, name: 'Toy box', blurb: 'Toys in your run, and long races.' },
+  { n: 6, name: 'All aboard', blurb: 'Trains carry your marbles.' },
+  { n: 7, name: 'Coaster park', blurb: 'Roller coasters: lift hill first, then the thrills.' },
+  { n: 8, name: 'Space', blurb: 'Races on the Moon, in slow motion.' },
 ];
 
 const TRACK = ['straight', 'long', 'curve-l', 'curve-r', 'finish'];
@@ -286,9 +297,148 @@ export const LEVELS: Level[] = [
     goals: [{ kind: 'ring', ring: 0 }, { kind: 'ring', ring: 1 }, { kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'coins', max: 15 }],
     solution: ['start', 'lift', 'lift', 'long', 'drop', 'curve-r', 'long', 'finish'],
   },
+  // Chapter 5, Toy box (the challenge plan's chapter of toys and long races). Lead changes stay out of the goals: with
+  // these toys a race has 0 to 3 of them whatever is built (measured 2026-12-24), so that goal would be luck.
+  {
+    id: '5-1', chapter: 5, name: 'Toy time', blurb: 'Put a trampoline and a plinko in your run. Toys drop low, so a lift helps.',
+    pieces: [...TRACK, 'trampoline', 'plinko', 'drums', 'lift'], coins: 12,
+    goals: [{ kind: 'use', id: 'trampoline' }, { kind: 'use', id: 'plinko' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 4 }],
+    solution: ['start', 'trampoline', 'lift', 'plinko', 'finish'],
+  },
+  {
+    id: '5-2', chapter: 5, name: 'Black hole', blurb: 'Into the black hole, out the white hole, then on to the circle.',
+    pieces: [...TRACK, 'hole', 'chute'], coins: 9, circle: 2.5,
+    goals: [{ kind: 'use', id: 'hole' }, { kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 4 }],
+    solution: ['start', 'hole', 'curve-r', 'long', 'finish'],
+  },
+  {
+    id: '5-3', chapter: 5, name: 'Splash!', blurb: 'The duck, the bullfrog, and the wishing well.',
+    pieces: [...TRACK, 'duck', 'frog', 'well', 'lanes', 'lift'], coins: 17,
+    goals: [{ kind: 'use', id: 'duck' }, { kind: 'use', id: 'frog' }, { kind: 'use', id: 'well' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 5 }],
+    solution: ['start', 'duck', 'lift', 'frog', 'well', 'finish'],
+  },
+  {
+    // Winner's times (6 races each): four slow toys 35.9 to 41.2 s, three and two Longs 30.5 to 35.7; lighter runs pass too.
+    id: '5-4', chapter: 5, name: 'Long race', blurb: 'Make the race last 25 seconds. Toys help!',
+    pieces: [...TRACK, 'gondola', 'wheel', 'pileup', 'plinko', 'lanes'], coins: 17,
+    goals: [{ kind: 'slow', secs: 25 }, { kind: 'home', n: 8 }], bonus: [{ kind: 'slow', secs: 33 }],
+    solution: ['start', 'gondola', 'gondola', 'gondola', 'gondola', 'finish'],
+    ways: [
+      'start gondola gondola gondola gondola finish', 'start gondola gondola wheel wheel finish', 'start wheel gondola wheel gondola finish',
+      'start gondola wheel wheel wheel finish', 'start gondola gondola gondola long long finish', 'start gondola gondola wheel long long finish',
+    ].map(w => w.split(' ')),
+  },
+  {
+    id: '5-5', chapter: 5, name: 'Big build: fair ride', blurb: 'Ride the Ferris wheel, go through the ring, and land in the circle.',
+    pieces: [...TRACK, 'wheel', 'gondola', 'trampoline', 'plinko', 'uturn-l', 'uturn-r'], coins: 12, circle: 2.5, rings: [{ piece: 3 }],
+    goals: [{ kind: 'use', id: 'wheel' }, { kind: 'ring', ring: 0 }, { kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'coins', max: 10 }],
+    solution: ['start', 'straight', 'wheel', 'curve-r', 'long', 'finish'],
+  },
+  // Chapter 6, All aboard (the challenge plan's railway chapter). A line starts at a Station and ends at the other Station.
+  {
+    id: '6-1', chapter: 6, name: 'All aboard', blurb: 'Take the train to the circle: a station, rails, and the station at the end.',
+    pieces: [...TRACK, 'station', 'rail', 'rail-long', 'station-end'], coins: 8, circle: 2.5,
+    goals: [{ kind: 'use', id: 'station' }, { kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 4 }],
+    solution: ['start', 'station', 'rail-long', 'station-end', 'finish'],
+  },
+  {
+    id: '6-2', chapter: 6, name: 'Round the bend', blurb: 'Take the train round the bend to the circle.',
+    pieces: [...TRACK, 'station', 'rail', 'rail-long', 'rail-l', 'rail-r', 'station-end'], coins: 10, circle: 2.5,
+    goals: [{ kind: 'use', id: 'station' }, { kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 5 }],
+    solution: ['start', 'station', 'rail-l', 'rail-long', 'station-end', 'finish'],
+  },
+  {
+    id: '6-3', chapter: 6, name: 'Up the hill', blurb: 'The circle is far away. Take the train up the hills.',
+    pieces: [...TRACK, 'station', 'rail', 'rail-long', 'rail-up', 'rail-down', 'station-end'], coins: 10, circle: 2.5,
+    goals: [{ kind: 'use', id: 'rail-up' }, { kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 5 }],
+    solution: ['start', 'station', 'rail-up', 'rail-up', 'station-end', 'finish'],
+  },
+  {
+    id: '6-4', chapter: 6, name: 'Railway sights', blurb: 'Give your train a crossing and a bridge.',
+    pieces: [...TRACK, 'station', 'rail', 'rail-long', 'rail-xing', 'rail-bridge', 'rail-signal', 'station-end'], coins: 10,
+    goals: [{ kind: 'use', id: 'rail-xing' }, { kind: 'use', id: 'rail-bridge' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 5 }],
+    solution: ['start', 'station', 'rail-xing', 'rail-bridge', 'station-end', 'finish'],
+  },
+  {
+    id: '6-5', chapter: 6, name: 'Big build: long line', blurb: 'A long train ride, then on to the circle.',
+    pieces: [...TRACK, 'station', 'rail', 'rail-long', 'rail-l', 'rail-r', 'rail-up', 'rail-down', 'station-end'], coins: 14, circle: 2.5,
+    goals: [{ kind: 'use', id: 'station' }, { kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'coins', max: 12 }],
+    solution: ['start', 'station', 'rail-long', 'rail-l', 'rail-long', 'station-end', 'curve-r', 'finish'],
+  },
+  // Chapter 7, Coaster park (the challenge plan's coaster chapter). Like chapter 2, order matters: a coaster's loop and hill
+  // need the speed of the lift hill and its drop first ("too slow" otherwise).
+  {
+    id: '7-1', chapter: 7, name: 'First coaster', blurb: 'Build a roller coaster to the circle.',
+    pieces: [...TRACK, 'coaster', 'cst-track', 'cst-lift', 'cst-drop', 'cst-end'], coins: 8, circle: 2.5,
+    goals: [{ kind: 'use', id: 'coaster' }, { kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 4 }],
+    solution: ['start', 'coaster', 'cst-track', 'cst-end', 'finish'],
+  },
+  {
+    id: '7-2', chapter: 7, name: 'Lift hill', blurb: 'Up the lift hill, then down the big drop!',
+    pieces: [...TRACK, 'coaster', 'cst-track', 'cst-lift', 'cst-drop', 'cst-end'], coins: 10,
+    goals: [{ kind: 'use', id: 'cst-drop' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 5 }],
+    solution: ['start', 'coaster', 'cst-lift', 'cst-drop', 'cst-end', 'finish'],
+  },
+  {
+    id: '7-3', chapter: 7, name: 'Coaster loop', blurb: 'Put a loop in your coaster.',
+    pieces: [...TRACK, 'coaster', 'cst-track', 'cst-lift', 'cst-drop', 'cst-loop', 'cst-hill', 'cst-end'], coins: 12,
+    goals: [{ kind: 'use', id: 'cst-loop' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 6 }],
+    solution: ['start', 'coaster', 'cst-lift', 'cst-drop', 'cst-loop', 'cst-end', 'finish'],
+  },
+  {
+    id: '7-4', chapter: 7, name: 'Turn and loop', blurb: 'A turn and a loop, then on to the circle.',
+    pieces: [...TRACK, 'coaster', 'cst-track', 'cst-lift', 'cst-drop', 'cst-loop', 'cst-l', 'cst-r', 'cst-end'], coins: 15, circle: 2.5,
+    goals: [{ kind: 'use', id: 'cst-loop' }, { kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 8 }],
+    solution: ['start', 'coaster', 'cst-lift', 'cst-drop', 'cst-r', 'cst-loop', 'cst-end', 'curve-l', 'finish'],
+  },
+  {
+    id: '7-5', chapter: 7, name: 'Big build: thrill coaster', blurb: 'A camel hill and both turns, then the circle.',
+    pieces: [...TRACK, 'coaster', 'cst-track', 'cst-lift', 'cst-drop', 'cst-loop', 'cst-hill', 'cst-l', 'cst-r', 'cst-end'], coins: 20, circle: 2.5,
+    goals: [{ kind: 'use', id: 'cst-hill' }, { kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 10 }],
+    solution: ['start', 'coaster', 'cst-lift', 'cst-drop', 'cst-hill', 'cst-l', 'cst-track', 'cst-r', 'cst-end', 'straight', 'finish'],
+  },
+  // Chapter 8, Space (the challenge plan's chapter on the Moon): every level plays in the Moon scenery at the Moon's gravity,
+  // so the marbles float along slowly.
+  {
+    id: '8-1', chapter: 8, name: 'Moon run', blurb: 'On the Moon, marbles roll slowly. Get to the circle.', skin: 'moon',
+    pieces: [...TRACK], coins: 6, circle: 2.5,
+    goals: [{ kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 4 }],
+    solution: ['start', 'straight', 'curve-r', 'long', 'finish'],
+  },
+  {
+    id: '8-2', chapter: 8, name: 'Slow-motion drop', blurb: 'A big drop and a corkscrew, in slow motion.', skin: 'moon',
+    pieces: [...TRACK, 'chute', 'drop', 'corkscrew', 'lift'], coins: 16,
+    goals: [{ kind: 'use', id: 'drop' }, { kind: 'use', id: 'corkscrew' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 5 }],
+    solution: ['start', 'lift', 'drop', 'corkscrew', 'straight', 'finish'],
+  },
+  {
+    id: '8-3', chapter: 8, name: 'Moon hole', blurb: 'A black hole on the Moon. Where does it come out?', skin: 'moon',
+    pieces: [...TRACK, 'hole', 'chute'], coins: 9, circle: 2.5,
+    goals: [{ kind: 'use', id: 'hole' }, { kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 4 }],
+    solution: ['start', 'hole', 'curve-l', 'long', 'finish'],
+  },
+  {
+    id: '8-4', chapter: 8, name: 'Moon loop', blurb: 'Loop the loop on the Moon.', skin: 'moon',
+    pieces: [...TRACK, 'chute', 'loop', 'lift'], coins: 13,
+    goals: [{ kind: 'use', id: 'loop' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 6 }],
+    solution: ['start', 'lift', 'chute', 'chute', 'loop', 'straight', 'finish'],
+  },
+  {
+    // No Rocket in this chapter: it carries a few marbles a trip, and at the Moon's gravity the race took two minutes.
+    id: '8-5', chapter: 8, name: 'Big build: space loop', blurb: 'A loop, then a black hole, then the circle.', skin: 'moon',
+    pieces: [...TRACK, 'hole', 'loop', 'lift', 'chute'], coins: 16, circle: 2.5,
+    goals: [{ kind: 'use', id: 'loop' }, { kind: 'use', id: 'hole' }, { kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 6 }],
+    solution: ['start', 'lift', 'chute', 'chute', 'loop', 'hole', 'finish'],
+  },
 ];
 
 export const levelById = (id: string) => LEVELS.find(l => l.id === id);
+/**
+ * The gravity a level races at. Levels play at Jupiter's strength (the brisk pace every piece is tested at); a level on
+ * the Moon plays at the Moon's, sped up by the same factor as the free-play sceneries (main.ts gravityOf), so it keeps the
+ * true ratio: about a sixth.
+ */
+export const levelGravity = (l: Level) => (l.skin === 'moon' ? WORLDS.moon.g * (WORLDS.jupiter.g / WORLDS.earth.g) : WORLDS.jupiter.g);
 export const levelTerrain = (l: Level): Terrain => (l.map ? terrainOf({ id: l.map.id, seed: l.map.seed ?? 1 }) : FLAT);
 
 /** Rings, the target circle and zones in the world, worked out from the level's solution. */

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { VehicleGhost } from './tunnels3d';
+import type { Crash } from './machines3d';
+import type { LinePart } from './rails3d';
 import type { Run } from './core/run';
 import { COASTER, CHUTE, PLATFORM, FLAG_CHAIN, coasterTrack, CoasterTrack } from './core/coaster';
 import { Coaster } from './core/machines';
@@ -22,7 +24,7 @@ const mat = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) =>
 const RAIL_R = 0.055, SPINE_R = 0.09, SPINE_DOWN = 0.2;
 
 /** A tube along a path of points, each with its own color; its rings lie across the path's tangent, turned with the given up. */
-function tube(pts: THREE.Vector3[], ups: THREE.Vector3[], tangents: THREE.Vector3[], radius: number, colors: THREE.Color[], sides = 8): THREE.BufferGeometry {
+function tube(pts: THREE.Vector3[], ups: THREE.Vector3[], tangents: THREE.Vector3[], radius: number, colors: THREE.Color[], has: (i: number) => boolean, sides = 8): THREE.BufferGeometry {
   const pos: number[] = [], col: number[] = [], idx: number[] = [], right = new THREE.Vector3(), v = new THREE.Vector3();
   pts.forEach((p, i) => {
     right.crossVectors(tangents[i], ups[i]).normalize();
@@ -32,7 +34,7 @@ function tube(pts: THREE.Vector3[], ups: THREE.Vector3[], tangents: THREE.Vector
       pos.push(v.x, v.y, v.z); col.push(colors[i].r, colors[i].g, colors[i].b);
     }
   });
-  for (let i = 0; i + 1 < pts.length; i++) for (let k = 0; k < sides; k++) {
+  for (let i = 0; i + 1 < pts.length; i++) if (has(i)) for (let k = 0; k < sides; k++) {
     const a = i * sides + k, b = i * sides + ((k + 1) % sides), c = a + sides, d = b + sides;
     idx.push(a, c, b, b, c, d);
   }
@@ -43,18 +45,19 @@ function tube(pts: THREE.Vector3[], ups: THREE.Vector3[], tangents: THREE.Vector
   return g;
 }
 
-/** Everything drawn for the coaster lines in a run: rails, spine, ties and posts. */
-export function buildCoaster(run: Run, postBlocked: (x: number, z: number, below: number) => boolean, ground: (x: number, z: number) => number = () => 0): THREE.Group {
+/** Everything drawn for the coaster lines in a run: rails, spine, ties and posts. With `only`, just those pieces' stretches of it. */
+export function buildCoaster(run: Run, postBlocked: (x: number, z: number, below: number) => boolean, ground: (x: number, z: number) => number = () => 0, only: LinePart = { has: () => true }): THREE.Group {
   const group = new THREE.Group();
   for (const line of run.lines) {
     if (line.kind !== 'coaster') continue;
     const tr = coasterTrack(line.center, line.flags, line.to >= 0);
-    drawTrack(group, tr, i => run.colors[line.piece[tr.src[i]]] ?? COASTER_PAINT.rails, postBlocked, ground, line);
+    drawTrack(group, tr, i => run.colors[line.piece[tr.src[i]]] ?? COASTER_PAINT.rails, postBlocked, ground, line, only);
   }
   return group;
 }
 
-function drawTrack(group: THREE.Group, tr: CoasterTrack, paint: (i: number) => number, postBlocked: (x: number, z: number, below: number) => boolean, ground: (x: number, z: number) => number, line: { from: number; to: number; piece: number[] }) {
+function drawTrack(group: THREE.Group, tr: CoasterTrack, paint: (i: number) => number, postBlocked: (x: number, z: number, below: number) => boolean, ground: (x: number, z: number) => number, line: { from: number; to: number; piece: number[] }, only: LinePart) {
+  const has = (i: number) => only.has(line.piece[tr.src[i]]);
   // The track's points are its heartline (where the marbles ride); the rails run `heart` below it along the car's up.
   const n = tr.n, H = tr.T, U = tr.U, half = COASTER.gauge / 2, P = new Float64Array(3 * n), T = H;
   for (let i = 0; i < n; i++) { const r = tr.railAt(i * tr.ds); P[3 * i] = r.x; P[3 * i + 1] = r.y; P[3 * i + 2] = r.z; }
@@ -70,12 +73,13 @@ function drawTrack(group: THREE.Group, tr: CoasterTrack, paint: (i: number) => n
   }
   const material = mat(0xffffff, { vertexColors: true, metalness: 0.25 });
   for (const [path, radius] of [[left, RAIL_R], [right, RAIL_R], [spine, SPINE_R]] as const) {
-    const m = new THREE.Mesh(tube(path, ups, tans, radius, colors), material); m.castShadow = true; m.receiveShadow = true; group.add(m);
+    const m = new THREE.Mesh(tube(path, ups, tans, radius, colors, has), material); m.castShadow = true; m.receiveShadow = true; group.add(m);
   }
   // Ties: a bar from rail to rail and a post down to the spine, every so often.
   const dummy = new THREE.Object3D(), ties: THREE.Matrix4[] = [], tieColor: number[] = [];
   const basis = new THREE.Matrix4(), every = Math.max(1, Math.round(0.45 / tr.ds));
   for (let i = 0; i < n; i += every) {
+    if (!has(i)) continue;
     r.crossVectors(tans[i], ups[i]).normalize();
     basis.makeBasis(tans[i], ups[i], r);
     dummy.position.set(P[3 * i], P[3 * i + 1], P[3 * i + 2]).addScaledVector(ups[i], -SPINE_DOWN / 2);
@@ -88,9 +92,9 @@ function drawTrack(group: THREE.Group, tr: CoasterTrack, paint: (i: number) => n
   tieMesh.castShadow = true; group.add(tieMesh);
   // Supports, the catwalks and the stations: one merged mesh, colored per vertex, glossy like the looks kit's plastic.
   const b = new Beams();
-  supports(b, tr, P, U, T, postBlocked, ground);
-  catwalks(b, tr, P, U, T, ground);
-  const parts = stations(b, group, tr, postBlocked, ground).map(s => ({ piece: s.first ? line.from : line.to, from: s.from, to: s.to }));
+  supports(b, tr, P, U, T, postBlocked, ground, has, only.piers);
+  catwalks(b, tr, P, U, T, ground, has);
+  const parts = stations(b, group, tr, postBlocked, ground, first => only.has(first ? line.from : line.to)).map(s => ({ piece: s.first ? line.from : line.to, from: s.from, to: s.to }));
   if (b.count) { const m = new THREE.Mesh(b.geometry(), vertexMat({ roughness: 0.32, metalness: 0.05 })); m.castShadow = true; m.receiveShadow = true; m.userData.parts = parts; group.add(m); }
 }
 
@@ -165,7 +169,7 @@ const LATTICE = 0xf4f2ec, GRATE = 0x6d7380, RAIL_GRAY = 0xd8dbe0, FOOTING = 0xd9
  * (other coaster track included) is in the way, a pair of legs across the track from the ground to a cap beam under the
  * spine, with rungs and crossed braces between them. Where one leg would be in the way, a single leg.
  */
-function supports(b: Beams, tr: CoasterTrack, P: Float64Array, U: Float64Array, T: Float64Array, postBlocked: (x: number, z: number, below: number) => boolean, ground: (x: number, z: number) => number) {
+function supports(all: Beams, tr: CoasterTrack, P: Float64Array, U: Float64Array, T: Float64Array, postBlocked: (x: number, z: number, below: number) => boolean, ground: (x: number, z: number) => number, has: (i: number) => boolean, apart?: THREE.Object3D[]) {
   const n = tr.n, spread = 0.36, W = 0.075, rung = 0.9;
   const clearOf = (x: number, z: number, top: number, i: number, r: number) => {
     if (postBlocked(x, z, top)) return false;
@@ -186,6 +190,8 @@ function supports(b: Beams, tr: CoasterTrack, P: Float64Array, U: Float64Array, 
     let rx = -T[3 * i + 2], rz = T[3 * i]; const rl = Math.hypot(rx, rz);
     if (rl < 0.3) continue;
     rx /= rl; rz /= rl;
+    if (!has(i)) { since = 0; continue; }
+    const b = apart ? new Beams() : all;                 // each support as its own shape, to topple by itself
     const lx = x - rx * spread, lz = z - rz * spread, qx = x + rx * spread, qz = z + rz * spread, legTop = top - 0.12;
     // Each leg stands on the ground under it; the rungs and braces start where the higher of the two stands.
     const gl = ground(lx, lz), gq = ground(qx, qz), base = Math.max(gl, gq);
@@ -206,15 +212,16 @@ function supports(b: Beams, tr: CoasterTrack, P: Float64Array, U: Float64Array, 
       b.beam(x, ground(x, z), z, x, top + 0.05, z, W * 1.4, LATTICE, rx, 0, rz);
       b.slab(x, ground(x, z) + 0.03, z, rz, -rx, 0.12, 0.12, 0.04, FOOTING);
     }
+    if (apart && b.count) { const m = new THREE.Mesh(b.geometry(), vertexMat({ roughness: 0.32, metalness: 0.05 })); m.castShadow = true; apart.push(m); }
   }
 }
 
 /** Up every lift hill: a grated catwalk beside the track on its left, with a handrail, and the chain between the rails. */
-function catwalks(b: Beams, tr: CoasterTrack, P: Float64Array, U: Float64Array, T: Float64Array, ground: (x: number, z: number) => number = () => -Infinity) {
+function catwalks(b: Beams, tr: CoasterTrack, P: Float64Array, U: Float64Array, T: Float64Array, ground: (x: number, z: number) => number, has: (i: number) => boolean) {
   const n = tr.n, half = COASTER.gauge / 2, out = half + 0.42, wide = 0.17, rail = 0.62;
   let lastPost = -Infinity;
   for (let i = 0; i + 1 < n; i++) {
-    if (!(tr.flags[i] & FLAG_CHAIN) || !(tr.flags[i + 1] & FLAG_CHAIN)) continue;
+    if (!has(i) || !(tr.flags[i] & FLAG_CHAIN) || !(tr.flags[i + 1] & FLAG_CHAIN)) continue;
     if (ground(P[3 * i], P[3 * i + 2]) > P[3 * i + 1] + 0.3) continue;      // in a tunnel (the drawn hill over it): no catwalk there
     const at = (j: number, side: number, lift: number) => {
       const tx = T[3 * j], ty = T[3 * j + 1], tz = T[3 * j + 2], ux = U[3 * j], uy = U[3 * j + 1], uz = U[3 * j + 2];
@@ -241,13 +248,14 @@ function catwalks(b: Beams, tr: CoasterTrack, P: Float64Array, U: Float64Array, 
  * in are over the middle at the Coaster station), with a roof on posts and legs down to the ground. The Coaster station
  * has a sign on its roof. All clear of the train, its open harnesses, the chute and the tray.
  */
-function stations(b: Beams, group: THREE.Group, tr: CoasterTrack, postBlocked: (x: number, z: number, below: number) => boolean, ground: (x: number, z: number) => number): { first: boolean; from: number; to: number }[] {
+function stations(b: Beams, group: THREE.Group, tr: CoasterTrack, postBlocked: (x: number, z: number, below: number) => boolean, ground: (x: number, z: number) => number, stands: (first: boolean) => boolean): { first: boolean; from: number; to: number }[] {
   const made: { first: boolean; from: number; to: number }[] = [];      // each station's corners in `b`
   const first = PLATFORM.span(true), last = PLATFORM.span(false);
   const where: [number, number, boolean][] = [[tr.s0 + first[0], tr.s0 + first[1], true]];
   if (tr.finished) where.push([tr.s1 + last[0], tr.s1 + last[1], false]);
   const F = frame();
   for (const [a, z, first] of where) {
+    if (!stands(first)) continue;
     const start = b.corners;
     const mid = (a + z) / 2, half = (z - a) / 2;
     railFrame(tr, mid, F);
@@ -287,8 +295,10 @@ function stations(b: Beams, group: THREE.Group, tr: CoasterTrack, postBlocked: (
   return made;
 }
 
-/** The Coaster station's sign: a board on the roof, readable from both sides. */
-function sign(x: number, y: number, z: number, fx: number, fz: number): THREE.Mesh {
+let signLook: THREE.MeshStandardMaterial | null = null;
+/** The sign's picture. Painted once and kept: the station is drawn again at every edit and every break. */
+function signPaint(): THREE.MeshStandardMaterial {
+  if (signLook) return signLook;
   const c = document.createElement('canvas'); c.width = 512; c.height = 128;
   const g = c.getContext('2d')!;
   g.fillStyle = '#1d3a8a'; g.fillRect(0, 0, 512, 128);
@@ -299,6 +309,12 @@ function sign(x: number, y: number, z: number, fx: number, fz: number): THREE.Me
   let px = 256 - w / 2;
   for (let k = 0; k < word.length; k++) { const cw = g.measureText(word[k]).width; g.fillStyle = colors[k]; g.fillText(word[k], px + cw / 2, 68); px += cw + 4; }
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const m = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 });
+  if (document.fonts?.check('84px "Lilita One"')) { m.userData.keep = true; signLook = m; }   // (until its lettering has loaded, one that will not be kept)
+  return m;
+}
+/** The Coaster station's sign: a board on the roof, readable from both sides. */
+function sign(x: number, y: number, z: number, fx: number, fz: number): THREE.Mesh {
   const front = new THREE.PlaneGeometry(PLATFORM.sign.wide, PLATFORM.sign.high), backFace = new THREE.PlaneGeometry(PLATFORM.sign.wide, PLATFORM.sign.high); backFace.rotateY(Math.PI);
   const geo = new THREE.BufferGeometry();
   for (const name of ['position', 'normal', 'uv'] as const) {
@@ -308,10 +324,20 @@ function sign(x: number, y: number, z: number, fx: number, fz: number): THREE.Me
   }
   const fi = front.index!.array, bi = backFace.index!.array, nv = front.getAttribute('position').count;
   geo.setIndex([...fi, ...Array.from(bi, v => v + nv)]);
-  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 }));
+  const m = new THREE.Mesh(geo, signPaint());
   m.position.set(x, y, z); m.lookAt(x + fz, y, z - fx);          // facing out over the platform, across the track
   m.castShadow = true;
   return m;
+}
+
+/** The frame of a car that is off the rails: where the car's own rails would be under it, `ahead` along it. */
+function poseFrame(p: { x: number; y: number; z: number; q: { x: number; y: number; z: number; w: number } }, ahead: number, o: Frame): Frame {
+  const { x, y, z, w } = p.q;
+  o.fx = 1 - 2 * (y * y + z * z); o.fy = 2 * (x * y + w * z); o.fz = 2 * (x * z - w * y);
+  o.ux = 2 * (x * y - w * z); o.uy = 1 - 2 * (x * x + z * z); o.uz = 2 * (y * z + w * x);
+  o.rx = 2 * (x * z + w * y); o.ry = 2 * (y * z - w * x); o.rz = 1 - 2 * (x * x + y * y);
+  o.x = p.x + o.fx * ahead; o.y = p.y + o.fy * ahead; o.z = p.z + o.fz * ahead;
+  return o;
 }
 
 /** The flaps' clear plates. */
@@ -322,7 +348,7 @@ const CLEAR = () => new THREE.MeshStandardMaterial({ color: 0xcfeaff, transparen
  * the physics' pose, tipping included; its frame underneath stays with the rails and its wheel sets ride the rails
  * themselves, joined to the frame by links that stretch where the car rolls about its heartline.
  */
-export function coasterView(m: Coaster, color: number): { group: THREE.Group; update(clock?: number): void; vehicles: VehicleGhost[] } {
+export function coasterView(m: Coaster, color: number): { group: THREE.Group; update(clock?: number): void; vehicles: VehicleGhost[]; crashes(): Crash[] } {
   const group = new THREE.Group(), bodyMat = vertexMat({ roughness: 0.38, metalness: 0.15 }), steel = vertexMat({ roughness: 0.4, metalness: 0.45 }), people = vertexMat({ roughness: 0.75, metalness: 0 });
   const chassisGeo = chassis(), bogieGeo = bogie(shade(color, 0.55)), linkGeo = link(), clear = CLEAR(), screenGeo = carScreen(), screen = CLEAR();
   // Parts that repeat (both cars' frames, the four wheel sets and links, both screens, the four lap bars) are instanced
@@ -349,11 +375,12 @@ export function coasterView(m: Coaster, color: number): { group: THREE.Group; up
   group.userData.coaster = true;                    // for finding it from a browser script while developing
   // The gate: a red plate across the end of the marble track in, under a housing.
   const g = m.spec.gate, ux = Math.cos(m.spec.yaw), uz = Math.sin(m.spec.yaw);
-  const gate = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.2, 0.9), mat(0xc0392b)); gate.rotation.y = -m.spec.yaw; gate.position.set(g.x + ux * 0.05, g.y, g.z + uz * 0.05); group.add(gate);
-  const housing = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.5, 1.0), mat(0x3a3f4a)); housing.position.set(g.x + ux * 0.05, g.y + 0.95, g.z + uz * 0.05); housing.rotation.y = -m.spec.yaw; group.add(housing);
+  const gate = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.2, 0.9), mat(0xc0392b)); gate.rotation.y = -m.spec.yaw; gate.position.set(g.x + ux * 0.05, g.y, g.z + uz * 0.05);
+  const stand = new THREE.Group(); stand.visible = m.station; stand.add(gate); group.add(stand);
+  const housing = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.5, 1.0), mat(0x3a3f4a)); housing.position.set(g.x + ux * 0.05, g.y + 0.95, g.z + uz * 0.05); housing.rotation.y = -m.spec.yaw; stand.add(housing);
   // The chute's door: a clear plate under the chute's rim that slides out sideways.
   const D = Coaster.DOOR, c = m.spec.chute, door = new THREE.Mesh(new THREE.CylinderGeometry(CHUTE.r - 0.02, CHUTE.r - 0.02, D.thick, 32), mat(0xcfeaff, { transparent: true, opacity: 0.45 }));
-  door.rotation.y = -m.spec.yaw; group.add(door);
+  door.rotation.y = -m.spec.yaw; stand.add(door);
   // Reused every frame.
   const F = frame(), W = frame(), basis = new THREE.Matrix4(), va = new THREE.Vector3(), vb = new THREE.Vector3(), vc = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
   const place = (o: THREE.Object3D, f: Frame) => { o.position.set(f.x, f.y, f.z); basis.set(f.fx, f.ux, f.rx, 0, f.fy, f.uy, f.ry, 0, f.fz, f.uz, f.rz, 0, 0, 0, 0, 1); o.quaternion.setFromRotationMatrix(basis); };
@@ -372,10 +399,11 @@ export function coasterView(m: Coaster, color: number): { group: THREE.Group; up
       const car = cars[k], cs = carS(s, k);
       car.body.position.set(p.x, p.y, p.z); car.body.quaternion.set(p.q.x, p.q.y, p.q.z, p.q.w);
       // The frame stays level with the rails (the tub tips off it at the End station); the wheel sets sit on the rails.
-      place(car.frameMesh, railFrame(tr, cs, F));
+      const off = m.wreck.has(k);
+      place(car.frameMesh, off ? poseFrame(p, 0, F) : railFrame(tr, cs, F));
       for (let e = 0; e < 2; e++) {
         const sign = e === 0 ? 1 : -1;
-        place(car.wheels[e], railFrame(tr, cs + sign * B, W));
+        place(car.wheels[e], off ? poseFrame(p, sign * B, W) : railFrame(tr, cs + sign * B, W));
         va.set(F.x + F.fx * sign * B + F.ux * pivot, F.y + F.fy * sign * B + F.uy * pivot, F.z + F.fz * sign * B + F.uz * pivot);   // the frame's pivot
         vb.set(W.x + W.ux * 0.06, W.y + W.uy * 0.06, W.z + W.uz * 0.06);                                                         // the top of the wheel set
         vc.subVectors(va, vb); const len = vc.length(), link = car.links[e];
@@ -410,5 +438,6 @@ export function coasterView(m: Coaster, color: number): { group: THREE.Group; up
   // For their ghosts in a tunnel (tunnels3d.ts): each car, the box it fills with its riders.
   const C = COASTER.car, ghostColor = new THREE.Color(color);
   const vehicles: VehicleGhost[] = cars.map(c => ({ obj: c.body, x: (C.tub.x0 - C.thick + C.seat.x1) / 2, y: 0.65, len: C.seat.x1 - C.tub.x0 + C.thick, high: 1.3, wide: 2 * (C.tub.halfWide + C.thick), color: ghostColor }));
-  return { group, update, vehicles };
+  const crashes = (): Crash[] => m.wreck.takeHits().map(h => ({ obj: cars[h.k].body, kind: 'car', at: h.at, v: h.v, home: () => h.at }));
+  return { group, update, vehicles, crashes };
 }
