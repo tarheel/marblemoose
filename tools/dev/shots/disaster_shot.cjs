@@ -76,7 +76,7 @@ const jobs = JSON.parse(process.argv[2]), scale = +(process.argv[3] || 1);
         v.focus.set(f[0], f[1], f[2]); v.target.copy(v.focus);
         roll(); v.render(0.001, 0); v.render(0.001, 0);
         const ri = v.renderer.info.render;
-        shots.push({ t: T, url: document.querySelector('canvas').toDataURL('image/jpeg', 0.9), calls: ri.calls, tris: ri.triangles, bits: `${fx.wreck.parts.length} parts${fx.wreck.still.length ? ', still' : ''}, slowest break ${slow.toFixed(0)} ms` });
+        shots.push({ t: T, url: document.querySelector('canvas').toDataURL('image/jpeg', 0.9), calls: ri.calls, tris: ri.triangles, bits: `${fx.wreck.parts.length} parts${fx.wreck.quiet ? ', still' : ''}, slowest break ${slow.toFixed(0)} ms` });
       }
       if (j.rewind) {
         // Rebuild's first part: everything flies back to where it was (main.ts, REWIND_SECS); three pictures on the way.

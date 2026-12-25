@@ -11,7 +11,7 @@ import type { Bit, Soup, Stuff } from './fracture3d';
  * Broken parts falling (src/fracture3d.ts makes them): a small physics world of their own, so they tumble, knock into
  * each other and the track still standing, and come to rest the way they land. Marbles are not in it, and it never
  * touches the race. A part's shape there is its convex hull. Parts that come down together (a `crew`) are one body until they
- * hit something hard, and come apart there. Once everything lies still it is drawn as a few merged meshes.
+ * hit something hard, and come apart there. What lies still is drawn in batches, each one mesh per material.
  */
 
 /** Parts there may be at once; near it, pieces break into fewer. */
@@ -51,8 +51,12 @@ export class Wreckage {
   private late = 0;
   private solid = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, side: THREE.DoubleSide });
   private clear = glowAtNight(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, side: THREE.DoubleSide, transparent: true, depthWrite: false }), 0.25);
-  /** Everything at rest, merged (null while anything moves). */
-  private still: THREE.Mesh[] = [];
+  /** What lies still, in batches drawn as one mesh per material; a batch comes apart again when anything in it is knocked. */
+  private batches: { meshes: THREE.Mesh[]; parts: Part[] }[] = [];
+  private batched = new Set<Part>();
+  /** Nothing moves: nothing to work out until something new breaks. */
+  private quiet = false;
+  private look = 0;
   /** Drawings taken over from the pieces, thrown away with the rest. */
   private owned: THREE.Object3D[] = [];
   private q = new THREE.Quaternion();
@@ -113,7 +117,7 @@ export class Wreckage {
   setGround(t: Terrain) {
     if (this.terrain === t) return;
     this.terrain = t;
-    if (this.world) { this.ground(); this.world.forEachRigidBody(b => b.wakeUp()); this.unmerge(); }
+    if (this.world) { this.ground(); this.world.forEachRigidBody(b => b.wakeUp()); this.quiet = false; }
   }
   private ground() {
     const w = this.world!, t = this.terrain; if (!t) return;
@@ -123,7 +127,7 @@ export class Wreckage {
   }
   private begin(): RAPIER.World {
     if (!this.world) { this.world = new RAPIER.World({ x: 0, y: -18, z: 0 }); this.world.timestep = STEP; this.fixed = null; this.track = null; this.ground(); if (this.standing) this.setTrack(...this.standing); }
-    this.unmerge();
+    this.quiet = false;
     return this.world;
   }
   private standing: [Swept, ReadonlySet<number>] | null = null;
@@ -150,6 +154,7 @@ export class Wreckage {
   }
   /** Lets a part go by itself, at speed `v`, turning at `w`. */
   free(p: Part, v: THREE.Vector3, w: THREE.Vector3) {
+    this.lift(p);
     this.group.attach(p.obj);
     p.crew = null; p.age = 0; p.body = this.newBody(p.obj.position, p.obj.quaternion, v, w); this.solidOf(p, p.body);
   }
@@ -158,7 +163,7 @@ export class Wreckage {
     if (!parts.length) return;
     if (parts.length === 1 && !onHit) { this.free(parts[0], v, w); return; }
     const mid = new THREE.Vector3();
-    for (const p of parts) { this.group.attach(p.obj); mid.addScaledVector(p.obj.position, 1 / parts.length); }
+    for (const p of parts) { this.lift(p); this.group.attach(p.obj); mid.addScaledVector(p.obj.position, 1 / parts.length); }
     const body = this.newBody(mid, new THREE.Quaternion(), v, w), crew: Crew = { body, parts: [], crackAt, age: 0, onHit };
     for (const p of parts) {
       const at = { part: p, p: p.obj.position.clone().sub(mid), q: p.obj.quaternion.clone() };
@@ -181,6 +186,7 @@ export class Wreckage {
   }
   /** Throws every part within `r` of `at` outward (an explosion), hardest close by. */
   blast(at: THREE.Vector3, r: number, speed: number) {
+    this.quiet = false;
     for (const p of this.parts) {
       const b = p.body; if (!b) continue;
       const d = this.v.copy(p.obj.position).sub(at), far = d.length(); if (far > r) continue;
@@ -193,7 +199,7 @@ export class Wreckage {
   get moving(): boolean { return this.crews.length > 0 || this.parts.some(p => p.body && !p.body.isSleeping()); }
 
   step(dt: number) {
-    if (!this.world || this.still.length) return;
+    if (!this.world || this.quiet) return;
     this.world.gravity = { x: 0, y: -18 * this.pull, z: 0 };
     this.late = Math.min(this.late + dt, 4 * STEP);
     while (this.late >= STEP) { this.late -= STEP; this.once(); }
@@ -206,9 +212,13 @@ export class Wreckage {
       const b = p.body; if (!b || b.isSleeping()) continue;
       live++; p.age += dt;
       const t = b.translation(), r = b.rotation(); p.obj.position.set(t.x, t.y, t.z); p.obj.quaternion.set(r.x, r.y, r.z, r.w);
-      if (p.age > 9) b.sleep();                       // whatever still rocks or slides by now stops
+      if (p.age > 8) b.sleep();                       // whatever still rocks or slides by now stops
+      else if (p.age > 3 && p.age - dt <= 3) { b.setLinearDamping(1.2); b.setAngularDamping(3); }
+      this.lift(p);
     }
-    if (!live && dt > 0) this.merge();
+    if (dt <= 0) return;
+    if (!live) { this.quiet = true; if (this.batches.length > 1 || this.batched.size < this.parts.length) { this.unmerge(); this.merge(5); } }
+    else if ((this.look += dt) > 0.7) { this.look = 0; for (let i = 0; i < 3; i++) this.merge(12, 30); }
   }
   private once() {
     const w = this.world!, t = this.terrain!, was = new Map<Crew, { v: THREE.Vector3; w: THREE.Vector3 }>(), fell = new Map<Part, number>();
@@ -244,26 +254,32 @@ export class Wreckage {
   }
   private landed(at: THREE.Vector3, hard: number, stuff: Stuff) { this.knock = Math.max(this.knock, hard); this.onLand?.(at, hard, stuff); }
 
-  /** Draws all that lies still as one mesh per material. The parts themselves stay, hidden, for the rewind. */
-  private merge() {
-    if (this.still.length || this.parts.length < 5) return;
+  /** Draws what has come to lie still, if it is at least `few` parts, as one mesh per material (no more than `most` in a batch). The parts themselves stay, hidden, for the rewind. */
+  private merge(few: number, most = Infinity) {
+    const own = this.parts.filter(p => p.obj.parent === this.group && !this.batched.has(p) && (p.body ? p.body.isSleeping() : !p.crew)).slice(0, most), meshes: THREE.Mesh[] = [];
+    if (own.length < few) return;
     for (const clear of [false, true]) {
       const list: THREE.BufferGeometry[] = [];
-      for (const p of this.parts) {
-        if (p.obj.parent !== this.group) continue;
+      for (const p of own) {
         p.obj.updateMatrix();
         for (const m of p.obj.children as THREE.Mesh[]) if (m.userData.own && (m.material === this.clear) === clear) { list.push(m.geometry.clone().applyMatrix4(p.obj.matrix)); m.visible = false; }
       }
       if (!list.length) continue;
       const m = new THREE.Mesh(mergeGeometries(list)!, clear ? this.clear : this.solid); for (const g of list) g.dispose();
-      m.castShadow = true; m.receiveShadow = !clear; m.renderOrder = clear ? 2 : 0; this.group.add(m); this.still.push(m);
+      m.castShadow = true; m.receiveShadow = !clear; m.renderOrder = clear ? 2 : 0; this.group.add(m); meshes.push(m);
     }
+    for (const p of own) this.batched.add(p);
+    this.batches.push({ meshes, parts: own });
   }
-  private unmerge() {
-    if (!this.still.length) return;
-    for (const m of this.still) { this.group.remove(m); m.geometry.dispose(); }
-    this.still = [];
-    for (const p of this.parts) for (const m of p.obj.children) m.visible = true;
+  /** A part is about to move, or has been knocked: its batch comes apart. */
+  private lift(p: Part) { if (this.batched.has(p)) this.unmerge(this.batches.find(b => b.parts.includes(p))); }
+  /** Takes a batch apart (all of them, if none is given). */
+  private unmerge(one?: { meshes: THREE.Mesh[]; parts: Part[] }) {
+    for (const b of one ? [one] : this.batches) {
+      for (const m of b.meshes) { this.group.remove(m); m.geometry.dispose(); }
+      for (const p of b.parts) { this.batched.delete(p); for (const m of p.obj.children) m.visible = true; }
+    }
+    this.batches = one ? this.batches.filter(b => b !== one) : [];
   }
 
   /** Rebuild, played backward: from where everything lies (k 0) to where it was (k 1). */
@@ -284,7 +300,7 @@ export class Wreckage {
       p.obj.removeFromParent();
       for (const m of p.obj.children as THREE.Mesh[]) { if (m.userData.own || m.geometry.userData.torn) m.geometry.dispose(); const mt = m.material as THREE.Material; if (mt.userData.cloned) mt.dispose(); }
     }
-    this.parts.length = 0; this.crews = []; this.late = 0; this.knock = 0;
+    this.parts.length = 0; this.crews = []; this.late = 0; this.quiet = false; this.knock = 0;
     this.world?.free(); this.world = null; this.fixed = null; this.track = null; this.terrain = null; this.standing = null;
     for (const o of this.owned) o.traverse(c => {
       const m = c as THREE.Mesh; if (!m.isMesh) return;
