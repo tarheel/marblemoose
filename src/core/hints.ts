@@ -100,13 +100,13 @@ const SWAP = (id: string) => `Tap the red piece. Then tap ${pieceDef(id)?.name ?
 const AFTER = (id: string) => `Tap the red piece, then the + after it. Then tap ${pieceDef(id)?.name ?? id}.`;
 const REMOVE = 'Tap the red piece and remove it.';
 export const READY = 'Press GO to start.';
-const SLOW = 'That was too slow.', PASSED = 'You passed! For another star, try this.', ALL = 'You have every star here! Tap Levels to pick another.', LOST = 'Start again with a new idea. Tap Undo to go back.';
+const SLOW = 'That was too slow.', QUICK = 'That was too quick.', PASSED = 'You passed! For another star, try this.', ALL = 'You have every star here! Tap Levels to pick another.', LOST = 'Start again with a new idea. Tap Undo to go back.';
 /** A hint's words as the voice says them: a sentence at a time (voice.ts puts the clips together). */
 export const sentences = (s: string) => s.split(/(?<=[.!?])\s+/);
 /** Every sentence a level's hints can say (for the voice tool to record). */
 export function hintLines(l: Level): string[] {
   const strip = l.pieces.filter(p => p !== 'start');
-  const all = [READY, SLOW, PASSED, ALL, LOST, REMOVE, ...l.goals.filter(g => !isRaceGoal(g)).map(g => missReason(l, g)), ...strip.flatMap(id => (id === 'finish' ? [NEXT(id), BACK(id)] : [NEXT(id), BACK(id), SWAP(id), AFTER(id)]))];
+  const all = [READY, SLOW, QUICK, PASSED, ALL, LOST, REMOVE, ...l.goals.filter(g => !isRaceGoal(g)).map(g => missReason(l, g)), ...strip.flatMap(id => (id === 'finish' ? [NEXT(id), BACK(id)] : [NEXT(id), BACK(id), SWAP(id), AFTER(id)]))];
   return [...new Set(all.flatMap(sentences))];
 }
 
@@ -125,6 +125,7 @@ export function hintFor(l: Level, run: Run, last: RaceResult | null): Hint {
       }
       if (wins(l, run)) return say(READY);                              // a good run with bad luck: race it again
       if (l.goals.some(g => g.kind === 'fast' && !met(l, g, run, last))) why.push(SLOW);
+      if (l.goals.some(g => g.kind === 'slow' && !met(l, g, run, last))) why.push(QUICK);
     } else why.push(missReason(l, l.goals.find(g => !isRaceGoal(g) && !met(l, g, run, null))!));
     const m = nearMiss(l, run);
     if (m) {

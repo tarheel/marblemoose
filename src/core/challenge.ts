@@ -100,6 +100,7 @@ export const CHAPTERS: Chapter[] = [
   { n: 1, name: 'First runs', blurb: 'Short runs, turns, and gold rings.' },
   { n: 2, name: 'Need for speed', blurb: 'Loops, drops, and fast races.' },
   { n: 3, name: 'Tight spots', blurb: 'Puzzles: find the one piece that fits.' },
+  { n: 4, name: 'Going up', blurb: 'Lifts take your run up high.' },
 ];
 
 const TRACK = ['straight', 'long', 'curve-l', 'curve-r', 'finish'];
@@ -232,6 +233,58 @@ export const LEVELS: Level[] = [
     rings: [{ piece: 5 }],
     goals: [{ kind: 'use', id: 'loop' }, { kind: 'ring', ring: 0 }, { kind: 'home', n: 8 }], bonus: [],
     solution: ['start', 'lift', 'chute', 'chute', 'loop', 'straight', 'finish'],
+  },
+  {
+    // Only left pieces, and the circle off to the right: the run goes round to the left and comes back under its own
+    // track (1,021 finished runs, 6 in the circle, all that one idea). A tree behind the pen stops the way round the back.
+    id: '3-6', chapter: 3, name: 'Only lefts', blurb: 'Only left turns, but the circle is on your right.',
+    pieces: ['straight', 'long', 'curve-l', 'uturn-l', 'finish'], coins: 7, circle: 2.5,
+    zones: [{ x: -4, z: 1, r: 2.5, look: 'tree' }],
+    goals: [{ kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 5 }],
+    solution: ['start', 'straight', 'curve-l', 'uturn-l', 'long', 'finish'],
+  },
+  {
+    // The toys finally matter: 9 coins buy two toys and the Finish, and only the slow ones (Gondola, Ferris wheel) make the
+    // winner take 18 seconds. Winner's times over 6 races each (2026-12-24): two Gondolas 20.4 to 21.6 s, Gondola and
+    // Ferris wheel 19.5 to 21.8, two Ferris wheels 18.2 to 19.8; one slow toy and a quick one 13.4 to 16.6; one slow toy
+    // and track for the rest of the coins at most 17.0.
+    id: '3-7', chapter: 3, name: 'Make it last', blurb: 'Make the race last. Which toys are slow?',
+    pieces: [...TRACK, 'lanes', 'pileup', 'plinko', 'gondola', 'wheel'], coins: 9,
+    goals: [{ kind: 'slow', secs: 18 }, { kind: 'home', n: 8 }], bonus: [],
+    solution: ['start', 'gondola', 'gondola', 'finish'],
+    ways: [['start', 'gondola', 'gondola', 'finish'], ['start', 'gondola', 'wheel', 'finish'], ['start', 'wheel', 'gondola', 'finish']],
+  },
+  // Chapter 4, Going up (the challenge plan's chapter of lifts and height; owner, 2026-12-24: build the planned chapters).
+  // Rings high in the sky: an Air lift climbs the most for its coins (8 up for 3), a Gondola 5 for 4.
+  {
+    id: '4-1', chapter: 4, name: 'Up to the ring', blurb: 'The ring is high in the sky. Go up to it!',
+    pieces: [...TRACK, 'lift', 'chute'], coins: 10, rings: [{ piece: 3 }],
+    goals: [{ kind: 'ring', ring: 0 }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 4 }],
+    solution: ['start', 'lift', 'lift', 'long', 'finish'],
+  },
+  {
+    id: '4-2', chapter: 4, name: 'Gondola ride', blurb: 'Ride the gondola up, then go through the ring.',
+    pieces: [...TRACK, 'lift', 'gondola'], coins: 10, rings: [{ piece: 3 }],
+    goals: [{ kind: 'use', id: 'gondola' }, { kind: 'ring', ring: 0 }, { kind: 'home', n: 8 }], bonus: [{ kind: 'coins', max: 8 }],
+    solution: ['start', 'straight', 'gondola', 'long', 'finish'],
+  },
+  {
+    id: '4-3', chapter: 4, name: 'Up and back', blurb: 'Up through the ring, then back to the circle.',
+    pieces: [...TRACK, 'lift', 'uturn-l', 'uturn-r', 'chute', 'spiral-l', 'spiral-r'], coins: 14, circle: 2.5, rings: [{ piece: 3 }],
+    goals: [{ kind: 'ring', ring: 0 }, { kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 6 }],
+    solution: ['start', 'lift', 'lift', 'uturn-l', 'chute', 'chute', 'finish'],
+  },
+  {
+    id: '4-4', chapter: 4, name: 'Sky high', blurb: 'The highest ring yet. Which lift climbs the most?',
+    pieces: [...TRACK, 'lift', 'gondola', 'wheel'], coins: 12, rings: [{ piece: 4 }],
+    goals: [{ kind: 'ring', ring: 0 }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 5 }],
+    solution: ['start', 'lift', 'lift', 'lift', 'straight', 'finish'],
+  },
+  {
+    id: '4-5', chapter: 4, name: 'Big build: up and down', blurb: 'A high ring, a low ring, and the circle.',
+    pieces: [...TRACK, 'lift', 'chute', 'drop', 'uturn-l', 'uturn-r', 'spiral-l', 'spiral-r'], coins: 18, circle: 2.5, rings: [{ piece: 3 }, { piece: 6 }],
+    goals: [{ kind: 'ring', ring: 0 }, { kind: 'ring', ring: 1 }, { kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'coins', max: 15 }],
+    solution: ['start', 'lift', 'lift', 'long', 'drop', 'curve-r', 'long', 'finish'],
   },
 ];
 
