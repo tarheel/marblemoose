@@ -174,6 +174,9 @@ export class View {
   /** How deep in a tunnel the ride view was last (0: not in one). */
   private rideDeep = 0;
   private rideEye = new THREE.Vector3();
+  /** The place last asked for, and what is left of a step being glided across (rideView). */
+  private rideRaw = new THREE.Vector3();
+  private rideOff = new THREE.Vector3();
   private rideDir = new THREE.Vector3(1, 0, 0);
   private rideUp = new THREE.Vector3(0, 1, 0);
   private scratch = { m: new THREE.Matrix4(), q: new THREE.Quaternion(), oq: new THREE.Quaternion(), op: new THREE.Vector3(), v: new THREE.Vector3() };
@@ -1130,9 +1133,18 @@ export class View {
     const R = this.ride, S = this.scratch;
     if (R) {
       const dir = S.v.subVectors(R.look, R.eye).normalize();
-      if (this.rideBlend <= 0 || this.rideEye.distanceToSquared(R.eye) > 16) { this.rideDir.copy(dir); this.rideUp.copy(R.up); }
+      // Out in the open, a sudden step of the place asked for (the track's samples have a gap at every machine, the eye
+      // goes from the track to the marble itself as it leaves it, another marble takes the lead) is glided across in
+      // about half a second, not jumped: the step is kept as an offset that dies away. Steps of over 30 are cuts, as
+      // are any in a tunnel (no gliding through the hill), and there the turn is taken at once, as before.
+      const jump = this.rideBlend > 0 ? this.rideRaw.distanceTo(R.eye) : 0, open = !((R.deep ?? 0) > 0 || this.rideDeep > 0);
+      const glide = open && this.rideBlend > 0 && jump <= 30;
+      if (glide && jump > Math.max(1.2, 60 * dt)) this.rideOff.add(this.rideRaw).sub(R.eye);
+      if (!glide) this.rideOff.set(0, 0, 0);
+      if (this.rideBlend <= 0 || (!glide && jump > 4)) { this.rideDir.copy(dir); this.rideUp.copy(R.up); }
       else { this.rideDir.lerp(dir, 1 - Math.exp(-dt * 9)).normalize(); this.rideUp.lerp(R.up, 1 - Math.exp(-dt * 4)).normalize(); }
-      this.rideEye.copy(R.eye);
+      this.rideOff.multiplyScalar(Math.exp(-dt * 6));
+      this.rideRaw.copy(R.eye); this.rideEye.copy(R.eye).add(this.rideOff);
     }
     // Starting or ending in the middle of a tunnel (the marble followed changes, or is taken off), or starting far off
     // (the one followed got home): straight there, not gliding through the hill.
