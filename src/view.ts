@@ -53,7 +53,7 @@ const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 
 /** Everything drawn: the ground, the track, marbles, and a camera that orbits a point it glides toward. */
 /** One thing left out of the picture, for the cost test (see View.probe). */
-export type Probe = 'none' | 'no-shadows' | 'no-scenery-shadows' | 'no-scenery' | 'no-sky' | 'no-pieces' | 'old-meadow' | 'soft-pixels' | 'small-shadow-map' | 'no-env' | 'no-tone' | 'half-shadows' | 'no-ghosts' | 'no-towers' | 'no-passers' | 'ground-plain' | 'ground-grass' | 'ground-depth';
+export type Probe = 'none' | 'no-shadows' | 'no-scenery-shadows' | 'no-scenery' | 'no-sky' | 'no-pieces' | 'old-meadow' | 'soft-pixels' | 'small-shadow-map' | 'no-env' | 'no-tone' | 'half-shadows' | 'no-ghosts' | 'no-towers' | 'no-passers' | 'ground-plain' | 'ground-grass' | 'ground-depth' | 'ground-lambert' | 'ground-rock1' | 'ground-aniso1';
 
 export class View {
   readonly renderer: THREE.WebGLRenderer;
@@ -410,6 +410,18 @@ export class View {
       const list = p === 'no-towers' ? this.towers : [this.ghosts.mesh, this.vehicleGhosts.mesh, ...(this.tunnelGhost ? [this.tunnelGhost] : [])], was = list.map(o => o.layers.mask);
       for (const o of list) o.layers.mask = 0;
       this.unprobe = () => list.forEach((o, i) => { o.layers.mask = was[i]; });
+    }
+    else if (p === 'ground-aniso1') {
+      // The ground's photos read plainly (no extra samples where the ground is seen at a slant).
+      const ts = this.real.groundPhotos(), was = ts.map(t => t.anisotropy);
+      for (const t of ts) { t.anisotropy = 1; t.needsUpdate = true; }
+      this.unprobe = () => ts.forEach((t, i) => { t.anisotropy = was[i]; t.needsUpdate = true; });
+    }
+    else if ((p === 'ground-lambert' || p === 'ground-rock1') && this.shaped) {
+      // Cheaper versions of the shaped ground's material (terrain3d.ts realGround's `trial`).
+      const trial = this.real.groundTrial(p === 'ground-lambert' ? 'lambert' : 'rockOne'), undo: (() => void)[] = [], shaped = this.shaped;
+      if (trial) shaped.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && m.geometry.getAttribute('splat')) { const was = m.material; m.material = trial; undo.push(() => { m.material = was; }); } });
+      this.unprobe = () => { if (this.shaped === shaped) for (const f of undo) f(); };
     }
     else if ((p === 'ground-plain' || p === 'ground-grass' || p === 'ground-depth') && this.shaped) {
       // The shaped ground's cost on a device, three ways (2026-12-25: the Mountain cost the owner's iPad 10 frames a
