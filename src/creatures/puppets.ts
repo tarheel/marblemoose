@@ -4,37 +4,18 @@
  */
 import * as THREE from 'three';
 import type { Quality } from '../perf';
-import type { CraterBeast, GiantCat, Serpent } from '../core/creatures/kinds';
-import type { Creature, P3 } from '../core/creatures/creature';
+import type { CraterBeast, Serpent } from '../core/creatures/kinds';
+import type { Creature } from '../core/creatures/creature';
+import { cat } from './cat';
+import { Jelly } from './jelly';
 import { looks, type BodyName } from './looks';
 import type { Rig } from './model';
+import { Robot } from './robot';
+import { Sculpted, Soft, type Puppet } from './sculpted';
+export type { Puppet };
 import { Poser, Q, V, clamp, facing, frame, rotX, rotY, rotZ } from './pose';
 
-const { sin, cos, PI, hypot, atan2, min, max, exp, sqrt } = Math;
-
-/** A creature as drawn. `eyeAt` is where the camera is (a cat stares at it). */
-export interface Puppet { group: THREE.Group; update(c: Creature, dt: number, eyeAt: THREE.Vector3): void; dispose(): void }
-
-/** A value that follows another with a little lag. */
-class Soft { v: number; constructor(v = 0) { this.v = v; } to(w: number, dt: number, rate = 8) { this.v += (w - this.v) * (1 - exp(-dt * rate)); return this.v; } }
-
-abstract class Sculpted implements Puppet {
-  readonly group = new THREE.Group();
-  protected p: Poser;
-  protected yaw = new Soft(); protected pitch = new Soft();
-  constructor(readonly rig: Rig) { this.group.add(rig.group); this.p = new Poser(rig); }
-  /** From the world to the creature's own axes. */
-  protected local(q: P3) { return this.group.worldToLocal(V(q.x, q.y, q.z)); }
-  protected place(c: Creature, stretch = V(1, 1, 1)) {
-    this.group.position.set(c.x, c.y - c.sunk + c.air, c.z); this.group.rotation.y = -c.heading; this.group.scale.copy(stretch); this.group.updateMatrixWorld(true);
-  }
-  /** Which way the head turns to look at something, from a place in its own axes, no further than it can. */
-  protected gaze(at: P3, from: THREE.Vector3, dt: number, yaw = 1.1, up = 0.7, down = 0.9, rate = 5) {
-    const d = this.local(at).sub(from), h = hypot(d.x, d.z); this.yaw.to(clamp(atan2(d.z, max(0.01, d.x + (h < 1 ? 1 : 0))), -yaw, yaw), dt, rate); this.pitch.to(clamp(atan2(d.y, max(1, h)), -down, up), dt, rate);
-  }
-  abstract update(c: Creature, dt: number, eyeAt: THREE.Vector3): void;
-  dispose() { this.rig.dispose(); for (const s of this.rig.skins) (s.material as THREE.Material).dispose(); this.rig.group.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && !this.rig.skins.includes(m as THREE.SkinnedMesh)) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } }); }
-}
+const { sin, cos, PI, hypot, atan2, min, max, sqrt } = Math;
 
 /** Mossback: heavy, bent, its weight going from foot to foot. */
 class Giant extends Sculpted {
@@ -159,46 +140,13 @@ class HeadOnly extends Sculpted {
   private eye(mark: string) { const m = this.rig.body.marks[mark], at = V(...m.at).sub(this.rig.rest[m.bone]); return this.rig.bones[m.bone].children.find(o => o.position.distanceTo(at) < 0.01); }
 }
 
-/** The cat: walks on its toes with its shoulders rolling and its tail up, sits, and reaches with a paw. */
-class Cat extends Sculpted {
-  private sat = new Soft(); private cx = new Soft(2.9); private drop = new Soft(); private tail: Soft[] = Array.from({ length: 9 }, (_, i) => new Soft(i ? 0.4 : 0.9)); private ear = [0, 0]; private headUp = new Soft(); private open = new Soft();
-  update(c0: Creature, dt: number, eyeAt: THREE.Vector3) {
-    const c = c0 as GiantCat; this.place(c); const p = this.p, t = c.t, feet = c.feet.map(f => this.local(f)), sit = this.sat.to(c.sit, dt, 14), walk = clamp(c.speed / 8), beat = t * 5.2;
-    // The front end: high enough for the paws that stand, leaning toward one that reaches.
-    const hips = p.rest('hips').clone().lerp(V(-5.2, 4.1, 0), sit); hips.y += walk * 0.18 * sin(beat * 2); hips.x += clamp((feet[2].x + feet[3].x) / 2 + 6.8, -1.5, 1.5) * 0.4;
-    const up = [0, 1].filter(i => c.feet[i].own), reach = up.length ? feet[up[0]] : null, back = p.span('hips', 'spine') + p.span('spine', 'chest'); let lean = 0; if (reach) lean = clamp((reach.x - 7.5) * 0.3, -0.5, 1.8);
-    const pitch0 = 0.02 + sit * 0.56; this.cx.to(lean, dt, 6); let pitch = pitch0;
-    const arm = (p.span('armAL', 'armBL') + p.span('armBL', 'armCL')) * 0.985; for (; pitch > -0.35; pitch -= 0.03) { let ok = true; for (const i of [0, 1]) if (!c.feet[i].own) { const sh = V(cos(pitch) * back + 2.3 + hips.x + this.cx.v, hips.y + sin(pitch) * back - 1.3, i ? 1.5 : -1.5); if (sh.distanceTo(V(feet[i].x - 0.6, feet[i].y + 1.4, feet[i].z)) > arm) ok = false; } if (ok) break; }
-    pitch = this.drop.to(pitch, dt, 10); const sway = walk * 0.07 * sin(beat), breath = 0.012 * sin(t * 2.2), base = Q();
-    p.set('hips', rotY(sway).multiply(rotZ(sit * 1.0 + pitch * 0.4)).multiply(rotX(sway * 0.8)), hips.add(V(this.cx.v, 0, 0)));
-    const sp = V(cos(pitch * (1 + 0.5 * sit)), sin(pitch * (1 + 0.5 * sit)), 0), s1 = hips.clone().addScaledVector(sp, p.span('hips', 'spine')); s1.y += 0.5 * sit; p.set('spine', rotY(-sway * 0.3).multiply(rotZ(pitch * 1.3)), s1);
-    const ch = V(hips.x + cos(pitch) * back, hips.y + sin(pitch) * back + breath * 6, reach ? clamp(-reach.z * 0.12, -0.5, 0.5) : 0); p.set('chest', rotY(-sway).multiply(rotZ(pitch * 0.55 + breath)).multiply(rotX(-sway)), ch);
-    // Head: at what it is doing, or (the best part) right at you.
-    const lick = c.act === 'lick', look = c.stare ? { x: eyeAt.x, y: eyeAt.y, z: eyeAt.z } : c.look, neck = p.at('neck').clone(); this.gaze(look, neck.clone().add(V(3, 3, 0)), dt, 1.5, 0.6, 1.0, c.stare ? 4 : 6);
-    const hu = this.headUp.to(lick ? -0.35 : walk * -0.15 + sit * 0.35 + clamp(this.pitch.v, -0.7, 0.3) * 0.5, dt, 6); p.set('neck', facing(this.yaw.v * 0.45, hu + 0.02 * sin(beat)));
-    p.set('head', facing(this.yaw.v, lick ? -0.35 + 0.12 * sin(c.actT * 7) : clamp(this.pitch.v, -0.9, 0.5) + 0.25 * c.mouth).multiply(rotX(c.stare ? 0.12 * sin(t * 0.7) : 0))); p.with('jaw', rotZ(-0.55 * this.open.to(c.mouth, dt, 25)));
-    for (const i of [0, 1]) { if (Math.random() < dt * 0.4) this.ear[i] = 1; this.ear[i] *= exp(-dt * 9); p.with(`ear${i ? 'R' : 'L'}`, rotX((i ? 1 : -1) * (0.05 + 0.35 * this.ear[i])).multiply(rotZ(-0.1 * c.mouth))); }
-    ['L', 'R'].forEach((s, i) => {
-      const f = feet[i], own = c.feet[i].own, k = i ? 1 : -1, air = c.feet[i].k < 1 ? sin(PI * c.feet[i].k) : 0, sh = p.at(`armA${s}`), off = own ? f.clone().sub(sh).normalize().multiplyScalar(-1.5) : V(-0.6 - 0.5 * air, 1.4, 0);
-      p.limb(`armA${s}`, `armB${s}`, `armC${s}`, f.clone().add(off), V(-1, own ? -0.4 : 0.1, k * 0.15)); const hang = V(0.6, -1.4, 0);
-      p.set(`armC${s}`, own ? base.clone().slerp(Q().setFromUnitVectors(hang.clone().normalize(), f.clone().sub(p.at(`armC${s}`)).normalize()), f.y > 1.2 ? 0.9 : 0.1) : rotZ(-0.9 * air));
-      const g = feet[2 + i], gk = c.feet[2 + i].k, ga = gk < 1 ? sin(PI * gk) : 0, d = g.clone().add(V(-0.6 - 0.3 * ga, 0.8, 0)), flat = max(0, sit), tilt = ga * 0.6 - flat * -0.95, hock = p.rest(`legC${s}`).clone().sub(p.rest(`legD${s}`)).applyQuaternion(rotZ(tilt)).add(d);
-      p.limb(`legA${s}`, `legB${s}`, `legC${s}`, hock, V(1, 0.25 * sit, k * 0.35 * (1 + sit))); p.set(`legC${s}`, rotZ(tilt)); p.set(`legD${s}`, rotZ(-0.7 * ga));
-    });
-    // The tail: up like a flagpole when it walks, laid round on the ground with a twitching tip when it sits.
-    const bones = 9; for (let i = 0; i < bones; i++) {
-      const m = i / (bones - 1), upA = 1.35 - 0.35 * m - 1.1 * max(0, m - 0.65) * 3 * 0.6, sitA = i === 0 ? -0.5 : m < 0.4 ? -0.55 + 1.4 * m : 0.04, a = this.tail[i].to(upA * (1 - sit) + sitA * sit, dt, 5 - 2 * m), wag = 0.16 * sin(t * 2.2 - m * 2.6) * m * (1 - sit) + sit * (0.24 * i + 0.35 * m * sin(t * 2.6 - m * 2) * (m > 0.5 ? 1 : 0.2)), n = `tail${i}`;
-      const dir = V(-cos(a) * cos(wag), sin(a), cos(a) * sin(wag)), r = i + 1 < bones ? V().subVectors(p.rest(`tail${i + 1}`), p.rest(n)) : V(-1.5, 0.6, 0); const at = p.at(n); if (at.y < 0.9 && dir.y < 0) dir.y = 0; p.set(n, Q().setFromUnitVectors(r.normalize(), dir.normalize()));
-    }
-  }
-}
-
 /** Fetches what a kind is made of and puts it together. */
-export async function puppet(kind: string, q: Quality): Promise<Puppet> {
-  if (kind === 'jelly') return new (await import('./jelly')).Jelly();
-  if (kind === 'robot') return new (await import('./robot')).Robot();
+export async function puppet(kind: string, q: Quality, c: Creature): Promise<Puppet> {
+  if (kind === 'jelly') return new Jelly();
+  if (kind === 'robot') return new Robot();
+  if (kind === 'cat') return cat(q, c.luck);
   if (kind === 'crater') { const [h, ...arms] = await Promise.all([looks('crater', q), ...Array.from({ length: 6 }, () => looks('tentacle', q))]); return new Beast(h, arms); }
   const rig = await looks(kind as BodyName, q);
-  return kind === 'mossback' ? new Giant(rig) : kind === 'icecrab' ? new Crab(rig) : kind === 'serpent' ? new Snake(rig) : kind === 'gummy' ? new Gummy(rig) : new Cat(rig);
+  return kind === 'mossback' ? new Giant(rig) : kind === 'icecrab' ? new Crab(rig) : kind === 'serpent' ? new Snake(rig) : new Gummy(rig);
 }
 

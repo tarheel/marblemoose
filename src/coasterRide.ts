@@ -187,6 +187,7 @@ export class CoasterSounds {
    * up across coasters and passes to `voice.roar` once.
    */
   update(m: Coaster, clock: number, scale: number, voice: CoasterVoice): number {
+    if (m.wreck.size) return 0;                       // off the rails: no chain, no roar
     const s = m.s(), tr = m.ride;
     let st = this.seen.get(m);
     if (!st || clock - st.clock > 0.5 || clock < st.clock) {

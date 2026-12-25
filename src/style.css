@@ -13,6 +13,9 @@
 }
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
+/* No orphaned words (owner, 2026-12-25): text that wraps is split into lines of about the same length, so its last word is
+   never left alone on a line. Everything inherits this, new text too: don't set text-wrap anywhere else. */
+body{text-wrap:balance}
 body{background:#58b6ff;color:var(--ink);font-family:var(--body);font-size:18px;overflow:hidden;
   -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
 body[data-world="moon"]{background:#0a0d1c}
@@ -77,6 +80,7 @@ button.toy[aria-pressed="true"]{background:var(--sun)}
 .score.win{background:var(--sun);animation:pop .5s ease-out}
 @keyframes pop{40%{transform:scale(1.18)}}
 
+.hint,.aim-bar,.disaster-end,.demo-bar{width:max-content}   /* without it, left:50% keeps a box to half the screen and wraps its text early */
 .hint{position:fixed;left:50%;top:92px;transform:translateX(-50%);margin:0;max-width:calc(100% - 32px);text-align:center;
   padding:8px 20px;font-size:22px;font-weight:700;pointer-events:none}
 .hint[hidden]{display:none}

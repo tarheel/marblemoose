@@ -34,6 +34,13 @@ function blur(h: Float32Array, n: number, r: number): Float32Array {
 /** Grid squares are this wide, as on the flat ground. */
 const TILE = 5;
 
+/**
+ * The looks a portal's finer ground is made of (tunnels3d.ts portalPatches), per grid point round the portals: the map's
+ * own ground there with nothing cut, and level ground dug out. In the ground mesh's `userData.looks` when it leaves cells out.
+ */
+export interface GroundLooks { own: GroundLook; floor: GroundLook; /** The uncut ground's normals. */ normal: Float32Array }
+export interface GroundLook { color: Float32Array; tint: Float32Array | null; splat: Float32Array | null }
+
 const smooth = (a: number, b: number, x: number) => { const t = x <= a ? 0 : x >= b ? 1 : (x - a) / (b - a); return t * t * (3 - 2 * t); };
 /** A small fixed speckle per grid point, so the grass is not one flat color. */
 const speckle = (i: number, j: number) => { let h = Math.imul(i * 374761393 + j * 668265263, 1274126177); h ^= h >>> 13; return ((h >>> 0) % 1000) / 1000 - 0.5; };
@@ -53,18 +60,13 @@ export function buildGround(terrain: Terrain, tile: THREE.Texture, palette: Pale
   // and of sand or snow, which pick the photos.
   const tint = real ? new Float32Array(n * n * 3) : null, splat = real ? new Float32Array(n * n * 4) : null;
   const c = new THREE.Color(), near = blur(h, n, BLUR), snowAt = terrain.snow ?? SNOW_FROM;
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    const k = j * n + i, x = g.x0 + i * g.cell, z = g.z0 + j * g.cell, y = h[k];
-    pos[3 * k] = x; pos[3 * k + 1] = y; pos[3 * k + 2] = z;
-    uv[2 * k] = x / TILE; uv[2 * k + 1] = z / TILE;
-    // Steepness from the neighbors on each side.
-    const hx = (h[j * n + Math.min(n - 1, i + 1)] - h[j * n + Math.max(0, i - 1)]) / (2 * g.cell);
-    const hz = (h[Math.min(n - 1, j + 1) * n + i] - h[Math.max(0, j - 1) * n + i]) / (2 * g.cell);
-    const slope = Math.hypot(hx, hz);
+  /** Colors grid point (i, j) as ground at height `y`, this steep, `dig` of it dug out. */
+  const paint = (i: number, j: number, y: number, slope: number, dig: number, col: Float32Array, tint: Float32Array | null, splat: Float32Array | null) => {
+    const k = j * n + i;
     // Ground a tunnel's cutting dug out (`dug`, how far the drawn ground is from the map's own here): bare, rock on its
     // sides and gravel (the sand photo, laid from above, so it does not smear) on its floor. Ground raised over a line's
     // tunnel (dug below 0, tunnels.ts raiseAt) keeps the map's own look.
-    const bare = dug ? smooth(0.15, 0.6, Math.max(0, dug[k])) : 0, side = smooth(0.7, 1.1, slope);
+    const bare = smooth(0.15, 0.6, Math.max(0, dig)), side = smooth(0.7, 1.1, slope);
     // Tops lighter, hollows deeper: measured against the ground's average round about, so it works on every map.
     const rel = y - near[k], up = smooth(0, RELIEF, rel), down = smooth(0, RELIEF, -rel);
     c.copy(GRASS);
@@ -87,12 +89,20 @@ export function buildGround(terrain: Terrain, tile: THREE.Texture, palette: Pale
       // The third weight says which photo the second is: snow from a little below the snow line (no accent there), else sand.
       splat[4 * k] = rock; splat[4 * k + 1] = Math.max(sand, snow); splat[4 * k + 2] = y > snowAt - 8 ? 1 : 0;
     }
+  };
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const k = j * n + i, x = g.x0 + i * g.cell, z = g.z0 + j * g.cell, y = h[k];
+    pos[3 * k] = x; pos[3 * k + 1] = y; pos[3 * k + 2] = z;
+    uv[2 * k] = x / TILE; uv[2 * k + 1] = z / TILE;
+    // Steepness from the neighbors on each side.
+    const hx = (h[j * n + Math.min(n - 1, i + 1)] - h[j * n + Math.max(0, i - 1)]) / (2 * g.cell);
+    const hz = (h[Math.min(n - 1, j + 1) * n + i] - h[Math.max(0, j - 1) * n + i]) / (2 * g.cell);
+    paint(i, j, y, Math.hypot(hx, hz), dug ? dug[k] : 0, col, tint, splat);
   }
   // Each cell as two triangles split along (i, j + 1)-(i + 1, j), as terrain.ts's gridHeight and Rapier's heightfield do.
   const idx = new Uint32Array((n - 1) * (n - 1) * 6);
   let q = 0;
   for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) {
-    if (skip && skip[j * (n - 1) + i]) continue;        // cells drawn finer elsewhere (a tunnel's portal, tunnels3d.ts)
     const a = j * n + i, b = a + 1, cc = a + n, d = cc + 1;
     idx[q++] = a; idx[q++] = cc; idx[q++] = b;
     idx[q++] = b; idx[q++] = cc; idx[q++] = d;
@@ -101,8 +111,28 @@ export function buildGround(terrain: Terrain, tile: THREE.Texture, palette: Pale
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  geo.setIndex(new THREE.BufferAttribute(skip ? idx.slice(0, q) : idx, 1));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
   geo.computeVertexNormals();
+  if (skip) {
+    // Cells drawn finer elsewhere (a tunnel's portal, tunnels3d.ts) are left out, after the normals: so the ground is
+    // shaded the same on both sides of the finer ground's edge.
+    let q = 0;
+    for (let c = 0; c < skip.length; c++) if (!skip[c]) { idx.copyWithin(q, 6 * c, 6 * c + 6); q += 6; }
+    geo.setIndex(new THREE.BufferAttribute(idx.slice(0, q), 1));
+    // And what the finer ground is colored from, at those cells' corners.
+    const look = (): GroundLook => ({ color: new Float32Array(n * n * 3), tint: tint && new Float32Array(n * n * 3), splat: splat && new Float32Array(n * n * 4) });
+    const own = look(), floor = look(), normal = new Float32Array(n * n * 3), was = (i: number, j: number) => { const k = Math.min(n - 1, Math.max(0, j)) * n + Math.min(n - 1, Math.max(0, i)); return h[k] + (dug ? dug[k] : 0); };
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const cell = (a: number, b: number) => a >= 0 && b >= 0 && a < n - 1 && b < n - 1 && skip[b * (n - 1) + a] > 0;
+      if (!cell(i, j) && !cell(i - 1, j) && !cell(i, j - 1) && !cell(i - 1, j - 1)) continue;
+      const k = j * n + i, hx = (was(i + 1, j) - was(i - 1, j)) / (2 * g.cell), hz = (was(i, j + 1) - was(i, j - 1)) / (2 * g.cell), slope = Math.hypot(hx, hz), l = Math.hypot(slope, 1);
+      paint(i, j, was(i, j), slope, 0, own.color, own.tint, own.splat);
+      paint(i, j, h[k], 0, 1, floor.color, floor.tint, floor.splat);
+      normal[3 * k] = -hx / l; normal[3 * k + 1] = 1 / l; normal[3 * k + 2] = -hz / l;
+    }
+    const looks: GroundLooks = { own, floor, normal };
+    geo.userData.looks = looks;
+  }
   let material = real;
   if (!material) { const map = tile.clone(); map.repeat.set(1, 1); map.needsUpdate = true; material = new THREE.MeshStandardMaterial({ vertexColors: true, map, roughness: 0.95 }); }
   const land = new THREE.Mesh(geo, material); land.receiveShadow = true;
@@ -197,7 +227,10 @@ export function patchTexture(): THREE.DataTexture {
  * its own. `bare`: for a prop that blends into the ground (RealFiles.groundMaterial): grass only and no grid, placed by
  * each instance's world position. `m`: a material made earlier to set up (see RealLook's constructor), else a new one.
  */
-export function realGround(maps: { [K in keyof GroundMaps]: { value: THREE.Texture | null } }, flat: boolean, best: boolean, G: RealGround, key: string, bare = false, m = new THREE.MeshStandardMaterial()): THREE.MeshStandardMaterial {
+export function realGround(maps: { [K in keyof GroundMaps]: { value: THREE.Texture | null } }, flat: boolean, best: boolean, G: RealGround, key: string, bare = false, m = new THREE.MeshStandardMaterial(), trial: { lambert?: boolean; rockOne?: boolean } = {}): THREE.MeshStandardMaterial {
+  // `trial`: cheaper versions being measured on devices (View.probe 'ground-lambert', 'ground-rock1'; 2026-12-25), not used in play:
+  // the plain diffuse light of a Lambert material in place of the standard one's, and rock laid on from one side (the one the slope faces most), not two blended.
+  if (trial.lambert) m = new THREE.MeshLambertMaterial() as unknown as THREE.MeshStandardMaterial;
   m.roughness = G.roughness; m.metalness = 0;
   m.userData.keep = true;
   const vec = (c: readonly number[]) => `vec3(${c.map(x => x.toFixed(3)).join(', ')})`;
@@ -208,7 +241,7 @@ export function realGround(maps: { [K in keyof GroundMaps]: { value: THREE.Textu
   m.onBeforeCompile = shader => {
     if (baked) shader.uniforms.patchMap = { value: patchTexture() };
     Object.assign(shader.uniforms, { grassMap: maps.grass, rockMap: maps.rock, sandMap: maps.sand, snowMap: maps.snow, grassNMap: maps.grassN, rockNMap: maps.rockN });
-    const defs = `#define RG_GRASS ${(1 / G.grass.size).toFixed(5)}\n#define RG_ROCK ${(1 / G.rock.size).toFixed(5)}\n#define RG_SAND ${(1 / G.sand.size).toFixed(5)}\n#define RG_SNOW ${(1 / G.snow.size).toFixed(5)}\n#define RG_GRID ${(bare ? 0 : G.grid).toFixed(3)}\n${gain('GRASS', G.grass.gain)}${gain('ROCK', G.rock.gain)}${gain('SAND', G.sand.gain)}${gain('SNOW', G.snow.gain)}${patchy ? `#define RG_PATCH_LO ${vec(G.patch![0])}\n#define RG_PATCH_HI ${vec(G.patch![1])}\n` : ''}${baked ? `#define RG_PATCH_MAP ${(1 / PATCH_TILE.units).toFixed(5)}\n` : ''}${!bare && G.grid > 0 ? '#define RG_GRID_ON\n' : ''}${flat ? '#define RG_FLAT\n' : ''}${best ? '#define RG_BEST\n' : ''}${bare ? '#define RG_BARE\n' : ''}`;
+    const defs = `#define RG_GRASS ${(1 / G.grass.size).toFixed(5)}\n#define RG_ROCK ${(1 / G.rock.size).toFixed(5)}\n#define RG_SAND ${(1 / G.sand.size).toFixed(5)}\n#define RG_SNOW ${(1 / G.snow.size).toFixed(5)}\n#define RG_GRID ${(bare ? 0 : G.grid).toFixed(3)}\n${gain('GRASS', G.grass.gain)}${gain('ROCK', G.rock.gain)}${gain('SAND', G.sand.gain)}${gain('SNOW', G.snow.gain)}${patchy ? `#define RG_PATCH_LO ${vec(G.patch![0])}\n#define RG_PATCH_HI ${vec(G.patch![1])}\n` : ''}${baked ? `#define RG_PATCH_MAP ${(1 / PATCH_TILE.units).toFixed(5)}\n` : ''}${!bare && G.grid > 0 ? '#define RG_GRID_ON\n' : ''}${flat ? '#define RG_FLAT\n' : ''}${best ? '#define RG_BEST\n' : ''}${bare ? '#define RG_BARE\n' : ''}${trial.rockOne ? '#define RG_ROCK_ONE\n' : ''}`;
     shader.vertexShader = defs + `
       varying vec3 vRgPos; varying vec3 vRgNorm; varying vec4 vRgSplat; varying vec3 vRgTint;
       #ifndef RG_FLAT
@@ -259,8 +292,13 @@ export function realGround(maps: { [K in keyof GroundMaps]: { value: THREE.Textu
       rgCol *= mix(RG_PATCH_LO, RG_PATCH_HI, rgM);
       #endif
       if (vRgSplat.x > 0.003) {
+        #ifdef RG_ROCK_ONE
+        bool rgSide = rgW.x > 0.5;
+        vec3 r = textureGrad(rockMap, (rgSide ? rgP.zy : rgP.xy) * RG_ROCK, (rgSide ? rgDx.zy : rgDx.xy) * RG_ROCK, (rgSide ? rgDy.zy : rgDy.xy) * RG_ROCK).rgb;
+        #else
         vec3 r = rgW.x * textureGrad(rockMap, rgP.zy * RG_ROCK, rgDx.zy * RG_ROCK, rgDy.zy * RG_ROCK).rgb
                + rgW.y * textureGrad(rockMap, rgP.xy * RG_ROCK, rgDx.xy * RG_ROCK, rgDy.xy * RG_ROCK).rgb;
+        #endif
         #ifdef RG_ROCK_GAIN
         r *= RG_ROCK_GAIN;
         #endif
@@ -301,6 +339,6 @@ export function realGround(maps: { [K in keyof GroundMaps]: { value: THREE.Textu
       }
       #endif`);
   };
-  m.customProgramCacheKey = () => `realGround:${key}:${flat ? 1 : 0}:${best ? 1 : 0}:${bare ? 1 : 0}`;
+  m.customProgramCacheKey = () => `realGround:${key}:${flat ? 1 : 0}:${best ? 1 : 0}:${bare ? 1 : 0}:${trial.lambert ? 1 : 0}:${trial.rockOne ? 1 : 0}`;
   return m;
 }

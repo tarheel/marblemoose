@@ -10,7 +10,9 @@ The script downloads each one's high-quality preview (cached in tools/sfx/.cache
   - 'whole' : keeps the start, up to a length;
   - 'build' : keeps the stretch that builds up to the loudest moment (a meteor coming in);
   - 'takes' : ids are 'id:k', take k of that recording as 'hit1' cuts it (the owner chose single takes on the picker);
+  - 'ring'  : a whole number of strikes, then the ring dies away (a one-shot, not a loop);
   - 'beats' : a loop of a whole number of beats of something that repeats steadily (a bell), so it loops in time;
+  - 'mix'   : several recordings laid over each other, slowed down, with an echo (MIXES: a giant's roar and tread);
   - 'span'  : keeps the stretch between two times (seconds instead of a length);
   - 'loop'  : finds the steadiest stretch and crossfades its tail into its head, so it loops without a seam
               (saved as WAV, since MP3 adds a gap at each repeat).
@@ -104,7 +106,7 @@ SOUNDS = {
     'roar':         ('loop', 8.0, [19344]),
     'puff':         ('one', 0.9, [185515]),
     'whistle':      ('one', 4.0, [854370]),
-    'crossingBell': ('beats', 3.1, [457125]),    # 8 strikes: the 9th has a crackle in the recording
+    'crossingBell': ('ring', 3.1, [457125]),     # 8 strikes, then it dies away: the 9th has a crackle in the recording
     'beep':         ('span', (0.0, 0.71), [881249]),   # a racing game's countdown: the red light's pips, then "go"
     'beepGo':       ('span', (3.01, 4.26), [881249]),
     # Third round (2026-12-21): the black hole's transporter beam ("a Star Trek-like teleporter sound"), and its arrival.
@@ -119,7 +121,12 @@ SOUNDS = {
     'cr-roar-crater':   ('one', 3.0, [803044]),
     'cr-roar-jelly':    ('one', 4.0, [684188]),
     'cr-roar-gummy':    ('one', 2.4, [147527]),
-    'cr-step':      ('hits', 1.2, [622737]),
+    'cr-step':      ('mix', 1.7, 'STEP'),      # Louis, 2026-12-25: the first ones were not frightening enough
+    'cr-far-beast': ('mix', 5.0, 'FAR-BEAST'),   # heard from the horizon as one arrives
+    'cr-far-cat':   ('mix', 4.5, 'FAR-CAT'),
+    'cr-far-robot': ('mix', 5.0, 'FAR-ROBOT'),
+    'cr-growl':     ('mix', 3.6, 'GROWL'),       # under every roar
+    'cr-tread':     ('mix', 1.5, 'TREAD'),
     'cr-thump':     ('one', 1.5, [721601]),
     'cr-burst':     ('one', 3.5, [222521]),
     'cr-rocks':     ('one', 2.0, [162674]),
@@ -155,6 +162,38 @@ SOUNDS = {
     'klaxon':       ('span', (0.0, 6.0), [32089]),
     'rain':         ('loop', 8.0, [200272]),   # the lightning storm's rain, a loop under it
 }
+
+
+# Layered sounds ('mix'): each take is a list of layers, (recording, which hit or start second, seconds, speed, loudness,
+# low cut, high cut), then how hard it is driven (so its depth is heard on a small speaker) and how much echo it has.
+MIXES = {
+    'STEP': [([(622737, k, 1.0, 0.7, 1.0, 60, 5000), (h, 0, 1.4, 0.72, 0.9, 40, 6000), (430978, 0, 1.6, 0.8, 0.5, 40, 1500)], 3.0, 0.3)
+             for k, h in enumerate([813053, 813055, 813056])],
+    'TREAD': [([(h, 0, 1.2, 0.9, 1.0, 50, 7000), (430978, 0, 1.2, 1.0, 0.35, 40, 1500)], 2.5, 0.2) for h in [813053, 813055]],
+    'FAR-BEAST': [([(469123, 0, 5.0, 0.62, 1.0, 50, 2200), (354182, 0.0, 2.8, 0.55, 0.7, 50, 1600)], 3.0, 0.9)],
+    'FAR-CAT': [([(546516, 0, 4.5, 0.72, 1.0, 60, 2600), (344903, 0.0, 2.2, 0.8, 0.8, 50, 1500)], 3.0, 0.8)],
+    'FAR-ROBOT': [([(194812, 0.0, 2.9, 0.7, 1.0, 45, 3000), (882934, 0, 4.0, 0.75, 0.5, 45, 2500)], 2.5, 0.8)],
+    'GROWL': [([(354182, 0.0, 2.8, 0.75, 1.0, 50, 4500), (344903, 0.0, 2.2, 0.75, 0.7, 45, 2500), (430978, 0, 2.0, 0.8, 0.5, 40, 1200)], 3.0, 0.45)],
+}
+
+
+def mix(layers, drive, wet, L):
+    """Layers of recordings slowed down, laid over each other, driven a little, with an echo of wide open country."""
+    out = np.zeros(L)
+    for i, at, secs, speed, k, lo, hi in layers:
+        x = preview(i)
+        if isinstance(at, float): y = fade(x[int(at * SR):int((at + secs) * SR)].copy(), 0.01, 0.3)
+        else: y = hits(x, int(secs * SR), at + 1)[-1]
+        y = np.interp(np.arange(0, len(y) - 1, speed), np.arange(len(y)), y)
+        f = np.fft.rfft(y, 2 * len(y)); fr = np.fft.rfftfreq(2 * len(y), 1 / SR)
+        y = np.fft.irfft(f / (1 + (lo / np.maximum(fr, 1)) ** 4) / (1 + (fr / hi) ** 4))[:len(y)]
+        y = y / np.abs(y).max() * k; n = min(L, len(y)); out[:n] += y[:n]
+    out = np.tanh(out / np.abs(out).max() * drive)
+    # The echo: noise that dies away, duller and duller, after a short gap.
+    n = int(1.6 * SR); t = np.arange(n) / SR; ir = (np.modf(np.abs(np.sin(np.arange(n) * 12.9898) * 43758.5453))[0] - 0.5) * np.exp(-t * 3.2); ir[:int(0.03 * SR)] = 0
+    f = np.fft.rfft(ir); ir = np.fft.irfft(f / (1 + (np.fft.rfftfreq(n, 1 / SR) / 900) ** 2), n); ir /= np.sqrt((ir ** 2).sum())
+    m = L + n; e = np.fft.irfft(np.fft.rfft(out, m) * np.fft.rfft(ir, m), m)[:L]
+    return fade(out + wet * e, 0.004, 0.5)
 
 
 def preview(i):
@@ -259,7 +298,31 @@ def beats(x, L):
     return out
 
 
+def ringout(x, L):
+    """A bell ringing a whole number of strikes (as 'beats' finds them) that then dies away on its own: after the last
+    strike the ring carries on, made from short overlapping grains of its steady tail, fading over about a second."""
+    y = beats(x, L)
+    w = 220; s0 = int(0.1 * len(x)); seg = x[s0:s0 + min(len(x) - s0, 8 * SR)]
+    e = np.sqrt((seg[:len(seg) // w * w].reshape(-1, w) ** 2).mean(1)); d = np.maximum(np.diff(e, prepend=e[0]), 0); d = d - d.mean()
+    ac = np.correlate(d, d, 'full')[len(d) - 1:]; lo, hi = int(0.15 * SR / w), int(1.5 * SR / w)
+    per = (lo + int(np.argmax(ac[lo:hi]))) * w
+    # the loop's head holds the crossfade into the first strike; the plain strikes run from there on
+    last = y[len(y) - per:]
+    src = last[per // 3:]                                         # the ring after the last strike's clang
+    G, hop, T = int(0.06 * SR), int(0.02 * SR), int(1.2 * SR)
+    win = np.hanning(G).astype(np.float32); tail = np.zeros(T + G, np.float32); seed = 7
+    for k in range(0, T, hop):
+        seed = (seed * 1103515245 + 12345) % 2 ** 31; o = seed % max(1, len(src) - G); tail[k:k + G] += src[o:o + G] * win
+    tail *= (hop * 2 / G)                                         # Hann grains at this overlap add up to about 1x
+    tail = tail[:T] * np.exp(-np.arange(T) / (0.3 * SR)).astype(np.float32)
+    X = int(0.03 * SR); t = np.linspace(0, 1, X)
+    out = np.concatenate([y, np.zeros(T - X, np.float32)])
+    out[len(y) - X:] = np.concatenate([y[-X:] * np.sqrt(1 - t), np.zeros(T - X, np.float32)]) + tail * np.concatenate([np.sqrt(t), np.ones(T - X)]).astype(np.float32)
+    return fade(out, 0.001, 0.2)
+
+
 def cut(kind, L, xs, span=None):
+    if kind == 'ring': return [ringout(xs[0], L)]
     if kind == 'beats': return [beats(xs[0], L)]
     if kind == 'hit1': return [single(h) for x in xs for h in hits(x, L, 3 if len(xs) == 1 else 1)][:3]
     if kind == 'span': return [fade(xs[0][int(span[0] * SR):int(span[1] * SR)].copy(), 0.002)]
@@ -314,6 +377,7 @@ def main():
         span = secs if kind == 'span' else None
         if kind == 'takes':          # chosen takes: 'id:k' is take k (strongest first) of that recording, cut to one knock
             clips = [single(hits(preview(int(t.split(':')[0])), int(secs * SR), 3)[int(t.split(':')[1]) - 1]) for t in ids]
+        elif kind == 'mix': ids, clips = sorted({l[0] for m in MIXES[ids] for l in m[0]}), [mix(*m, int(secs * SR)) for m in MIXES[ids]]
         else: clips = cut(kind, 0 if span else int(secs * SR), [preview(i) for i in ids], span)
         # Files peak at 0.9; the manifest's gain makes them as loud as the made-up sound was (both go through the same faders).
         g = 0.9 / max(np.abs(c).max() for c in clips)

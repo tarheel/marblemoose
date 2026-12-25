@@ -10,10 +10,9 @@ import { Coaster, Gate, Trains } from '../src/core/machines';
 import { WORLDS } from '../src/core/constants';
 import { makeTerrain, type Terrain } from '../src/core/terrain';
 import { tunnelsOf, BORE, BORES, type Tunnels } from '../src/core/tunnels';
-import { tunnelEye, portalPatches, mouthPoint } from '../src/tunnels3d';
+import { tunnelEye, portalPatches, portalDims, mouthPoint } from '../src/tunnels3d';
 import { RidePlace } from '../src/ridePlace';
 import { rideEye, rideEyeBuf } from '../src/coasterRide';
-import { withLines } from '../src/core/disasters';
 import { along, trainAt, trainEye } from '../src/trainRide';
 import { buildGround } from '../src/terrain3d';
 import { SKINS } from '../src/core/scenery';
@@ -127,6 +126,22 @@ describe('the ground at a portal', () => {
     expect(border).toBeGreaterThan(100);
     expect(bad).toEqual([]);
   });
+  test('level ground by a portal is not rock, and the hill over it is colored as the map has it', () => {
+    const t = makeTerrain('summit', 3), run = new Run([...RAIL], 10, [], t), tn = tunnelsOf(run)!, land = tn.drawn(t), patch = portalPatches(tn, t, land), dug = t.grid!.h.map((h, k) => h - land.grid!.h[k]);
+    const mesh = (ter: Terrain, skip: Uint8Array | null, d: Float32Array | null) => (buildGround(ter, new THREE.Texture(), SKINS[0].palette, new THREE.MeshBasicMaterial(), null, skip, d).children[0] as THREE.Mesh).geometry;
+    const geo = patch.build(mesh(land, patch.skip, dug), new THREE.MeshBasicMaterial(), new THREE.Color(0x888888))!.geometry, own = mesh(t, null, null).getAttribute('splat');
+    const P = geo.getAttribute('position'), N = geo.getAttribute('normal'), S = geo.getAttribute('splat'), g = t.grid!;
+    let level = 0, rock = 0, hill = 0, off = 0;
+    for (let i = 0; i < P.count; i++) {
+      const x = P.getX(i), z = P.getZ(i), y = P.getY(i), D = tn.portals.map(p => { const dx = x - p.x, dz = z - p.z, o = portalDims(p); return { u: dx * p.dx + dz * p.dz, v: Math.abs(-dx * p.dz + dz * p.dx), o }; });
+      if (!D.some(({ u, v, o }) => Math.min(u + o.back, o.ahead - u, o.across - v) > 3.1)) continue;      // blending into the grid's look by the edge
+      if (t.height(x, z) - y > 1 && N.getY(i) > 0.995) { level++; if (S.getX(i) > 0.5) rock++; }
+      const fi = (x - g.x0) / g.cell, fj = (z - g.z0) / g.cell;
+      if (Math.abs(t.height(x, z) - y) < 0.01 && N.getY(i) > 0.1 && Number.isInteger(fi) && Number.isInteger(fj)) { hill++; if (Math.abs(S.getX(i) - own.getX(fj * g.n + fi)) > 0.02) off++; }
+    }
+    expect(level).toBeGreaterThan(50); expect(rock / level).toBeLessThan(0.02);
+    expect(hill).toBeGreaterThan(10); expect(off).toBe(0);
+  });
 });
 
 describe('the ride view on a train', () => {
@@ -172,7 +187,10 @@ describe('the ride view on a train', () => {
       }
     }
     expect(rode).toBeGreaterThan(100);
-    sim.breakPieces(withLines(run, [run.ids.indexOf('rail-long')]));       // as a disaster does
-    expect(sim.machines.some(m => m instanceof Trains)).toBe(false);
+    // A disaster breaks part of the line: the trains run off at the gap, and nobody rides after that.
+    sim.breakPieces([run.ids.indexOf('rail-long')]);
+    for (let t = 0; t < tr.period * 1.2; t += STEP) { sim.step(); sim.events.length = 0; }
+    expect(tr.wrecked).toBe(true);
+    for (const m of sim.marbles) { expect(m.riding).toBe(false); expect(trainAt(tr, m.body.translation())).toBe(-1); }
   }, 60_000);
 });

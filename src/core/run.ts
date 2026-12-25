@@ -424,16 +424,19 @@ export class Run {
       const { tracks, stops } = layTracks(line);
       const st = this.placements[line.from], l = st.geom.loader!;
       const loader = { gate: place(l.gate, st.at), yaw: st.at.yaw + l.yaw, c: place(l.c, st.at), rimR: l.rimR, queue: [Math.max(0, st.to - 80), st.to] as [number, number] };
-      out.push({ kind: 'train', loop: tracks[0].pts, stops, loader, out: -1, piece: line.from, yaw: 0 });
+      out.push({ kind: 'train', loop: tracks[0].pts, pieces: tracks[0].piece, stops, loader, out: -1, piece: line.from, yaw: 0 });
     }
     for (const line of this.lines) {
       if (line.kind !== 'coaster') continue;
       const st = this.placements[line.from], g = st.geom.coasterGate!;
-      out.push({ kind: 'coaster', pts: line.center, flags: line.flags, finished: line.to >= 0, gate: place(g, st.at), chute: place(g.chute, st.at),
+      out.push({ kind: 'coaster', pts: line.center, pieces: line.piece, flags: line.flags, finished: line.to >= 0, gate: place(g, st.at), chute: place(g.chute, st.at),
         queue: [Math.max(0, st.to - 80), st.to], out: -1, piece: line.from, yaw: st.at.yaw });
     }
     return out;
   }
+
+  /** Every piece's room (its blobs), thin ones too: what Marblebot keeps clear of (core/botSpot.ts). */
+  get room(): readonly Blob[] { return this.blobs; }
 
   /** Solid things besides the track that can hide a marble from the camera (the finish tub). */
   get occluders(): Blob[] { return this.blobs.filter(b => !b.thin); }

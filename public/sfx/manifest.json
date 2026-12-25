@@ -737,10 +737,10 @@
  },
  "crossingBell": {
   "files": [
-   "crossingBell.wav"
+   "crossingBell.mp3"
   ],
   "gain": 0.0396,
-  "secs": 3.073,
+  "secs": 4.243,
   "source": [
    457125
   ]
@@ -873,10 +873,72 @@
    "cr-step-2.mp3",
    "cr-step-3.mp3"
   ],
-  "gain": 0.4053,
-  "secs": 1.2,
+  "gain": 1.0706,
+  "secs": 1.7,
   "source": [
-   622737
+   430978,
+   622737,
+   813053,
+   813055,
+   813056
+  ]
+ },
+ "cr-far-beast": {
+  "files": [
+   "cr-far-beast.mp3"
+  ],
+  "gain": 0.8359,
+  "secs": 5.0,
+  "source": [
+   354182,
+   469123
+  ]
+ },
+ "cr-far-cat": {
+  "files": [
+   "cr-far-cat.mp3"
+  ],
+  "gain": 0.7897,
+  "secs": 4.5,
+  "source": [
+   344903,
+   546516
+  ]
+ },
+ "cr-far-robot": {
+  "files": [
+   "cr-far-robot.mp3"
+  ],
+  "gain": 0.744,
+  "secs": 5.0,
+  "source": [
+   194812,
+   882934
+  ]
+ },
+ "cr-growl": {
+  "files": [
+   "cr-growl.mp3"
+  ],
+  "gain": 0.7303,
+  "secs": 3.6,
+  "source": [
+   344903,
+   354182,
+   430978
+  ]
+ },
+ "cr-tread": {
+  "files": [
+   "cr-tread-1.mp3",
+   "cr-tread-2.mp3"
+  ],
+  "gain": 0.7079,
+  "secs": 1.5,
+  "source": [
+   430978,
+   813053,
+   813055
   ]
  },
  "cr-thump": {
@@ -1105,7 +1167,7 @@
   "files": [
    "sirenTornado.mp3"
   ],
-  "gain": 0.0764,
+  "gain": 0.2547,
   "secs": 7.0,
   "source": [
    72831
@@ -1115,7 +1177,7 @@
   "files": [
    "sirenTsunami.mp3"
   ],
-  "gain": 0.0808,
+  "gain": 0.2693,
   "secs": 8.0,
   "source": [
    22370
@@ -1125,7 +1187,7 @@
   "files": [
    "sirenVolcano.mp3"
   ],
-  "gain": 0.0832,
+  "gain": 0.2773,
   "secs": 8.0,
   "source": [
    54084
@@ -1135,7 +1197,7 @@
   "files": [
    "sirenFire.mp3"
   ],
-  "gain": 0.0895,
+  "gain": 0.358,
   "secs": 8.5,
   "source": [
    337099
@@ -1145,7 +1207,7 @@
   "files": [
    "alertQuake.mp3"
   ],
-  "gain": 0.0598,
+  "gain": 0.2718,
   "secs": 6.0,
   "source": [
    188012
@@ -1155,7 +1217,7 @@
   "files": [
    "alertStorm.mp3"
   ],
-  "gain": 0.0504,
+  "gain": 0.2291,
   "secs": 5.0,
   "source": [
    370184
@@ -1165,7 +1227,7 @@
   "files": [
    "alertHail.mp3"
   ],
-  "gain": 0.0696,
+  "gain": 0.3164,
   "secs": 6.0,
   "source": [
    372251
@@ -1175,7 +1237,7 @@
   "files": [
    "klaxon.mp3"
   ],
-  "gain": 0.09,
+  "gain": 0.3214,
   "secs": 6.0,
   "source": [
    32089
@@ -1285,8 +1347,8 @@
   "files": [
    "secret-bugle.mp3"
   ],
-  "gain": 0.1575,
-  "secs": 3.0,
+  "gain": 0.125,
+  "secs": 5.13,
   "source": [
    438633
   ]
@@ -1295,10 +1357,10 @@
   "files": [
    "secret-honk.mp3"
   ],
-  "gain": 0.2821,
-  "secs": 0.693,
+  "gain": 0.188,
+  "secs": 0.4,
   "source": [
-   553150
+   434878
   ]
  },
  "secret-plunger": {
@@ -1385,8 +1447,8 @@
   "files": [
    "secret-steam.mp3"
   ],
-  "gain": 0.1681,
-  "secs": 1.66,
+  "gain": 0.1039,
+  "secs": 2.0,
   "source": [
    438641
   ]

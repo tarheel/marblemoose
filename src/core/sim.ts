@@ -252,7 +252,12 @@ export class Sim {
       for (const c of this.partsOf.get(p) ?? []) if (c.isValid()) this.world.removeCollider(c, false);
       this.partsOf.delete(p);
     }
-    this.machines = this.machines.filter(m => { if (!this.broken.has(m.piece)) return true; m.dispose?.(this); return false; });
+    // A railway or coaster hit anywhere keeps its trains: they run on until they come to the gap (see `Wreck`, machines.ts).
+    this.machines = this.machines.filter(m => {
+      if (m.struck) { m.struck(this, this.broken); return true; }
+      if (!this.broken.has(m.piece)) return true;
+      m.dispose?.(this); return false;
+    });
     for (let i = 0; i < sw.n; i++) this.dead[i] = this.broken.has(sw.piece[i]) ? 1 : 0;
     for (const m of this.marbles) if (m.at >= 0 && this.dead[m.at]) { m.at = -1; m.lost = 1; }
     // The track again, with every stretch that touches a broken sample left out.
