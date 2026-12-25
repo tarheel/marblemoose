@@ -99,6 +99,7 @@ If a stream needs a change in a file another stream owns, keep it small and addi
 - `package.json` and the lockfile: say in the commit message when you add a dependency.
 
 ## Status
+- 2026-12-24 ready for play: Select marbles leaves out prizes for chapters not made yet (`winnable` in src/core/marbles.ts; they show once the chapter has levels), the challenge planet counts only lands with levels, and every sheet sits over Marblebot's speech bubble (`:where(.sheet)` in style.css).
 - 2026-12-24 parent corner: off for now (owner); shows only with `?grownups` or `?debug`. Sign-in is back under Settings, Players.
 - 2026-12-21 recorded sound effects round 2 (branch `claude/project-thread-0w2vhk`, merged): the effects still made up now play CC0 Freesound recordings: marble knocks per material (`CLACKS` in audio.ts; glass, steel and bubble were built in round 1 but never wired), rolling and coaster roar as running loops (`Sound.loopRec`), harness puff, steam whistle, crossing bell, start beeps, pinball lanes and jackpot. Picks are Claude's; the owner can swap on picker round 2 (https://claude.ai/artifact/X4VZUwo95NcUCJrHd1KzTK). Shared-file changes: audio.ts only. Marblebot's beeps and the tunes stay made up.
 - 2026-12-20 Jupiter losses (branch `claude/project-thread-y8qx4m`, merged): the volcano throws no marble sideways faster than its steam does (one knocked by others under it flew past the moat), and the loop's run-out is a clear tube for 1.0 (a marble still swinging sideways climbed out after the loop). About 1,400 checking races, none lost.
