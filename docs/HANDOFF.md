@@ -31,6 +31,7 @@ Standing instructions, in his words where quoted:
 - **Delegate to a cheaper model when appropriate.** Tightly coupled physics tuning is not a fit. Models, sounds, README updates and other well-specified, checkable work are.
 - **Nothing copyrighted.** Music is original; characters and machines are generic (the toilet's hand is a plain white glove, the planned steam engine has no face).
 - Do not hide unfinished features behind URL parameters; nobody is playing the game yet (2026-12-15). Say in the README what is unfinished instead.
+- **No orphaned words (2026-12-25):** text that wraps must not leave its last word alone on a line. `text-wrap: balance` on `body` in src/style.css does this for all page text, new text included; don't override it. A box centered with `left:50%` also needs `width:max-content`, or it wraps at half the screen. Words drawn on a canvas go through `wrapEven` (src/core/wrapEven.ts). After adding a place that shows text, run `tools/dev/orphans.cjs` (it checks every line in every kind of box at iPad sizes; add a new kind of box to its list).
 - Commit messages are plain sentences about what changed. Each session supplies its own attribution lines to end them with.
 
 ## 3. Design principles he has set
