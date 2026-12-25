@@ -796,8 +796,8 @@ export class View {
       this.shaped.traverse(o => { const m = o as THREE.Mesh; m.geometry?.dispose(); const mat = m.material as THREE.MeshStandardMaterial | undefined; if (mat?.userData.keep) return; mat?.map?.dispose(); mat?.dispose(); });
       this.shaped = null;
     }
-    // With tunnels, the ground drawn has the cuttings cut, and a finer patch at each portal (tunnels3d.ts).
-    const tn = t.grid ? this.tunnels : null, land = tn ? tn.drawn(t) : t, patch = tn?.portals.length ? portalPatches(tn, t, land) : null;
+    // With tunnels, the ground drawn has the cuttings cut, and a finer patch at each portal and along each cutting (tunnels3d.ts).
+    const tn = t.grid ? this.tunnels : null, land = tn ? tn.drawn(t) : t, patch = tn ? portalPatches(tn, t, land) : null;
     this.land = land;
     this.plane.visible = !t.grid; this.life.ground = land; this.rare.ground = land;
     this.plane.material = (this.realOn && this.real.ground(true)) || this.groundMat;

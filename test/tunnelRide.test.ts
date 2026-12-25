@@ -16,6 +16,7 @@ import { rideEye, rideEyeBuf } from '../src/coasterRide';
 import { along, trainAt, trainEye } from '../src/trainRide';
 import { buildGround } from '../src/terrain3d';
 import { SKINS } from '../src/core/scenery';
+import { TEST_SCENES } from '../src/testScenes';
 
 const RUN7 = 'start chute s-r s-l drop plinko camelback chute uturn-l chute chute straight curve-r s-r curve-r s-l s-l lift finish'.split(' ');
 const RAIL = 'start long chute curve-r s-r long straight s-r curve-l station rail-l rail-long rail-l rail-down rail-long rail rail-l rail-up rail-up station-end finish'.split(' ');
@@ -141,6 +142,45 @@ describe('the ground at a portal', () => {
     }
     expect(level).toBeGreaterThan(50); expect(rock / level).toBeLessThan(0.02);
     expect(hill).toBeGreaterThan(10); expect(off).toBe(0);
+  });
+});
+
+describe('the ground along a cutting', () => {
+  const S = TEST_SCENES[3];
+  const patchOf = (ids: readonly string[], start: number, map: string, seed: number) => {
+    const t = makeTerrain(map, seed), run = new Run([...ids], start, [], t), tn = tunnelsOf(run)!, land = tn.drawn(t), patch = portalPatches(tn, t, land), dug = t.grid!.h.map((h, k) => h - land.grid!.h[k]);
+    const ground = (buildGround(land, new THREE.Texture(), SKINS[0].palette, new THREE.MeshBasicMaterial(), null, patch.skip, dug).children[0] as THREE.Mesh).geometry;
+    return { t, tn, land, skip: patch.skip, dug, geo: patch.build(ground, new THREE.MeshBasicMaterial(), new THREE.Color(0x888888))!.geometry };
+  };
+  test.each([['the Tunnels test scene', S.ids, 18, 'summit', 3], ['a coaster', COASTER, 14, 'canyon', 9]] as const)('%s: laid finer wherever it was dug, meeting the ground mesh at its height, with no gap where a portal\'s patch meets it', (_n, ids, start, map, seed) => {
+    const { land, skip, dug, geo } = patchOf(ids, start, map, seed), g = land.grid!, n = g.n, P = geo.getAttribute('position'), I = geo.getIndex()!;
+    const cell = (x: number, z: number) => skip[Math.floor((z - g.z0) / g.cell) * (n - 1) + Math.floor((x - g.x0) / g.cell)];
+    let bare = 0;
+    for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) if (dug[j * n + i] > 0.02) for (const c of [0, 1, n - 1, n]) if (!skip[(j - 1) * (n - 1) + i - 1 + c]) bare++;
+    expect(bare).toBe(0);
+    // Edges of one triangle only, on a grid line: the patch's own edge has the ground mesh on its other side, at the same height.
+    const key = (i: number) => `${P.getX(i).toFixed(3)},${P.getY(i).toFixed(3)},${P.getZ(i).toFixed(3)}`, edges = new Map<string, number[]>();
+    for (let i = 0; i < I.count; i += 3) for (let k = 0; k < 3; k++) { const a = I.getX(i + k), b = I.getX(i + (k + 1) % 3), q = [key(a), key(b)].sort(); if (q[0] !== q[1]) edges.set(q.join(' '), [...(edges.get(q.join(' ')) ?? []), a, b]); }
+    let border = 0, gap = 0, off = 0;
+    for (const e of edges.values()) {
+      if (e.length !== 2) continue;
+      const [a, b] = e, mx = (P.getX(a) + P.getX(b)) / 2, mz = (P.getZ(a) + P.getZ(b)) / 2;
+      const onX = Math.abs((mx - g.x0) / g.cell - Math.round((mx - g.x0) / g.cell)) < 1e-4 && Math.abs(P.getX(a) - P.getX(b)) < 1e-4, onZ = Math.abs((mz - g.z0) / g.cell - Math.round((mz - g.z0) / g.cell)) < 1e-4 && Math.abs(P.getZ(a) - P.getZ(b)) < 1e-4;
+      if (!onX && !onZ) continue;              // a mouth's or a cut face's (checked above)
+      border++;
+      if (onX ? cell(mx - 0.1, mz) && cell(mx + 0.1, mz) : cell(mx, mz - 0.1) && cell(mx, mz + 0.1)) gap++;
+      else for (const i of [a, b]) if (Math.abs(P.getY(i) - land.height(P.getX(i), P.getZ(i))) > 0.02) off++;
+    }
+    expect(border).toBeGreaterThan(100); expect(gap).toBe(0); expect(off).toBe(0);
+  });
+  test('where a cut face runs out between two portals, its wall is rock to the end', () => {
+    const { tn, geo } = patchOf(S.ids, 18, 'summit', 3), P = geo.getAttribute('position'), W = geo.getAttribute('splat'), p = tn.portals[1];
+    let wall = 0, snowy = 0;
+    for (let i = 0; i < P.count; i++) {
+      const dx = P.getX(i) - p.x, dz = P.getZ(i) - p.z, u = dx * p.dx + dz * p.dz, v = -dx * p.dz + dz * p.dx;
+      if (Math.abs(u) < 0.001 && v < -4 && v > -5) { wall++; if (W.getX(i) < 0.5) snowy++; }         // the ridge beside the trench, 1 in 1
+    }
+    expect(wall).toBeGreaterThan(5); expect(snowy).toBe(0);
   });
 });
 
