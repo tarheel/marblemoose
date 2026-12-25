@@ -406,3 +406,23 @@ Owner: "OK, let's improve those" (the realistic Meadow animals had only been che
   points are marked and turned in the vertex shader by three angles per figure, so no draw call and no triangles are added.
   Deer and rabbit, both looks. The shadow does not flick. Another animal: build its geometry with `flickable`, its
   material with `flicking`.
+
+### 2026-12-25: far stand-ins for the realistic trees: tried, not shipped
+
+Question: draw the leaf-card trees (694 triangles) and firs (596) beyond some distance as two crossed cards with a picture baked from the tree. Prototyped outside the game and measured; nothing in the game changed. The bar was 15% fewer triangles at the usual camera on a hilly map with no visible switch. It fails on the second half, and on the Mountain on both.
+
+- **Most it could save** (every tree farther than the distance costing nothing; share of the whole frame's triangles, shadow pass included; Meadow, Nice, 1080x810, passers-by hidden; "small" is a 5-piece run, "long" an 18-piece one):
+
+  | map, run (triangles a frame) | beyond 30 | 45 | 60 | 80 | 100 |
+  |---|---|---|---|---|---|
+  | Flat, small (146k) | 33% | 22% | 11% | 5% | 4% |
+  | Flat, long (184k) | 45% | 39% | 29% | 15% | 7% |
+  | Rolling hills, small (223k) | 27% | 17% | 6% | 2% | 2% |
+  | Rolling hills, long (245k) | 33% | 30% | 24% | 11% | 6% |
+  | Mountain, small (170k) | 9% | 9% | 9% | 9% | 7% |
+  | Mountain, long (411k) | 9% | 9% | 9% | 7% | 7% |
+
+  Close camera: 2 to 20% beyond 45. Far overview (110 away): 38% on Rolling hills, 48 to 50% on Flat, 9 to 18% on the Mountain. Draw calls would go up by one or two, not down. At Best the same trees also go through the shadow map: Rolling hills, small, 26% beyond 45.
+- **How visible the switch is** (the same tree and light, seen 32 degrees down, at 2 device pixels per page pixel). At 45 away a tree is still about 170 device pixels tall, at 100 about 75. Outline pixels that differ, as a share of the tree's: crossed cards 29% (tree) and 52 to 55% (fir), the same at every distance from 30 to 100, because they are a different shape seen from above (the fold shows). The real tree merely turned by 10 degrees, which is about the best a picture baked from many sides could do: 17% and 54%. A third as many, larger leaf cards (208 triangles): 24%. A difference under a pixel or two needs trees many times farther than the land reaches. A dithered fade would hide the moment, not the change.
+- **Whether it would help an iPad** is a guess, but the one measurement there is (above, "What the owner measured") had the page waiting on the graphics chip 20 to 24 ms a frame with 3 to 5 ms of drawing, and pointed at pixels, not triangles.
+- **If it is wanted anyway**, the far overview on Flat and Rolling hills is where it pays; the least bad version is fewer, larger leaf cards beyond 60, faded with a dither, per patch in `SceneryView.cull`.
