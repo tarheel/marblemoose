@@ -198,3 +198,19 @@ describe('disasters', () => {
     expect(sim.home).toBe(0);
   }, 60000);
 });
+
+it('a volcano rises slowly, throws its bombs, and ends in a fireball with a last volley', async () => {
+  const { run, sim } = await laid(['start', 'chute', 'long', 'curve-l', 'straight', 'finish']);
+  const d = startDisaster('eruption', run, 5, sim.broken) as unknown as { t: number; done: boolean; end: number; events: { type: string }[]; bombs: { launch: number; landed: boolean }[]; step(s: Sim, dt: number): void };
+  const at: Record<string, number> = {};
+  for (let t = 0; !d.done && t < 60; t += STEP) {
+    sim.step(); d.step(sim, STEP); sim.events.length = 0;
+    for (const e of d.events) at[e.type] ??= d.t;
+    d.events.length = 0;
+  }
+  expect(d.done).toBe(true);
+  expect(at.erupt).toBeGreaterThan(8);
+  expect(at.fireball).toBeGreaterThan(at.erupt + 5);
+  expect(d.bombs.filter(b => b.launch >= d.end).length).toBe(3);
+  expect(d.bombs.every(b => b.landed)).toBe(true);
+}, 60000);

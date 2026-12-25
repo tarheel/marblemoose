@@ -1486,6 +1486,7 @@ async function boot() {
         else if (e.type === 'flood') sound.flood(e.secs);
         else if (e.type === 'rise') sound.rumble(e.secs, 0.5, 2);
         else if (e.type === 'erupt') { sound.erupt(); sound.boom(); }
+        else if (e.type === 'fireball') { sound.boom(); sound.erupt(); sound.rumble(5, 0.05, 2.5); }
         else if (e.type === 'bomb') sound.boom();
         else if (e.type === 'ashbolt') sound.thunderFar(Math.hypot(e.x - view.camera.position.x, e.y - view.camera.position.y, e.z - view.camera.position.z) / 343);
         else if (e.type === 'lava') sound.hiss(0.4);

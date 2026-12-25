@@ -92,6 +92,7 @@ export type DisasterEvent =
   | { type: 'crack'; points: { x: number; z: number }[] }             // a fault line races across the ground
   | { type: 'rise'; x: number; y: number; z: number; base: number; foot: number; secs: number }  // a volcano pushes up out of the ground (or sea) here: its top at y, its foot at height base, `foot` wide (radius)
   | { type: 'erupt'; x: number; y: number; z: number; secs: number }  // and blows: ash and fire from its top for `secs`
+  | { type: 'fireball'; x: number; y: number; z: number }             // the volcano's top blows off (its top, as it was)
   | { type: 'bomb'; x: number; y: number; z: number; r: number }     // a lava bomb lands here (r: its blast's reach)
   | { type: 'creature'; what: CreatureDid; x: number; y: number; z: number; k: number }  // a giant creature did something (creatures/creature.ts); k: how big, 0 to 1
   | { type: 'dent'; x: number; z: number; r: number }                  // it left a dent here (a 'ground' event brings the ground)
@@ -1042,7 +1043,10 @@ export class Beavers extends Disaster {
  * the first onto the target (or the aimed piece), the rest onto other pieces or the ground near them. Each breaks what
  * has a point within `blast` of where it lands and shoves nearby marbles, like a small meteor. Ash darkens the sky.
  */
-export const ERUPTION = { rise: 3, blow: 3.6, first: 4.6, bombs: 7, every: 0.9, flight: 2.4, blast: 2.4, push: 5, shove: 7.5, away: 62, tall: 30, after: 4, ash: 12 };
+export const ERUPTION = { rise: 8, blow: 8.6, first: 9.8, bombs: 7, every: 0.9, flight: 2.4, blast: 2.4, push: 5, shove: 7.5, away: 62, tall: 30, after: 4, ash: 13,
+  // The end (owner, 2026-12-25: it appeared out of nowhere and then disappeared): it rises slowly, and `pause` after the last
+  // bomb lands the whole top blows off in a huge fireball, throwing `volley` more bombs at once. What is left smokes on until Rebuild.
+  pause: 0.8, volley: 3 };
 
 /**
  * Round 6 (owner, 2026-12-22). Where a bomb lands, lava runs downhill from it at `speed` m/s for up to `flow`, following
@@ -1065,6 +1069,9 @@ export class Eruption extends Disaster {
   readonly bombs: LavaBomb[] = [];
   readonly flows: LavaFlow[] = [];
   private blown = false;
+  /** When its top blows off in the fireball, and whether it has. */
+  readonly end: number = 0;
+  private ended = false;
   /** Pieces the lava has set alight, and when each comes down. */
   private burning: { piece: number; at: number }[] = [];
   private bolted = 0;
@@ -1096,19 +1103,21 @@ export class Eruption extends Disaster {
     this.vent = { x: vx, y: Math.max(this.base + E.tall, top + 8), z: vz };
     if (this.target < 0) { this.done = true; return; }
     const spots = [openMiddleOf(run, this.target)];
-    for (let i = 1; i < E.bombs; i++) {
+    for (let i = 1; i < E.bombs + E.volley; i++) {
       const p = openMiddleOf(run, pool[Math.floor(random() * pool.length)]);
       if (i % 2 === 0) { const r = 3 + random() * 8, b = random() * 2 * Math.PI; p.x += Math.cos(b) * r; p.z += Math.sin(b) * r; p.y = groundAt(run, p.x, p.z); }
       spots.push(p);
     }
-    this.look = { x: (this.vent.x + 2 * spots[0].x) / 3, y: spots[0].y + 4, z: (this.vent.z + 2 * spots[0].z) / 3 };
-    spots.forEach((to, i) => this.bombs.push({ from: this.vent, to, launch: E.first + i * E.every - E.flight + random() * 0.3, landed: false, size: 0.5 + random() * 0.4 }));
+    this.look = { x: (this.vent.x + 2 * spots[0].x) / 3, y: spots[0].y + 9, z: (this.vent.z + 2 * spots[0].z) / 3 };
+    // One after another; then the last few all together, out of the fireball.
+    this.end = E.first + (E.bombs - 1) * E.every + 0.3 + E.pause;
+    spots.forEach((to, i) => { const late = random() * 0.3; this.bombs.push({ from: this.vent, to, launch: i < E.bombs ? E.first + i * E.every - E.flight + late : this.end + late, landed: false, size: 0.5 + random() * 0.4 + (i < E.bombs ? 0 : 0.3) }); });
     this.events.push({ type: 'rise', ...this.vent, base: this.base, foot: Math.min((this.vent.y - this.base) * 1.5, d * 0.55), secs: E.rise }, { type: 'quake', secs: E.rise + 0.5 });
   }
   /** The camera looks between the volcano and the run (two thirds of the way to the first bomb's target), toward the volcano. */
   private look: P3 = { x: 0, y: 0, z: 0 };
   get focus(): P3 | null { return this.done ? null : this.look; }
-  get shot() { return { radius: 70, phi: 1.3, toward: this.vent }; }
+  get shot() { return { radius: 92, phi: 1.33, toward: this.vent }; }
   /** Where a bomb is now: flying in a high arc from the vent, or null before its launch. */
   bombAt(b: LavaBomb): P3 | null {
     const k = (this.t - b.launch) / ERUPTION.flight;
@@ -1117,11 +1126,12 @@ export class Eruption extends Disaster {
     return { x: b.from.x + (b.to.x - b.from.x) * k, y: b.from.y + (b.to.y - b.from.y) * k + 4 * h * k * (1 - k), z: b.from.z + (b.to.z - b.from.z) * k };
   }
   /** How hard the ground shakes while the volcano rises, 0 to 1. */
-  get level() { return this.t < ERUPTION.blow + 0.6 ? Math.min(1, this.t / 0.6) * 0.6 : 0; }
+  get level() { return this.t < ERUPTION.blow + 0.6 ? 0.12 + 0.48 * Math.min(1, this.t / ERUPTION.blow) ** 2 : 0; }
   step(sim: Sim, dt: number) {
     this.t += dt;
     const E = ERUPTION;
     if (!this.blown && this.t >= E.blow) { this.blown = true; this.events.push({ type: 'erupt', ...this.vent, secs: E.ash }); }
+    if (!this.ended && this.t >= this.end) { this.ended = true; this.events.push({ type: 'fireball', ...this.vent }); }
     const k = Math.sqrt(sim.g / G0);
     for (const b of this.bombs) {
       if (b.landed || this.t < b.launch + E.flight) continue;

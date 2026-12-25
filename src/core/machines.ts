@@ -2611,7 +2611,7 @@ export class Coaster implements Machine {
    * tray may no longer be), and only then takes up the new line.
    */
   adopt(old: Machine) {
-    if (!(old instanceof Coaster) || old.wreck.size || !old.station) return;       // after a wreck, a fresh train
+    if (!(old instanceof Coaster) || old.gone) return;       // after a wreck, a fresh train
     this.phase = old.phase; this.t = old.t; this.from = old.from; this.bay = old.bay; this.creep = old.creep; this.tips = old.tips;
     this.ready = old.ready; this.through = old.through; this.runEmpty = old.runEmpty; this.gate.adopt(old.gate); this.chuteDoor.open = old.door; this.chuteDoor.move(true); this.flare = old.flare; this.bar = [...old.bar]; this.barWant = [...old.barWant]; this.barsSettled = old.barsSettled;
     this.riders = old.riders;
