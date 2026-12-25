@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import './style.css';
 import './challenge.css';
 import { Run, WHY, WHY_COASTER_SLOW, WOULD, EditResult } from './core/run';
-import { Sim, Marble, STEP, along } from './core/sim';
+import { Sim, Marble, STEP, along, offTrack } from './core/sim';
 import { Wheel, Trains, Gumball, Tornado, Gate, Volcano, Coaster, Trebuchet } from './core/machines';
 import { pieceGeom, pieceDef, PIECES } from './core/pieces';
 import { PieceMenu } from './pieceMenu';
@@ -48,7 +48,7 @@ import { TestScenes } from './testScenes';
 import { RaceBoard } from './raceBoard';
 import { RaceDrama, trackLeft, type Runner, type DramaEvent } from './core/drama';
 import { PhotoFinish } from './photoFinish';
-import { inTheWay } from './sightline';
+import { inTheWay, Veil } from './sightline';
 import { marbleEye } from './marbleEye';
 import { RidePlace } from './ridePlace';
 import { FinishReplay, REPLAY } from './replay';
@@ -1350,6 +1350,7 @@ async function boot() {
   const ears = new CoasterSounds();
   let acc = 0, last = 0, hidden = 0, sinceLook = 0, handsOff = 10;
   const shown = { home: -1, total: -1 };
+  const veil = new Veil();
   let wasGoing = false, sinceVeil = 0, shownReplay = false;
   /** One frame of the finish replay: the racers where they were, slowly, the camera close on the winner. */
   function playReplay(dt: number) {
@@ -1656,12 +1657,13 @@ async function boot() {
         if (better) { view.goal = better; hidden = 0; }
       }
     } else if (!follow || !lead) hidden = 0;
-    // Trees and rocks between the camera and what it follows are left out for now, so they never hide the marble.
+    // Trees and rocks between the camera and what it follows are left out for now, so they never hide a marble on the
+    // track (or in a toy). A marble that has left the track hides none: it rolls through them, and they would blink.
     sinceVeil += dt;
     if (sinceVeil > 0.15) {
+      const loose = sim.marbles.filter(offTrack), at = watch ?? (follow && lead && !offTrack(lead) ? lead.body.translation() : null);
+      view.scenery.veil(at || sim.marbles.length ? veil.update(view.scenery.props(), view.camera.position, at, loose.map(m => m.body.translation()), sinceVeil) : veil.clear());
       sinceVeil = 0;
-      const at = watch ?? (follow && lead ? lead.body.translation() : null);
-      view.scenery.veil(at ? inTheWay(view.scenery.props(), view.camera.position, at) : []);
     }
 
     if (shown.home !== sim.home || shown.total !== total) {
