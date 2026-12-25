@@ -6,6 +6,7 @@ import type { SettingsPanel } from '../settingsPanel';
 import type { Cloud } from '../cloud';
 import { button, el, grownUpGate, makeSheet } from '../cloud/ui';
 import { PlayTimer, TIMER_CHOICES } from './timer';
+import { parentCornerOn } from './flag';
 import './parent.css';
 
 export interface ParentGame {
@@ -24,6 +25,8 @@ function readPrefs(): Prefs {
 function writePrefs(p: Prefs) { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* fine */ } }
 
 export function parentCorner(game: ParentGame) {
+  // Off unless the address asks for it: then no section, no timer and no gallery switch take effect.
+  if (!parentCornerOn()) return;
   const prefs = readPrefs();
   game.cloud?.setGalleryHidden(prefs.hideGallery);
   const timer = new PlayTimer(game.racing);

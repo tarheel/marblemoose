@@ -9,6 +9,7 @@ import { Sim, Marble, STEP, along } from './core/sim';
 import { Wheel, Trains, Gumball, Tornado, Gate, Volcano, Coaster, Trebuchet } from './core/machines';
 import { pieceGeom, pieceDef, PIECES } from './core/pieces';
 import { PieceMenu } from './pieceMenu';
+import { PieceHandles } from './pieceHandles';
 import { Rocket } from './core/machines';
 import { WORLDS, WorldName, G0, PAINTS, RACERS, START_HEIGHT, NEW_START_HEIGHT, START_MIN, START_MAX, START_STEP } from './core/constants';
 import { View } from './view';
@@ -368,8 +369,9 @@ async function boot() {
       const slow = run.ids[run.ids.length - 1] === 'chute' ? 'Still too slow. Add another chute.' : WHY.slow;
       say(why === 'slow' && run.onLine === 'coaster' ? WHY_COASTER_SLOW : early(id, why) ? STATION_FIRST[pieceDef(id)?.line ?? 'rail'] : why === 'slow' ? slow : (why === 'hill' || why === 'low') && underground() ? UNDER_WHY : WHY[why], why === 'ended' ? 4200 : undefined);
       shake(b);
-      // A finished run: choose the finish, so its Remove button is right there.
-      if (why === 'ended') select(run.ids.length - 1);
+      // A station on a finished run: choose the finish, so its Remove button is right there. (Not for a second Finish: the
+      // next piece tapped would replace the one there.)
+      if (why === 'ended' && id !== 'finish') select(run.ids.length - 1);
       // Point at the piece that cures it, if it would go on now.
       const cure = why === 'low' || why === 'hill' ? 'lift' : why === 'slow' && run.onLine !== 'coaster' ? 'chute' : null;
       if (cure && cure !== id && fits(cure)) menu.point(cure);
@@ -458,35 +460,42 @@ async function boot() {
       tag(b, v.ok ? '' : early(id, v.why!) ? 'station first' : TAG[v.why!]);
       b.setAttribute('aria-disabled', String(!v.ok));
     }
-    // A dead end: no finish yet, and no piece in any tab fits. Say what to do, and keep saying it until something fits.
+    lookForDeadEnd();
+  }
+  /** A dead end: no finish yet, and no piece in any tab fits. Say what to do, and keep saying it until something fits. */
+  function lookForDeadEnd() {
     const was = stuck;
     stuck = !run.ended && run.ids.length > 1 && !PIECES.some(p => run.check(p.id).ok);
     if (stuck) say(nothingFits(), 0);
     else if (was && (hint.textContent === NOTHING_FITS || hint.textContent === NOTHING_FITS_UNDER)) hint.hidden = true;
-    // Choose the last piece, so the Delete the hint names is right there in its bar (after the change that led here settles).
+    // Choose the last piece, so the Remove the hint names is right there under it (after the change that led here settles).
     if (stuck && !was) setTimeout(() => { if (stuck && sel < 0) select(run.ids.length - 1); }, 0);
   }
 
   /*
-   * Changing a piece in the middle. Tap a piece to choose it (it gets a glowing outline); a bar offers Remove, Replace,
-   * Insert piece after, Paint and Done (Delete, Swap and Add after until 2026-12-21). Replace and Insert turn the strip into the pieces that could go there, each tagged with whether it fits.
+   * Changing a piece in the middle (owner, 2026-12-24: "tap to swap", option A of three). Tap a piece to choose it: it gets
+   * a glowing outline, a + at each end and Remove under it (pieceHandles.ts), and the strip turns into the pieces that could
+   * take its place, each tagged with whether it fits. Tap one and it is swapped. Tap a + first and the piece goes in there
+   * instead. A piece that cannot be swapped (the start, a station) has the + after it chosen from the outset.
    * The rest of the run is re-laid by the same rules as adding; if a later piece no longer fits, nothing changes and
    * the hint says which piece and why.
    */
   let sel = -1, mode: 'add' | 'swap' | 'insert' = 'add', asking = false;
+  /** With a + chosen (insert): the place in the run the next piece takes. */
+  let gap = -1;
   /** The paint pots show while a piece is chosen, for a few seconds after one is added (a pot then paints it), or when the Paint button opens them. */
   let potsOpen = false, fresh = -1, freshTimer = 0;
   /** Verdicts for the strip in swap or insert mode, worked out a slice at a time so the page stays responsive. */
   let verdicts = new Map<string, EditResult>(), verdictJob = 0;
   const bar = $('edit');
   function choices(): string[] {
-    const all = mode === 'swap' ? run.swapChoices(sel) : mode === 'insert' ? run.insertChoices(sel) : [], allow = ch?.allowed();
+    const all = mode === 'swap' ? run.swapChoices(sel) : mode === 'insert' ? run.insertChoices(gap - 1) : [], allow = ch?.allowed();
     return allow ? all.filter(id => allow.has(id)) : all;
   }
   /** Where in the run a piece picked in Replace or Insert goes. */
-  const spot = () => mode === 'swap' ? sel : run.insertSpot(sel);
+  const spot = () => mode === 'swap' ? sel : gap;
   function attempt(id: string, prefix?: Run): EditResult {
-    const r = mode === 'swap' ? run.replaceAt(sel, id, prefix) : run.insertAfter(sel, id, paint, prefix);
+    const r = mode === 'swap' ? run.replaceAt(sel, id, prefix) : run.insertAfter(gap - 1, id, paint, prefix);
     const no = r.ok ? ch?.refusal(r.run, run.ids) : null;
     return no ? { ok: false, why: no.tag as 'blocked', at: spot(), id } : r;
   }
@@ -494,6 +503,7 @@ async function boot() {
   function verdictTag(r: EditResult): string {
     if (r.ok || !TAG[r.why]) return r.ok ? '' : 'no';
     const own = r.at === spot();
+    if (!own && r.why === 'ended') return 'goes last';               // a Finish in the middle
     return own ? TAG[r.why] : `${nameOf(r.id)} ${TAG[r.why]}`;
   }
   function stripChoices() {
@@ -551,19 +561,50 @@ async function boot() {
   function tryEdit(id: string, b?: HTMLElement) {
     const r = attempt(id), t: Tried = mode === 'swap' ? { i: sel, del: 1, add: 1 } : { i: spot(), del: 0, add: 1 };
     if (!r.ok) { refuse(r, t, b); return; }
-    commit(r.run, { sel: t.i });
+    // After an insert the next + is chosen, so several pieces can go in one after another.
+    if (mode === 'swap') commit(r.run, { sel: t.i });
+    else if (id === 'finish') commit(r.run);
+    else commit(r.run, { sel: t.i, gap: t.i + 1 });
+    // The pieces have moved along: bring the chosen one, and its + buttons, back into view.
+    if (follow) setFollow(false);
+    view.showSelected();
   }
-  function select(ix: number) {
-    sel = ix >= 0 && ix < run.ids.length ? ix : -1; mode = 'add'; asking = false; verdictJob++;
+  /** The places beside piece `ix` where a piece may go: in front of it, and after it (not after the Finish). */
+  const gapsOf = (ix: number) => [ix, ix + 1].filter(g => g > 0 && run.insertSpot(g - 1) === g && run.insertChoices(g - 1).length);
+  /** Chooses a piece (-1: none), to be swapped, or with `at` the + there chosen. */
+  function select(ix: number, at = -1) {
+    sel = ix >= 0 && ix < run.ids.length ? ix : -1; asking = false; verdictJob++;
+    const gaps = sel < 0 ? [] : gapsOf(sel);
+    gap = gaps.includes(at) ? at : sel >= 0 && !run.swapChoices(sel).length ? gaps[gaps.length - 1] ?? -1 : -1;
+    mode = sel < 0 ? 'add' : gap > 0 ? 'insert' : 'swap';
     view.mark('sel', sel >= 0 ? [sel] : []);
-    drawBar(); refreshPalette();
+    drawBar();
+    if (sel < 0) refreshPalette(); else { lookForDeadEnd(); startVerdicts(); }
   }
-  function setMode(m: typeof mode) { mode = m; asking = false; drawBar(); if (m === 'add') { verdictJob++; refreshPalette(); } else startVerdicts(); palette.scrollLeft = 0; }
+  /** Where two pieces meet in the world: the start of piece `g`, or the end of the run. */
+  function jointAt(g: number): THREE.Vector3 {
+    const end = g >= run.ids.length, ix = end ? g - 1 : g, line = pieceDef(run.ids[ix])?.role === 'rail' ? run.centerOf(ix).pop() : null;
+    if (line) return new THREE.Vector3(...(end ? line.slice(-3) : line.slice(0, 3)) as [number, number, number]);
+    const p = end ? run.end : run.placements[g].at;
+    return new THREE.Vector3(p.x, p.y, p.z);
+  }
+  const handles = new PieceHandles({
+    // A second tap on the chosen + goes back to swapping the piece.
+    put: g => { const back = mode === 'insert' && gap === g; select(sel, back ? -1 : g); palette.scrollLeft = 0; },
+    remove: () => {
+      const span = run.deleteSpan(sel);
+      if (!span) return;
+      if (span[1] - span[0] <= 1) { deleteSelected(); return; }
+      // A whole line goes: show all of it, and ask first.
+      asking = true; drawBar();
+      view.mark('sel', Array.from({ length: span[1] - span[0] }, (_, k) => span[0] + k));
+    },
+  });
   function deleteSelected() {
     const span = run.deleteSpan(sel);
     if (!span) return;
     const r = run.removeAt(sel), t: Tried = { i: span[0], del: span[1] - span[0], add: 0 };
-    if (!r.ok) { refuse(r, t, $('ed-delete')); asking = false; drawBar(); return; }
+    if (!r.ok) { const ix = sel; select(ix); refuse(r, t, handles.remove); return; }
     commit(r.run, { sel: -1 });
   }
   function button(id: string, text: string, onClick: () => void, cls = '') {
@@ -576,48 +617,24 @@ async function boot() {
     showPots();
     bar.hidden = sel < 0;
     $('launch').hidden = sel >= 0;
-    if (sel < 0) return;
-    const id = run.ids[sel], def = pieceDef(id), span = run.deleteSpan(sel);
+    document.body.classList.toggle('piece-chosen', sel >= 0);
+    if (sel < 0) { handles.hide(); return; }
+    const id = run.ids[sel], def = pieceDef(id);
     const what = document.createElement('span'); what.className = 'what';
     const items: HTMLElement[] = [what];
     if (asking) {
+      handles.hide();
       what.textContent = `Remove the whole ${def?.line === 'coaster' ? 'coaster' : 'railway'}?`;
       items.push(button('ed-yes', 'Yes, remove', deleteSelected, 'danger'), button('ed-no', 'No', () => select(sel)));
-    } else if (mode !== 'add') {
-      what.textContent = mode === 'swap' ? `Replace the ${nameOf(id)} with:` : def?.role === 'finish' ? 'Insert before the finish:' : `Insert after the ${nameOf(id)}:`;
-      items.push(button('ed-back', 'Back', () => setMode('add'), 'done'));
     } else {
-      what.textContent = def?.name ?? id;
-      if (span) items.push(button('ed-delete', 'Remove', () => {
-        if (span[1] - span[0] <= 1) { deleteSelected(); return; }
-        // A whole line goes: show all of it, and ask first.
-        asking = true; drawBar();
-        view.mark('sel', Array.from({ length: span[1] - span[0] }, (_, k) => span[0] + k));
-      }));
+      handles.show(gapsOf(sel).map(g => ({ at: jointAt(g), gap: g, on: mode === 'insert' && g === gap })), run.deleteSpan(sel) ? view.chosenBox : null);
+      what.textContent = mode === 'insert' ? 'Tap a piece to put at the +' : `Tap a piece to replace the ${nameOf(id)}`;
       // The start moves up or down; everything after it moves with it.
       // In a challenge the start stays put: the rings and the circle are placed from it.
       if (sel === 0 && !inLevel) items.push(button('ed-higher', '▲ Higher', () => moveStart(START_STEP)), button('ed-lower', '▼ Lower', () => moveStart(-START_STEP)));
-      // Replace and Insert piece after are always there (owner, 2026-12-21: unclear why some pieces had Swap and others not); where
-      // they cannot be used they are greyed, and a tap says why.
-      const noSwap = swapRefusal(sel), noAdd = run.insertChoices(sel).length ? null : 'Nothing can go in here.';
-      items.push(button('ed-swap', 'Replace', () => noSwap ? (say(noSwap, 3500), shake($('ed-swap'))) : setMode('swap'), noSwap ? 'off' : ''));
-      // On the Finish the new piece goes in front of it (owner, 2026-12-21: a finished run should not stop you adding).
-      items.push(button('ed-add', def?.role === 'finish' ? 'Insert piece before' : 'Insert piece after', () => noAdd ? (say(noAdd, 3500), shake($('ed-add'))) : setMode('insert'), noAdd ? 'off' : ''));
-      const pb = button('ed-paint', 'Paint', () => paintPiece(sel, paint)), sw = document.createElement('i');
-      sw.className = 'swatch' + (paint === null ? ' rainbow' : ''); if (paint !== null) sw.style.background = hex(paint);
-      pb.prepend(sw); items.push(pb);
       items.push(button('ed-done', 'Done', () => select(-1), 'done'));
     }
     bar.replaceChildren(...items);
-  }
-  /** Why the chosen piece cannot be swapped, in a sentence, or null when it can. */
-  function swapRefusal(ix: number): string | null {
-    if (run.swapChoices(ix).length) return null;
-    const def = pieceDef(run.ids[ix]), line = def?.line === 'coaster' ? 'coaster' : 'railway';
-    if (ix === 0) return inLevel ? 'The start stays where it is.' : 'The start stays. Use Higher or Lower to move it.';
-    if (def?.role === 'station') return `A station can't be replaced. Remove it to take the whole ${line} away.`;
-    if (def?.ends) return `The end of the ${line} can't be replaced. Remove it, then finish the ${line} another way.`;
-    return 'Nothing can go in its place.';
   }
   /** Moves the start (and so the whole run) up or down, if every piece still fits there. */
   function moveStart(by: number) {
@@ -634,7 +651,7 @@ async function boot() {
   }
   function paintPiece(ix: number, color: number | null) {
     const ids = run.ids.slice(), colors = run.colors.slice();
-    if (run.paint(ix, color)) { commit(run, { ids, colors, sel: ix }); }
+    if (run.paint(ix, color)) { commit(run, { ids, colors, sel: ix, gap: ix === sel ? gap : -1 }); }
   }
 
   /* Undo: one step back for any change to the run (adding, deleting, swapping, painting, clearing, opening a save). */
@@ -649,7 +666,7 @@ async function boot() {
    * view and the physics. A change in the middle moves everything after it, so a race under way goes back to the start
    * (as Reset does) and the mechanisms start afresh. A change at the end keeps marbles and mechanisms going.
    */
-  function commit(next: Run, o: { ids?: string[]; colors?: (number | null)[]; look?: boolean; sel?: number; undoing?: boolean } = {}) {
+  function commit(next: Run, o: { ids?: string[]; colors?: (number | null)[]; look?: boolean; sel?: number; gap?: number; undoing?: boolean } = {}) {
     const ids = o.ids ?? run.ids.slice(), colors = o.colors ?? run.colors.slice(), moved = next.startHeight !== run.startHeight;
     if (!o.undoing) remember(ids, colors);
     run = next;
@@ -660,7 +677,7 @@ async function boot() {
       view.setRun(run); view.setBroken(sim.broken); view.setMachines(sim.machines, run);              // paint only
     } else rebuilt(!!o.look);
     persist();
-    select(o.sel ?? -1);
+    select(o.sel ?? -1, o.gap);
   }
 
   /** Call after the run changes: redraw it, hand it to the physics, and update what may be added next. */
@@ -812,7 +829,7 @@ async function boot() {
     b.addEventListener('click', () => {
       if (b.getAttribute('aria-disabled') === 'true') { say(breakable(run).length ? 'Nothing left standing. Press Rebuild.' : 'Build some track first.'); return; }
       pick.hidden = true;
-      if (d.aims) { aiming = d.id; $('aim-text').textContent = d.id === 'ufo' ? 'Tap a piece for the UFO to beam up' : `Tap a piece for the ${d.name.toLowerCase()} to hit`; $('aim-bar').hidden = false; }
+      if (d.aims) { select(-1); aiming = d.id; $('aim-text').textContent = d.id === 'ufo' ? 'Tap a piece for the UFO to beam up' : `Tap a piece for the ${d.name.toLowerCase()} to hit`; $('aim-bar').hidden = false; }
       else launchDisaster(d.id);
     });
     pickList.appendChild(b);
@@ -1151,7 +1168,7 @@ async function boot() {
       paint = color;
       pots.querySelectorAll('.pot').forEach(o => o.setAttribute('aria-pressed', String(o === b)));
       // With a piece chosen, a pot paints it straight away; so it does the piece just added.
-      if (sel >= 0 && mode === 'add') paintPiece(sel, color);
+      if (sel >= 0) paintPiece(sel, color);
       else if (fresh >= 0 && fresh < run.ids.length) {
         const ids = run.ids.slice(), colors = run.colors.slice(), keep = fresh;
         if (run.paint(keep, color)) commit(run, { ids, colors });
@@ -1269,9 +1286,9 @@ async function boot() {
     } else if (tap && tap.moved < 10 && performance.now() - tap.t < 450 && !demo?.on) {
       const ix = view.pick(e.clientX, e.clientY);
       if (ix >= 0) secrets.tap(ix, sim);
-      if (ix !== sel || mode !== 'add') select(ix);
+      select(ix === sel ? -1 : ix);                                   // (a second tap lets go of it)
       // Move the camera to a newly chosen piece (and stop following a marble, which would pull it away again).
-      if (ix >= 0) { if (follow) setFollow(false); view.showSelected(); }
+      if (sel >= 0) { if (follow) setFollow(false); view.showSelected(); }
     }
     tap = null;
   });
@@ -1643,6 +1660,13 @@ async function boot() {
     bubble.update(view.camera, botTop.copy(bot.group.position).setY(bot.group.position.y + 5.2));
     secrets.update(paused ? 0 : dt, sim);
     view.render(dt, sim.clock);
+    if (sel >= 0) {
+      // Between the top row and the bar, clear of Marblebot's words (the guide's bubble), wherever they are.
+      const room = { left: 72, right: innerWidth - 12, top: 84, bottom: bar.getBoundingClientRect().top - 12 };
+      const words = document.querySelector('.guide-bubble:not([hidden])')?.getBoundingClientRect();
+      if (words && words.top > innerHeight * 0.35) room.bottom = Math.min(room.bottom, words.top - 12); else if (words) room.top = Math.max(room.top, words.bottom + 10);
+      handles.update(view.camera, room);
+    }
     // The countdown waits for the camera (owner, 2026-12-21: it was nearly over by the time the start was in view).
     if (!paused && !playing) {
       const held = sim.machines.find(m => m instanceof Gate && m.holding) as Gate | undefined;

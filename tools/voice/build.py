@@ -56,6 +56,7 @@ SAY_AS = {'gondola': 'gondla', 'chute': 'shoot', 'chutes': 'shoots', 'trebuchet'
 ALONE_AS = {'chute': 'Shute', 'gondola': 'Gondola'}
 
 def spoken(text, alone_too=True):
+    text = text.replace('+', 'plus')
     alone = re.sub(r'\W', '', text).lower()
     if alone_too and alone in ALONE_AS: return re.sub(r'\w+', ALONE_AS[alone], text)
     def say(m):

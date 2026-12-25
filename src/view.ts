@@ -927,6 +927,8 @@ export class View {
     else { this.target.copy(this.focus); this.cam.radius = radius; }
   }
 
+  /** The room the chosen piece takes in the world, or null. */
+  get chosenBox() { return this.selBox; }
   /** Eases the camera to the chosen piece: centered on it and near enough that it fills a good part of the screen. */
   showSelected() {
     const b = this.selBox; if (!b) return;

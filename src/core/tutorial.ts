@@ -30,7 +30,7 @@ export const tutorialSteps = (hands: Hands): GuideStep[] => [
   { say: 'Press GO to start.', point: { el: '#go' }, until: { race: true } },
   { say: 'Watch them race! The camera follows the leader.', until: { over: true }, cheer: 'They made it home!' },
   { say: 'You can change any piece. Tap the loop to choose it.', point: { piece: 3 }, until: { selected: true }, whole: true },
-  { say: 'These buttons change the piece. Tap a color to paint it.', point: { el: '#paints' }, until: { painted: true }, cheer: 'Pretty!' },
+  { say: 'Now a piece from below would replace it, and a + puts one beside it. Tap a color to paint it.', point: { el: '#paints' }, until: { painted: true }, cheer: 'Pretty!' },
   { say: 'Changed your mind? Undo takes back the last thing you did.', point: { el: '#back' }, until: { tapped: 'back' }, cheer: 'Just like that!' },
   { say: TURN[hands], until: { look: 'around' }, cheer: 'You can look from any side!' },
   { say: SLIDE[hands], until: { look: 'slide' }, cheer: 'Smooth!' },

@@ -78,6 +78,9 @@ body.lesson .photo-finish{display:none}
 .guide-bubble{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--strip) + 130px + env(safe-area-inset-bottom));z-index:20;
   width:min(600px,calc(100% - 200px));display:flex;gap:12px;align-items:center;padding:10px 14px}
 .guide-bubble[hidden]{display:none}
+/* A chosen piece has its own buttons in the middle of the view: the words move up out of their way. */
+body.piece-chosen .guide-bubble{top:84px;bottom:auto}
+body.piece-chosen.guided .hint{top:210px}
 .guide-bubble .face{width:64px;height:64px;flex:none}
 .guide-bubble .words{flex:1}
 .guide-bubble p{margin:0 0 6px;font-size:19px;line-height:1.3}
