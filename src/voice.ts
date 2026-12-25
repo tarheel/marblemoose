@@ -2,8 +2,8 @@ import { voiceKey, voiceHash } from './voiceKey';
 import { allRacerNames } from './core/marbles';
 
 /**
- * Marblebot's voice. Lines are recorded ahead of time (tools/voice: the Kokoro voice "Alice" with a light "little robot"
- * effect, the owner's pick, 2026-12-18) as small MP3s in public/voice, named by a hash of the line's words
+ * Marblebot's voice. Lines are recorded ahead of time (tools/voice: a Supertonic voice pitched up, with a
+ * "doubled" robot effect, the owner's picks, 2026-12-23) as small MP3s in public/voice, named by a hash of the line's words
  * (src/voiceKey.ts). A clip is fetched the first time its line is said and kept.
  *
  * Two kinds of line: 'guide' (Marblebot's own words, the game's messages and refusals) and 'ui' (the name of a button,
@@ -182,7 +182,7 @@ export class Voice {
     return p;
   }
 
-  /** The device's own voice, for a guide line with no recording: British and a little high, to be near Alice. */
+  /** The device's own voice, for a guide line with no recording: British and a little high, to be near Marblebot's. */
   private fallback(text: string, g: number): Promise<void> {
     const synth = globalThis.speechSynthesis; if (!synth || typeof SpeechSynthesisUtterance === 'undefined') return Promise.resolve();
     synth.cancel();

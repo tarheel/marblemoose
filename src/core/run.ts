@@ -26,7 +26,7 @@ export const WHY: Record<string, string> = {
 };
 /** An edit in the middle of a run: the new run, or the first piece that no longer fits (its index in the edited run) and why. */
 export type EditResult = { ok: true; run: Run } | { ok: false; why: Exclude<Verdict, { ok: true }>['why']; at: number; id: string };
-/** What a piece would be, for a refusal that names a later piece: "The loop after it would be too slow." */
+/** What a piece would be, for a refusal that names a later piece: "The next loop would be too slow." */
 export const WOULD: Record<string, string> = {
   ended: 'would come after the finish', low: 'would be too low', high: 'would be too high', blocked: 'would have no room',
   slow: 'would be too slow', rails: 'would be inside a railway', coaster: 'would be inside a coaster', short: 'would need a piece before it', unknown: 'would not fit',

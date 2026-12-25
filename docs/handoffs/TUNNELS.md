@@ -485,3 +485,27 @@ eruption, candy). tools/dev/shots/disaster_shot.cjs takes `focus: 'tunnel'` and 
 - **Fixed on the way:** after any test the player's run came back starting 10 high whatever its height had been (new runs start at 18); `restore` in main.ts now keeps the start height.
 - **Seen, not fixed (older than this work: the same on the version before it):** on the Mountain the hill over a line's tunnel can show a speckle of small rock triangles where the ground between two cuttings is only just steep enough for rock; plainest on Candy.
 - **Not checked:** an iPad (that is what the scene is for). Both tests were played through headless, Test scenes on Candy at Nice and What costs what on Meadow at Simple, with the new rows in place.
+
+### 2026-12-25: rock streaks at portals and rock speckle over a tunnel, fixed
+
+Both came from how the finer ground round a portal (`portalPatches`) was colored; its shape is unchanged.
+
+- **Streaks in front of (and just above) a portal.** The finer ground took its rock, sand and snow weights from the grid
+  points 2 apart round it. Those see the step at a portal's cut face as one steep slope, so level ground beside the arch
+  got rock; the rock photo is laid from the sides, so on level ground it smears.
+- **Speckle on the hill over a tunnel, and saw teeth along the rock's edges.** Rock was added again by each finer point's
+  own normal. Where the hill is not cut the finer ground is the grid's flat triangles again, so one triangle a little
+  steeper than its neighbor came out rock and the other not. Plainest on Candy, whose rock is dark on a pale ground.
+- **Now** each point is colored for the surface drawn there: the map's own look (as if nothing were cut) where the hill
+  is not cut, level dug ground (gravel, or snow up high) on a floor, and rock by the surface's steepness, measured over
+  0.75 to each side on the point's own side of the portal's plane. Toward the patch's edge it fades into the ground mesh's
+  own colors and normals, so no line shows there. `buildGround` hands over the two looks (`GroundLooks`, in the ground's
+  `userData.looks`, only when cells are left out) and works out the normals before it leaves those cells out.
+- **Measured:** Flat and Rolling hills, Meadow at Nice, robot hidden: 0 pixels differ from before. The Canyon coaster run:
+  the same draw calls and triangles as before. Nothing in the shaders or the physics changed.
+- **Pictures:** tunnel_shot.cjs takes `now` (holds the clock and the random numbers). The game's light follows the time of
+  day, so without it two pictures of the same code differ all over.
+- **Test:** test/tunnelRide.test.ts (level ground by a portal is not rock; the uncut hill has the map's own rock).
+- **Still there:** a cutting's sides away from the portals are on the 2-unit grid as before; small snowy flecks at the end
+  of a cut face where two trenches cross; the Canyon's own steep walls still streak at their rims (the map's, not a tunnel's).
+- **Not checked:** an iPad.

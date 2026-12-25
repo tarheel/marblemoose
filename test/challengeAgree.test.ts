@@ -77,7 +77,7 @@ describe('challenge: what the player is told agrees with the race', () => {
     expect(buildDone(l, run)).toBe(false);
     expect(stars(l, run, PERFECT)).toBe(0);
     const h = hintFor(l, run, null), m = nearMiss(l, run)!;
-    expect(h.parts[0]).toMatch(/not in the circle/);
+    expect(h.parts[0]).toMatch(/isn.t in the circle/);
     expect(h.red).toEqual([m.at]);
     const fixed = build(l, applyTip(run.ids, m))!;
     expect(fixed && buildDone(l, fixed)).toBe(true);

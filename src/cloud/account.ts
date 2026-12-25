@@ -9,13 +9,13 @@ import type { SettingsPanel } from '../settingsPanel';
 import { parentCornerOn } from '../parent/flag';
 
 const ERR: Record<string, string> = {
-  NOT_INVITED: 'This email is not on the invite list yet.',
-  SIGN_IN_FAILED: 'Google sign-in did not work. Try again.',
+  NOT_INVITED: 'This email isn\'t on the invite list yet.',
+  SIGN_IN_FAILED: 'Google sign-in didn\'t work. Try again.',
   RATE_LIMITED: 'Too many tries. Wait a while and try again.',
   NAME_TAKEN: 'Someone just took that name. Pick another.',
-  LIMIT: 'That is the most players there can be.',
+  LIMIT: 'That\'s the most players there can be.',
 };
-const sayErr = (code: string | null | undefined) => (code && ERR[code]) || 'That did not work. Try again later.';
+const sayErr = (code: string | null | undefined) => (code && ERR[code]) || 'That didn\'t work. Try again later.';
 
 export class Account {
   private section: HTMLElement;
@@ -40,7 +40,7 @@ export class Account {
       return;
     }
     const me = player();
-    s.append(el('p', 'note', me ? `Playing: ${me.username}` : 'Pick who is playing.'));
+    s.append(el('p', 'note', me ? `Playing: ${me.username}` : 'Pick who\'s playing.'));
     const box = el('div', 'choices players');
     for (const p of store.players) {
       const b = button(p.username, () => { writeStore({ playerId: p.id }); this.draw(); this.onChange(); }, 'toy choice');
@@ -73,7 +73,7 @@ export class Account {
       this.draw(); this.onChange();
       if (!readStore().players.length) void this.grownUps(true);
     });
-    if (!ok) msg.textContent = 'Google sign-in could not load. Check the internet connection.';
+    if (!ok) msg.textContent = 'Google sign-in couldn\'t load. Check the internet connection.';
   }
 
   /** The grown-ups screen: players, sharing, shared runs, devices, sign out, delete. */
@@ -87,7 +87,7 @@ export class Account {
       const d = await gql<{ me: { email: string; profiles: (Player & { publishedBuilds: { id: string; name: string; plusCount: number; playCount: number }[] })[]; devices: { id: string; kind: string; lastUsedAt: string; thisDevice: boolean }[] } | null }>(
         `{ me { email profiles { id username canPublish publishedBuilds { id name plusCount playCount } } devices { id kind lastUsedAt thisDevice } } }`);
       sh.body.textContent = '';
-      if (!d?.me) { sh.body.append(el('p', 'note', 'Could not reach the server. Try again later.')); return; }
+      if (!d?.me) { sh.body.append(el('p', 'note', 'Couldn\'t reach the server. Try again later.')); return; }
       const me = d.me;
       writeStore({ email: me.email, players: me.profiles.map(({ id, username, canPublish }) => ({ id, username, canPublish })) });
       sh.body.append(el('p', 'note', `Signed in as ${me.email}`));

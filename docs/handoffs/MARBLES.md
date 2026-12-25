@@ -14,7 +14,7 @@ https://claude.ai/artifact/XG9MnuZcixL2srX8bGNyPF.
   still to be fleshed out. Unlocks kept on the iPad and in the account.
 - Materials: Glass, Steel, Bubble, Wood, Stone to start; Diamond, Ice, Cheese, Slime, Mud as prizes. Joke materials
   still finish races.
-- Picker layout C: lineup on top with one Add square; the selected racer's Design, Color and Made of rows show only the
+- Picker layout C: lineup on top with one Add square; the selected racer's Design, Color, and Material rows (no Color row for a design with its own colors) show only the
   current pick, tap to open all options.
 
 ## What is in
