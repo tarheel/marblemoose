@@ -67,7 +67,7 @@ import { BotBubble } from './botBubble';
 import { LOOPS, BIG_TOYS, type Moment } from './botLines';
 import { Voice, controlNames, type Talk } from './voice';
 import { voice as guideVoice, readAloud } from './guide';
-import { levelTerrain, spent, price } from './core/challenge';
+import { levelTerrain, levelGravity, spent, price, type Level } from './core/challenge';
 import { surprisePiece, finishPieces, ideaPieces } from './core/assist';
 import { GestureCard, GhostHand, HELLO, gestureOf, seen, markSeen } from './onboard';
 import { SecretsView } from './secrets3d';
@@ -721,7 +721,9 @@ async function boot() {
   const gravityOf = (skin: SkinId) => WORLDS[SKIN_WORLD[skin] ?? 'earth'].g * FASTER;
   let inLevel = false;                                              // challenge levels always play at the usual pace: their race times are set for it
   /** Sets the gravity the scenery `skin` plays at. Mid-race too: the machines read it every step. */
-  function applyGravity(skin: SkinId) { sim.setGravity(inLevel ? PLAY.g : gravityOf(skin)); }
+  /** The level being played, while in one: its scenery and gravity, if it sets them (core/challenge.ts levelGravity). */
+  let level: Level | null = null;
+  function applyGravity(skin: SkinId) { sim.setGravity(inLevel ? (level ? levelGravity(level) : PLAY.g) : gravityOf(skin)); }
   function setWorld(name: WorldName) {
     world = name;
     document.body.dataset.world = PLAY.look;
@@ -1788,7 +1790,9 @@ async function boot() {
   let minePaint: number | null = null;
   ch = new Challenges({
     enter(l, start) {
-      inLevel = true;
+      // A level with its own scenery (the Moon) shows it; going on to a level without one brings the player's back.
+      if ((l.skin ?? settings.skin) !== (level?.skin ?? settings.skin)) view.setSkin(l.skin ?? settings.skin);
+      inLevel = true; level = l; applyGravity(settings.skin);
       if (!mine) minePaint = paint;
       if (!mine) mine = { ids: run.ids.slice(), colors: run.colors.slice(), world, count, terrain, start: run.startHeight, past: past.splice(0) };
       past.length = 0;
@@ -1799,7 +1803,10 @@ async function boot() {
     },
     leave() {
       const b = mine; mine = null; inLevel = false;
+      const own = level?.skin; level = null;
       resetRace(); menu.limit(null); view.scenery.restore();
+      if (own) view.setSkin(settings.skin);
+      applyGravity(settings.skin);
       if (b) { load(b.ids, b.world, b.count, b.colors, b.terrain, b.start); past.length = 0; past.push(...b.past); showUndo(); }
       choosePot(minePaint);                              // a color picked in there (the tutorial asks for one) would paint every piece after
       say('Back to your own run.');
