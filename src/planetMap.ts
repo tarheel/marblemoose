@@ -14,6 +14,8 @@ export const LANDS: Land[] = [
   { name: 'Candy', ground: '#ffa8d6', dark: '#e05a9e', deco: 'sweets' },
   { name: 'Moon base', ground: '#c9ccd6', dark: '#8a8f9e', deco: 'craters' },
   { name: 'Jupiter', ground: '#e2b07a', dark: '#b06f3a', deco: 'stripes' },
+  { name: 'Fairground', ground: '#ffd166', dark: '#d19a1c', deco: 'sweets' },
+  { name: 'Far side', ground: '#9aa0b4', dark: '#5e6478', deco: 'craters' },
 ];
 
 const GREY = '#8d919b', GREY_DARK = '#5f636d';
