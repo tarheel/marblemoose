@@ -14,7 +14,7 @@ challenge mode.
   and messages), Off. Saved as `settings.talk`.
 - Hooks: every `say()` message in main.ts; every guide line (`voice` in src/guide.ts, used by challenge mode); the
   challenge card's "Read it to me" (now Marblebot's voice, line by line); a capture click listener in main.ts names each
-  piece, piece tab, paint color, terrain, scenery, disaster and marble picker choice, and no other button (`NAMED`; owner, 2026-12-24) (`controlNames`: `data-say`, `aria-label`, first span, then text). A message from the same tap
+  piece, piece tab, paint color, terrain, scenery, disaster and marble picker choice, and no other button (`NAMED`; owner, 2026-12-24; `controlNames`: `data-say`, `aria-label`, first span, then text). A message from the same tap
   (a refusal) cuts the name off.
 - A guide line with no recording is read by the device's own voice (British, pitched up) and kept in `Voice.missing`;
   a control with no recording stays quiet.
