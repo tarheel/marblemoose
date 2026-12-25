@@ -51,7 +51,7 @@ export class DisasterEnd {
   }
   get shown() { return !this.card.hidden; }
   show(name: string, destroyed: string, canReplay: boolean, creature = false) {
-    this.title.textContent = name === 'UFO' ? 'The UFO has flown off' : `The ${name.toLowerCase()} ${creature ? 'has gone' : name === 'Beavers' ? 'are done' : 'is over'}`;
+    this.title.textContent = name === 'UFO' ? 'The UFO has flown off' : `The ${name.toLowerCase()} ${creature ? 'has gone' : 'is over'}`;
     this.text.textContent = destroyed ? `Destroyed: ${destroyed}.` : 'Nothing was destroyed.';
     this.replayButton.hidden = !canReplay;
     this.card.hidden = false;
