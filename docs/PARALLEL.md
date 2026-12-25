@@ -105,6 +105,7 @@ If a stream needs a change in a file another stream owns, keep it small and addi
 - `package.json` and the lockfile: say in the commit message when you add a dependency.
 
 ## Status
+- 2026-12-24 race controls (branch `claude/project-thread-efa0bp`, merged): Stop is the same size as GO and Pause; during a race the camera buttons, Stop and Pause sit at the bottom of the screen (`body.racing` sets `--strip` to 0 in style.css); the returning piece menu takes no taps for 0.4 s, so a double tap on Stop adds no piece.
 - 2026-12-24 no text boxes in the game (owner: iPad kept offering "Undo Typing", its Shake to Undo): the grown-ups question has number buttons (`grownUpGate` in src/cloud/ui.ts). Avoid text fields; a web page can't block that popup once something was typed.
 - 2026-12-24 ready for play: Select marbles leaves out prizes for chapters not made yet (`winnable` in src/core/marbles.ts; they show once the chapter has levels), the challenge planet counts only lands with levels, and every sheet sits over Marblebot's speech bubble (`:where(.sheet)` in style.css).
 - 2026-12-24 online side: off for now (owner); players, sign-in, cloud saves and the gallery show only with `?online` (or `?grownups`, `?debug`, a `?build=` link). Device saves unchanged.
