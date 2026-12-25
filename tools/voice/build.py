@@ -49,7 +49,7 @@ def fnv(k):  # same as voiceHash in src/voiceKey.ts
 # How the voice is told to say words it gets wrong (whole words, any case). Owner, 2026-12-23: "chute" starts like
 # "shoot", not "choose". "Trebuchet" as written ends in a "t".
 # "Gondola" is GON-duh-luh, not gon-DOLE-ah (alone it comes out right as written). The owner picked this one of four by ear.
-SAY_AS = {'gondola': 'gondla', 'chute': 'shoot', 'chutes': 'shoots', 'trebuchet': 'treb-you-shay', 'marblebot': 'Marble-bot', 'undo': 'un-doo', 'ok': 'okay', 'go': 'go'}
+SAY_AS = {'gondola': 'gondla', 'chute': 'shoot', 'chutes': 'shoots', 'trebuchet': 'treb-you-shay', 'marblebot': 'Marble-bot', 'undo': 'un-doo', 'zebra': 'zee-bra', 'ok': 'okay', 'go': 'go'}
 # "Undo" came out as UN-doh; it is un-DOO (the owner picked this one of four, 2026-12-24).
 # The same for a phrase that is only that word. ("Shoot" alone can come out as a rude word; "Shute" does not.)
 ALONE_AS = {'chute': 'Shute', 'gondola': 'Gondola'}
