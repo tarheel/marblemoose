@@ -19,6 +19,8 @@ import { CreatureView } from './creatures/view';
 import { WorldViews } from './world3d';
 import { Particles, Puff, funnelGeometry, funnelMaterial, furTexture, lumpy, rippleNormals, scaleTexture, softDisc, volcanoMesh } from './fx3d';
 
+/** Once cutting has taken this long in a frame (ms), further breaks wait for the next. */
+const CUT_MS = 25;
 /** Rubble stays until Rebuild; past this many chunks the oldest go. */
 const MAX_CHUNKS = 900;
 /** The tsunami's grid: squares from the front back toward the sea, and across. */
@@ -246,7 +248,7 @@ export class DisasterView {
     if (e.type === 'strike' ? !e.far : e.type === 'impact' || e.type === 'bomb' || (e.type === 'hailstone' && e.big)) { const q = e as P3; this.blow = new THREE.Vector3(q.x, q.y, q.z); }
     this.creatures.handle(e, d);
     if (e.type === 'world') this.world.handle(e, d);
-    else if (e.type === 'break') this.broke(run, e.piece, e.wave ?? 0, e.toward ?? -1, d);
+    else if (e.type === 'break') this.breaks(run, e.piece, e.wave ?? 0, e.toward ?? -1, d);
     else if (e.type === 'dark') { this.darkFor = e.secs; this.darkT = 0; this.stormClouds(e.secs); }
     else if (e.type === 'strike') {
       this.strike(e.x, e.y, e.z, !!e.far);
@@ -593,6 +595,27 @@ export class DisasterView {
     this.posts(run, piece, dir, wave, lift, burst ? blow : null);
   }
 
+  /** Breaks waiting their turn, their mechanisms' drawings (still standing in the scene), and the time spent cutting this frame (ms). */
+  private queue: { piece: number; f: () => void }[] = [];
+  private over = new Map<number, THREE.Object3D[]>();
+  private spent = 0;
+  /**
+   * Cutting a big toy up takes a good part of a frame. When many pieces break at once (a wave, an earthquake) the rest wait: they
+   * stand as they were for the frame or few until it is their turn, instead of all holding up the picture together.
+   */
+  private breaks(run: Run, piece: number, wave: number, toward: number, d: Disaster | null) {
+    const blow = this.blow, f = () => { const n = performance.now(), was = this.blow; this.blow = blow; this.broke(run, piece, wave, toward, d); this.blow = was; this.spent += performance.now() - n; };
+    const own = this.view.takeMachines(piece); this.over.set(piece, own);
+    if (this.spent < CUT_MS || (wave === 0 && d?.held.has(piece))) { f(); return; }
+    for (const o of own) this.group.add(o);
+    this.view.standing.add(piece); this.queue.push({ piece, f });
+  }
+  private nextBreaks(all = false) {
+    if (!this.queue.length) return;
+    do { const q = this.queue.shift()!; this.view.standing.delete(q.piece); q.f(); } while (this.queue.length && (all || this.spent < CUT_MS));
+    this.view.setBroken(this.view.brokenAll);
+  }
+
   /** Where something struck, for the pieces that break in the same moment (a meteor, a bolt, a lava bomb, a big hailstone). */
   private blow: THREE.Vector3 | null = null;
   private wreck = new Wreckage();
@@ -604,7 +627,8 @@ export class DisasterView {
 
   /** Cuts a piece into its broken parts, all still where they were. `fuel`: those that go together and explode. */
   private breakUp(run: Run, piece: number, blow: THREE.Vector3 | null, direct: boolean): { parts: Part[]; fuel: Part[] } {
-    const w = this.view.wreckOf(piece), room = 1 - this.wreck.parts.length / MOST_PARTS, fine = room > 0.45 ? 1 : room > 0.15 ? 0.6 : 0.25, rnd = Math.random;
+    const w = this.view.wreckOf(piece); w.machines = this.over.get(piece) ?? []; this.over.delete(piece);
+    const room = 1 - this.wreck.parts.length / MOST_PARTS, fine = room > 0.45 ? 1 : room > 0.15 ? 0.6 : 0.25, rnd = Math.random;
     const bits: Bit[] = [], fuel: Bit[] = [], line = this.view.linePart(piece), id = run.ids[piece];
     // The track: lengths of about 2.2, with their rings and saddles.
     if (w.grid) {
@@ -642,7 +666,7 @@ export class DisasterView {
       const size = box.getSize(new THREE.Vector3()).length();
       bits.push(...breakApart(leaves, Math.max(2, Math.round(Math.min(9, 2 + size * 0.7) * fine) + (direct ? 2 : 0)), rnd, blow, null, id === 'toilet' ? 'glass' : 'plastic'));
     }
-    for (const m of w.machines) { this.view.takeMachine(m); this.wreck.own(m); }
+    for (const m of w.machines) { m.removeFromParent(); this.wreck.own(m); }
     // A railway or a coaster: its deck in two or three panels, breaking at the joints, their steel rails bent; some ties work loose, and the gravel pours off.
     if (line) {
       const l = run.lines.find(q => q.piece.includes(piece))!, pts: THREE.Vector3[] = [];
@@ -674,6 +698,9 @@ export class DisasterView {
   }
   /** Something broke since the last frame: the wreckage's own copy of the standing track is out of date. */
   private fresh = false;
+  private freshIn = 0;
+  /** A disaster is starting: gets the wreckage's world ready now, not in the frame the first piece breaks. */
+  prepare(run: Run) { this.wreck.setGround(run.terrain); this.wreck.prepare(run.swept, this.view.brokenNow); }
   private piers: { o: THREE.Object3D; piece: number }[] = [];
 
   /** Water spilling out of a broken bowl, bath or well, over a circle `r` about `at`: drops and spray falling, and a splash where they land. */
@@ -713,7 +740,7 @@ export class DisasterView {
    * or two; a tower comes apart in sections. A railway's or a coaster's piers go the same way.
    */
   private posts(run: Run, piece: number, dir: THREE.Vector3, wave: number, lift: TornadoStorm | null, blow: THREE.Vector3 | null) {
-    const rnd = Math.random, fits = this.view.wreckOf(piece).fittings.filter(l => l.part === 'foot' || l.part === 'hub'), cream = new THREE.Color(0xf4f1e8), room = this.wreck.parts.length < MOST_PARTS;
+    const rnd = Math.random, fits = this.view.wreckOf(piece).fittings.filter(l => l.part === 'foot' || l.part === 'hub'), cream = new THREE.Color(0xf4f1e8), room = this.wreck.parts.length < 0.55 * MOST_PARTS;
     const drop = (list: Part[], stump: boolean, h: number) => {
       list.sort((a, b) => a.obj.position.y - b.obj.position.y);
       list.forEach((p, k) => {
@@ -1510,8 +1537,9 @@ export class DisasterView {
 
   /** Moves everything on by `dt` seconds of screen time. */
   update(dt: number, d: Disaster | null) {
-    this.blow = null;
-    if (this.fresh && this.run) { this.fresh = false; this.wreck.setTrack(this.run.swept, this.view.brokenNow); }
+    this.blow = null; if (this.spent > 0) this.spent = 0; else this.nextBreaks();
+    this.freshIn -= dt;
+    if (this.fresh && this.run && this.freshIn <= 0) { this.fresh = false; this.freshIn = 0.3; this.wreck.setTrack(this.run.swept, this.view.brokenNow); }
     if (!this.rew) for (const c of this.view.crashes()) this.crash(c);
     this.candy.update(dt, d);
     this.creatures.update(dt, d);
@@ -1787,6 +1815,7 @@ export class DisasterView {
   /** How far a rewind has got, 0 to 1. */
   get rewound(): number { return this.rew ? this.rew.t / this.rew.secs : 0; }
   rewind(secs: number) {
+    this.nextBreaks(true);
     this.rew = {
       t: 0, secs,
       f: this.fallers.map(f => ({ p: f.group.position.clone(), q: f.group.quaternion.clone() })),
@@ -1875,7 +1904,9 @@ export class DisasterView {
     this.seaRest = null;
     this.chunks = []; this.chunkMesh.count = 0;
     for (const f of this.fallers) { this.group.remove(f.group); for (const m of f.mats) m.dispose(); for (const g of f.geos ?? []) g.dispose(); }
-    this.fallers = []; this.wreck.clear3d(); this.piers = []; this.blow = null; this.explosions = 0;
+    this.fallers = []; for (const l of this.over.values()) for (const o of l) { o.removeFromParent(); this.wreck.own(o); }
+    this.over.clear(); this.queue = []; this.view.standing.clear(); this.spent = 0;
+    this.wreck.clear3d(); this.piers = []; this.blow = null; this.explosions = 0;
     if (this.gone.size) this.view.scenery.restore();
     for (const f of this.faults) { this.group.remove(f.mesh); f.mesh.geometry.dispose(); (f.mesh.material as THREE.Material).dispose(); }
     this.faults = [];

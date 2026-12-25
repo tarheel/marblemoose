@@ -61,7 +61,7 @@ const jobs = JSON.parse(process.argv[2]), scale = +(process.argv[3] || 1);
           let broke = false;
           for (const e of d.events) { const n = performance.now(); fx.handle(e, run, d); if (e.type === 'break') slow = Math.max(slow, performance.now() - n); if (e.type === 'break') broke = true; }
           d.events.length = 0;
-          if (broke) { v.setBroken(sim.broken); v.setMachines(sim.machines, run); }
+          if (broke) { v.setBroken(sim.broken); v.setMachines(sim.machines, run, true); }
           fx.update(STEP, d);
           if (v.advance) v.advance(STEP);
           t += STEP;

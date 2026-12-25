@@ -742,8 +742,8 @@ export class View {
     return { grid, from: at.from, to: at.to, paint: track ? (track.material as THREE.MeshStandardMaterial).color.clone() : new THREE.Color(1, 1, 1), extras: own.filter(m => m !== track),
       machines: lines.has(piece) ? [] : this.machineGroup.children.filter(o => o.userData.piece === piece), fittings };
   }
-  /** For disasters: takes a mechanism's drawing out of the scene; whoever takes it throws it away. */
-  takeMachine(o: THREE.Object3D) { this.machineGroup.remove(o); }
+  /** For disasters: takes a mechanism's drawings out of the scene; whoever takes them throws them away. */
+  takeMachines(piece: number): THREE.Object3D[] { const run = this.run!, l = run.lines.some(q => q.piece.includes(piece)) ? [] : this.machineGroup.children.filter(o => o.userData.piece === piece); for (const o of l) this.machineGroup.remove(o); return l; }
 
   /** For disasters: a piece's support posts, as the post's middle, its length (posts are the first props), and what it is drawn as (towers.ts). */
   postsOf(piece: number): { x: number; y: number; z: number; h: number; plan?: Plan }[] {
@@ -753,12 +753,16 @@ export class View {
     return out;
   }
 
+  /** Broken pieces still drawn standing, for the few frames until the disaster's drawing has cut them up (see DisasterView). */
+  readonly standing = new Set<number>();
+  brokenAll: ReadonlySet<number> = new Set();
   /** The broken pieces last hidden. */
   brokenNow: ReadonlySet<number> = new Set();
   /** Hides what a disaster broke (see disasters.ts): the pieces' track, covers, extras, posts and rings, and their stretch of a railway or coaster. Call after setRun. */
-  setBroken(broken: Set<number>) {
-    const run = this.run, sw = this.sw;
-    this.brokenNow = new Set(broken);
+  setBroken(all: ReadonlySet<number>) {
+    const run = this.run, sw = this.sw, broken = new Set([...all].filter(p => !this.standing.has(p)));
+    this.brokenAll = all;
+    this.brokenNow = broken;
     if (!run || !sw) return;
     for (const g of this.glass) g.mesh.visible = !broken.has(g.piece);
     for (const o of this.track.children) if (o.userData.pool !== undefined) o.visible = !broken.has(o.userData.pool);     // the well's water runs out
@@ -807,9 +811,16 @@ export class View {
     }
   }
 
-  /** Rebuilds the moving parts of the mechanisms. Call after setRun, with the physics world's machines. */
-  setMachines(machines: Machine[], run: Run) {
+  private viewed: Machine[] = [];
+  /**
+   * Rebuilds the moving parts of the mechanisms. Call after setRun, with the physics world's machines. `keep`: only some of them
+   * are gone (a disaster broke them), so the others' drawings stay as they are: making them all again took a tenth of a second.
+   */
+  setMachines(machines: Machine[], run: Run, keep = false) {
     this.warmWanted = true;
+    const parts = (g: THREE.Object3D) => { let n = 0; g.traverse(() => { n++; }); return n; }, kept = new Map<Machine, MachineView>();
+    // (One that a toy's secret has hung something on is made again without it: the secrets start afresh below.)
+    if (keep) this.machineViews.forEach((v, i) => { if (machines.includes(this.viewed[i]) && v.group.parent === this.machineGroup && v.group.userData.parts === parts(v.group)) { kept.set(this.viewed[i], v); this.machineGroup.remove(v.group); } });
     // Shapes and materials shared between mechanisms (looks.ts marks them `keep`) stay for the next ones.
     this.machineGroup.traverse(o => {
       const m = o as THREE.Mesh;
@@ -821,8 +832,9 @@ export class View {
     this.machineGroup.clear();
     // Coaster cars take the station's paint if it has one, and a strong blue if not (the rainbow's white or yellow looks washed out on them).
     const land = this.tunnels ? this.tunnels.drawn(run.terrain) : run.terrain, ground = (x: number, z: number) => land.height(x, z);
-    this.machineViews = machines.map(m => buildMachineView(m, m instanceof Coaster ? run.colors[m.piece] ?? COASTER_PAINT.cars : m instanceof Trains ? run.colors[m.piece] ?? -1 : run.colorOf(m.piece), ground));
-    this.machineViews.forEach((v, i) => { v.group.userData.piece = machines[i].piece; this.machineGroup.add(v.group); });
+    this.viewed = [...machines];
+    this.machineViews = machines.map(m => kept.get(m) ?? buildMachineView(m, m instanceof Coaster ? run.colors[m.piece] ?? COASTER_PAINT.cars : m instanceof Trains ? run.colors[m.piece] ?? -1 : run.colorOf(m.piece), ground));
+    this.machineViews.forEach((v, i) => { v.group.userData.piece = machines[i].piece; v.group.userData.parts = parts(v.group); this.machineGroup.add(v.group); });
     this.vehicles = this.machineViews.flatMap(v => v.vehicles ?? []);
     this.onMachines?.(machines, run);
     this.outline('sel'); this.outline('warn');

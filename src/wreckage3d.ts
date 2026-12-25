@@ -15,7 +15,7 @@ import type { Bit, Soup, Stuff } from './fracture3d';
  */
 
 /** Parts there may be at once; near it, pieces break into fewer. */
-export const MOST_PARTS = 260;
+export const MOST_PARTS = 200;
 const STEP = 1 / 60;
 /** How each stuff knocks about: bounce, grip and weight. */
 const FEEL: Record<Stuff, { bounce: number; grip: number; weight: number }> = {
@@ -105,7 +105,7 @@ export class Wreckage {
       r = Math.max(r, Math.hypot(hull[3 * k], hull[3 * k + 1], hull[3 * k + 2]));
     }
     const part: Part = { obj, hull, stuff: b.stuff, r, home: { p: mid.clone(), q: new THREE.Quaternion() }, body: null, crew: null, age: 0, from: null };
-    if (r < 0.3) for (const m of obj.children) m.castShadow = false;       // a draw each for a speck of shadow
+    if (r < (this.parts.length > 90 ? 0.9 : 0.4)) for (const m of obj.children) m.castShadow = false;       // a draw each for a speck of shadow
     this.parts.push(part);
     return part;
   }
@@ -130,6 +130,8 @@ export class Wreckage {
     this.quiet = false;
     return this.world;
   }
+  /** Builds the world ahead of time. */
+  prepare(sw: Swept, broken: ReadonlySet<number>) { this.standing = [sw, broken]; if (!this.world) this.begin(); }
   private standing: [Swept, ReadonlySet<number>] | null = null;
   /** The track still standing, for the parts to knock against. */
   setTrack(sw: Swept, broken: ReadonlySet<number>) {
@@ -217,8 +219,9 @@ export class Wreckage {
       this.lift(p);
     }
     if (dt <= 0) return;
-    if (!live) { this.quiet = true; if (this.batches.length > 1 || this.batched.size < this.parts.length) { this.unmerge(); this.merge(5); } }
-    else if ((this.look += dt) > 0.7) { this.look = 0; for (let i = 0; i < 3; i++) this.merge(12, 30); }
+    // One batch a frame at most: making one takes a while.
+    if (!live) this.quiet = !this.merge(5, 40);
+    else if ((this.look += dt) > 0.2) { this.look = 0; this.merge(12, 30); }
   }
   private once() {
     const w = this.world!, t = this.terrain!, was = new Map<Crew, { v: THREE.Vector3; w: THREE.Vector3 }>(), fell = new Map<Part, number>();
@@ -255,9 +258,9 @@ export class Wreckage {
   private landed(at: THREE.Vector3, hard: number, stuff: Stuff) { this.knock = Math.max(this.knock, hard); this.onLand?.(at, hard, stuff); }
 
   /** Draws what has come to lie still, if it is at least `few` parts, as one mesh per material (no more than `most` in a batch). The parts themselves stay, hidden, for the rewind. */
-  private merge(few: number, most = Infinity) {
+  private merge(few: number, most: number): boolean {
     const own = this.parts.filter(p => p.obj.parent === this.group && !this.batched.has(p) && (p.body ? p.body.isSleeping() : !p.crew)).slice(0, most), meshes: THREE.Mesh[] = [];
-    if (own.length < few) return;
+    if (own.length < few) return false;
     for (const clear of [false, true]) {
       const list: THREE.BufferGeometry[] = [];
       for (const p of own) {
@@ -269,7 +272,7 @@ export class Wreckage {
       m.castShadow = true; m.receiveShadow = !clear; m.renderOrder = clear ? 2 : 0; this.group.add(m); meshes.push(m);
     }
     for (const p of own) this.batched.add(p);
-    this.batches.push({ meshes, parts: own });
+    this.batches.push({ meshes, parts: own }); return true;
   }
   /** A part is about to move, or has been knocked: its batch comes apart. */
   private lift(p: Part) { if (this.batched.has(p)) this.unmerge(this.batches.find(b => b.parts.includes(p))); }
