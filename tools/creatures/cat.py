@@ -145,13 +145,13 @@ def coat(base, ground=None, stripe=0x000000, stripes=0.0, blotch=False, white=()
 
 COATS = dict(
     # A gray-brown mackerel tabby with long soft fur, a dark back, a pale plume of a tail that ends dark, a white chin and a small white spot on the chest.
-    plume=dict(base=0x6a6054, ground=0x9c8f7a, stripe=0x14110f, stripes=0.92, saddle=0.85, tight=1.5, tail=3.3, rings=0.12, pale=0.6, nose=0x7c4538, ear=0xd2b4a6, fluff=1.4, white=(('locket', 1.7), ('chin', 0))),
+    plume=dict(base=0x6a6054, ground=0x9c8f7a, stripe=0x14110f, stripes=0.92, saddle=0.85, tight=1.5, tail=3.3, rings=0.12, pale=0.6, nose=0x7c4538, ear=0xd2b4a6, fluff=2.0, white=(('locket', 1.7), ('chin', 0))),
     # Black and sleek, a little rusty in the sun, with a small white patch on the chest.
     black=dict(base=0x100f10, ground=0x1c1a1a, nose=0x1a1515, ear=0x5e4640, liner=0x0a0808, fluff=0.6, patches=((0x211512, 0.32, 21),), white=(('locket', 2.3),)),
     # A gray tabby with soft stripes and a darker back; white throat, belly and paws.
     silver=dict(base=0x5c5a5b, ground=0x8d857c, stripe=0x2a2728, stripes=0.72, saddle=0.7, tight=1.3, rings=0.4, crown=0.35, pale=0.9, nose=0x8e564c, ear=0xe3cfc6, white=(('bib', 3), ('chin', 0), ('belly', 1.6), ('socks', 3.4))),
     # A big brown tabby: a lion's ruff, a black crown and ears, a brown nose, dark paws.
-    lion=dict(base=0x5a4c3e, ground=0x927d62, stripe=0x120e0b, stripes=0.92, saddle=0.95, tight=1.4, tail=2.6, rings=0.5, ruff=1.9, gold=0x9d7c52, fluff=1.7, bridge=0.6, crown=1.0, pale=0.7, nose=0x824a3a, ear=0xd8c6b8, white=(('chin', 0),)),
+    lion=dict(base=0x5a4c3e, ground=0x927d62, stripe=0x120e0b, stripes=0.92, saddle=0.95, tight=1.4, tail=2.6, rings=0.5, ruff=1.55, gold=0x9d7c52, fluff=2.2, bridge=0.6, crown=1.0, pale=0.7, nose=0x824a3a, ear=0xd8c6b8, white=(('chin', 0),)),
 )
 
 # ---------------------------------------------------------------- A stuffed tiger on the same bones
