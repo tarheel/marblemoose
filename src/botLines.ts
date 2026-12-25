@@ -42,6 +42,9 @@ export const LINES = {
 
 export type Moment = keyof typeof LINES;
 
+/** Lines about building on: left out once the run has its finish (owner, 2026-12-24). */
+export const UNFINISHED_ONLY: ReadonlySet<string> = new Set(['Hmm. What goes next, I wonder?']);
+
 /** Moments that are reactions (spoken about one time in three) and chatter (rare, only when nothing else happens). */
 export const REACTIONS: readonly Moment[] = ['loop', 'big', 'toilet', 'hole', 'disaster', 'finish', 'first'];
 export const CHATTER: readonly Moment[] = ['idle', 'ten', 'twenty', 'thirty'];
