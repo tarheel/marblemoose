@@ -1366,6 +1366,11 @@ async function boot() {
   const STILL_END = 2;
   /** Seconds a marble may roll about on the ground before it is out: on the Moon it would go on for minutes (owner, 2026-12-21). */
   const DOWN_END = 3;
+  /**
+   * Seconds (of Earth time) a marble may sit still on the track before it is taken off as stuck. Long, because a marble
+   * waiting its turn for the claw or the rocket sits still too: up to 28 s on the Moon (at 12 s, some never got home).
+   */
+  const STUCK = 40;
   const cost = new FrameCost();
 
   /** What race drama (core/drama.ts) found this frame: flash, crowd, the photo. */
@@ -1582,7 +1587,7 @@ async function boot() {
         l.mesh.position.set(p.x, p.y, p.z); l.mesh.quaternion.set(r.x, r.y, r.z, r.w); l.mesh.scale.setScalar(1);
         sim.park(m); continue;
       }
-      if (!busy && (stillEnd || (stray && (m.rest > 3 || (l.wet ?? 0) > 3 || m.down > DOWN_END)) || m.rest > 12 || m.age > 400 * slow || p.y < floor - 10 || !(p.x === p.x))) l.shrink -= dt * 3.5;
+      if (!busy && (stillEnd || (stray && (m.rest > 3 || (l.wet ?? 0) > 3 || m.down > DOWN_END)) || m.rest > STUCK * slow || m.age > 400 * slow || p.y < floor - 10 || !(p.x === p.x))) l.shrink -= dt * 3.5;
       if (l.shrink <= 0) { if (!m.home && m.racer >= 0) board.out(m.racer); view.removeMarble(l.mesh); looks.delete(m); sim.remove(m); continue; }
       // Going through a black hole: drawn in the beam at one end or the other (or not at all, while it is only light).
       const q = m.beam ?? p;
@@ -1600,7 +1605,7 @@ async function boot() {
     soonest = Math.min(Infinity, ...runners.map(r => r.left / Math.max(0.3, r.speed)));
     // Nothing moving any more (owner, 2026-12-20: "race should end when no marbles are moving"): every marble left is home
     // or has sat still a while, none is held by a mechanism that will move it on, and none is waiting to drop. Then the
-    // race ends now, instead of waiting out each marble's own time limit (up to 12 seconds on the track).
+    // race ends now, instead of waiting out each marble's own time limit on the track (STUCK).
     stillEnd = !paused && !queue.length && sim.marbles.length > 0 && sim.marbles.some(m => !m.home)
       && sim.marbles.every(m => m.home || (!m.held && !m.riding && m.rest > STILL_END * slow));
     // In a challenge level, a race is over when every marble is home or out; then it is judged.

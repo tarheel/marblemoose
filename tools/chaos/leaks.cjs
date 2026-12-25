@@ -28,7 +28,7 @@ const LIB = JSON.parse(fs.readFileSync(path.join(__dirname, '../../src/demoRuns.
         if (what === 'edit') { M.select(3); adv(3); tap('.on-piece.danger, .remove, .on-piece:not(.plus)'); adv(3); tap('#back'); adv(3); }
         if (what === 'select') { M.select(1 + k % (M.run.ids.length - 1)); adv(5); M.select(-1); adv(5); }
         if (what === 'race') { M.go(); adv(600); tap('#reset'); adv(5); }
-        if (what === 'scenery') { const b = [...document.querySelectorAll('#settings-body button')].filter(b => /^(Meadow|Desert|Snow|Moon|Jupiter|Candy)$/.test(b.textContent.trim())); for (const x of b) { tap(x); adv(10); } }
+        if (what === 'scenery') { const b = [...document.querySelectorAll('#settings-body button')].filter(b => /^(Meadow|Desert|Snow|Moon|Jupiter|Candy)$/.test(b.textContent.trim())); for (const x of b) { tap(x); for (let i = 0; i < 8; i++) { adv(6); await new Promise(r => setTimeout(r, 120)); } } }
         if (what === 'land') { tap('#saves-open'); if (k === 1) tap('#save-now'); const { listSlots } = await import('/marblemoose/src/save.ts'); void listSlots; tap('#slots button'); adv(10); }
         if (what === 'watch') { if (k === 1) tap('#watch-open'); else tap('#demo-next'); adv(500); }
         if (what === 'picker') { tap('#go'); adv(5); tap('.mp-top button:not(.mp-start)'); adv(5); document.querySelectorAll('dialog[open]').forEach(x => x.close()); }

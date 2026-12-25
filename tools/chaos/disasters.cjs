@@ -77,9 +77,12 @@ const INIT = ({ run, skin, graphics }) => {
         }
         if (!res.skip && AGAIN === 1) {
           await page.evaluate(() => window.marblemoose.go()); await adv(20);
-          const n = (await state()).n, done = await until(s => !s.n, 420);
+          const n = (await state()).n;
+          // Where each marble was last seen, so one that is lost says where.
+          await page.evaluate(() => { const real = window.__advance, M = window.marblemoose, seen = window.__last = new Map(); window.__advance = (n, ms) => { for (let i = 0; i < n; i += 5) { real(Math.min(5, n - i), ms); for (const m of M.sim.marbles) { const p = m.body.translation(); seen.set(m.racer, { home: m.home, at: m.at, reach: m.reach, piece: M.run.ids[M.sim.pieceOf(m.at >= 0 ? m.at : m.reach)], rest: +m.rest.toFixed(1), down: +(m.down ?? 0).toFixed(1), age: +m.age.toFixed(1), held: !!m.held, riding: !!m.riding, p: [p.x, p.y, p.z].map(v => +v.toFixed(2)), above: +(p.y - M.sim.floor(p.x, p.z)).toFixed(2), water: !!M.sim.afloat(m) }); } } }; });
+          const done = await until(s => !s.n, 420);
           const s = await state(); res.home = `${s.home}/${n}`;
-          if (!done) bad('the race after never ended'); else if (s.home < n) bad(`only ${s.home} of ${n} home in the race after Rebuild`);
+          if (!done) bad('the race after never ended'); else if (s.home < n) bad(`only ${s.home} of ${n} home in the race after Rebuild; lost: ${JSON.stringify(await page.evaluate(() => [...window.__last.values()].filter(m => !m.home)))}`);
         }
         for (const e of await page.evaluate(() => window.__errors)) bad('error: ' + e.slice(0, 500));
       } catch (e) { bad('driver: ' + String(e.message).split('\n')[0]); }

@@ -54,6 +54,11 @@ steps. The same seed takes the same steps while the game behaves the same, so a 
     node tools/chaos/disasters.cjs --skin moon                                       # in the browser: end card, See replay, Rebuild, a race after
     node tools/chaos/disasters.cjs --skin moon --only ufo --again 10                 # the same one ten times: what the page holds after each
 
+## 4. Long sessions and lost marbles
+
+    node tools/chaos/leaks.cjs --only edit,race                                      # does what the page holds keep growing?
+    CHAOS_SKIN=moon npx vitest run --config tools/chaos/vitest.config.ts removed     # marbles the game itself would take off before they get home
+
 ## Adding checks
 
 Both are plain scripts meant to grow: a new kind of action is one entry in `ACTIONS` (monkey) or one branch in the build
