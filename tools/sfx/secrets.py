@@ -24,7 +24,7 @@ SOUNDS = {
     'secret-giggle':   ('one', 1.5, [203230], 0.04),      # the ticklish plinko pegs
     'secret-howl':     ('whole', 4.0, [500646], 0.03),    # a wolf far off on a full moon
     'secret-bugle':    ('whole', 3.0, [438633], 0.04),    # a bugle before the race
-    'secret-honk':     ('one', 0.8, [553150], 0.05),      # cars at the crossing, the pile-up jam
+    'secret-honk':     ('one', 0.8, [434878], 0.05),      # cars at the crossing, the pile-up jam (was 553150: distant, street noise)
     'secret-plunger':  ('one', 0.8, [342815], 0.06),      # the toilet's plunger
     'secret-hiccup':   ('one', 0.8, [508900], 0.05),      # the air lift's hiccup
     'secret-cheer':    ('whole', 3.0, [264377], 0.03),    # huzzah, the coaster's loop
