@@ -1295,10 +1295,10 @@
   "files": [
    "secret-honk.mp3"
   ],
-  "gain": 0.2821,
-  "secs": 0.693,
+  "gain": 0.188,
+  "secs": 0.4,
   "source": [
-   553150
+   434878
   ]
  },
  "secret-plunger": {
