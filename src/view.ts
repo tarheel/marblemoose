@@ -808,6 +808,26 @@ export class View {
     return best < 0 ? -1 : this.sw.piece[best];
   }
 
+  /**
+   * A forgiving pick for aiming (owner, 2026-12-25: taps on a chute kept missing): the piece under the point if it is one
+   * of `allowed`, else the allowed piece whose track passes nearest the point on the screen, within `px` pixels.
+   */
+  pickNear(clientX: number, clientY: number, allowed: ReadonlySet<number>, px = 48): number {
+    const exact = this.pick(clientX, clientY);
+    if (allowed.has(exact) || !this.sw) return exact;
+    const r = this.canvas.getBoundingClientRect(), v = new THREE.Vector3();
+    let best = -1, bd = px * px;
+    for (let i = 0; i < this.sw.n; i++) {
+      const piece = this.sw.piece[i];
+      if (!allowed.has(piece)) continue;
+      v.set(this.sw.P[3 * i], this.sw.P[3 * i + 1], this.sw.P[3 * i + 2]).project(this.camera);
+      if (v.z > 1) continue;                                          // behind the camera
+      const sx = r.left + (v.x + 1) / 2 * r.width, sy = r.top + (1 - v.y) / 2 * r.height, d = (sx - clientX) ** 2 + (sy - clientY) ** 2;
+      if (d < bd) { bd = d; best = piece; }
+    }
+    return best >= 0 ? best : exact;
+  }
+
   /** The nearest mechanism drawing the pick ray meets (visible solid meshes only), and its piece. */
   private machineHit(): { distance: number; piece: number } | null {
     for (const h of this.ray.intersectObject(this.machineGroup, true)) {
@@ -949,6 +969,15 @@ export class View {
    * level's circle, rings and trees, so the goal is on screen with the run).
    */
   frame(run: Run, smooth = false, extra: number[] = []) {
+    const { centre, radius } = this.span(run, extra);
+    this.focus.copy(centre);
+    // Low enough to show the sky over the run, not only the ground under it (owner, 2026-12-21).
+    if (smooth) { this.zoomTo(radius); this.goal = { theta: this.cam.theta, phi: 1.32 }; }
+    else { this.target.copy(this.focus); this.cam.radius = radius; }
+  }
+
+  /** Where to look and how far back to stand to see the whole run (and `extra` points), without moving the camera. */
+  span(run: Run, extra: number[] = []): { centre: THREE.Vector3; radius: number } {
     const P = extra.length ? [...run.swept.P, ...extra] : run.swept.P;
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (let i = 0; i < P.length; i += 3) {
@@ -960,10 +989,7 @@ export class View {
     const ground = Math.min(y0, run.terrain.height((x0 + x1) / 2, (z0 + z1) / 2));
     const cy = (Math.max(ground, y0 - 4) + y1) / 2, wide = Math.hypot(x1 - x0, z1 - z0), tall = y1 - Math.max(ground, y0 - 4);
     const radius = clamp(Math.max(wide, tall * 1.5) * 1.25 + 8, 16, 150);
-    this.focus.set((x0 + x1) / 2, cy, (z0 + z1) / 2);
-    // Low enough to show the sky over the run, not only the ground under it (owner, 2026-12-21).
-    if (smooth) { this.zoomTo(radius); this.goal = { theta: this.cam.theta, phi: 1.32 }; }
-    else { this.target.copy(this.focus); this.cam.radius = radius; }
+    return { centre: new THREE.Vector3((x0 + x1) / 2, cy, (z0 + z1) / 2), radius };
   }
 
   /** The room the chosen piece takes in the world, or null. */

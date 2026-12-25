@@ -288,7 +288,8 @@ export abstract class Disaster {
    * A good view of it, for the camera when it starts: how far away, how high (the view's phi: 0 straight down, about
    * 1.5 level), and optionally a place on the ground the camera should look toward (so what is coming is in view).
    */
-  get shot(): { radius: number; phi: number; toward?: { x: number; z: number } } { return { radius: 32, phi: 1.05 }; }
+  /** The camera for it: how far back, how high (phi), what to look toward; `near`: keep this distance (small things to watch), not the wide view of the whole run. */
+  get shot(): { radius: number; phi: number; toward?: { x: number; z: number }; near?: boolean } { return { radius: 32, phi: 1.05 }; }
   protected breakNow(sim: Sim, pieces: number[]) {
     const fresh = withLines(this.run, pieces).filter(p => !sim.broken.has(p));
     if (!fresh.length) return;
@@ -952,13 +953,18 @@ export class Beavers extends Disaster {
   /** Halfway between where they are heading and where they are, so the beavers walking in are in the picture too. */
   get focus(): P3 | null {
     if (this.done) return null;
-    const n = this.beavers.length, m = this.middle;
-    const bx = n ? this.beavers.reduce((a, b) => a + b.x, 0) / n : m.x, bz = n ? this.beavers.reduce((a, b) => a + b.z, 0) / n : m.z;
-    const x = (m.x + bx) / 2, z = (m.z + bz) / 2;
+    // On the beaver gnawing hardest (owner, 2026-12-25: the camera missed them bringing down a railway); else on those
+    // walking in (not ones still waiting off in the woods, nor any leaving); else between them and the run.
+    const grown = this.beavers.filter(b => !b.baby), chew = grown.filter(b => b.state === 'chew').sort((a, b) => b.bites - a.bites || b.t - a.t)[0];
+    const walk = grown.filter(b => b.state === 'walk'), m = this.middle;
+    let x: number, z: number;
+    if (chew) { x = chew.to.x; z = chew.to.z; }
+    else if (walk.length) { const bx = walk.reduce((a, b) => a + b.x, 0) / walk.length, bz = walk.reduce((a, b) => a + b.z, 0) / walk.length; x = bx * 0.7 + m.x * 0.3; z = bz * 0.7 + m.z * 0.3; }
+    else { x = m.x; z = m.z; }
     return { x, y: groundAt(this.run, x, z), z };
   }
   /** From high up: they come out of the woods, and a low camera ends up behind the trees. */
-  get shot() { return { radius: 38, phi: 0.72 }; }
+  get shot() { return { radius: 44, phi: 0.72, near: true }; }
   /** Sends a beaver on to the next piece still standing, or away when enough is eaten. */
   private next(b: Beaver, sim: Sim) {
     while (this.jobs.length && sim.broken.has(this.jobs[0].piece)) this.jobs.shift();
