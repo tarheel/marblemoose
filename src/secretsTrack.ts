@@ -3,7 +3,7 @@ import type { Run } from './core/run';
 import type { Sim, Marble } from './core/sim';
 import type { Machine, MachineEvent } from './core/machines';
 import { Duck, Volcano, Tornado, Rocket, Wheel, Coaster, Frog } from './core/machines';
-import { oneIn, isNight, isFullMoon } from './core/secrets';
+import { rare, RARE, isNight, isFullMoon } from './core/secrets';
 import { DESIGNS } from './core/marbles';
 import type { MachineView } from './machines3d';
 import { type Act, ease, mat, sphere, box, free, popSign, glowTexture } from './secretKit';
@@ -60,7 +60,7 @@ export class TrackSecrets {
   setRun(run: Run, machines: Machine[], views: readonly MachineView[]) {
     for (const [, s] of this.st) if (s.prop) { s.prop.parent?.remove(s.prop); free(s.prop); }
     for (const o of [...this.group.children]) { this.group.remove(o); free(o); }
-    this.st.clear(); this.last.clear();
+    this.st.clear(); this.last.clear(); this.luck.clear();
     this.run = run; this.machines = machines; this.views = views;
     // Two pieces together: the second right after the first (as built), or the frog anywhere next to the well.
     const after = (a: string, b: string) => machines.filter(m => run.ids[m.piece] === b && run.ids[m.piece - 1] === a);
@@ -74,10 +74,14 @@ export class TrackSecrets {
   }
 
   newRace() {
-    for (const [, s] of this.st) s.done = false;
-    if (this.run?.ids.includes('start') && oneIn(5, this.rnd)) { this.host.sound.bugle(); this.host.found('start-bugle'); }
+    // The looks that two pieces together give (a duckie, a crown, a fire Twister) come up for a whole race, rarely.
+    for (const [, s] of this.st) { s.done = false; if (s.prop) { s.prop.parent?.remove(s.prop); free(s.prop); s.prop = null; } }
+    this.luck.clear();
+    if (this.run?.ids.includes('start') && rare(this.rnd)) { this.host.sound.bugle(); this.host.found('start-bugle'); }
   }
 
+  private luck = new Map<string, boolean>();
+  private lucky(key: string) { let v = this.luck.get(key); if (v === undefined) { v = rare(this.rnd); this.luck.set(key, v); } return v; }
   private of(k: number | Machine): TrackState { let s = this.st.get(k); if (!s) { s = {}; this.st.set(k, s); } return s; }
   private viewOf(m: Machine) { const i = this.machines.indexOf(m); return i >= 0 ? this.views[i] : undefined; }
   private sign(at: THREE.Vector3, text: string, secs?: number, fg?: string, bg?: string | null, h?: number) { const s = popSign(at, text, secs, fg, bg, h); this.play(s.act, s.obj); }
@@ -90,9 +94,9 @@ export class TrackSecrets {
   hear(e: MachineEvent, m: Machine, sim: Sim) {
     if (m instanceof Volcano && e.type === 'erupt') {
       const pizza = sim.marbles.find(x => { const p = x.body.translation(), c = m.spec.c; return Math.hypot(p.x - c.x, p.z - c.z) < 1.4 && this.design(x) === 'pizza'; });
-      if (pizza) { const p = pizza.body.translation(); this.s.sizzle(); this.sign(new THREE.Vector3(p.x, p.y + 1.6, p.z), 'TOASTY!', 1.8, '#ffd23f', '#d4261c', 0.5); this.host.found('pizza-toast'); }
+      if (pizza && rare(this.rnd)) { const p = pizza.body.translation(); this.s.sizzle(); this.sign(new THREE.Vector3(p.x, p.y + 1.6, p.z), 'TOASTY!', 1.8, '#ffd23f', '#d4261c', 0.5); this.host.found('pizza-toast'); }
     }
-    if (m instanceof Rocket && e.type === 'launch' && this.combos.warp.has(m)) this.warpTrail(m);
+    if (m instanceof Rocket && e.type === 'launch' && this.combos.warp.has(m) && rare(this.rnd)) this.warpTrail(m);
   }
 
   /** Marblebot tapped (main counts them): ten quick taps make it spin round and round. */
@@ -120,8 +124,8 @@ export class TrackSecrets {
     for (const m of this.machines) {
       if (m instanceof Coaster) this.coaster(m, sim);
       else if (m instanceof Duck) this.duck(m, sim);
-      else if (m instanceof Frog && this.combos.frogWell.has(m)) this.crown(m);
-      else if (m instanceof Tornado && this.combos.fire.has(m)) this.fire(m);
+      else if (m instanceof Frog && this.combos.frogWell.has(m) && this.lucky('crown' + m.piece)) this.crown(m);
+      else if (m instanceof Tornado && this.combos.fire.has(m) && this.lucky('fire' + m.piece)) this.fire(m);
       else if (m instanceof Wheel && m.spec.look === 'ferris') this.noonBell(m, now);
     }
     // A real full moon, at night: a wolf howls, far off, once a session.
@@ -131,14 +135,14 @@ export class TrackSecrets {
   /** A marble just left piece `pc` (its index in the run). */
   private left(pc: number, m: Marble) {
     const id = this.piece(pc);
-    if (SPINS.has(id) && FACES.has(this.design(m))) {
+    if (SPINS.has(id) && FACES.has(this.design(m)) && rare(this.rnd)) {
       const st = stars(); let t = 0;
       this.play({ update: dt => { t += dt; const p = m.body.translation(); st.position.set(p.x, p.y + 0.45, p.z); st.children.forEach((c, k) => { const a = t * 6 + (k / 4) * Math.PI * 2; c.position.set(Math.cos(a) * 0.3, 0.05 * Math.sin(t * 9 + k), Math.sin(a) * 0.3); (c as THREE.Sprite).material.opacity = Math.min(1, (2.5 - t) * 2); }); return t < 2.5; } }, st);
       this.s.dizzy(); this.host.found('spin-dizzy');
     }
     if (id === 'rough') {
       const n = this.host.log.add('cobble-marbles', 1);
-      if (n % 50 === 0) this.gnome(pc);
+      if (n % RARE === 0) this.gnome(pc);
     }
   }
 
@@ -147,28 +151,28 @@ export class TrackSecrets {
     const id = this.piece(pc), s = this.of(pc), t = this.clock;
     const mid = () => { const pl = this.run!.placements[pc]; return this.P(Math.round((pl.from + pl.to) / 2)); };
     if (id === 'loop' && ms.length >= 3 && !(t < (s.until ?? 0))) {
-      s.until = t + 8; this.s.wheee(); this.sign(mid().add(new THREE.Vector3(0, 2.5, 0)), 'WHEEE!', 1.6, '#ffffff', '#ff4f9a', 0.55); this.host.found('loop-wheee');
+      s.until = t + 8; if (!rare(this.rnd)) return; this.s.wheee(); this.sign(mid().add(new THREE.Vector3(0, 2.5, 0)), 'WHEEE!', 1.6, '#ffffff', '#ff4f9a', 0.55); this.host.found('loop-wheee');
     } else if ((id === 'wave' || id === 'camelback') && ms.length >= 3 && !(t < (s.until ?? 0))) {
-      s.until = t + 10; this.s.ooh(); this.host.found('bumps-ooh');
+      s.until = t + 10; if (!rare(this.rnd)) return; this.s.ooh(); this.host.found('bumps-ooh');
     } else if (id === 'lanes' && ms.length >= 2 && !s.done) {
       // Two side by side: about level along the lanes, apart across them.
       for (let i = 0; i < ms.length && !s.done; i++) for (let j = i + 1; j < ms.length; j++) {
         const a = ms[i].body.translation(), b = ms[j].body.translation(), da = Math.abs(ms[i].at - ms[j].at), d = Math.hypot(a.x - b.x, a.z - b.z);
         if (da <= 2 && d > 0.45 && d < 1.6 && Math.abs(a.y - b.y) < 0.3) {
-          s.done = true; this.s.highFive();
+          s.done = true; if (!rare(this.rnd)) break; this.s.highFive();
           this.sign(new THREE.Vector3((a.x + b.x) / 2, Math.max(a.y, b.y) + 1.2, (a.z + b.z) / 2), 'HIGH FIVE!', 1.6, '#ffd23f', '#3b6fd8', 0.5); this.host.found('lanes-five'); break;
         }
       }
     } else if (id === 'chute' && !s.done) {
-      if (ms.some(m => m.body.linvel().y < -4.5) && oneIn(3, this.rnd)) { this.s.slideWhistle(); this.host.found('chute-whistle'); }
+      if (ms.some(m => m.body.linvel().y < -4.5) && rare(this.rnd)) { this.s.slideWhistle(); this.host.found('chute-whistle'); }
       if (ms.some(m => m.body.linvel().y < -4.5)) s.done = true;
     } else if (id === 'lift' && ms.length) {
-      if (ms.length >= 4 && !(t < (s.until ?? 0))) { s.until = t + 8; this.s.hiccup(); this.sign(mid().add(new THREE.Vector3(0, 1.5, 0)), 'hic!', 1.2, '#ffffff', null, 0.5); this.host.found('lift-hiccup'); }
-      if (!s.done) { s.done = true; if (oneIn(10, this.rnd)) this.sucked(pc); }
+      if (ms.length >= 4 && !(t < (s.until ?? 0))) { s.until = t + 8; if (rare(this.rnd)) { this.s.hiccup(); this.sign(mid().add(new THREE.Vector3(0, 1.5, 0)), 'hic!', 1.2, '#ffffff', null, 0.5); this.host.found('lift-hiccup'); } }
+      if (!s.done) { s.done = true; if (rare(this.rnd)) this.sucked(pc); }
     } else if (id === 'finish') this.tie(pc, ms);
   }
 
-  // ---- Garden gnome: every 50th marble over the cobbles, a gnome taps a cobble back in.
+  // ---- Garden gnome: every 100th marble over the cobbles, a gnome taps a cobble back in.
   private gnome(pc: number) {
     const pl = this.run!.placements[pc], k = Math.round((pl.from + pl.to) / 2), p = this.P(k), q = this.P(Math.min(pl.to, k + 1));
     const yaw = Math.atan2(q.z - p.z, q.x - p.x), side = { x: -Math.sin(yaw) * 0.9, z: Math.cos(yaw) * 0.9 };
@@ -218,11 +222,11 @@ export class TrackSecrets {
     const s = this.of(c), riding = sim.marbles.filter(m => m.riding);
     if (!riding.length) { s.done = false; s.was = false; s.lucky = undefined; return; }
     // Only when there is a good picture to be had: the riders' faces, screaming, on a tall drop, with nothing in front of
-    // them (owner, 2026-12-21). Until then it goes on looking; one ride in four has its photo taken.
+    // them (owner, 2026-12-21). Until then it goes on looking; one ride in 100 has its photo taken.
     if (!s.done) {
       const spots = photoMoment(c);
       if (spots) {
-        s.lucky ??= oneIn(4, this.rnd);
+        s.lucky ??= rare(this.rnd);
         if (!s.lucky) s.done = true;
         else if (this.host.ridePhoto(spots)) { s.done = true; this.s.shutter(); this.host.found('coaster-photo'); }
       }
@@ -232,7 +236,7 @@ export class TrackSecrets {
     if (loop >= 0 && !s.was && c.riders >= 4) {
       const at = this.run!.placements[loop].at;
       if (riding.some(m => { const p = m.body.translation(); return Math.hypot(p.x - at.x, p.z - at.z) < 4 && p.y > at.y + 2.5; })) {
-        s.was = true; this.s.cheer(); this.host.found('coaster-ooh');
+        s.was = true; if (rare(this.rnd)) { this.s.cheer(); this.host.found('coaster-ooh'); }
       }
     }
   }
@@ -240,7 +244,7 @@ export class TrackSecrets {
   // ---- Two ducks: a duck right after the toilet takes a little rubber duckie along. And the duck is scared of cats.
   private duck(d: Duck, sim: Sim) {
     const s = this.of(d), part = this.viewOf(d)?.parts?.duck;
-    if (part && this.combos.duckToilet.has(d) && !s.prop) {
+    if (part && this.combos.duckToilet.has(d) && !s.prop && this.lucky('duckie' + d.piece)) {
       const y = mat(0xffe14a, { roughness: 0.3 }), duckie = new THREE.Group();
       duckie.add(sphere(0.32, y, 0, 0, 0, 1.25, 0.8, 1), sphere(0.22, y, 0.3, 0.3, 0), sphere(0.08, mat(0xff8a1c), 0.52, 0.27, 0, 1.6, 0.5, 1));
       for (const z of [-0.09, 0.09]) duckie.add(sphere(0.035, mat(0x111111), 0.46, 0.38, z));
@@ -250,7 +254,7 @@ export class TrackSecrets {
     // A cat marble close by (in the bath or on the track to it): the duck jumps and squeaks.
     const c = d.pivot();
     const cat = sim.marbles.some(m => { const p = m.body.translation(); return Math.hypot(p.x - c.x, p.z - c.z) < 2.5 && this.design(m) === 'cat'; });
-    if (cat && !(this.clock < (s.until ?? 0))) { s.until = this.clock + 10; this.s.nervousQuack(); this.sign(V(c, 1.8), '!!', 1.2, '#d4261c', null, 0.7); this.host.found('cat-duck'); }
+    if (cat && !(this.clock < (s.until ?? 0))) { s.until = this.clock + 10; if (!rare(this.rnd)) return; this.s.nervousQuack(); this.sign(V(c, 1.8), '!!', 1.2, '#d4261c', null, 0.7); this.host.found('cat-duck'); }
   }
 
   // ---- The frog prince: a frog next to the well wears a little gold crown.
