@@ -30,7 +30,7 @@ nothing. Original designs only (not a copy of any famous monster). Pieces stay w
 - The cat: `src/creatures/cat.ts` (pose, face, `COATS`), `coat.ts` (combed fur: shells whose hairs lean along a baked lie,
   read from one small block of noise), `tools/creatures/cat.py` (body, and `COATS`: a list of markings each). The seed picks the
   look (`Creature.luck`): four coats, each only a colors file for the same body (`cat-<coat>.bin`), or a stuffed tiger with its own
-  body on the same bones. Each coat has its own build and face (`shape` in `COATS`: size, legs, trunk, head, ears, belly, a swinging pouch, eyes, muzzle, nose, cheeks), worked out from the
+  body on the same bones. Each coat has its own build and face (`shape` in `COATS`: size, legs, trunk, head, ears, belly, a swinging pouch, eyes, muzzle, nose, cheeks, jaw), worked out from the
   shared body when it loads (`src/creatures/shape.ts`), so builds cost no download. To add a coat: an entry in both `COATS`, then `bake.py cat`. To pose it alone:
   `tools/creatures/preview.cjs` (see its second example). A coat's name must stay the same in both places.
 - `public/creatures/*.bin`: bodies sculpted by `tools/creatures` (`python3 tools/creatures/bake.py [name]`; needs numpy,

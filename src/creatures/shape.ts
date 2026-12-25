@@ -20,6 +20,8 @@ export interface Shape {
   pouch?: number;
   /** Its face, over the shared one: how big its eyes are, how far they stand apart (skull units, about 0.47 each) and slant up outward (radians); its muzzle's length, width, and depth; its nose's size; how full its cheeks are (skull units). */
   eyes?: number; apart?: number; slant?: number; muzzle?: [number, number, number]; nose?: number; cheeks?: number;
+  /** Its lower face, under the eyes: how broad and how long. */
+  jaw?: [number, number];
 }
 type V3 = [number, number, number];
 
@@ -30,6 +32,8 @@ function mold(p: number[], s: Shape) {
   let x = (p[0] - NAPE[0] * 0.42) / HEAD + NAPE[0], y = (p[1] - NAPE[1] * 0.42) / HEAD + NAPE[1], z = p[2] / HEAD; const side = Math.tanh(z * 3), az = Math.abs(z);
   { // Cheeks: fuller or flatter, most at the jaw's corner.
     const w = Math.exp(-(((x - 26.6) / 2.6) ** 2) - ((y - 29.2) / 2.4) ** 2) * ramp(0.6, 3, az) * (s.cheeks ?? 0); z += side * w; y -= w * 0.15; }
+  { // The lower face narrows or broadens toward the chin, and is long or short.
+    const [broad, long] = s.jaw ?? [1, 1], w = ramp(22.5, 25.5, x), d = 31.2 - y; if (d > 0) { z *= 1 + (broad - 1) * ramp(0, 3.4, d) * w; y -= d * (long - 1) * w; } }
   { // The muzzle, from its root before the eyes; the nose, at its end.
     const m = s.muzzle ?? [1, 1, 1], w = ramp(28.4, 30.4, x) * ramp(31.4, 30.2, y), n = (s.nose ?? 1) - 1, wn = Math.exp(-(((x - 31.75) / 0.8) ** 2) - ((y - 29.75) / 0.6) ** 2 - (z / 0.8) ** 2) * n;
     const dx = x - 28.6, dy = y - 29.0, dz = z; x += dx * (m[0] - 1) * w + (x - 31.6) * wn; y += dy * (m[2] - 1) * w + (y - 29.75) * wn * 0.8; z += dz * (m[1] - 1) * w + dz * wn; }

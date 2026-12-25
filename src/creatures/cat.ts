@@ -18,13 +18,13 @@ const { sin, cos, PI, max, min, exp, sqrt, atan2 } = Math;
 /** The coats (their markings are in tools/creatures/cat.py) and what goes with each: eyes, lids, how long the longest fur is, and how rough (0.88) or sleek it looks; `scowl`: how far its lids hang; `fat`: how stout it is under its fur; `shape`: its own build and face; `ear`: how far its ears lean out; `frown`: how much its lids slant in; `whisker`: their color; `plush`: a stuffed toy with a body of its own and button eyes. */
 export const COATS: Record<string, { iris: number; iris2: number; rim: number; lid: number; fur?: number; gloss?: number; slit?: boolean; wide?: number; scowl?: number; plush?: boolean; fat?: number; shape?: Shape; ear?: number; whisker?: number; frown?: number }> = {
   plume: { iris: 0x968344, iris2: 0xc0ab70, rim: 0x3a3c18, lid: 0x6f6252, fur: 3.3, fat: 0.85, scowl: 0.34, wide: 0.85,
-    shape: { size: 0.93, deep: 1.07, wide: 1.14, legs: 0.93, limbs: 0.04, head: 0.98, ears: 0.92, eyes: 1.12, apart: -0.12, muzzle: [0.84, 0.86, 0.9], nose: 0.85, cheeks: 0.15 }, ear: 0.2 },
+    shape: { size: 0.93, deep: 1.07, wide: 1.14, legs: 0.93, limbs: 0.04, head: 0.98, ears: 0.92, eyes: 1.12, apart: -0.12, muzzle: [0.84, 0.86, 0.9], nose: 0.85, cheeks: 0.35, jaw: [0.98, 0.9] }, ear: 0.2 },
   black: { iris: 0xa89a48, iris2: 0xd2c680, rim: 0x4a4a18, lid: 0x121011, gloss: 0.6, fur: 1.5, wide: 0.62,
-    shape: { deep: 1.09, wide: 1.14, legs: 1.12, limbs: 0.05, neck: 1.02, throat: 0.08, head: 0.98, ears: 1.2, tail: 1.06, belly: 0.7, eyes: 1.1, apart: 0.08, slant: 0.12, muzzle: [1.02, 0.82, 0.88], cheeks: -0.35 }, ear: 0.22, whisker: 0x8d8884 },
+    shape: { deep: 1.09, wide: 1.14, legs: 1.12, limbs: 0.05, neck: 1.02, throat: 0.08, head: 0.98, ears: 1.2, tail: 1.06, belly: 0.7, eyes: 1.1, apart: 0.08, slant: -0.1, muzzle: [0.9, 0.86, 0.9], cheeks: -0.05, jaw: [0.86, 0.96] }, ear: 0.22, frown: 0.02, whisker: 0x8d8884 },
   silver: { iris: 0x90a684, iris2: 0xc2d4b4, rim: 0x2c4028, lid: 0x6a6664, slit: true, wide: 0.75, scowl: 0.48,
-    shape: { size: 0.99, deep: 1.13, wide: 1.32, legs: 0.93, limbs: 0.05, face: 1.06, ears: 1.1, belly: 1.2, eyes: 1.16, apart: 0.04, slant: 0.06, muzzle: [0.95, 1.04, 1], nose: 1.05, cheeks: 0.3, pouch: 1.0 }, ear: 0.12 },
-  lion: { iris: 0x8c9152, iris2: 0xb6ba84, rim: 0x3c3a14, lid: 0x54452f, slit: true, wide: 0.8, fur: 3.41, scowl: 0.57, fat: 1,
-    shape: { size: 1.07, deep: 1.12, wide: 1.26, legs: 0.94, paws: 1.08, limbs: 0.14, head: 1.05, face: 1.08, ears: 0.96, eyes: 0.94, slant: 0.16, muzzle: [1.08, 1.05, 1.05], nose: 1.02, cheeks: 0.4 }, ear: 0.3, frown: 0.2 },
+    shape: { size: 0.99, deep: 1.13, wide: 1.32, legs: 0.93, limbs: 0.05, face: 1.06, ears: 1.1, belly: 1.2, eyes: 1.16, apart: 0.04, slant: 0.06, muzzle: [0.95, 1.04, 1], nose: 1.05, cheeks: 0.3, jaw: [1.1, 0.96], pouch: 1.0 }, ear: 0.12 },
+  lion: { iris: 0x8c9152, iris2: 0xb6ba84, rim: 0x3c3a14, lid: 0x54452f, slit: true, wide: 0.8, fur: 3.41, scowl: 0.5, fat: 1,
+    shape: { size: 1.07, deep: 1.12, wide: 1.26, legs: 0.94, paws: 1.08, limbs: 0.14, head: 1.05, face: 1.0, ears: 0.96, eyes: 0.94, slant: 0.16, muzzle: [1.08, 1.05, 1.05], nose: 1.02, cheeks: 0.15, jaw: [1.1, 1.1] }, ear: 0.3, frown: 0.2 },
   tiger: { iris: 0x0b0a0c, iris2: 0x0b0a0c, rim: 0x050506, lid: 0xc8452a, plush: true },
 };
 
@@ -74,7 +74,7 @@ class Cat extends Sculpted {
     const lick = c.act === 'lick', look = c.stare ? { x: eyeAt.x, y: eyeAt.y, z: eyeAt.z } : c.look, neck = p.at('neck').clone(); this.gaze(look, neck.clone().add(V(3.5, 2.7, 0)), dt, 1.25, 0.6, 0.9, c.stare ? 4 : 6);
     const hu = this.headUp.to((lick ? -0.3 : walk * -0.2 - run * 0.5 + sit * -0.05 + clamp(this.pitch.v, -0.7, 0.3) * (lick ? 0 : 0.5)), dt, 6);
     p.set('neck', facing(this.yaw.v * 0.45, hu + 0.02 * sin(beat) * walk)); p.set('head', facing(this.yaw.v, lick ? -0.45 + 0.12 * sin(c.actT * 7) : clamp(this.pitch.v, -0.9, 0.5) + 0.25 * c.mouth).multiply(rotX(c.stare ? 0.12 * sin(t * 0.7) : 0)));
-    const open = this.open.to(c.mouth, dt, 25); p.with('jaw', rotZ(0.24 - 0.75 * open)); for (const o of this.inside) o.visible = open > 0.05;
+    const open = this.open.to(c.mouth, dt, 25); p.with('jaw', rotZ(0.29 - 0.74 * open)); for (const o of this.inside) o.visible = open > 0.05;
     for (const i of [0, 1]) { if (Math.random() < dt * 0.4) this.ear[i] = 1; this.ear[i] *= exp(-dt * 9); p.with(`ear${i ? 'R' : 'L'}`, rotX((i ? 1 : -1) * (0.05 + this.lean + 0.3 * this.ear[i] + 0.25 * run)).multiply(rotZ(0.1 * c.mouth + 0.45 * run))); }
     // Washing: the paw is brought to the tongue, wherever that has got to.
     this.wash.to(lick && c.feet[1].own ? 1 : 0, dt, 6); if (this.wash.v > 0.01) { const m = this.rig.body.marks.mouth.at; feet[1].lerp(V(...m).sub(p.rest('head')).add(V(0.75, -0.55 + 0.25 * sin(c.actT * 7), 0.25)).applyQuaternion(p.w.head).add(p.p.head), this.wash.v); }
