@@ -294,7 +294,8 @@ def path(text): return os.path.join(PHRASES, hashlib.md5(text.encode()).hexdiges
 def phrase(text):
     """Says a phrase until a take is clear before and after the effect, ends clean, keeps its pace and has its expression."""
     ph = M['sounds'].phonemize(spoken(text), 'en-us')
-    best, pace, marks = None, 1, 3 if len(text.split()) > 3 else 2 if cheers(text) else 1
+    # (A long plain line comes out too fast as it is: start it slower and save a take.)
+    best, pace, marks = None, 0.86 if syllables(text) > 7 and text[-1:] not in '!?' else 1, 3 if len(text.split()) > 3 else 2 if cheers(text) else 1
     for n in range(2 * LIVELY_TAKES):
         # After that, more only while every take hissed, had a bad pace or pause or was misheard, or for a word or two said on its own that is not clear yet.
         if n >= (LIVELY_TAKES if cheers(text) or asks(text) else TAKES) and best and best['even'] and best['wet'] > 0.9 and (len(text.split()) > 2 or best['dry'] == best['wet'] == 1): break
