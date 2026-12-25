@@ -56,7 +56,7 @@ function shell(k: number, len: number, lean: number, rough: number, fat: number)
 if (cFree < 0.06) discard;
 float fine = hairs(0.62), tuft = hairs(0.15), st = fine * 0.72 + tuft * 0.28;
 if (st < 0.2 + 0.5 * fK) discard;
-diffuseColor.rgb *= mix(0.66, 1.16, fK) * (0.82 + 0.36 * fine);`);
+diffuseColor.rgb *= mix(0.74, 1.28, fK) * (0.82 + 0.36 * fine);`);
   };
   m.customProgramCacheKey = () => 'cat-fur';
   return m;

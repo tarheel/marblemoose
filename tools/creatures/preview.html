@@ -12,7 +12,7 @@ let cur; window.show = async (name, q, th, ph, d, y, x = 0) => { if (cur) s.remo
 // The cat, moving: window.cat(coat number 0..4, what the core would say, seconds to settle, then the camera as above).
 window.cat = async (coat, q, say, secs, th, ph, d, y, x = 0) => {
   const { cat } = await import('/src/creatures/cat.ts'); if (cur) s.remove(cur); const l = await cat(q, (coat + 0.5) / 5), F = [[5.3, -1.64], [5.3, 1.64], [-6.8, -1.8], [-6.8, 1.8]]; cur = l.group; s.add(cur);
-  const eye = new THREE.Vector3(x + d * Math.sin(ph) * Math.cos(th), y + d * Math.cos(ph), d * Math.sin(ph) * Math.sin(th)), c = { x: 0, y: 0, z: 0, heading: 0, sunk: 0, air: 0, speed: 0, sit: 0, stare: false, mouth: 0, act: '', actT: 0, t: 0, look: { x: 40, y: 12, z: 0 }, ...say, feet: F.map(([x, z], i) => { const f = say.feet?.[i] ?? []; return { x: f[0] ?? x, y: f[1] ?? 0, z: f[2] ?? z, k: f[3] ?? 1, own: !!f[4] }; }) };
+  const eye = new THREE.Vector3(x + d * Math.sin(ph) * Math.cos(th), y + d * Math.cos(ph), d * Math.sin(ph) * Math.sin(th)), c = { x: 0, y: 0, z: 0, heading: 0, sunk: 0, air: 0, speed: 0, gallop: 0, phase: 0, sit: 0, stare: false, mouth: 0, act: '', actT: 0, t: 0, look: { x: 40, y: 12, z: 0 }, ...say, feet: F.map(([x, z], i) => { const f = say.feet?.[i] ?? []; return { x: f[0] ?? x, y: f[1] ?? 0, z: f[2] ?? z, k: f[3] ?? 1, own: !!f[4] }; }) };
   for (let t = 0; t < secs; t += 1 / 30) { c.t += 1 / 30; c.actT += 1 / 30; l.update(c, 1 / 30, eye); }
   cam.position.copy(eye); cam.lookAt(x, y, 0); r.render(s, cam); return r.info.render.triangles;
 };
