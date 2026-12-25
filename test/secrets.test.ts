@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { SECRETS, SecretLog, builtSecrets, dominoWord, judgeScores, isMidnight, isNight, burst, oneIn, DOMINO_WORDS } from '../src/core/secrets';
+import { SECRETS, SecretLog, builtSecrets, dominoWord, judgeScores, isMidnight, isNight, burst, oneIn, rare, RARE, DOMINO_WORDS } from '../src/core/secrets';
 import { pieceDef } from '../src/core/pieces';
 
 /** A Storage stand-in, so the log can be saved and read back. */
@@ -59,6 +59,7 @@ describe('toys with secrets', () => {
     expect(isMidnight(new Date(2026, 11, 21, 0, 15))).toBe(false);
     expect(isMidnight(new Date(2026, 11, 21, 12, 5))).toBe(false);
     expect(oneIn(20, () => 0)).toBe(true); expect(oneIn(20, () => 0.06)).toBe(false);
+    expect(RARE).toBe(100); expect(rare(() => 0.005)).toBe(true); expect(rare(() => 0.02)).toBe(false);
   });
 
   test('night is 9 PM to 6 AM; a burst needs n within the window', () => {

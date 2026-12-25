@@ -4,7 +4,7 @@
  *
  * Rules (from the doc): a secret never changes who wins. Secrets are drawing and sound only: they never move a marble or
  * change a mechanism's timing, so races and challenge levels play exactly as before. Learnable triggers (three marbles at
- * once, midnight) beat pure chance; pure chance stays rare, about 1 in 20.
+ * once, midnight) beat pure chance; every secret is rare (RARE below: 1 in 100).
  *
  * This file is the catalog and the record of finds (pure, no drawing). src/secrets3d.ts watches the game and plays them,
  * src/ridePhotoCard.ts shows ride photos.
@@ -33,12 +33,12 @@ const S = (id: string, pieces: string[], trigger: Trigger, name: string, line: s
 export const SECRETS: Secret[] = [
   // Toys
   S('duck-tune', ['duck'], 'crowd', 'Quacking song', 'Three marbles aboard, and the duck quacks a song.', 'I heard the duck knows a song. It just needs a crowd.', true),
-  S('duck-duckling', ['duck'], 'count', 'Little duckling', 'Every 25th marble, a duckling paddles along.', 'Is the duck a mom? Keep sending marbles.', true),
+  S('duck-duckling', ['duck'], 'count', 'Little duckling', 'Every 100th marble, a duckling paddles along.', 'Is the duck a mom? Keep sending marbles.', true),
   S('duck-sleepy', ['duck'], 'clock', 'Sleepy duck', 'At night the duck wears a sleeping cap.', 'Ducks get sleepy too. When?', true),
   S('claw-toy', ['claw'], 'chance', 'Lucky grab', 'Sometimes the claw grabs a toy too.', 'Those toys in the claw machine... does anyone ever win one?', true),
   S('claw-close', ['claw'], 'chance', 'So close', 'When the claw drops a marble, it flashes SO CLOSE.', 'The claw machine hates to miss.', true),
   S('claw-coin', ['claw'], 'tap', 'Insert coin', 'Tap the claw machine for its jingle.', 'Arcade machines like a tap.', true),
-  S('gumball-bubble', ['gumball'], 'count', 'Real gumball', 'Every 50th marble, the hand gets a real gumball and blows a bubble.', 'Somewhere in there is a real gumball.', true),
+  S('gumball-bubble', ['gumball'], 'count', 'Real gumball', 'Every 100th marble, the hand gets a real gumball and blows a bubble.', 'Somewhere in there is a real gumball.', true),
   S('toilet-royal', ['toilet'], 'marble', 'Royal flush', 'The poop marble gets a royal flush.', 'The toilet has a favorite marble.', true),
   S('toilet-plunger', ['toilet'], 'crowd', 'Plunger time', 'Five marbles at once, and out comes the plunger.', 'What if the toilet gets too full?', true),
   S('toilet-lid', ['toilet'], 'clock', 'Lid down at night', 'At night someone put the lid down.', 'Who puts the lid down? And when?', true),
@@ -71,7 +71,7 @@ export const SECRETS: Secret[] = [
   S('twister-rainbow', ['tornado'], 'crowd', 'Rainbow twister', 'Five marbles inside turn the Twister rainbow.', 'Crowd the Twister.', true),
   S('jack-head', ['jack'], 'chance', 'Surprise head', 'Sometimes a different head pops out.', 'Is it always the clown in that box?', true),
   S('jack-slow', ['jack'], 'tap', 'Music box', 'Tap the crank for a slow tune.', 'Turn the crank yourself.', true),
-  S('rocket-flag', ['rocket'], 'count', 'Astronaut', 'An astronaut waves, and every 10th launch plants a flag.', 'Count the rocket launches.', true),
+  S('rocket-flag', ['rocket'], 'count', 'Astronaut', 'An astronaut waves, and every 100th launch plants a flag.', 'Count the rocket launches.', true),
   S('rocket-alien', ['rocket'], 'world', 'Alien hitchhiker', 'On the Moon, the alien rides the rocket.', 'Somebody on the Moon wants a ride.', true),
   S('rocket-helmet', ['rocket'], 'marble', 'Space helmet', 'Face marbles wear a space helmet.', 'Who needs a helmet in space?', true),
   S('treb-cabbage', ['trebuchet'], 'chance', 'Test cabbage', 'Sometimes it throws a test cabbage first.', 'Do they practice with marbles?', true),
@@ -90,7 +90,7 @@ export const SECRETS: Secret[] = [
   S('loop-wheee', ['loop'], 'crowd', 'Wheee', 'Three in the loop at once shout "wheee".', 'Fill the loop.', true),
   S('spin-dizzy', ['corkscrew', 'helix-l', 'helix-r', 'spiral-l', 'spiral-r'], 'marble', 'Dizzy', 'Face marbles come out dizzy.', 'All that spinning...', true),
   S('lanes-five', ['lanes'], 'crowd', 'High five', 'Side by side down the lanes: high five.', 'Race two marbles side by side.', true),
-  S('cobbles-gnome', ['rough'], 'count', 'Garden gnome', 'Every 50th marble, a gnome fixes a cobble.', 'Who fixes the cobbles?', true),
+  S('cobbles-gnome', ['rough'], 'count', 'Garden gnome', 'Every 100th marble, a gnome fixes a cobble.', 'Who fixes the cobbles?', true),
   S('bumps-ooh', ['wave', 'camelback'], 'crowd', 'Ooh ooh', 'Marbles hum over the bumps.', 'Listen to the bumps.', true),
   S('chute-whistle', ['chute'], 'chance', 'Falling whistle', 'A long fall whistles.', 'Long falls make a sound.', true),
   S('start-bugle', ['start'], 'chance', 'Bugle call', 'Some races start with a bugle.', 'Listen before the lights.', true),
@@ -100,7 +100,7 @@ export const SECRETS: Secret[] = [
   S('signal-bird', ['rail-signal'], 'chance', 'Bird on the signal', 'A bird sits on the signal arm.', 'Something likes to sit on the signal.', true),
   S('tank-rainbow', ['rail-tower'], 'chance', 'Steam rainbow', 'The tank overfills and makes a rainbow.', 'Watch the water tank closely.', true),
   S('gates-cows', ['rail-gates'], 'chance', 'Cows at the gate', 'Cows wait at the old gates.', 'Who else waits at the old gates?', true),
-  S('xing-icecream', ['rail-xing'], 'count', 'Ice cream truck', 'The car honks, and every 20th car is an ice cream truck.', 'Count the cars at the crossing.', true),
+  S('xing-icecream', ['rail-xing'], 'count', 'Ice cream truck', 'The car honks, and every 100th car is an ice cream truck.', 'Count the cars at the crossing.', true),
   S('ghost-train', ['station', 'station-end'], 'clock', 'Ghost train', 'At midnight, a ghost train runs one lap.', 'Trains are spooky at midnight.', true),
   S('gold-engine', ['station', 'station-end'], 'count', 'Gold engine', 'Every 100th lap, the engine turns gold.', 'Count the train laps.', true),
   S('coaster-photo', ['coaster'], 'chance', 'Coaster photo', 'A camera flashes on the coaster. Look for the photo.', 'Smile on the coaster.', true),
@@ -172,6 +172,14 @@ export class SecretLog {
 
 /** True one time in `n` (a rare chance). */
 export const oneIn = (n: number, rnd: () => number = Math.random) => rnd() * n < 1;
+/**
+ * How rare a secret is (Louis, 2026-12-25: "like 1 in 100 times"): every secret that happens by itself or by chance comes
+ * up about once in this many chances, so it stays a surprise and never feels like part of the piece. Secrets a player sets
+ * off on purpose (a tap, ten taps, every toy in one run) and ones that are rare by the clock (midnight, a full moon, noon)
+ * are not held back by it. Counts (the 100th rider, lap, coin, car) are this many too.
+ */
+export const RARE = 100;
+export const rare = (rnd: () => number = Math.random) => oneIn(RARE, rnd);
 
 /** The midnight window for the ghost train: from 12:00 to 12:15 AM, the player's own clock. */
 export const isMidnight = (d: Date) => d.getHours() === 0 && d.getMinutes() < 15;
