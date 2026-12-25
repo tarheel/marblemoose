@@ -74,7 +74,16 @@ export class Guide {
     document.addEventListener('click', e => { const id = (e.target as HTMLElement | null)?.closest?.('button')?.id; if (id && this.at >= 0) this.tapped.push(id); }, true);
   }
 
-  get active() { return this.at >= 0; }
+  get active() { return this.at >= 0 && !this.closed; }
+
+  /** The player pressed OK on this step's words: they stay away, with the hand, until the step is done and the next one shows. */
+  private closed = false;
+  private close() {
+    if (this.at >= this.steps.length - 1) { this.stop(); return; }
+    this.closed = true;
+    this.bubble.hidden = this.hand.hidden = this.ring.hidden = true;
+    document.body.classList.remove('guided', 'guide-high');
+  }
 
   /** The tutorial: what to do once the last step is done. It has no OK button (its bar has Skip tutorial), and steps back if the player undoes what a step built. */
   private lesson: (() => void) | null = null;
@@ -83,7 +92,6 @@ export class Guide {
     this.stop();
     if (!steps.length) return;
     this.steps = steps; this.lesson = lesson;
-    document.body.classList.add('guided');
     this.bubble.hidden = false;
     this.go(0);
     const loop = () => { this.tick(); this.raf = requestAnimationFrame(loop); };
@@ -99,7 +107,7 @@ export class Guide {
 
   private go(i: number) {
     if (i >= this.steps.length) { const after = this.lesson; this.stop(); after?.(); return; }
-    this.at = i; this.cheering = 0; this.began = performance.now(); this.ghosted = false; this.tapped.length = 0; this.builtAt = this.g.state().run.ids.length; this.lookedAt = this.g.state().looked;
+    this.at = i; this.closed = false; document.body.classList.add('guided'); this.cheering = 0; this.began = performance.now(); this.ghosted = false; this.tapped.length = 0; this.builtAt = this.g.state().run.ids.length; this.lookedAt = this.g.state().looked;
     const s = this.steps[i];
     if (s.whole) this.g.whole?.();
     this.text.classList.remove('done');
@@ -110,7 +118,7 @@ export class Guide {
       b.addEventListener('click', f); return b;
     };
     if (s.until && 'next' in s.until) items.push(btn(s.until.next, 'next', () => this.go(this.at + 1)));
-    if (!this.lesson) items.push(btn('OK', 'skip', () => this.stop()));
+    if (!this.lesson) items.push(btn('OK', 'skip', () => this.close()));
     // A camera step may not suit the device or the hands: it can be passed over.
     else if (s.until && 'look' in s.until) items.push(btn('Next', 'skip', () => this.go(this.at + 1)));
     this.buttons.replaceChildren(...items);
@@ -161,9 +169,10 @@ export class Guide {
     if (next && !(next.until && 'next' in next.until) && this.done(next.until)) { this.go(this.at + 1); return; }
     if (s.until && 'next' in s.until && this.g.state().run.ids.length !== this.builtAt) { this.go(this.at + 1); return; }
     if (this.done(s.until)) {
-      if (s.cheer) { this.show(s.cheer); this.text.classList.add('done'); this.cheering = performance.now() + 2200; this.hand.hidden = this.ring.hidden = true; return; }
+      if (s.cheer && !this.closed) { this.show(s.cheer); this.text.classList.add('done'); this.cheering = performance.now() + 2200; this.hand.hidden = this.ring.hidden = true; return; }
       this.go(this.at + 1); return;
     }
+    if (this.closed) return;
     // A camera step with no looking for a while: show the gesture once (the ghost hand).
     if (s.until && 'look' in s.until && !this.ghosted && performance.now() - this.began > (this.lesson ? 500 : GHOST_AFTER)) { this.ghosted = true; this.g.ghost?.(s.until.look); }
     // A race (free play lets an unfinished run race): words about building wait, out of the way of the marbles. Words about
