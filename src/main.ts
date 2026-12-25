@@ -1,4 +1,5 @@
 import { sightSound } from './railSights3d';
+import { freshStartButton } from './freshStart';
 import { DANCES, DANCE_IDS } from './core/dances';
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
@@ -1007,6 +1008,9 @@ async function boot() {
   const fastDay = document.createElement('button'); fastDay.type = 'button'; fastDay.className = 'toy'; fastDay.id = 'fast-day'; fastDay.textContent = 'Fast day';
   fastDay.addEventListener('click', () => { const on = !view.clock.fastOn; view.clock.setFast(on ? 60 : 0); fastDay.textContent = on ? 'Fast day: on' : 'Fast day'; });
   gfxRow.appendChild(fastDay);
+  // Erases what the game has saved here, to see it as a new player does (freshStart.ts); it asks first.
+  const freshStart = freshStartButton();
+  gfxRow.appendChild(freshStart.button); gfxRow.after(freshStart.ask);
   const testNote = document.createElement('p'); testNote.className = 'set-note';
   // The frame rate readout and the test scenes are for finding out how well a device draws: shown only with ?debug in the address.
   // Which build this is, to tell whether a change has reached the device yet (date and commit).
