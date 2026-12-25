@@ -181,7 +181,7 @@ async function boot() {
     endFor = d;
     const wasReplay = !!replaying;
     stopGhosts();
-    if (testing || demo?.on || ch?.level) return;
+    if (testing || demo?.on || ch?.level || aiming) return;            // (aiming the next one already: the card would cover the question)
     endCard.show(DISASTERS.find(k => k.id === d.kind)?.name ?? 'disaster', destroyedWords(run.ids, [...d.hit, ...d.fell]), !!began && (wasReplay || tape.length > 0), !!creatureAt(d.kind));
   }
   function endDisaster() { stopAiming(); endCard.hide(); stopGhosts(); endFor = null; if (disaster) sound.stopSiren(); disaster?.dispose(sim); disaster = null; fx.clear(); $('rebuild').hidden = true; if (sim.terrain !== run.terrain) { sim.setTerrain(run.terrain); view.setGround(run.terrain); } }
@@ -833,7 +833,7 @@ async function boot() {
     b.addEventListener('click', () => {
       if (b.getAttribute('aria-disabled') === 'true') { say(breakable(run).length ? 'Nothing left standing. Press Rebuild.' : 'Build some track first.'); return; }
       pick.hidden = true;
-      if (d.aims) { select(-1); aiming = d.id; $('aim-text').textContent = d.id === 'ufo' ? 'Tap a piece for the UFO to beam up' : `Tap a piece for the ${d.name.toLowerCase()} to hit`; $('aim-bar').hidden = false; }
+      if (d.aims) { select(-1); endCard.hide(); aiming = d.id; $('aim-text').textContent = d.id === 'ufo' ? 'Tap a piece for the UFO to beam up' : `Tap a piece for the ${d.name.toLowerCase()} to hit`; $('aim-bar').hidden = false; }
       else launchDisaster(d.id);
     });
     pickList.appendChild(b);
