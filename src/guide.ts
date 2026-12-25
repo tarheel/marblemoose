@@ -94,7 +94,7 @@ export class Guide {
     this.at = -1;
     cancelAnimationFrame(this.raf);
     this.bubble.hidden = this.hand.hidden = this.ring.hidden = true;
-    document.body.classList.remove('guided');
+    document.body.classList.remove('guided', 'guide-high');
   }
 
   private go(i: number) {
@@ -166,7 +166,12 @@ export class Guide {
     }
     // A camera step with no looking for a while: show the gesture once (the ghost hand).
     if (s.until && 'look' in s.until && !this.ghosted && performance.now() - this.began > (this.lesson ? 500 : GHOST_AFTER)) { this.ghosted = true; this.g.ghost?.(s.until.look); }
-    this.place(this.target(s.point));
+    // A race (free play lets an unfinished run race): words about building wait, out of the way of the marbles. Words about
+    // the race, or about a piece of the run to tap, stand at the top, so they do not cover it.
+    const racing = this.g.state().racing, about = !!s.until && ('race' in s.until || 'over' in s.until || 'home' in s.until);
+    this.bubble.hidden = racing && !about;
+    document.body.classList.toggle('guide-high', racing || (!!s.point && 'piece' in s.point));
+    this.place(this.bubble.hidden ? null : this.target(s.point));
   }
 
   /** Puts the hand (and a glowing ring, for a button) on the target. Below the screen's middle the hand points down. */

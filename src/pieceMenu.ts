@@ -89,7 +89,7 @@ export class PieceMenu {
    * for a few seconds. Does nothing on a line, in Replace or Insert, or when a challenge level leaves the piece out. */
   point(id: string): boolean {
     const b = this.cards.get(id);
-    if (!b || this.line || this.choices || (this.allow && !this.allow.has(id))) return false;
+    if (!b || (this.line && b.dataset.cat !== LINE_TAB[this.line]) || this.choices || (this.allow && !this.allow.has(id))) return false;
     const cat = this.tab === 'ideas' && this.ideas?.includes(id) ? 'ideas' : b.dataset.cat as Cat;
     if (cat !== this.tab) { this.tab = cat; this.strip.scrollLeft = 0; this.o.refresh(); }
     b.classList.remove('cure'); void b.offsetWidth; b.classList.add('cure');
