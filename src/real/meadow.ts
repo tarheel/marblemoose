@@ -30,7 +30,7 @@ export const MEADOW: RealSkin = {
     snow: { file: 'snow', size: 7 },
     grassN: 'grassN', rockN: 'rockN',
     // Some ground drier and lighter, some lusher and darker.
-    patch: [[0.86, 0.93, 0.84], [1.12, 1.08, 0.9]],
+    patch: [[0.86, 0.93, 0.84], [1.12, 1.08, 0.9]], patchBaked: true,
     roughness: 0.97,
     grid: 0.05,
   },
