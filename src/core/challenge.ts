@@ -1,6 +1,8 @@
 import { Run } from './run';
 import { pieceDef, catOf, type Cat } from './pieces';
 import { FLAT, terrainOf, type Terrain } from './terrain';
+import { WORLDS } from './constants';
+import type { SkinId } from './scenery';
 
 /*
  * Challenge mode: levels with goals. No drawing here, so tests can check every level in Node.
@@ -93,6 +95,11 @@ export interface Level {
   ways?: string[][];
   /** The practice run "Show me how" opens (core/tutorial.ts): not a level. No coins, goals, hints or stars. */
   lesson?: boolean;
+  /**
+   * The scenery a level plays in, and so its gravity (chapter 8, Space: the Moon). Left out, a level plays in the player's
+   * own scenery at the usual pace.
+   */
+  skin?: SkinId;
 }
 
 export interface Chapter { n: number; name: string; blurb: string }
@@ -104,6 +111,7 @@ export const CHAPTERS: Chapter[] = [
   { n: 5, name: 'Toy box', blurb: 'Toys in your run, and long races.' },
   { n: 6, name: 'All aboard', blurb: 'Trains carry your marbles.' },
   { n: 7, name: 'Coaster park', blurb: 'Roller coasters: lift hill first, then the thrills.' },
+  { n: 8, name: 'Space', blurb: 'Races on the Moon, in slow motion.' },
 ];
 
 const TRACK = ['straight', 'long', 'curve-l', 'curve-r', 'finish'];
@@ -389,9 +397,48 @@ export const LEVELS: Level[] = [
     goals: [{ kind: 'use', id: 'cst-hill' }, { kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 10 }],
     solution: ['start', 'coaster', 'cst-lift', 'cst-drop', 'cst-hill', 'cst-l', 'cst-track', 'cst-r', 'cst-end', 'straight', 'finish'],
   },
+  // Chapter 8, Space (the challenge plan's chapter on the Moon): every level plays in the Moon scenery at the Moon's gravity,
+  // so the marbles float along slowly.
+  {
+    id: '8-1', chapter: 8, name: 'Moon run', blurb: 'On the Moon, marbles roll slowly. Get to the circle.', skin: 'moon',
+    pieces: [...TRACK], coins: 6, circle: 2.5,
+    goals: [{ kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 4 }],
+    solution: ['start', 'straight', 'curve-r', 'long', 'finish'],
+  },
+  {
+    id: '8-2', chapter: 8, name: 'Slow-motion drop', blurb: 'A big drop and a corkscrew, in slow motion.', skin: 'moon',
+    pieces: [...TRACK, 'chute', 'drop', 'corkscrew', 'lift'], coins: 16,
+    goals: [{ kind: 'use', id: 'drop' }, { kind: 'use', id: 'corkscrew' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 5 }],
+    solution: ['start', 'lift', 'drop', 'corkscrew', 'straight', 'finish'],
+  },
+  {
+    id: '8-3', chapter: 8, name: 'Moon hole', blurb: 'A black hole on the Moon. Where does it come out?', skin: 'moon',
+    pieces: [...TRACK, 'hole', 'chute'], coins: 9, circle: 2.5,
+    goals: [{ kind: 'use', id: 'hole' }, { kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 4 }],
+    solution: ['start', 'hole', 'curve-l', 'long', 'finish'],
+  },
+  {
+    id: '8-4', chapter: 8, name: 'Moon loop', blurb: 'Loop the loop on the Moon.', skin: 'moon',
+    pieces: [...TRACK, 'chute', 'loop', 'lift'], coins: 13,
+    goals: [{ kind: 'use', id: 'loop' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 6 }],
+    solution: ['start', 'lift', 'chute', 'chute', 'loop', 'straight', 'finish'],
+  },
+  {
+    // No Rocket in this chapter: it carries a few marbles a trip, and at the Moon's gravity the race took two minutes.
+    id: '8-5', chapter: 8, name: 'Big build: space loop', blurb: 'A loop, then a black hole, then the circle.', skin: 'moon',
+    pieces: [...TRACK, 'hole', 'loop', 'lift', 'chute'], coins: 16, circle: 2.5,
+    goals: [{ kind: 'use', id: 'loop' }, { kind: 'use', id: 'hole' }, { kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 6 }],
+    solution: ['start', 'lift', 'chute', 'chute', 'loop', 'hole', 'finish'],
+  },
 ];
 
 export const levelById = (id: string) => LEVELS.find(l => l.id === id);
+/**
+ * The gravity a level races at. Levels play at Jupiter's strength (the brisk pace every piece is tested at); a level on
+ * the Moon plays at the Moon's, sped up by the same factor as the free-play sceneries (main.ts gravityOf), so it keeps the
+ * true ratio: about a sixth.
+ */
+export const levelGravity = (l: Level) => (l.skin === 'moon' ? WORLDS.moon.g * (WORLDS.jupiter.g / WORLDS.earth.g) : WORLDS.jupiter.g);
 export const levelTerrain = (l: Level): Terrain => (l.map ? terrainOf({ id: l.map.id, seed: l.map.seed ?? 1 }) : FLAT);
 
 /** Rings, the target circle and zones in the world, worked out from the level's solution. */

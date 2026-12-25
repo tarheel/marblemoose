@@ -3,8 +3,7 @@ import { Run } from '../src/core/run';
 import { Sim, STEP, along } from '../src/core/sim';
 import { G0, START_HEIGHT } from '../src/core/constants';
 import { Gate } from '../src/core/machines';
-import { WORLDS } from '../src/core/constants';
-import { levelTerrain, LeadCount, type Level, type RaceResult } from '../src/core/challenge';
+import { levelTerrain, levelGravity, LeadCount, type Level, type RaceResult } from '../src/core/challenge';
 
 let ready: Promise<void> | null = null;
 export const rapier = async () => { await (ready ??= RAPIER.init()); return RAPIER; };
@@ -107,7 +106,7 @@ export function shuffle(order: number[]): number {
 export async function raceLevel(l: Level, seed: number, ids = l.solution): Promise<RaceResult & { secs: number }> {
   const R = await rapier(), run = new Run(ids, undefined, [], levelTerrain(l)), sim = new Sim(R, run.terrain);
   // The game plays every level at Jupiter's gravity (PLAY in main.ts).
-  sim.setGravity(WORLDS.jupiter.g); sim.setTrack(run.swept, run.extras, run.finish, run.machines, true);
+  sim.setGravity(levelGravity(l)); sim.setTrack(run.swept, run.extras, run.finish, run.machines, true);
   const gate = sim.machines.find(m => m instanceof Gate) as Gate;
   let s = seed;
   const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647);
