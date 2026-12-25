@@ -33,6 +33,12 @@ nothing. Original designs only (not a copy of any famous monster). Pieces stay w
   body on the same bones. Each coat has its own build and face (`shape` in `COATS`: size, legs, trunk, head, ears, belly, a swinging pouch, eyes, muzzle, nose, cheeks, jaw), worked out from the
   shared body when it loads (`src/creatures/shape.ts`), so builds cost no download. To add a coat: an entry in both `COATS`, then `bake.py cat`. To pose it alone:
   `tools/creatures/preview.cjs` (see its second example). A coat's name must stay the same in both places.
+- The four real coats' faces are photographs (`photo` in `COATS`, `public/creatures/cat-<coat>-face.webp`), laid out by
+  `tools/creatures/chart.py` from a recipe (its keys are listed at its top) and drawn over the painted coat by `pelt()` in `coat.ts`.
+  The repository is public: only the cut-out face is in the file, everything outside it is blurred fur color, and the photos and
+  recipes stay out. The eyes are the photo's own, on a slight bulge (`gaze()`); a blink draws the photo's skin down (`Pelt.shut`).
+  Slanted or low lids look angry: keep `tilt` near 0. Long fur is `src/creatures/locks.ts` (`locks`: length, `brush`: the tail's
+  share of it, `even`: how plain a black coat's strands are); `smile` in `shape` lifts the corners of the mouth.
 - `public/creatures/*.bin`: bodies sculpted by `tools/creatures` (`python3 tools/creatures/bake.py [name]`; needs numpy,
   scikit-image, fast-simplification). Fetched when the disasters' list opens; the attack runs on if one fails to load.
 - Sounds: `Sound.creature` in `src/audio.ts`; recordings named `cr-` in `tools/sfx/build.py` (all CC0, build.py cr-).

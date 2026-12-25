@@ -7,47 +7,51 @@ import * as THREE from 'three';
 import type { Quality } from '../perf';
 import type { GiantCat } from '../core/creatures/kinds';
 import type { Creature } from '../core/creatures/creature';
-import { fur, under } from './coat';
-import { Rig, body, eye, inCoat, type Body, type EyeLook } from './model';
+import { fur, gaze, under, type Pelt } from './coat';
+import { locks, strands } from './locks';
+import { Rig, body, eye, inCoat, picture, type Body, type EyeLook } from './model';
 import { shaped, type Shape } from './shape';
 import { Q, V, clamp, facing, joint, rotX, rotY, rotZ } from './pose';
 import { Sculpted, Soft, type Puppet } from './sculpted';
 
 const { sin, cos, PI, max, min, exp, sqrt, atan2 } = Math;
 
-/** The coats (their markings are in tools/creatures/cat.py) and what goes with each: eyes, lids, how long the longest fur is, and how rough (0.88) or sleek it looks; `scowl`: how far its lids hang; `shape`: its own build and face; `ear`: how far its ears lean out; `frown`: how much its lids slant in; `whisker`: their color; `plush`: a stuffed toy with a body of its own and button eyes. */
-export const COATS: Record<string, { iris: number; iris2: number; rim: number; lid: number; fur?: number; gloss?: number; wide?: number; scowl?: number; plush?: boolean; shape?: Shape; ear?: number; whisker?: number; frown?: number }> = {
-  plume: { iris: 0xa4863e, iris2: 0xcab06a, rim: 0x3a3c18, lid: 0x6f6252, fur: 3.3, scowl: 0.22, wide: 1,
-    shape: { size: 0.93, fluff: 0.85, deep: 1.07, wide: 1.14, legs: 0.93, limbs: 0.04, head: 0.98, ears: 0.92, eyes: 0.82, apart: 0, muzzle: [0.84, 0.86, 0.9], nose: 0.85, face: 0.96, cheeks: -0.05, jaw: [0.9, 0.78] }, ear: 0.1 },
-  black: { iris: 0xae9a4c, iris2: 0xd8c98a, rim: 0x4a4a18, lid: 0x121011, gloss: 0.6, fur: 1.5, wide: 0.6,
-    shape: { deep: 1.09, wide: 1.14, legs: 1.12, limbs: 0.05, neck: 1.02, throat: 0.08, head: 0.98, ears: 1.2, tail: 1.06, belly: 0.7, eyes: 0.84, apart: 0.06, slant: -0.1, muzzle: [0.9, 0.86, 0.9], cheeks: -0.05, jaw: [0.86, 0.88] }, ear: 0.22, frown: 0.02, whisker: 0x8d8884 },
-  silver: { iris: 0x7f9b78, iris2: 0xb4c49c, rim: 0x2c4028, lid: 0x6a6664, wide: 0.55, scowl: 0.32,
-    shape: { size: 0.99, deep: 1.13, wide: 1.32, legs: 0.93, limbs: 0.05, face: 1.06, ears: 1.1, belly: 1.2, eyes: 0.9, apart: 0.04, slant: 0.06, muzzle: [0.95, 1.04, 1], nose: 1.05, cheeks: 0.3, jaw: [1.1, 0.96], pouch: 1.0 }, ear: 0.12 },
-  lion: { iris: 0x7d8a45, iris2: 0xaba65e, rim: 0x3c3a14, lid: 0x54452f, wide: 0.62, fur: 3.41, scowl: 0.4,
-    shape: { size: 1.07, fluff: 1, deep: 1.12, wide: 1.26, legs: 0.94, paws: 1.08, limbs: 0.14, head: 1.05, face: 0.95, ears: 0.96, eyes: 0.83, apart: 0.07, slant: 0.16, muzzle: [1.08, 1.05, 1.05], nose: 1.02, cheeks: -0.15, jaw: [0.98, 0.9] }, ear: 0.14, frown: 0.2 },
+/** The coats (their markings are in tools/creatures/cat.py) and what goes with each: eyes, lids, how long the longest fur is, and how rough (0.88) or sleek it looks; `scowl`: how far its lids hang (a photographed face has its own); `shape`: its own build and face; `ear`: how far its ears lean out; `frown`: how much its lids slant in; `whisker`: their color; `plush`: a stuffed toy with a body of its own and button eyes. */
+export const COATS: Record<string, { iris: number; iris2: number; rim: number; lid: number; fur?: number; gloss?: number; wide?: number; scowl?: number; plush?: boolean; shape?: Shape; /** How long the longest locks of its coat are (units), if it has any. */ locks?: number; /** How long the locks of its tail are beside those. */ brush?: number; /** How evenly its locks lie (0 to 1): a sleek coat. */ even?: number; /** Its face is a photograph (cat-<name>-face.webp). */ photo?: boolean; ear?: number; whisker?: number; frown?: number }> = {
+  plume: { iris: 0x8f7d4a, iris2: 0xab9b68, rim: 0x3a3c18, lid: 0x6b5f50, photo: true, locks: 2.7, brush: 0.55, fur: 0.8, scowl: 0.42, frown: -0.02, wide: 0.55,
+    shape: { size: 0.93, fluff: 1.7, brush: 0.3, deep: 1.08, wide: 1.2, legs: 0.93, limbs: 0.1, neck: 0.84, throat: 0.1, head: 1.24, face: 1.08, snub: 0.93, ears: 0.92, smile: 0.2, muzzle: [0.9, 0.86, 0.9], nose: 0.85, cheeks: -0.05, jaw: [0.9, 0.78] }, ear: 0.1 },
+  black: { iris: 0x96874e, iris2: 0xb8aa76, rim: 0x4a4a18, lid: 0x121011, photo: true, locks: 0.7, brush: 0.6, even: 0.8, scowl: 0.4, gloss: 0.6, fur: 0.3, wide: 0.42,
+    shape: { deep: 1.16, wide: 1.32, legs: 1.0, limbs: 0.2, neck: 0.68, throat: 0.5, head: 1.18, face: 1.06, snub: 0.95, ears: 1.0, tail: 1.02, belly: 0.5, smile: 0.2, muzzle: [0.96, 0.86, 0.9], cheeks: -0.05, jaw: [0.86, 0.88] }, ear: 0.22, frown: 0.02, whisker: 0x8d8884 },
+  silver: { iris: 0x6f8468, iris2: 0x92a584, rim: 0x2c4028, lid: 0x6a6664, photo: true, locks: 1.1, fur: 0.3, wide: 0.36, scowl: 0.4,
+    shape: { size: 0.99, deep: 1.13, wide: 1.32, legs: 0.93, limbs: 0.05, neck: 0.82, throat: 0.3, head: 1.14, face: 1.17, snub: 0.94, ears: 1.1, belly: 1.0, smile: 0.4, muzzle: [0.98, 1.02, 0.94], nose: 1.05, cheeks: -0.1, jaw: [0.8, 0.88], pouch: 1.0 }, ear: 0.12 },
+  lion: { iris: 0x6d7048, iris2: 0x86885a, rim: 0x3a3114, lid: 0x6b5f50, photo: true, locks: 3.4, brush: 0.55, wide: 0.34, fur: 0.8, scowl: 0.42,
+    shape: { size: 1.07, fluff: 2.1, brush: 0.3, deep: 1.14, wide: 1.32, legs: 0.94, paws: 1.08, limbs: 0.14, throat: 0.14, neck: 0.84, head: 1.2, face: 1.12, snub: 0.94, ears: 0.96, smile: 0.2, muzzle: [0.96, 1.05, 1.05], nose: 1.02, cheeks: 0.12, jaw: [0.96, 0.9] }, ear: 0.2, frown: -0.04 },
   tiger: { iris: 0x0b0a0c, iris2: 0x0b0a0c, rim: 0x050506, lid: 0xc8452a, plush: true },
 };
 
-const builds = new Map<string, Promise<Body>>();
+const builds = new Map<string, Promise<Body>>(), pelts = new Map<string, Promise<Pelt>>();
 /** Makes the cat; `luck` (0 to 1) picks its coat. */
 export async function cat(q: Quality, luck = Math.random()): Promise<Puppet> {
   const names = Object.keys(COATS), name = names[min(names.length - 1, Math.floor(luck * names.length))], c = COATS[name];
   let b = builds.get(name); if (!b) { b = (c.plush ? body(name) : name === 'plume' ? body('cat') : inCoat('cat', name)).then(o => (c.shape ? shaped(o, c.shape) : o)); b.catch(() => builds.delete(name)); builds.set(name, b); }
-  return new Cat(new Rig(await b, [under(c.gloss), ...fur(q, 0.62 * (c.fur ?? 1), 1.5, c.gloss)]), name);
+  let w = pelts.get(name); if (!w && c.photo) { w = picture(`cat-${name}-face.webp`).then(face => ({ face, shut: { value: 0 } })); w.catch(() => pelts.delete(name)); pelts.set(name, w); }
+  const [skin, coat] = await Promise.all([b, w]);
+  const rig = new Rig(skin, [under(c.even ? 1 : c.gloss, coat), ...fur(q, 0.62 * (c.fur ?? 1), 1.5, c.even ? 1 : c.gloss, coat).filter((_, i) => !c.locks || i % 2)]), long = c.locks ? locks(skin, q, c.locks, c.brush) : null; if (long) rig.wear(long, strands(c.gloss, c.even));
+  return new Cat(rig, name, coat);
 }
 
 const TAIL = 9;
 class Cat extends Sculpted {
   private sat = new Soft(); private leanX = new Soft(); private leanZ = new Soft(); private drop = new Soft(); private headUp = new Soft(); private open = new Soft(); private run = new Soft(); private wash = new Soft();
   private tail = Array.from({ length: TAIL }, (_, i) => new Soft(i ? 0.4 : 0.9)); private ear = [0, 0]; private eyes: THREE.Group[] = []; private lids: THREE.Mesh[] = []; private pouch = 0; private pouchV = 0; private hang: number; private lean: number; private inside: THREE.Object3D[]; private blink = 0; private nextBlink = 2; private slide = [new Soft(), new Soft()];
-  constructor(rig: Rig, coat: string) {
-    super(rig); const c = COATS[coat], look: EyeLook = { iris: c.iris, iris2: c.iris2, rim: c.rim, white: c.plush ? 0x0b0a0c : 0x1b1712, pupil: 'cat', wide: c.wide, wet: !c.plush, size: c.plush ? 0.74 : 0.52 }; this.hang = c.scowl ?? 0.32; this.lean = c.ear ?? 0;
+  constructor(rig: Rig, coat: string, private pelt?: Pelt) {
+    super(rig); const c = COATS[coat], look: EyeLook = { iris: c.iris, iris2: c.iris2, rim: c.rim, white: c.plush ? 0x0b0a0c : 0x1b1712, pupil: 'cat', wide: c.wide, wet: !c.plush, size: c.plush ? 0.74 : 0.66 }; this.hang = pelt ? 0 : c.scowl ?? 0.32; this.lean = c.ear ?? 0;
     const lid = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), furry = new THREE.Color(c.lid), edge = new THREE.Color(0x0c0908);
     for (const [i, s] of (['L', 'R'] as const).entries()) {
-      const mark = `eye${s}`, r = rig.body.marks[mark].r, e = eye(r, look), l = new THREE.Mesh(lidded(r * 1.03, furry, edge), lid), out = new THREE.Group();
-      out.rotation.y = (i ? -1 : 1) * 0.26; l.rotation.set(0, 0, 0, 'XZY'); l.rotation.x = (i ? -1 : 1) * (c.frown ?? 0.1); out.add(e, l); rig.hang(mark, out); this.eyes.push(e); this.lids.push(l);
+      const mark = `eye${s}`, r = rig.body.marks[mark].r, was = rig.body.from, e = pelt && was ? new THREE.Group().add(gaze(r, was.marks[mark].at, was.by.head, pelt)) : eye(r, look), l = new THREE.Mesh(lidded(r * 1.03, furry, edge), lid), out = new THREE.Group();
+      if (!pelt) out.rotation.y = (i ? -1 : 1) * 0.26; l.rotation.set(0, 0, 0, 'XZY'); l.rotation.x = (i ? -1 : 1) * (c.frown ?? 0.1); out.add(e, l); rig.hang(mark, out); if (!pelt) this.eyes.push(e); this.lids.push(l);
     }
-    this.inside = c.plush ? []  : face(rig, c.whisker); if (c.plush) for (const l of this.lids) l.visible = false;
+    this.inside = c.plush ? []  : face(rig, c.whisker); if (c.plush || pelt) for (const l of this.lids) l.visible = false;
   }
   update(c0: Creature, dt: number, eyeAt: THREE.Vector3) {
     const c = c0 as GiantCat; this.place(c);
@@ -105,7 +109,7 @@ class Cat extends Sculpted {
   private sight(c: GiantCat, dt: number, eyeAt: THREE.Vector3, lick: boolean) {
     this.nextBlink -= dt; if (this.nextBlink < 0) { this.blink = 1; this.nextBlink = 2.5 + Math.random() * 4; } this.blink = max(0, this.blink - dt * (c.stare ? 1.6 : 4));
     const shut = max(sin(PI * this.blink), lick ? 0.75 : 0, this.hang), to = this.local(c.stare ? { x: eyeAt.x, y: eyeAt.y, z: eyeAt.z } : c.look);
-    this.eyes.forEach((e, i) => { const out = i ? -0.26 : 0.26, from = this.rig.body.marks[i ? 'eyeR' : 'eyeL'].at, q = V(...from).sub(this.p.rest('head')).applyQuaternion(this.p.w.head).add(this.p.p.head), d = to.clone().sub(q).applyQuaternion(this.p.w.head.clone().invert()); e.rotation.set(0, clamp(atan2(-d.z, max(0.5, d.x)), -0.35, 0.35) - out * 0.3, clamp(atan2(d.y, max(1, d.x)), -0.25, 0.25), 'YXZ'); this.lids[i].rotation.z = 1.25 - 1.75 * shut; });
+    this.eyes.forEach((e, i) => { const out = i ? -0.26 : 0.26, from = this.rig.body.marks[i ? 'eyeR' : 'eyeL'].at, q = V(...from).sub(this.p.rest('head')).applyQuaternion(this.p.w.head).add(this.p.p.head), d = to.clone().sub(q).applyQuaternion(this.p.w.head.clone().invert()); e.rotation.set(0, clamp(atan2(-d.z, max(0.5, d.x)), -0.35, 0.35) - out * 0.3, clamp(atan2(d.y, max(1, d.x)), -0.25, 0.25), 'YXZ'); }); for (const l of this.lids) l.rotation.z = 1.25 - 2.1 * shut; if (this.pelt) this.pelt.shut.value = shut;
   }
   /** The tail: up like a flagpole when it walks, streaming when it runs, laid round on the ground with a twitching tip when it sits. */
   private wag(t: number, sit: number, run: number, dt: number) {
@@ -117,10 +121,14 @@ class Cat extends Sculpted {
     }
   }
 }
-/** An eyelid: a cap over the eyeball in the fur's color, with a dark wet edge. */
+/** An eyelid: a cap over the eyeball in the fur's color, streaked like it, with a dark wet edge that arches over the pupil. */
 function lidded(r: number, furry: THREE.Color, edge: THREE.Color): THREE.BufferGeometry {
-  const g = new THREE.SphereGeometry(r, 28, 24, 0, PI * 2, 0, PI / 2), p = g.getAttribute('position'), c = new Float32Array(p.count * 3), a = new THREE.Color();
-  for (let i = 0; i < p.count; i++) { a.copy(furry).lerp(edge, clamp((0.24 - p.getY(i) / r) / 0.1)); c.set([a.r, a.g, a.b], 3 * i); }
+  const g = new THREE.SphereGeometry(r, 72, 28, 0, PI * 2, 0, PI / 2), p = g.getAttribute('position'), c = new Float32Array(p.count * 3), a = new THREE.Color();
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i) / r, row = Math.floor(i / 73), hair = 0.5 + 0.5 * sin(z * 61 + 2.1 * sin(z * 23 + row * 0.35)), up = 0.34 * max(0, 1 - 1.5 * z * z) * (y / r < 0.7 ? 1 : 0.5);
+    a.copy(furry).multiplyScalar(0.6 + 0.75 * hair).lerp(edge, clamp((0.17 - y / r) / 0.08)); c.set([a.r, a.g, a.b], 3 * i); p.setXY(i, x * cos(up) - y * sin(up), x * sin(up) + y * cos(up));
+  }
+  g.computeVertexNormals();
   g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g;
 }
 const breathe = (t: number) => 0.05 * sin(t * 2.2);
