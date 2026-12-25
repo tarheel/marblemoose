@@ -710,6 +710,12 @@ export class LifeView {
   /** A disaster here: walkers near it look, then hurry on (see Wander.scare). */
   scare(x: number, z: number, reach?: number, secs?: number) { this.wander.scare(x, z, reach, secs); }
 
+  /** For the test scenes: the same passers-by at once for the same seed, on paths past `look` (see Wander.stage). */
+  stage(seed: number, look: THREE.Vector3): number {
+    const f = this.wander.focus; f.x = look.x; f.y = look.y; f.z = look.z; f.on = true;
+    return this.wander.stage(seed);
+  }
+
   private build(skin: SkinId) {
     for (const k of this.kinds) k.meshes.forEach((m, i) => { this.group.remove(m); k.own[i].geo.dispose(); k.own[i].mat.dispose(); m.dispose(); });
     this.kinds = []; this.byId = {};

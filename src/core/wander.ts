@@ -315,6 +315,18 @@ export class Wander {
   }
 
   /**
+   * For the test scenes (2026-12-25): everyone out now goes, and one party of each kind on land or in the air comes at
+   * once (as many as there is room for), the same ones on the same paths for the same `seed`. Returns how many came.
+   */
+  stage(seed: number): number {
+    for (const p of this.parties) p.active = false;
+    this.rnd = seeded(seed); this.wait = MAX.gap[1];
+    let n = 0;
+    for (const S of this.species) if (S.medium !== 'water') for (let k = 0; k < 30; k++) if (this.spawn(S)) { n++; break; }
+    return n;
+  }
+
+  /**
    * Stops a party where it is (slowing down) and turns it to face (x, z), until `release` (2026-12-20, for the rare
    * creatures' dances and greetings). Its pose's `hold` reaches 1 once it has stopped and turned.
    */
@@ -529,12 +541,12 @@ export class Wander {
   }
 
   /** Brings a new party, if one fits under the limits and a path for it can be found. */
-  private spawn(): boolean {
+  private spawn(only?: Species): boolean {
     let parties = 0, walkers = 0;
     for (const p of this.parties) if (p.active) { parties++; walkers += p.members; }
     const slot = this.parties.find(p => !p.active);
     if (!slot || parties >= MAX.parties) return false;
-    const ok = this.species.filter(S => S.group[0] + walkers <= MAX.walkers && this.parties.filter(p => p.active && p.spec === S).length < S.max);
+    const ok = this.species.filter(S => (!only || S === only) && S.group[0] + walkers <= MAX.walkers && this.parties.filter(p => p.active && p.spec === S).length < S.max);
     if (!ok.length) return false;
     let pick = this.rnd() * ok.reduce((a, S) => a + S.weight, 0), S = ok[0];
     for (const x of ok) { if ((pick -= x.weight) <= 0) { S = x; break; } }

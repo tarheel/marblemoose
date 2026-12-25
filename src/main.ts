@@ -1007,10 +1007,10 @@ async function boot() {
   const verNote = document.createElement('p'); verNote.className = 'set-note'; verNote.id = 'game-version'; verNote.textContent = `Version ${GAME_VERSION}`;
   gfx.insertBefore(verNote, gfxRow);
   if (!new URLSearchParams(location.search).has('debug')) { gfxRow.hidden = true; testNote.hidden = true; verNote.hidden = true; }
-  testNote.textContent = 'Test scenes plays three races for 20 seconds each and shows how smoothly they ran, ready to copy or screenshot. What costs what plays one short race fifteen times, two minutes in all, leaving one thing out of the picture every other time, to show what slows this device down. Scenery parts does the same with the first race at Nice, changing one part of the realistic scenery every other time, about three minutes (on the scenery shown, or Meadow if it has no realistic look). Steady test holds one still picture for 45 seconds at each of three sharpness levels, to show whether this device slows down by itself. Chip timing draws two still pictures in short bursts with rests between, about a minute, and shows how long the graphics chip takes over each part of them. Disaster test starts every disaster this scenery has during a race, 18 seconds each, about three minutes, and shows how smoothly each ran. Every test plays on the scenery shown. Your own run comes back afterward.';
+  testNote.textContent = 'Test scenes plays four races for 20 seconds each and shows how smoothly they ran, ready to copy or screenshot. What costs what plays short races 22 times, about three minutes in all, leaving one thing out of the picture every other time, to show what slows this device down. Scenery parts does the same with the first race at Nice, changing one part of the realistic scenery every other time, about three minutes (on the scenery shown, or Meadow if it has no realistic look). Steady test holds one still picture for 45 seconds at each of three sharpness levels, to show whether this device slows down by itself. Chip timing draws two still pictures in short bursts with rests between, about a minute, and shows how long the graphics chip takes over each part of them. Disaster test starts every disaster this scenery has during a race, 18 seconds each, about three minutes, and shows how smoothly each ran. Every test plays on the scenery shown. Your own run comes back afterward.';
   gfx.appendChild(testNote);
   /** What was showing before the test scenes, to put back afterward. */
-  let before: { ids: string[]; colors: (number | null)[]; terrain: Terrain; cam: typeof view.cam; focus: THREE.Vector3; target: THREE.Vector3; follow: boolean } | null = null;
+  let before: { ids: string[]; start: number; colors: (number | null)[]; terrain: Terrain; cam: typeof view.cam; focus: THREE.Vector3; target: THREE.Vector3; follow: boolean } | null = null;
   /** Page open to the first picture drawn, ms (performance.now counts from the page starting to load). */
   let loadMs = 0;
   /** The scenery the tests play on. */
@@ -1024,10 +1024,10 @@ async function boot() {
   }
   const tests = new TestScenes({
     view,
-    show(ids, ground) {
+    show(ids, ground, start) {
       dropAllMarbles();
       if (ground !== terrain) { terrain = ground; sim.setTerrain(ground); }
-      run = new Run(ids, undefined, [], terrain);
+      run = new Run(ids, start, [], terrain);
       rebuilt(false, true); select(-1);
       return run;
     },
@@ -1042,7 +1042,7 @@ async function boot() {
       const b = before!;
       dropAllMarbles(); sim.home = 0; sim.finished = []; results.length = 0; showResults();
       if (b.terrain !== terrain) { terrain = b.terrain; sim.setTerrain(terrain); }
-      run = new Run(b.ids, undefined, b.colors, terrain);
+      run = new Run(b.ids, b.start, b.colors, terrain);
       rebuilt(false, true); select(-1); refreshLand();
       view.setSkin(settings.skin); applyGravity(settings.skin);
       Object.assign(view.cam, b.cam); view.focus.copy(b.focus); view.target.copy(b.target); view.goal = null; view.radiusGoal = null;
@@ -1063,7 +1063,7 @@ async function boot() {
     skin() { return testSkin; },
   });
   const startTests = (costs: boolean, parts = false, steady = false, chip = false, disasters = false) => {
-    before = { ids: run.ids.slice(), colors: run.colors.slice(), terrain, cam: { ...view.cam }, focus: view.focus.clone(), target: view.target.clone(), follow };
+    before = { ids: run.ids.slice(), start: run.startHeight, colors: run.colors.slice(), terrain, cam: { ...view.cam }, focus: view.focus.clone(), target: view.target.clone(), follow };
     // Every test plays on the scenery shown (Louis, 2026-12-18: each skin's frame rate is measured on that skin). Scenery parts needs a
     // realistic look, so it falls back to Meadow on a skin without one.
     const skin = !parts || REAL_SKINS[settings.skin] ? settings.skin : DEFAULT_SKIN;

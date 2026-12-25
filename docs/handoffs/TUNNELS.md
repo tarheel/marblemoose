@@ -476,3 +476,12 @@ eruption, candy). tools/dev/shots/disaster_shot.cjs takes `focus: 'tunnel'` and 
   welded and checked for holes on a plain, a railway and a coaster run).
 - **Not checked:** an iPad. The rock photo still streaks on steep ground beside some line portals, and the 2-unit grid's
   jagged rock patches in front of a line's portal (Mountain) are as before.
+
+### 2026-12-25: a test scene for tunnels, towers and passers-by
+
+- **Test scenes** plays a fourth scene after Small, Medium and Large: **Tunnels** (`TEST_SCENES[3]`, src/testScenes.ts), on the Mountain from a start 18 high: a tunnel of plain track (all ten marbles are in it from about 13 s), a railway tunnel with its trains, tall towers, and passers-by (`passers`, a seed: `Wander.stage` brings the same party of each kind on every play, near the run; two unicorns and a gummy snake on Candy, three deer and two rabbits on Meadow; the other scenes keep whoever comes by chance). 20 seconds, same report, one more row. The first three scenes and their timing are unchanged. The four take about 85 seconds and the getting ready.
+- **What costs what** plays the Tunnels scene seven times after the Medium scene's fifteen: "No tunnel ghosts", "No towers", "No passers-by", each between two plays of "Tunnels, all on" (`TUNNEL_COSTS`; `View.probe` 'no-ghosts', 'no-towers', 'no-passers'). About a minute longer, three in all. No row for tree stand-ins: they were not built (SCENERY.md, same date).
+- **What a frame of it asks** (headless, Nice, 900x675, ratio 1, at 19 s; draws and triangles, shadow pass included): Meadow 439 and 673k; without ghosts 437 and 669k, towers 434 and 668k, passers-by 433 and 662k. Candy 450 and 757k; 448 and 753k, 445 and 753k, 439 and 721k. For scale, in the same headless report on Candy: Large 297 and 1,037k. Frame rates there say nothing about an iPad.
+- **Fixed on the way:** after any test the player's run came back starting 10 high whatever its height had been (new runs start at 18); `restore` in main.ts now keeps the start height.
+- **Seen, not fixed (older than this work: the same on the version before it):** on the Mountain the hill over a line's tunnel can show a speckle of small rock triangles where the ground between two cuttings is only just steep enough for rock; plainest on Candy.
+- **Not checked:** an iPad (that is what the scene is for); the cost test's new rows were not played through in full, only the three probes on this scene.

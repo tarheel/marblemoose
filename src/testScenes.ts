@@ -7,11 +7,17 @@ import { skinOf, type SkinId } from './core/scenery';
 import { DISASTERS, offered, type DisasterKind } from './core/disasters';
 
 /**
- * Test scenes: three fixed runs played one after another, 20 seconds each, with a race and a camera that moves the same
+ * Test scenes: four fixed runs played one after another, 20 seconds each, with a race and a camera that moves the same
  * way every time, so the numbers from one device can be set beside another's. Each is checked by test/testScenes.test.ts
  * to build in full (the rules refuse some pieces back to back).
  */
-export interface TestScene { name: string; about: string; ids: string[]; map: 'flat' | 'mountain' | 'island'; marbles: number }
+export interface TestScene {
+  name: string; about: string; ids: string[]; map: 'flat' | 'mountain' | 'island' | 'summit'; marbles: number;
+  /** How high the run starts (else the usual 10). */
+  start?: number;
+  /** Passers-by brought at the start of the race, the same ones every time, by this seed (else they come by chance, as in play). */
+  passers?: number;
+}
 
 export const TEST_SCENES: TestScene[] = [
   { name: 'Small', about: 'a short plain track', map: 'flat', marbles: 10, ids: ['start', 'straight', 'curve-l', 'chute', 'curve-r', 'finish'] },
@@ -22,6 +28,11 @@ export const TEST_SCENES: TestScene[] = [
   {
     name: 'Large', about: 'a long run on the Mountain', map: 'mountain', marbles: 10,
     ids: ['start', 'frog', 'frog', 'lift', 'rough', 'susan', 'tornado', 'long', 'chute', 'spiral-r', 'rough', 'plinko', 'camelback', 'toilet', 'uturn-r', 'drop', 'uturn-r', 'lift', 's-r', 'camelback', 'lift', 'long', 'rough', 'wave', 'long', 'lift', 'curve-r', 'long', 'wheel', 'spiral-l', 'long', 'rough', 'lift', 'toilet', 'pileup', 'lift', 'tornado', 'curve-l', 'long', 'toilet', 'spiral-l', 'long', 'volcano', 'lift', 'finish'],
+  },
+  {
+    // Added 2026-12-25 (see docs/handoffs/TUNNELS.md): what the first three do not have.
+    name: 'Tunnels', about: 'two tunnels and towers on the Mountain', map: 'summit', marbles: 10, start: 18, passers: 5,
+    ids: ['start', 'chute', 'chute', 'chute', 'chute', 'uturn-r', 'drop', 'uturn-l', 's-r', 'long', 'curve-r', 'curve-r', 'lift', 'station', 'rail-long', 'rail-down', 'rail-l', 'rail-r', 'rail-up', 'rail', 'rail-down', 'rail-up', 'rail-down', 'rail', 'rail-down', 'station-end', 'finish'],
   },
 ];
 
@@ -83,7 +94,7 @@ export const SCENE_SECS = 20;
 export const SETTLE_SECS = 1;
 
 /**
- * "What costs what": the Medium scene played fifteen times, six seconds each, every other time with one thing left out of the picture
+ * "What costs what": the Medium scene played fifteen times (and then the Tunnels scene seven, for what only it has), six seconds each, every other time with one thing left out of the picture
  * each time (View.probe). The first is the picture as it is; the frame rate gained by leaving a thing out is what that
  * thing costs on this device.
  */
@@ -97,8 +108,16 @@ export const COSTS: { name: string; probe: Probe }[] = [
   { name: 'No machines', probe: 'no-pieces' },
   { name: 'Softer picture (1x)', probe: 'soft-pixels' },
 ];
-/** The name of the cost test's plain plays (everything on), one before and one after every play with a thing left out. */
+/** What only the Tunnels scene has: played on it after the others, the same way (2026-12-25). */
+export const TUNNEL_COSTS: { name: string; probe: Probe }[] = [
+  { name: 'No tunnel ghosts', probe: 'no-ghosts' },
+  { name: 'No towers', probe: 'no-towers' },
+  { name: 'No passers-by', probe: 'no-passers' },
+];
+/** The name of the cost test's plain plays (everything on), one before and one after every play with a thing left out; and of those on the Tunnels scene. */
 export const COST_BASE = 'Everything on';
+export const TUNNEL_BASE = 'Tunnels, all on';
+const isPlain = (name: string) => name === COST_BASE || name === TUNNEL_BASE;
 /**
  * The chip timing test: a still picture of the Medium and of the Large scene, each drawn in short bursts with one thing
  * left out at a time, the chip made to finish every picture (one pixel read back) before the next is sent. The time
@@ -171,19 +190,21 @@ export function formatCosts(rows: SceneResult[], info: ReportInfo, cancelled = f
     `marblemoose what costs what${cancelled ? ' (stopped early)' : ''}`,
     `${pad('Left out', 22)}${pad('fps', 5)}${pad('plain', 9)}${pad('gain', 6)}${pad('idle', 6)}${pad('draws', 7)}triangles`,
   ];
-  const plain = rows.filter(r => r.name === COST_BASE).map(r => Math.round(r.fps));
   rows.forEach((s, i) => {
-    if (s.name === COST_BASE) return;
-    const a = rows[i - 1], b = rows[i + 1], near = [a, b].filter(r => r && r.name === COST_BASE) as SceneResult[];
+    if (isPlain(s.name)) return;
+    const a = rows[i - 1], b = rows[i + 1], near = [a, b].filter(r => r && isPlain(r.name)) as SceneResult[];
     const base = near.length ? near.reduce((t, r) => t + r.fps, 0) / near.length : NaN, gain = Math.round(s.fps - base);
     const span = near.map(r => Math.round(r.fps)).join('-');
     lines.push(`${pad(s.name, 22)}${pad(String(Math.round(s.fps)), 5)}${pad(span, 9)}${pad(isNaN(base) ? '' : (gain > 0 ? '+' : '') + gain, 6)}${pad(s.idleMs.toFixed(1), 6)}${pad(String(Math.round(s.calls)), 7)}${thousands(s.tris)}`);
   });
-  const first = rows.find(r => r.name === COST_BASE);
-  if (first) lines.push(`${pad(COST_BASE, 22)}${pad(String(Math.round(first.fps)), 5)}${pad('', 15)}${pad(first.idleMs.toFixed(1), 6)}${pad(String(Math.round(first.calls)), 7)}${thousands(first.tris)}`);
-  if (plain.length) lines.push(`Everything on, each time it was played: ${plain.join(' ')}`);
+  for (const base of [COST_BASE, TUNNEL_BASE]) {
+    const first = rows.find(r => r.name === base);
+    if (first) lines.push(`${pad(base, 22)}${pad(String(Math.round(first.fps)), 5)}${pad('', 15)}${pad(first.idleMs.toFixed(1), 6)}${pad(String(Math.round(first.calls)), 7)}${thousands(first.tris)}`);
+    const plain = rows.filter(r => r.name === base).map(r => Math.round(r.fps));
+    if (plain.length) lines.push(`${base}, each time it was played: ${plain.join(' ')}`);
+  }
   lines.push(
-    ...wrap('How to read it: the ten-machine scene is played with one thing left out, and with everything on just before and just after (plain: those two frame rates). Gain is the frame rate won by leaving the thing out, against the middle of its two plain plays, so the biggest gain is the most expensive thing on this device. If the plain numbers differ a lot from each other, the device itself was speeding up and slowing down (heat, other apps) and gains smaller than that difference mean nothing. A screen that tops out at 60 hides gains above it.', 66),
+    ...wrap('How to read it: the ten-machine scene (and for tunnel ghosts, towers and passers-by the Tunnels scene) is played with one thing left out, and with everything on just before and just after (plain: those two frame rates). Gain is the frame rate won by leaving the thing out, against the middle of its two plain plays, so the biggest gain is the most expensive thing on this device. If the plain numbers differ a lot from each other, the device itself was speeding up and slowing down (heat, other apps) and gains smaller than that difference mean nothing. A screen that tops out at 60 hides gains above it.', 66),
     '',
     ...(info.sound ? [`Sound ${info.sound}`] : []),
     `Graphics: ${info.graphics}`,
@@ -205,7 +226,7 @@ export function cameraAt(t: number, radius: number): { theta: number; phi: numbe
 export interface TestHost {
   view: View;
   /** Shows these pieces on this ground. Nothing is saved and nothing goes on the Undo list. */
-  show(ids: string[], terrain: Terrain): Run;
+  show(ids: string[], terrain: Terrain, start?: number): Run;
   /** Lines up n racers and starts the race (the same spots every time). */
   race(n: number): void;
   /** Puts back the player's own run, ground, camera and look, as they were before the first scene. */
@@ -342,7 +363,7 @@ export class TestScenes {
       ...(any ? wrap(`Sound work started in each of those seconds (buffers made, recordings decoded, reverbs set up): ${sound.trim()}`, 66) : [])];
   }
 
-  /** The scenes to play: the three test scenes, or the cost test's one scene with a thing left out each time. */
+  /** The scenes to play: the test scenes, or the cost test's scenes with a thing left out each time. */
   private steps: Step[] = [];
   private costs = false;
   /** True while the cost test plays: it sets the picture's sharpness itself, so nothing else may. */
@@ -463,9 +484,10 @@ export class TestScenes {
   start(costs = false) {
     if (this.active) return;
     this.costs = costs; this.parts = false; this.steady = false; this.chip = false; this.disasters = false;
-    const M = TEST_SCENES[1], plain: Step = { scene: M, name: COST_BASE, about: 'everything on', secs: COST_SECS, probe: 'none' };
+    const M = TEST_SCENES[1], T = TEST_SCENES[3], plain: Step = { scene: M, name: COST_BASE, about: 'everything on', secs: COST_SECS, probe: 'none' }, plainT: Step = { ...plain, scene: T, name: TUNNEL_BASE, about: 'tunnels, everything on' };
     this.steps = costs
-      ? [plain, ...COSTS.flatMap(c => [{ scene: M, name: c.name, about: c.name.toLowerCase(), secs: COST_SECS, probe: c.probe }, plain])]
+      ? [plain, ...COSTS.flatMap(c => [{ scene: M, name: c.name, about: c.name.toLowerCase(), secs: COST_SECS, probe: c.probe }, plain]),
+        plainT, ...TUNNEL_COSTS.flatMap(c => [{ scene: T, name: c.name, about: `tunnels, ${c.name.toLowerCase()}`, secs: COST_SECS, probe: c.probe }, plainT])]
       : TEST_SCENES.map(sc => ({ scene: sc, name: sc.name, about: sc.about, secs: SCENE_SECS, probe: 'none' as Probe }));
     this.begin0();
     this.next();
@@ -535,7 +557,7 @@ export class TestScenes {
     }
     v.probe('none');
     if (this.parts) v.real.setParts(step.parts ?? {});
-    const run = this.host.show(sc.ids, makeTerrain(sc.map));
+    const run = this.host.show(sc.ids, makeTerrain(sc.map), sc.start);
     v.probe(step.probe);
     v.frame(run);
     if (step.ratio) v.setSharpness(step.ratio);
@@ -549,6 +571,7 @@ export class TestScenes {
       if (!this.active || this.k !== k || this.ready) return;
       this.readyMs = performance.now() - t0; this.ready = true;
       if (!step.still) this.host.race(sc.marbles);
+      if (sc.passers !== undefined) v.life.stage(sc.passers, v.focus);
       if (step.disaster) this.host.disaster(step.disaster, DISASTER_SEED);
     };
     v.warm().then(go, go);
