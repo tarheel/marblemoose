@@ -113,7 +113,7 @@ export function buildRails(run: Run, postBlocked: (x: number, z: number, below: 
       for (let i = 0; i < seg; i++) { if (!has(t.piece[i])) continue; const a = 4 * i, b = 4 * ((i + 1) % n); for (let k = 0; k < 3; k++) idx.push(a + k, b + k, a + k + 1, a + k + 1, b + k, b + k + 1); }
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
-      if (idx.length) { const bed = new THREE.Mesh(g, BALLAST); bed.receiveShadow = true; group.add(bed); }
+      if (idx.length) { const bed = new THREE.Mesh(g, BALLAST); bed.receiveShadow = true; bed.userData.gravel = true; group.add(bed); }
       // Ties every so often, the rails as short straight bars from point to point, and a pier every couple of units.
       let since = 0, sincePier = 1.5;
       for (let i = 0; i < seg; i++) {

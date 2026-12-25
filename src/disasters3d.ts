@@ -10,8 +10,9 @@ import { AFTERSHOCK, BEAVERS, Beavers, ERUPTION, ERUPTION_MORE, Eruption, TSUNAM
 import type { View } from './view';
 import type { Terrain } from './core/terrain';
 import { plastic } from './looks';
+import { addWhole, bend, bit, breakApart, cut, empty, keepWhole, leavesOf, scorch, snapped, teeth, trackBits, type Bit, type Leaf } from './fracture3d';
+import { MOST_PARTS, Wreckage, type Part } from './wreckage3d';
 import { towerGeometry } from './towers';
-import { COASTER_PAINT } from './coaster3d';
 import { CandyStormView } from './candyStorm3d';
 import { CreatureView } from './creatures/view';
 import { WorldViews } from './world3d';
@@ -41,6 +42,8 @@ const MAX_BIRDS = 16;
  */
 interface Faller {
   group: THREE.Group; pts: THREE.Vector3[]; axis: THREE.Vector3; mats: THREE.Material[]; geos?: THREE.BufferGeometry[];
+  /** The broken parts it is made of (a piece's), until it is let go; gone: it was. */
+  parts?: Part[]; gone?: boolean;
   phase: 'wait' | 'lift' | 'carry' | 'held' | 'fly' | 'settle' | 'rest'; wait: number;
   /** A piece the tornado carries whole and sets down upright (TornadoStorm.drop): where, and turned how far. */
   drop?: { x: number; z: number; yaw: number };
@@ -59,29 +62,6 @@ interface Chunk {
   whirl?: number; orbit?: number; at?: number; long?: number;
   /** Where it was first drawn (the part of the piece it came from), for the rewind on Rebuild. */
   from?: THREE.Vector3;
-}
-
-/** Some points on everything drawn under `o` (as it stands), including each copy of an instanced shape. */
-function spots(o: THREE.Object3D): THREE.Vector3[] {
-  const out: THREE.Vector3[] = [], one = new THREE.Matrix4();
-  o.updateMatrixWorld(true);
-  o.traverse(c => {
-    const m = c as THREE.Mesh, im = c as THREE.InstancedMesh;
-    if (!m.isMesh) return;
-    const pos = m.geometry.getAttribute('position'), idx = m.geometry.getIndex(), n = idx ? idx.count : pos.count, copies = im.isInstancedMesh ? im.count : 1;
-    const step = Math.max(1, Math.floor(n / (copies > 1 ? 8 : 60)));
-    for (let k = 0; k < copies; k++) {
-      if (im.isInstancedMesh) { im.getMatrixAt(k, one); one.premultiply(m.matrixWorld); } else one.copy(m.matrixWorld);
-      for (let i = 0; i < n; i += step) out.push(new THREE.Vector3().fromBufferAttribute(pos, idx ? idx.getX(i) : i).applyMatrix4(one));
-    }
-  });
-  return out;
-}
-/** The shapes under `o` that are its own, to throw away with it (not those the looks kit keeps). */
-function ownShapes(o: THREE.Object3D): THREE.BufferGeometry[] {
-  const out = new Set<THREE.BufferGeometry>();
-  o.traverse(c => { const g = (c as THREE.Mesh).geometry; if (g && !g.userData.keep) out.add(g); });
-  return [...out];
 }
 
 export class DisasterView {
@@ -105,7 +85,6 @@ export class DisasterView {
   /** Scenery props this disaster has taken (moved as fallers) or hidden; at most TAKE taken, each is its own draw. */
   private gone = new Set<number>();
   private taken = 0;
-  private postGeo = new THREE.CylinderGeometry(0.08, 0.08, 1, 12);       // as the drawn support posts (view.ts), in the kit's cream plastic
   private chunkMesh: THREE.InstancedMesh;
   private rock: THREE.Group;
   private trail: THREE.Mesh;
@@ -149,7 +128,8 @@ export class DisasterView {
 
   constructor(private view: View) {
     view.scene.add(this.group);
-    this.group.add(this.candy.group);
+    this.group.add(this.candy.group, this.wreck.group);
+    this.wreck.onLand = (at, hard) => this.landed(at, hard);
     this.creatures = new CreatureView({
       view, group: this.group, dust: (...a) => this.dust(...a), clod: (...a) => this.clod(...a), spark: p => this.fire.emit(p), shake: k => { this.shake = Math.max(this.shake, k); },
       flash: (x, y, z, k) => { this.flash.position.set(x, y, z); this.flash.intensity = Math.max(this.flash.intensity, k); }, ground: (x, z) => (this.run ? groundAt(this.run, x, z) : 0), water: () => this.run?.terrain.water ?? -Infinity,
@@ -262,6 +242,7 @@ export class DisasterView {
     if (e.type === 'ground') { this.cut = e.ground; this.view.setGround(e.ground); }      // a meteor's crater: the ground is cut now
     this.run = this.cut ? Object.create(run, { terrain: { value: this.cut } }) as Run : run;
     run = this.run;
+    if (e.type === 'strike' ? !e.far : e.type === 'impact' || e.type === 'bomb' || (e.type === 'hailstone' && e.big)) { const q = e as P3; this.blow = new THREE.Vector3(q.x, q.y, q.z); }
     this.creatures.handle(e, d);
     if (e.type === 'world') this.world.handle(e, d);
     else if (e.type === 'break') this.broke(run, e.piece, e.wave ?? 0, e.toward ?? -1, d);
@@ -573,39 +554,204 @@ export class DisasterView {
   }
 
   /**
-   * How a broken piece goes. The meteor smashes the piece it lands on; everything else comes down whole: knocked away
-   * from the blast, struck and toppled by lightning, lifted by the tornado, or tipping toward the gap when what held it
-   * up broke. A piece of a railway or a coaster comes down whole too: its stretch of rails, and each pier by itself
-   * (owner, 2026-12-25: bursting into lots of tiny colorful pieces was not realistic).
+   * How a broken piece goes (owner, 2026-12-25: every piece breaks in a realistic way, no little colorful lumps). It is cut
+   * into the parts it would really break into (fracture3d.ts) and they fall with their own physics (wreckage3d.ts):
+   * - struck hard (a meteor, lightning, a lava bomb), it bursts where it was struck, there and then;
+   * - with its support gone, or knocked over, it comes down whole and breaks where it hits the ground;
+   * - a tornado tears it apart in the air; what something carries stays whole until it is dropped.
    */
   private broke(run: Run, piece: number, wave: number, toward: number, d: Disaster | null) {
-    const c = middleOf(run, piece), dir = new THREE.Vector3();
-    if (wave === 0 && d instanceof Meteor && piece === d.target) { this.debris(run, piece); return; }
+    const c = middleOf(run, piece), dir = new THREE.Vector3(), mid = new THREE.Vector3(c.x, c.y, c.z);
     if (wave > 0 && toward >= 0) { const t = middleOf(run, toward); dir.set(t.x - c.x, 0, t.z - c.z); }
     else if (d instanceof Meteor) dir.set(c.x - d.at.x, 0, c.z - d.at.z);
     if (dir.lengthSq() < 1e-4) { const a = Math.random() * 2 * Math.PI; dir.set(Math.cos(a), 0, Math.sin(a)); }
     dir.normalize();
-    const lift = wave === 0 && d instanceof TornadoStorm ? d : null;
-    const push = wave === 0 ? (d instanceof Meteor ? 4 : 1.5) : 0.6, line = this.view.linePart(piece);
-    if (line) for (const p of line.piers) this.topple(p, dir, wave, lift, 0.3);
-    const made = this.whole(piece, dir, wave, lift, push, line?.deck ?? null);
-    if (made && wave === 0 && d?.held.has(piece)) { const f = this.fallers[this.fallers.length - 1]; f.phase = 'held'; f.hold = { by: d, piece, off: null, t: 0 }; }
-    if (!made && !line) { if (lift) this.lifted(run, piece, lift); else this.debris(run, piece); return; }
-    const carried = lift?.drop?.piece === piece ? lift.drop : null;
-    if (carried) { const f = this.fallers[this.fallers.length - 1]; f.drop = { x: carried.x, z: carried.z, yaw: carried.yaw }; f.whirl = 2.2; }
-    for (const post of this.view.postsOf(piece)) {
-      // A tower comes down whole (its legs and braces as one shape, towers.ts), a post as a post of its thickness.
-      const g = new THREE.Group(), plan = post.plan, half = post.h / 2, pts = [new THREE.Vector3(0, -half, 0), new THREE.Vector3(0, half, 0)];
-      let geo: THREE.BufferGeometry | null = null;
-      if (plan?.kind === 'tower') {
-        geo = towerGeometry(plan.tower, post); const m = new THREE.Mesh(geo, plastic(0xf4f1e8)); m.castShadow = true; g.add(m);
-        for (const f of plan.tower.feet) pts.push(new THREE.Vector3(f[0] - post.x, f[1] - post.y, f[2] - post.z));
-      } else { const m = new THREE.Mesh(this.postGeo, plastic(0xf4f1e8)), w = plan?.thick ?? 1; m.scale.set(w, post.h, w); m.castShadow = true; g.add(m); }
-      g.position.set(post.x, post.y, post.z);
-      this.addFaller(g, pts, new THREE.Vector3(0, 1, 0), [], dir, wave, lift, 0.3);
-      if (geo) this.fallers[this.fallers.length - 1].geos = [geo];
+    this.wreck.setGround(run.terrain); this.fresh = true;
+    const lift = wave === 0 && d instanceof TornadoStorm ? d : null, carried = lift?.drop?.piece === piece ? lift.drop : null, held = wave === 0 && !!d?.held.has(piece);
+    const blow = wave === 0 && this.blow && this.blow.distanceTo(mid) < 14 && pointsOf(run, piece).some(q => Math.hypot(q.x - this.blow!.x, q.y - this.blow!.y, q.z - this.blow!.z) < 4) ? this.blow : null;
+    const direct = d instanceof Meteor && piece === d.target, burst = !!blow && !held && !lift;
+    const { parts, fuel } = this.breakUp(run, piece, burst ? blow : null, direct);
+    if (held || carried) {
+      const f = this.carry([...parts, ...fuel], dir, lift);
+      if (f && held) { f.phase = 'held'; f.hold = { by: d!, piece, off: null, t: 0 }; }
+      if (f && carried) { f.drop = { x: carried.x, z: carried.z, yaw: carried.yaw }; f.whirl = 2.2; }
+    } else if (lift) for (const p of [...parts, ...fuel]) this.carry([p], dir, lift);
+    else {
+      const side = new THREE.Vector3().crossVectors(Y_AXIS, dir);
+      const go = () => {
+        if (burst) for (const p of parts) {
+          // Out from the blow, hardest beside it; the far end is only shaken loose.
+          const out = p.obj.position.clone().sub(blow!), far = out.length(), hard = (direct ? 13 : d instanceof Meteor ? 8 : 5) / (1 + 0.5 * far);
+          out.setY(Math.abs(out.y) + 0.35 * far + 0.4).normalize().multiplyScalar(hard * (0.7 + Math.random() * 0.6));
+          this.wreck.free(p, out, new THREE.Vector3().randomDirection().multiplyScalar(1 + hard * (0.4 + Math.random() * 0.5)));
+        } else this.wreck.together(parts, dir.clone().multiplyScalar(wave === 0 ? 1.5 : 0.6).setY(wave === 0 ? 0.8 : 0), side.clone().multiplyScalar(0.7 + Math.random() * 0.8), 2.5);
+        if (fuel.length) this.wreck.together(fuel, dir.clone().multiplyScalar(1.2).setY(burst ? 3 : 0.5), side.clone().multiplyScalar(0.6), 1.5, at => this.explode(at, 1));
+      };
+      if (wave > 0) this.later.push({ t: wave * 0.35, f: go }); else go();
     }
-    if (d && !(d instanceof Meteor) && wave === 0 && !lift && !d.held.has(piece) && !line) this.debris(run, piece, 4);
+    this.posts(run, piece, dir, wave, lift, burst ? blow : null);
+  }
+
+  /** Where something struck, for the pieces that break in the same moment (a meteor, a bolt, a lava bomb, a big hailstone). */
+  private blow: THREE.Vector3 | null = null;
+  private wreck = new Wreckage();
+  /** Things that hit hard, and explosions, since the game last asked: for their sounds. */
+  explosions = 0;
+  takeKnock(): number { const k = this.wreck.knock; this.wreck.knock = 0; return k; }
+  /** The pull of gravity on wreckage, as a share of Earth's. */
+  set pull(k: number) { this.wreck.pull = Math.min(1.4, Math.max(0.35, k)); }
+
+  /** Cuts a piece into its broken parts, all still where they were. `fuel`: those that go together and explode. */
+  private breakUp(run: Run, piece: number, blow: THREE.Vector3 | null, direct: boolean): { parts: Part[]; fuel: Part[] } {
+    const w = this.view.wreckOf(piece), room = 1 - this.wreck.parts.length / MOST_PARTS, fine = room > 0.45 ? 1 : room > 0.15 ? 0.6 : 0.25, rnd = Math.random;
+    const bits: Bit[] = [], fuel: Bit[] = [], line = this.view.linePart(piece), id = run.ids[piece];
+    // The track: lengths of about 2.2, with their rings and saddles.
+    if (w.grid) {
+      const pts = pointsOf(run, piece); let L = 0; for (let i = 1; i < pts.length; i++) L += Math.min(3, Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y, pts[i].z - pts[i - 1].z));
+      const cuts = trackBits(w.grid, w.from, w.to, Math.max(1, Math.min(7, Math.round((L / 2.3) * fine))), blow, rnd, !!blow && fine > 0.3);
+      for (const l of w.fittings) {
+        if (l.part === 'foot' || l.part === 'hub' || !cuts.length) continue;
+        let u = 0, bd = Infinity;
+        for (let i = w.from; i < Math.min(w.to, w.grid.sw.n); i++) { const P = w.grid.sw.P, q = (P[3 * i] - l.middle.x) ** 2 + (P[3 * i + 1] - l.middle.y) ** 2 + (P[3 * i + 2] - l.middle.z) ** 2; if (q < bd) { bd = q; u = i; } }
+        addWhole((cuts.find(c => u >= c.a && u <= c.b) ?? cuts[0]).bit, l);
+      }
+      for (const c of cuts) { for (const s of [c.bit.solid, c.bit.clear]) for (let i = 0; i < s.col.length; i += 4) { s.col[i] *= w.paint.r; s.col[i + 1] *= w.paint.g; s.col[i + 2] *= w.paint.b; } bits.push(c.bit); }
+    }
+    // A toy: its soft parts whole, its fuel together, the rest by what it is made of.
+    const units: THREE.Object3D[] = [];
+    for (const m of w.machines) m.traverse(o => { if (o.userData.unit) units.push(o); });
+    const leaves = [...w.extras, ...w.machines].flatMap(o => leavesOf(o, c => units.includes(c)));
+    for (const u of units) {
+      const own = leavesOf(u); if (!own.length || !u.visible) continue;
+      if (u.userData.unit === 'fuel') fuel.push(...breakApart(own, Math.max(2, Math.round(6 * fine)), rnd)); else bits.push(keepWhole(own, 'soft'));
+    }
+    if (leaves.length) {
+      const box = new THREE.Box3(); for (const l of leaves) box.expandByPoint(l.middle.clone().addScalar(l.r)).expandByPoint(l.middle.clone().addScalar(-l.r));
+      const size = box.getSize(new THREE.Vector3()).length();
+      bits.push(...breakApart(leaves, Math.max(2, Math.round(Math.min(9, 2 + size * 0.7) * fine) + (direct ? 2 : 0)), rnd, blow, null, id === 'toilet' ? 'glass' : 'plastic'));
+    }
+    for (const m of w.machines) { this.view.takeMachine(m); this.wreck.own(m); }
+    // A railway or a coaster: its deck in two or three panels, breaking at the joints, their steel rails bent; some ties work loose, and the gravel pours off.
+    if (line) {
+      const l = run.lines.find(q => q.piece.includes(piece))!, pts: THREE.Vector3[] = [];
+      l.piece.forEach((p, k) => { if (p === piece) pts.push(new THREE.Vector3(l.center[3 * k], l.center[3 * k + 1], l.center[3 * k + 2])); });
+      const all = leavesOf(line.deck, o => !!o.userData.gravel), ties = all.filter(q => q.copies > 2 && (q.mesh.material as THREE.MeshStandardMaterial).map), loose = new Set(ties.filter(() => rnd() < 0.22 * fine).slice(0, 5));
+      for (const t of loose) bits.push(keepWhole([t], 'wood'));
+      const n = Math.max(1, Math.min(5, Math.round((pts.length > 1 ? pts.reduce((s, p, i) => s + (i ? Math.min(2, p.distanceTo(pts[i - 1])) : 0), 0) : 2) / 2.4 * fine) + (blow ? 1 : 0)));
+      const seeds = Array.from({ length: n }, (_, k) => pts[Math.min(pts.length - 1, Math.floor(pts.length * (k + 0.3 + rnd() * 0.4) / n))].clone());
+      const panels = breakApart(all.filter(q => !loose.has(q)), n, rnd, null, seeds, 'metal');
+      panels.forEach(b => {
+        let best = seeds[0]; const at = new THREE.Vector3(b.solid.pos[0] ?? seeds[0].x, b.solid.pos[1] ?? seeds[0].y, b.solid.pos[2] ?? seeds[0].z);
+        for (const q of seeds) if (q.distanceToSquared(at) < best.distanceToSquared(at)) best = q;
+        const i = pts.findIndex(p => p.distanceToSquared(best) < 1e-6), a = pts[Math.max(0, i - 1)], z = pts[Math.min(pts.length - 1, i + 1)], axis = z.clone().sub(a);
+        if (axis.lengthSq() > 1e-6) bend(b, best, axis.normalize(), new THREE.Vector3((rnd() - 0.5) * 0.8, rnd() < 0.7 ? -1 : 0.6, (rnd() - 0.5) * 0.8), 0.03 + rnd() * 0.07);
+      });
+      bits.push(...panels);
+      for (const p of line.piers) this.piers.push({ o: p, piece });
+      if (l.kind === 'rail') for (let k = 0; k < 16; k++) {
+        const p = pts[Math.floor(rnd() * pts.length)], g = 0x70 + Math.floor(rnd() * 0x30);
+        this.clod(p.x + (rnd() - 0.5) * 0.8, p.y - 0.4, p.z + (rnd() - 0.5) * 0.8, (g << 16) | (g << 8) | (g - 6), 0.3);
+        this.chunks[this.chunks.length - 1].size = 0.05 + rnd() * 0.07;
+      }
+      this.wreck.own(line.deck);
+    }
+    if (blow) for (const b of [...bits, ...fuel]) scorch(b, blow, direct ? 3.2 : 1.5);
+    const make = (list: Bit[]) => list.map(b => this.wreck.make(b)).filter(p => !!p);
+    const boom = make(fuel); for (const p of boom) p.fuel = true;
+    return { parts: make(bits), fuel: boom };
+  }
+  /** Something broke since the last frame: the wreckage's own copy of the standing track is out of date. */
+  private fresh = false;
+  private piers: { o: THREE.Object3D; piece: number }[] = [];
+
+  /** Broken parts that something carries, or a tornado whirls up, as one. */
+  private carry(parts: Part[], dir: THREE.Vector3, lift: TornadoStorm | null): Faller | null {
+    if (!parts.length) return null;
+    const mid = new THREE.Vector3(), group = new THREE.Group(), pts: THREE.Vector3[] = [];
+    for (const p of parts) mid.addScaledVector(p.obj.position, 1 / parts.length);
+    group.position.copy(mid); this.group.add(group); group.updateMatrixWorld(true);
+    for (const p of parts) { group.attach(p.obj); for (let i = 0; i < p.hull.length; i += 12) pts.push(new THREE.Vector3(p.hull[i], p.hull[i + 1], p.hull[i + 2]).add(p.obj.position)); }
+    this.addFaller(group, pts, new THREE.Vector3(1, 0, 0), [], dir, 0, lift, 1.5);
+    const f = this.fallers[this.fallers.length - 1]; f.parts = parts; return f;
+  }
+  /** Lets go of what was carried: it falls by the wreckage's physics, and breaks where it lands. */
+  private letGo(f: Faller) {
+    const parts = f.parts!; f.parts = undefined; f.gone = true;
+    this.wreck.together(parts, f.v, f.w, 2.5, parts.some(p => p.fuel) ? at => this.explode(at, 1) : undefined);
+    this.group.remove(f.group);
+  }
+
+  /**
+   * A piece's posts snap: a ragged stump stays in the ground (unless the ground went) and the rest topples, in one length
+   * or two; a tower comes apart in sections. A railway's or a coaster's piers go the same way.
+   */
+  private posts(run: Run, piece: number, dir: THREE.Vector3, wave: number, lift: TornadoStorm | null, blow: THREE.Vector3 | null) {
+    const rnd = Math.random, fits = this.view.wreckOf(piece).fittings.filter(l => l.part === 'foot' || l.part === 'hub'), cream = new THREE.Color(0xf4f1e8), room = this.wreck.parts.length < MOST_PARTS;
+    const drop = (list: Part[], stump: boolean, h: number) => {
+      list.sort((a, b) => a.obj.position.y - b.obj.position.y);
+      list.forEach((p, k) => {
+        if (stump && k === 0) { p.obj.rotation.set((rnd() - 0.5) * 0.14, 0, (rnd() - 0.5) * 0.14); return; }
+        if (lift) { this.carry([p], dir, lift); return; }
+        const tip = 0.5 + rnd() * 0.7, v = dir.clone().multiplyScalar(0.4 + (k / list.length) * tip * Math.min(3, h * 0.3)).setY(0);
+        if (blow) { const out = p.obj.position.clone().sub(blow), far = out.length(); v.addScaledVector(out.normalize(), 7 / (1 + far * 0.6)); }
+        const go = () => this.wreck.free(p, v, new THREE.Vector3().crossVectors(Y_AXIS, dir).multiplyScalar(tip).add(new THREE.Vector3((rnd() - 0.5) * 0.5, (rnd() - 0.5) * 0.5, (rnd() - 0.5) * 0.5)));
+        if (wave > 0) this.later.push({ t: wave * 0.35 + rnd() * 0.15, f: go }); else go();
+      });
+    };
+    const make = (list: Bit[]) => list.filter(b => !empty(b)).map(b => this.wreck.make(b)).filter(p => !!p);
+    const near = (bits: Bit[], ys: number[], l: Leaf) => { let k = 0; ys.forEach((y, i) => { if (Math.abs(y - l.middle.y) < Math.abs(ys[k] - l.middle.y)) k = i; }); addWhole(bits[k], l); };
+    for (const post of this.view.postsOf(piece)) {
+      const y0 = post.y - post.h / 2, y1 = post.y + post.h / 2, plan = post.plan, wide = plan?.kind === 'tower' ? plan.tower.half + 0.5 : 0.3;
+      const firm = Math.abs(groundAt(run, post.x, post.z) - y0) < 0.35, stump = firm && !lift && room && rnd() < 0.7;
+      const own = fits.filter(l => Math.abs(l.middle.x - post.x) < wide && Math.abs(l.middle.z - post.z) < wide);
+      if (plan?.kind === 'tower') {
+        const geo = towerGeometry(plan.tower, post), m = new THREE.Mesh(geo, plastic(0xf4f1e8)); m.position.set(post.x, post.y, post.z); m.castShadow = true;
+        const n = room ? Math.min(4, Math.max(2, Math.round(post.h / 6))) : 2, ys = Array.from({ length: n }, (_, k) => y0 + post.h * (k + 0.35 + rnd() * 0.3) / n), bits = ys.map(() => bit('plastic'));
+        // Lean the cuts a little, so the sections do not part along level lines.
+        cut(leavesOf(m)[0], ys.map(y => new THREE.Vector3(post.x + (rnd() - 0.5) * 0.5, y, post.z + (rnd() - 0.5) * 0.5)), bits, 0.02);
+        for (const l of own) near(bits, ys, l);
+        geo.dispose(); drop(make(bits), stump, post.h); continue;
+      }
+      const r = 0.08 * (plan?.thick ?? 1), at = [y0]; let ragged: (number[] | null)[] = [null];
+      if (post.h > 0.7 && room) { at.push(y0 + post.h * (stump ? 0.12 + rnd() * 0.3 : 0.3 + rnd() * 0.4)); ragged.push(teeth(rnd)); if (post.h > 5 && rnd() < 0.6) { at.push(at[1] + (y1 - at[1]) * (0.35 + rnd() * 0.3)); ragged.push(teeth(rnd)); } }
+      at.push(y1); ragged.push(null);
+      const bits = at.slice(1).map((y, k) => snapped(post.x, post.z, at[k], y, r, cream, ragged[k], ragged[k + 1]));
+      for (const l of own) addWhole(bits[0], l);
+      drop(make(bits), stump && bits.length > 1, post.h);
+    }
+    for (const { o } of this.piers) {
+      const own = leavesOf(o); if (!own.length) continue;
+      const box = new THREE.Box3(); for (const l of own) { l.mesh.geometry.computeBoundingBox(); box.union(l.mesh.geometry.boundingBox!.clone().applyMatrix4(l.at)); }
+      const h = box.max.y - box.min.y, c = box.getCenter(new THREE.Vector3()), firm = Math.abs(groundAt(run, c.x, c.z) - box.min.y) < 0.5, n = h > 1 && room ? (h > 7 ? 3 : 2) : 1;
+      const ys = Array.from({ length: n }, (_, k) => box.min.y + h * (k + 0.3 + rnd() * 0.4) / n), bits = ys.map(() => bit('plastic')), seeds = ys.map(y => new THREE.Vector3(c.x + (rnd() - 0.5) * 0.3, y, c.z + (rnd() - 0.5) * 0.3));
+      for (const l of own) if (l.r > 0.6 && n > 1) cut(l, seeds, bits, 0.12); else near(bits, ys, l);
+      this.wreck.own(o); drop(make(bits), firm && !lift && n > 1 && rnd() < 0.7, h);
+    }
+    this.piers = [];
+  }
+
+  /** Something with fuel or a boiler blows up at `at` (`k`: how big): a fireball, smoke, the parts round it thrown out. */
+  private explode(at: THREE.Vector3, k: number) {
+    const y = this.run ? Math.max(at.y, groundAt(this.run, at.x, at.z)) : at.y;
+    this.explosions++;
+    this.blast(at.x, y, at.z, 1.6 * k, 0.55 * k);
+    this.flash.position.set(at.x, y + 2, at.z); this.flash.intensity = Math.max(this.flash.intensity, 320 * k);
+    this.shake = Math.max(this.shake, 0.7 * k);
+    this.wreck.blast(new THREE.Vector3(at.x, y - 0.3, at.z), 5 * k, 11 * k);
+    // It burns on a while.
+    for (let i = 0; i < 26; i++) this.later.push({ t: 0.4 + i * 0.16, f: () => {
+      const x = at.x + (Math.random() - 0.5) * 1.2, z = at.z + (Math.random() - 0.5) * 1.2, die = 1 - i / 30;
+      this.fire.emit({ p: new THREE.Vector3(x, y + 0.2, z), v: new THREE.Vector3((Math.random() - 0.5) * 0.5, 1.8, (Math.random() - 0.5) * 0.5), size: 1.1 * die * k, grow: 0.3, life: 0.6, alpha: 0.7, color: 0xffc060, end: 0xc02808, fadeIn: 0.15 });
+      this.dust(x, y + 0.8, z, 0x33302e, 0.8, 4 * k, new THREE.Vector3(0.4, 2 + Math.random(), 0), 3.5, 0.55 * die);
+    } });
+  }
+
+  /** A hard landing: a puff of dust off the ground (a splash off water). */
+  private landed(at: THREE.Vector3, hard: number) {
+    if (hard < 5 || !this.run) return;
+    const g = groundAt(this.run, at.x, at.z), wet = at.y < this.run.terrain.water + 0.4, n = Math.min(5, 1 + Math.floor(hard / 4));
+    if (at.y > Math.max(g, wet ? this.run.terrain.water : -Infinity) + 1.5) return;
+    for (let i = 0; i < n; i++) { const a = Math.random() * 2 * Math.PI; this.dust(at.x + Math.cos(a) * 0.5, Math.max(g, wet ? this.run.terrain.water : -Infinity) + 0.2, at.z + Math.sin(a) * 0.5, wet ? 0xe6f2f6 : 0x9a8a72, 0.7, 2 + Math.random() * 1.5, new THREE.Vector3(Math.cos(a) * 1.8, wet ? 2.5 : 0.6, Math.sin(a) * 1.8), 1.3 + Math.random() * 0.7, 0.4); }
   }
 
   /** The fault line racing out across the ground from the middle: a dark jagged ribbon that grows for half a second. */
@@ -679,58 +825,6 @@ export class DisasterView {
       if (pr.group === 'tree') this.knock(pr.id, new THREE.Vector3(pr.x - d.centre.x, 0, pr.z - d.centre.z), 0, 0.3);
       else if (pr.group !== 'rock') this.vanish(pr.id);
     }
-  }
-
-  /** Makes the whole-piece copy of a piece and sets it going. False if the piece has nothing drawn of its own. */
-  private whole(piece: number, dir: THREE.Vector3, wave: number, lift: TornadoStorm | null, push: number, extra: THREE.Object3D | null = null): boolean {
-    const meshes = this.view.meshesOf(piece);
-    if (!meshes.length && !extra) return false;
-    const all: THREE.Vector3[] = extra ? spots(extra) : [], v = new THREE.Vector3();
-    for (const m of meshes) {
-      const pos = m.geometry.getAttribute('position'), idx = m.geometry.getIndex();
-      const n = idx ? idx.count : pos.count, step = Math.max(1, Math.floor(n / 150));
-      for (let i = 0; i < n; i += step) { const k = idx ? idx.getX(i) : i; all.push(v.fromBufferAttribute(pos, k).clone()); }
-    }
-    if (!all.length) return false;
-    const box = new THREE.Box3().setFromPoints(all), mid = box.getCenter(new THREE.Vector3());
-    const group = new THREE.Group(), mats: THREE.Material[] = [];
-    group.position.copy(mid);
-    for (const m of meshes) {
-      const mat = (m.material as THREE.MeshStandardMaterial).clone();
-      mat.opacity = Math.min(1, mat.opacity + 0.2); mats.push(mat);
-      const copy = new THREE.Mesh(m.geometry, mat);
-      copy.position.copy(mid).negate(); copy.castShadow = true; group.add(copy);
-      // What rides on the drawn mesh (a toy part's floor, rails, lip or flag; fixed3d.ts) comes along, sharing its shapes and materials.
-      for (const c of m.children) copy.add(c.clone());
-    }
-    if (extra) { const h = new THREE.Group(); h.position.copy(mid).negate(); h.add(extra); group.add(h); }
-    this.start(group, all.map(p => p.sub(mid)), mats, dir, wave, lift, push);
-    if (extra) this.fallers[this.fallers.length - 1].geos = ownShapes(extra);
-    return true;
-  }
-
-  /** Something drawn where it stands (a pier) falls by itself. */
-  private topple(o: THREE.Object3D, dir: THREE.Vector3, wave: number, lift: TornadoStorm | null, push: number) {
-    const all = spots(o);
-    if (!all.length) return;
-    const mid = new THREE.Box3().setFromPoints(all).getCenter(new THREE.Vector3()), group = new THREE.Group();
-    group.position.copy(mid); o.position.sub(mid); group.add(o);
-    this.start(group, all.map(p => p.sub(mid)), [], dir, wave, lift, push);
-    this.fallers[this.fallers.length - 1].geos = ownShapes(o);
-  }
-
-  /** Sets a copy going, `all` some of its points about its middle. */
-  private start(group: THREE.Group, all: THREE.Vector3[], mats: THREE.Material[], dir: THREE.Vector3, wave: number, lift: TornadoStorm | null, push: number) {
-    const pts = all.filter((_, i) => i % Math.max(1, Math.floor(all.length / 80)) === 0);
-    // The longest direction: a few rounds of power iteration on the points' spread.
-    let axis = new THREE.Vector3(1, 0.3, 0.2);
-    for (let r = 0; r < 8; r++) {
-      const next = new THREE.Vector3();
-      for (const p of pts) next.addScaledVector(p, p.dot(axis));
-      if (next.lengthSq() < 1e-9) break;
-      axis = next.normalize();
-    }
-    this.addFaller(group, pts, axis, mats, dir, wave, lift, push);
   }
 
   private addFaller(group: THREE.Group, pts: THREE.Vector3[], axis: THREE.Vector3, mats: THREE.Material[], dir: THREE.Vector3, wave: number, lift: TornadoStorm | null, push: number) {
@@ -1133,6 +1227,7 @@ export class DisasterView {
           if (h?.v) f.v.set(h.v.x, h.v.y, h.v.z); else f.v.set(0, 0, 0);
           if (h?.spin) f.w.set(h.spin.x, h.spin.y, h.spin.z); else f.w.multiplyScalar(h?.v && f.v.lengthSq() > 1 ? 1 : 0.1);
           if (f.v.x || f.v.z) f.dir.set(f.v.x, 0, f.v.z).normalize();
+          if (f.parts) { this.letGo(f); continue; }
           f.phase = 'fly'; continue;
         }
         // Drawn in to the carrier's point over the first moments, so nothing jumps when it is taken.
@@ -1155,7 +1250,7 @@ export class DisasterView {
         if (!f.drop && (!base || (f.whirl -= dt) <= 0)) {
           const t = new THREE.Vector3(-Math.sin(f.at), 0, Math.cos(f.at)), out = new THREE.Vector3(Math.cos(f.at), 0, Math.sin(f.at));
           f.v.copy(t.multiplyScalar(7 + Math.random() * 4)).addScaledVector(out, 3).setY(2 + Math.random() * 2);
-          f.dir.copy(out); f.phase = 'fly'; continue;
+          f.dir.copy(out); if (f.parts) { f.w.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(6); this.letGo(f); continue; } f.phase = 'fly'; continue;
         }
         if (!base) continue;
         f.orbit += ((1.5 + (g.position.y - base.y) * 0.2) - f.orbit) * Math.min(1, dt * 1.5);
@@ -1207,42 +1302,7 @@ export class DisasterView {
         if (f.k >= 1) f.phase = 'rest';
       }
     }
-  }
-
-  /**
-   * The tornado tears a piece up: lengths of tube in its paint, and bits of its posts, caught in the funnel. They whirl up
-   * round it for a few seconds (in update) and then fly out and fall, landing as rubble.
-   */
-  private lifted(run: Run, piece: number, d: TornadoStorm) {
-    const pts = pointsOf(run, piece), color = run.colorOf(piece), n = Math.min(14, Math.max(7, Math.round(pts.length / 2))), b = d.base;
-    for (let i = 0; i < n; i++) {
-      if (this.chunks.length >= MAX_CHUNKS) this.chunks.shift();
-      const at = pts[Math.floor((i + Math.random()) * pts.length / n) % pts.length], post = i % 4 === 3;
-      this.chunks.push({
-        p: new THREE.Vector3(at.x, at.y, at.z), v: new THREE.Vector3(),
-        axis: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(),
-        spin: 2 + Math.random() * 4, angle: Math.random() * 6, size: post ? 0.12 : 0.28 + Math.random() * 0.22, life: 0, landed: false,
-        color: post ? 0xe8e4da : color,
-        whirl: 2.5 + Math.random() * 2.5, orbit: Math.hypot(at.x - b.x, at.z - b.z), at: Math.atan2(at.z - b.z, at.x - b.x), long: post ? 5 : 2 + Math.random() * 1.5,
-      });
-    }
-  }
-
-  /** A broken piece falls apart: chunks in its paint from all along it, thrown out and tumbling. */
-  private debris(run: Run, piece: number, few = 0) {
-    const pts = pointsOf(run, piece), color = run.colorOf(piece), line = run.lines.find(l => l.piece.includes(piece)), n = few || Math.min(12, Math.max(6, Math.round(pts.length / 2)));
-    for (let i = 0; i < n; i++) {
-      if (this.chunks.length >= MAX_CHUNKS) this.chunks.shift();
-      const at = pts[Math.floor((i + Math.random()) * pts.length / n) % pts.length];
-      this.chunks.push({
-        p: new THREE.Vector3(at.x + (Math.random() - 0.5) * 0.6, at.y + (Math.random() - 0.5) * 0.4, at.z + (Math.random() - 0.5) * 0.6),
-        v: new THREE.Vector3((Math.random() - 0.5) * 6, 1.5 + Math.random() * 4, (Math.random() - 0.5) * 6),
-        axis: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(),
-        spin: 3 + Math.random() * 6, angle: 0, size: 0.18 + Math.random() * 0.3, life: 3 + Math.random(), landed: false,
-        // Smashed railway is wood, gravel and steel, not the piece's rainbow color; a coaster's is its paint and white steel.
-        color: line?.kind === 'rail' ? [0x8b5e3c, 0x8d8a84, 0x9aa0a8][i % 3] : i % 3 === 2 ? 0xe8e4da : line ? run.colors[piece] ?? COASTER_PAINT.rails : color,
-      });
-    }
+    if (this.fallers.some(f => f.gone)) this.fallers = this.fallers.filter(f => !f.gone);
   }
 
   /**
@@ -1392,6 +1452,8 @@ export class DisasterView {
 
   /** Moves everything on by `dt` seconds of screen time. */
   update(dt: number, d: Disaster | null) {
+    this.blow = null;
+    if (this.fresh && this.run) { this.fresh = false; this.wreck.setTrack(this.run.swept, this.view.brokenNow); }
     this.candy.update(dt, d);
     this.creatures.update(dt, d);
     this.world.update(dt, d);
@@ -1453,7 +1515,7 @@ export class DisasterView {
     if (!this.rew) this.lavaOn(dt);
     this.burnOn(dt, d);
     this.drawWave(d instanceof Tsunami && !d.done ? d : null);
-    if (this.rew) this.rewindStep(dt); else this.fall(dt, d);
+    if (this.rew) this.rewindStep(dt); else { this.fall(dt, d); if (this.run) this.wreck.setGround(this.run.terrain); this.wreck.step(dt); }
     this.flyBirds(dt);
     this.view.dark = Math.max(this.view.dark, this.world.dark);
     this.moveShock(dt);
@@ -1661,7 +1723,7 @@ export class DisasterView {
    */
   private rew: { t: number; secs: number; f: { p: THREE.Vector3; q: THREE.Quaternion }[]; c: { p: THREE.Vector3; size: number }[] } | null = null;
   /** Whether anything a disaster left is lying about, worth playing backward on a Rebuild. */
-  get wreckage(): boolean { return this.lavas.length > 0 || this.fallers.length > 0 || this.chunks.length > 0 || this.craters.length > 0 || this.faults.length > 0 || !!this.volcano; }
+  get wreckage(): boolean { return this.lavas.length > 0 || this.fallers.length > 0 || this.wreck.parts.length > 0 || this.chunks.length > 0 || this.craters.length > 0 || this.faults.length > 0 || !!this.volcano; }
   get rewinding(): boolean { return !!this.rew; }
   /** How far a rewind has got, 0 to 1. */
   get rewound(): number { return this.rew ? this.rew.t / this.rew.secs : 0; }
@@ -1678,7 +1740,7 @@ export class DisasterView {
     const r = this.rew!;
     r.t = Math.min(r.secs, r.t + dt);
     const k = r.t / r.secs;
-    this.creatures.rewind(k);
+    this.creatures.rewind(k); this.wreck.gather(k);
     for (const l of this.lavas) l.mesh.geometry.setDrawRange(0, Math.min(l.mesh.geometry.drawRange.count, Math.floor((l.pts.length - 1) * (1 - k)) * 6));   // the lava runs back up into its bombs
     this.fallers.forEach((f, i) => {
       // Each starts a little after the last-fallen (the far ends of a long collapse first), and comes back up in an arc.
@@ -1754,7 +1816,7 @@ export class DisasterView {
     this.seaRest = null;
     this.chunks = []; this.chunkMesh.count = 0;
     for (const f of this.fallers) { this.group.remove(f.group); for (const m of f.mats) m.dispose(); for (const g of f.geos ?? []) g.dispose(); }
-    this.fallers = [];
+    this.fallers = []; this.wreck.clear3d(); this.piers = []; this.blow = null; this.explosions = 0;
     if (this.gone.size) this.view.scenery.restore();
     for (const f of this.faults) { this.group.remove(f.mesh); f.mesh.geometry.dispose(); (f.mesh.material as THREE.Material).dispose(); }
     this.faults = [];

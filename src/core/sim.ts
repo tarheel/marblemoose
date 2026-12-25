@@ -1,5 +1,6 @@
 import type { Beam } from './hole';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
+import { layGround } from './ground';
 import { Swept, colliderMesh } from './sweep';
 import { MeshData, FinishZone } from './pieces';
 import type { PlacedMachine } from './run';
@@ -136,18 +137,8 @@ export class Sim {
     const ground = this.ground = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, terrain.outer - 1, 0));
     const solid = (d: RAPIER_NS.ColliderDesc) => this.world.createCollider(d.setFriction(grip(0.9)).setRestitution(0.3), ground);
     const g = (this.tunnels?.ground(terrain) ?? terrain).grid;   // with the tunnels' trench, if any (tunnels.ts)
-    if (!g) { solid(RAPIER.ColliderDesc.cuboid(5000, 1, 5000)); return; }
-    // Shaped ground: a heightfield over the grid (heights column by column, rows along z), and the level ground beyond
-    // it as four boxes round it, so the boxes do not fill the hollows.
-    const cells = g.n - 1, span = cells * g.cell, hf = new Float32Array(g.n * g.n);
-    for (let iz = 0; iz < g.n; iz++) for (let ix = 0; ix < g.n; ix++) hf[iz + ix * g.n] = g.h[iz * g.n + ix] - (terrain.outer - 1);
-    solid(RAPIER.ColliderDesc.heightfield(cells, cells, hf, { x: span, y: 1, z: span }, RAPIER.HeightFieldFlags.FIX_INTERNAL_EDGES)
-      .setTranslation(g.x0 + span / 2, 0, g.z0 + span / 2));
-    const far = 5000, mid = (g.x0 + span / 2), half = span / 2;
-    solid(RAPIER.ColliderDesc.cuboid(far, 1, (far - half) / 2).setTranslation(mid, 0, mid - half - (far - half) / 2));
-    solid(RAPIER.ColliderDesc.cuboid(far, 1, (far - half) / 2).setTranslation(mid, 0, mid + half + (far - half) / 2));
-    solid(RAPIER.ColliderDesc.cuboid((far - half) / 2, 1, half).setTranslation(mid - half - (far - half) / 2, 0, mid));
-    solid(RAPIER.ColliderDesc.cuboid((far - half) / 2, 1, half).setTranslation(mid + half + (far - half) / 2, 0, mid));
+    layGround(RAPIER, terrain, solid, g);
+    if (!g) return;
     const lid = this.tunnels?.lids(terrain);                     // the hill over a tunnel, closing its trench from above
     if (lid) solid(RAPIER.ColliderDesc.trimesh(lid.verts, lid.idx).setTranslation(0, 1 - terrain.outer, 0));
   }

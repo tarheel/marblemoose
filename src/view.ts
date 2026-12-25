@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Run } from './core/run';
+import type { Leaf, TrackGrid } from './fracture3d';
 import { troughMesh, coverMesh, Swept } from './core/sweep';
 import { R, WALL, MR, WorldName, RACERS, type Racer } from './core/constants';
 import { marbleTexture, hasPicture } from './marbleTexture';
@@ -647,11 +648,12 @@ export class View {
       along.set(sw.T[c], sw.T[c + 1], sw.T[c + 2]).normalize(); side.set(0, 1, 0).cross(along).normalize(); up.crossVectors(along, side);
       saddles.push(basis.makeBasis(side, up, along).setPosition(sw.P[c], sw.P[c + 1], sw.P[c + 2]).clone());
     });
-    const instanced = (geo: THREE.BufferGeometry, mat: THREE.Material, list: THREE.Matrix4[], piece: number[], tint?: (i: number) => number) => {
+    const instanced = (geo: THREE.BufferGeometry, mat: THREE.Material, list: THREE.Matrix4[], piece: number[], tint?: (i: number) => number, part = 'other') => {
       if (!list.length) return;
       const im = new THREE.InstancedMesh(geo, mat, list.length);
       list.forEach((m, i) => { im.setMatrixAt(i, m); if (tint) im.setColorAt(i, col.setHex(tint(i))); });
       im.castShadow = true; this.track.add(im);
+      im.userData.part = part;
       this.props.push({ mesh: im, piece, mats: list });
     };
     // The post first (postsOf reads it): a round post stretched to length, thicker if tall (towers.ts). Foot, collar and
@@ -660,24 +662,24 @@ export class View {
     instanced(new THREE.CylinderGeometry(0.08, 0.08, 1, 12), plastic(0xf4f1e8), posts, postPiece);
     this.postPlan = postPlan;
     const paintOf = (list: number[]) => (i: number) => run.colorOf(list[i]);
-    instanced(lathe([[0, 0], [0.21, 0], [0.22, 0.03], [0.2, 0.06], [0.14, 0.09], [0.1, 0.13], [0.085, 0.19], [0, 0.19]], 12), plastic(0xffffff), feet, footPiece, paintOf(footPiece));
-    instanced(lathe([[0, -0.16], [0.08, -0.16], [0.1, -0.13], [0.1, -0.05], [0.12, -0.03], [0.12, 0], [0, 0]], 12), plastic(0xffffff), collars, postPiece, paintOf(postPiece));
+    instanced(lathe([[0, 0], [0.21, 0], [0.22, 0.03], [0.2, 0.06], [0.14, 0.09], [0.1, 0.13], [0.085, 0.19], [0, 0.19]], 12), plastic(0xffffff), feet, footPiece, paintOf(footPiece), 'foot');
+    instanced(lathe([[0, -0.16], [0.08, -0.16], [0.1, -0.13], [0.1, -0.05], [0.12, -0.03], [0.12, 0], [0, 0]], 12), plastic(0xffffff), collars, postPiece, paintOf(postPiece), 'collar');
     instanced(merged('support-saddle', () => {
       // An arc round the trough's underside, stretched along the track into a band, with rounded ends.
       const r = R + WALL + 0.04, t = 0.045, end = (a: number): Piece => ({ geo: ball(t, 8), at: [r * Math.cos(a), r * Math.sin(a), 0], size: [1, 1, 1.7] });
       return [{ geo: new THREE.TorusGeometry(r, t, 6, 8, 1.5), turn: [0, 0, -Math.PI / 2 - 0.75], size: [1, 1, 1.7] }, end(-Math.PI / 2 - 0.75), end(-Math.PI / 2 + 0.75)];
-    }), plastic(0xffffff), saddles, postPiece, paintOf(postPiece));
+    }), plastic(0xffffff), saddles, postPiece, paintOf(postPiece), 'saddle');
     // Towers: cream legs and braces, and a ball in the piece's paint at each joint, like a construction kit's hubs.
     const notTowers = this.props.length;
     instanced(kept('tower-leg', () => new THREE.CylinderGeometry(TOWER.leg, TOWER.leg, 1, 8, 1, true)), plastic(0xf4f1e8), legs, legPiece);
     instanced(kept('tower-brace', () => new THREE.CylinderGeometry(TOWER.brace, TOWER.brace, 1, 6, 1, true)), plastic(0xf4f1e8), braces, bracePiece);
-    instanced(kept('tower-hub', () => new THREE.SphereGeometry(TOWER.hub, 6, 4)), plastic(0xffffff), hubs, hubPiece, paintOf(hubPiece));
+    instanced(kept('tower-hub', () => new THREE.SphereGeometry(TOWER.hub, 6, 4)), plastic(0xffffff), hubs, hubPiece, paintOf(hubPiece), 'hub');
     if (hubs.length) this.props[this.props.length - 1].mesh.castShadow = false;      // too small to show in a shadow
     this.towers = this.props.slice(notTowers).map(p => p.mesh);
     // Rings round tube track: a glossy plastic collar with rounded edges, hugging the tube from just outside the marbles' room (R).
     const c0 = R + 0.06, c1 = R + WALL + 0.055;
     instanced(kept('tube-ring', () => new THREE.LatheGeometry([[c0, -0.06], [c1 - 0.025, -0.065], [c1, -0.04], [c1 + 0.005, 0], [c1, 0.04], [c1 - 0.025, 0.065], [c0, 0.06], [c0, -0.06]].map(([r, y]) => new THREE.Vector2(r, y)), 28).rotateX(Math.PI / 2)),
-      plastic(0xffffff), rings, ringPiece, i => run.colors[ringPiece[i]] ?? 0x2ec4ff);
+      plastic(0xffffff), rings, ringPiece, i => run.colors[ringPiece[i]] ?? 0x2ec4ff, 'ring');
 
     this.railHits = [];
     for (const line of run.lines) for (let k = 0; k < line.piece.length; k += 2) this.railHits.push({ at: new THREE.Vector3(line.center[3 * k], line.center[3 * k + 1], line.center[3 * k + 2]), piece: line.piece[k] });
@@ -718,6 +720,31 @@ export class View {
 
   /** For disasters: the drawn meshes of a piece (its track and its extras), to copy and topple. */
   meshesOf(piece: number): THREE.Mesh[] { return this.glass.filter(g => g.piece === piece).map(g => g.mesh); }
+  /**
+   * For disasters: what a piece is drawn from, to break it up (fracture3d.ts): the run's track as a grid, the piece's own
+   * extras (trays, walls, bowls), its mechanism's drawing, and what sits on its track and posts (rings, saddles, feet).
+   */
+  wreckOf(piece: number): { grid: TrackGrid | null; from: number; to: number; paint: THREE.Color; extras: THREE.Mesh[]; machines: THREE.Object3D[]; fittings: (Leaf & { part: string })[] } {
+    const run = this.run!, sw = this.sw!, own = this.meshesOf(piece), track = own.find(m => (m.material as THREE.Material).userData.trough), any = track ?? this.glass.find(g => (g.mesh.material as THREE.Material).userData.trough)?.mesh;
+    const at = run.placements[piece], cover = this.cover?.geometry.getAttribute('position').array ?? null;
+    const grid = any ? { sw, trough: any.geometry.getAttribute('position').array, color: any.geometry.getAttribute('color').array, K: 16, cover, KC: 8, opacity: TROUGH_OPACITY + 0.12, coverOpacity: 0.26 } : null;
+    const fittings: (Leaf & { part: string })[] = [];
+    for (const p of this.props) {
+      const part = p.mesh.userData.part as string; if (!part || part === 'other') continue;
+      const g = p.mesh.geometry; if (!g.boundingSphere) g.computeBoundingSphere();
+      p.piece.forEach((ix, i) => {
+        if (ix !== piece) return;
+        const tint = new THREE.Color(); p.mesh.getColorAt(i, tint);
+        fittings.push({ mesh: p.mesh, at: p.mats[i].clone(), middle: g.boundingSphere!.center.clone().applyMatrix4(p.mats[i]), r: g.boundingSphere!.radius, tris: (g.index?.count ?? g.getAttribute('position').count) / 3, tint, copies: p.mats.length, part });
+      });
+    }
+    const lines = new Set(run.lines.flatMap(l => l.piece));
+    return { grid, from: at.from, to: at.to, paint: track ? (track.material as THREE.MeshStandardMaterial).color.clone() : new THREE.Color(1, 1, 1), extras: own.filter(m => m !== track),
+      machines: lines.has(piece) ? [] : this.machineGroup.children.filter(o => o.userData.piece === piece), fittings };
+  }
+  /** For disasters: takes a mechanism's drawing out of the scene; whoever takes it throws it away. */
+  takeMachine(o: THREE.Object3D) { this.machineGroup.remove(o); }
+
   /** For disasters: a piece's support posts, as the post's middle, its length (posts are the first props), and what it is drawn as (towers.ts). */
   postsOf(piece: number): { x: number; y: number; z: number; h: number; plan?: Plan }[] {
     const p = this.props[0], out: { x: number; y: number; z: number; h: number; plan?: Plan }[] = [], v = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
@@ -726,9 +753,12 @@ export class View {
     return out;
   }
 
+  /** The broken pieces last hidden. */
+  brokenNow: ReadonlySet<number> = new Set();
   /** Hides what a disaster broke (see disasters.ts): the pieces' track, covers, extras, posts and rings, and their stretch of a railway or coaster. Call after setRun. */
   setBroken(broken: Set<number>) {
     const run = this.run, sw = this.sw;
+    this.brokenNow = new Set(broken);
     if (!run || !sw) return;
     for (const g of this.glass) g.mesh.visible = !broken.has(g.piece);
     const zero = new THREE.Matrix4().makeScale(0, 0, 0);

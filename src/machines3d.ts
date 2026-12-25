@@ -21,6 +21,7 @@ import { chrome, paint, paint as kitPaint, plastic, rubber, steel, wood, clear, 
 
 /** The moving and decorative parts of a mechanism. The fixed solid parts marbles touch are drawn with the track. */
 /** `vehicles`: a line's trains or cars, for their ghosts in a tunnel (tunnels3d.ts). */
+/** A group marked `userData.unit` comes off whole when a disaster breaks the piece: 'soft' (rubber or fur, it bounces) or 'fuel' (it explodes where it lands). */
 /** `parts`: moving parts other code may decorate (the toys' secrets swap the jack-in-the-box's head). */
 export interface MachineView { group: THREE.Group; update(clock: number): void; vehicles?: VehicleGhost[]; parts?: Record<string, THREE.Object3D> }
 
@@ -878,7 +879,7 @@ function frogView(f: Frog): MachineView {
   const skin = mat(0x4f9d2d, { roughness: 0.4 }), mouth = mat(0xd9576b, { roughness: 0.6 });
   const gold = mat(0xe8b923, { roughness: 0.2 }), black = mat(0x0b0b0b, { roughness: 0.2 }), tan = mat(0xa9a35a, { roughness: 0.5 }), web = new THREE.MeshStandardMaterial({ color: 0x6fae45, roughness: 0.5, side: THREE.DoubleSide });
   const TOP = 0x5f9a2b, UNDER = 0xe3e9a8, SPOT = 0x41762a;
-  group.add(frog);
+  group.add(frog); frog.userData.unit = 'soft';
   // The lily pad it sits on, which stays put.
   const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.05, 28, 1, false, 0.4, Math.PI * 2 - 0.8), mat(0x3e8e3e, { roughness: 0.8 }));
   pad.position.set(s.c.x, s.c.y - 0.12, s.c.z); group.add(pad);
@@ -1345,7 +1346,7 @@ function rocketView(r: Rocket, color: number): MachineView {
     return m;
   });
   // The rocket itself, in its own frame (the bay floor's middle at the origin).
-  const ship = new THREE.Group(); base.add(ship);
+  const ship = new THREE.Group(); base.add(ship); ship.userData.unit = 'fuel';
   const band = B.high + 0.1;
   add(ship, new THREE.CylinderGeometry(H, H, 0.35, 32), white, 0, -0.05 - 0.175, 0);                     // below the bay
   add(ship, new THREE.CylinderGeometry(H, H * 0.92, 0.75, 32), white, 0, -0.4 - 0.375, 0);                // engine section
@@ -1891,7 +1892,7 @@ function duckView(d: Duck, color: number): MachineView {
   for (const side of [-1, 1]) feet.push(ball(0.13, orange, 1.4, 0.3, 1, -0.1, -0.82, side * 0.25));
   const paddles = new THREE.InstancedMesh(feet[0].geometry, orange, 2); paddles.castShadow = true; body.add(paddles);
   feet.forEach((f, i) => { body.remove(f); f.updateMatrix(); paddles.setMatrixAt(i, f.matrix); });
-  duck.add(body); group.add(duck);
+  duck.add(body); group.add(duck); duck.userData.unit = 'soft';
   // The water in the bath, from its back wall to where it narrows into the track, with a few soap bubbles on it.
   const len = D.back + D.reach + D.ahead, water = new THREE.Mesh(new THREE.PlaneGeometry(len, 2 * D.half - 0.08),
     mat(0x58b6ec, { transparent: true, opacity: 0.45, roughness: 0.05, depthWrite: false, side: THREE.DoubleSide }));

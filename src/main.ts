@@ -138,6 +138,7 @@ async function boot() {
   // Disasters (core/disasters.ts): the one happening now, if any, and its drawing. Rebuild shows while anything is broken.
   const fx = new DisasterView(view);
   let heardSlaps = 0;
+  let nextKnock = 0;
   let disaster: Disaster | null = null;
   /** Whether the camera is following a marble or watching a disaster this frame (then zooming keeps that in the middle). */
   let tracking = false;
@@ -1508,6 +1509,9 @@ async function boot() {
     }
     const wasRewinding = fx.rewinding;
     fx.update(paused ? 0 : dt, disaster);
+    fx.pull = sim.g / G0;
+    for (; fx.explosions > 0; fx.explosions--) sound.boom();
+    { const k = fx.takeKnock(); if (k > 2.5 && clock > nextKnock) { nextKnock = clock + 0.12; sound.domino(Math.min(1, k / 12)); } }     // wreckage clattering down
     if (fx.slaps > heardSlaps) { heardSlaps = fx.slaps; sound.slap(); }
     // Trains and coaster cars that ran off a gap fly back to the line with the rest.
     if (fx.rewinding) for (const m of sim.machines) if (m instanceof Trains || m instanceof Coaster) m.wreck.gather(fx.rewound);
