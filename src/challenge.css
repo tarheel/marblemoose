@@ -64,8 +64,9 @@ body.lesson .photo-finish{display:none}
 .ch-level b{font-family:var(--display);font-weight:400;font-size:22px}
 .ch-level.here{background:#fff3c4}
 .ch-level.locked{background:#c9ccd6;color:var(--mute)}
+.ch-level>span{text-align:center}
 .ch-level .lock{position:absolute;right:10px;top:10px;width:16px;height:14px;border:3px solid currentColor;border-radius:3px}
-.ch-level .lock::before{content:"";position:absolute;left:1px;top:-11px;width:8px;height:9px;border:3px solid currentColor;border-bottom:none;border-radius:7px 7px 0 0}
+.ch-level .lock::before{content:"";position:absolute;left:-2px;top:-11px;width:8px;height:9px;border:3px solid currentColor;border-bottom:none;border-radius:7px 7px 0 0}
 .star{font-style:normal;color:#c9ccd6;font-size:20px;-webkit-text-stroke:1px var(--ink)}
 .star.on{color:var(--sun)}
 .ch-soon{color:var(--mute);font-size:15px}
@@ -79,8 +80,16 @@ body.lesson .photo-finish{display:none}
   width:min(600px,calc(100% - 200px));display:flex;gap:12px;align-items:center;padding:10px 14px}
 .guide-bubble[hidden]{display:none}
 /* A chosen piece has its own buttons in the middle of the view: the words move up out of their way. */
-body.piece-chosen .guide-bubble,.guide-bubble.up{top:84px;bottom:auto}
-body.piece-chosen.guided .hint{top:210px}
+/* A disaster's own words and buttons (Tap a piece to hit, what it destroyed) stand in the same place: Marblebot waits. */
+body:has(#aim-bar:not([hidden])) .guide-bubble,body:has(.disaster-end:not([hidden])) .guide-bubble{display:none}
+/* So do words about a race, or about a piece of the run to tap (guide.ts). */
+body.piece-chosen .guide-bubble,body.guide-high .guide-bubble{top:84px;bottom:auto}
+body.piece-chosen.guided .hint,body.guide-high .hint{top:210px}
+/* On a narrow screen (an iPad held upright) the race order is beside them: at the right, or in a level's race at the left. */
+@media (max-width:1000px) and (min-width:641px){
+  body.guide-high .guide-bubble{left:12px;transform:none;width:calc(100% - 210px)}
+  body.guide-high.challenge.racing .guide-bubble{left:auto;right:12px}
+}
 .guide-bubble .face{width:64px;height:64px;flex:none}
 .guide-bubble .words{flex:1}
 .guide-bubble p{margin:0 0 6px;font-size:19px;line-height:1.3}

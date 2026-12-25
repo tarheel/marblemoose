@@ -18,7 +18,7 @@
 button.word{min-height:48px;font:inherit;font-weight:700;border:2px solid #c9ccd6;border-radius:10px;background:var(--paper);color:var(--ink)}
 button.word[aria-pressed="true"]{background:var(--sun);border-color:var(--ink)}
 .name-preview{text-align:center;margin:0}
-.tabs button[aria-pressed="true"]{background:var(--sun)}
+.sorts button[aria-pressed="true"]{background:var(--sun)}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
 button.card{display:grid;justify-items:center;gap:2px;padding:10px;font:inherit;color:var(--ink);text-align:center}
 button.card:active{transform:translateY(4px);box-shadow:0 1px 0 var(--ink)}

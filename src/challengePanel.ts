@@ -265,6 +265,7 @@ export class Challenges {
       this.view.setGhost(lines); this.ghostKey = key;
       for (const line of lines) for (let k = 0; k + 2 < line.length; k += 9) pts.push(new THREE.Vector3(line[k], line[k + 1], line[k + 2]));
       if (pts.length) this.g.frame(pts);
+      document.querySelectorAll('.piece.hinted').forEach(p => p.classList.remove('hinted'));     // the hint before this one
       const c = this.g.card(h.ghost.id); c?.classList.add('hinted'); setTimeout(() => c?.classList.remove('hinted'), 8000);
     } else this.view.setGhost(null);
     this.g.say(h.parts.join(' '), 8000);
