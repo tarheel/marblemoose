@@ -6,6 +6,7 @@
 // job: {tag, ids, start (height), map:{id,seed}, skin, quality, disaster, seed, aim (piece index), times:[s...], theta, phi, radius, useShot (the camera the game moves to), focus:[x,y,z]|'start'|'end'|'mid'|'disaster'|'beaver'|'tunnel' (the first tunnel's middle), w, h, outDir,
 //   race (seconds of a race with ten marbles before it starts), time ('day' unless given; 'night', 'sunset'...),
 //   crash (true: `times` count from the first explosion, a train's engine hitting the ground, and the camera looks there),
+//   rewind (true: then three pictures of Rebuild played backward),
 //   settle (ms to wait after it starts, for a creature's body to load: 1500), rebuild (one more picture after Rebuild, as the game does it: ground back, the button pressed), port}
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -76,6 +77,15 @@ const jobs = JSON.parse(process.argv[2]), scale = +(process.argv[3] || 1);
         roll(); v.render(0.001, 0); v.render(0.001, 0);
         const ri = v.renderer.info.render;
         shots.push({ t: T, url: document.querySelector('canvas').toDataURL('image/jpeg', 0.9), calls: ri.calls, tris: ri.triangles, bits: `${fx.wreck.parts.length} parts${fx.wreck.still.length ? ', still' : ''}, slowest break ${slow.toFixed(0)} ms` });
+      }
+      if (j.rewind) {
+        // Rebuild's first part: everything flies back to where it was (main.ts, REWIND_SECS); three pictures on the way.
+        fx.rewind(1.8);
+        for (const T of [0.6, 1.2, 1.79]) {
+          while (fx.rewound * 1.8 < T && fx.rewinding) { fx.update(STEP, null); if (fx.rewinding) for (const m of sim.machines) if (m.wreck) m.wreck.gather(fx.rewound); }
+          v.render(0.001, 0); v.render(0.001, 0);
+          shots.push({ t: `rewind${T}`, url: document.querySelector('canvas').toDataURL('image/jpeg', 0.9), calls: 0, tris: 0, bits: `farthest from home ${Math.max(0, ...fx.wreck.parts.filter(p => p.obj.parent === fx.wreck.group).map(p => p.obj.position.distanceTo(p.home.p))).toFixed(2)}` });
+        }
       }
       if (j.rebuild) {
         // As the game: the disaster dropped (its ground back, its drawing cleared), then Rebuild.
