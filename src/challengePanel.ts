@@ -297,8 +297,32 @@ export class Challenges {
     const rings = p.rings.map((_, k) => met(l, { kind: 'ring', ring: k }, run, null));
     const inCircle = met(l, { kind: 'circle' }, run, null);
     this.view.setMet(rings, inCircle, run.ended && !!p.circle && !inCircle);
+    this.dropLine(run, p);
     this.progress.runs[l.id] = { ids: run.ids.slice(), colors: run.colors.slice() };
     this.save();
+  }
+
+  /**
+   * The drop line under the finish, so a slanted camera cannot fool the eye about the circle: from the Finish, or from
+   * where a Finish added now would sit (if one fits), straight down to the ground.
+   */
+  private dropLine(run: Run, p: ReturnType<typeof places>) {
+    const c = p.circle;
+    if (!c) { this.view.setDrop(null, 0, false); return; }
+    let f = run.finish;
+    if (!f && run.check('finish').ok) f = new Run([...run.ids, 'finish'], run.startHeight, [], run.terrain).finish;
+    if (!f) { this.view.setDrop(null, 0, false); return; }
+    this.view.setDrop({ x: f.x, y: f.y, z: f.z }, run.terrain.height(f.x, f.z), Math.hypot(f.x - c.x, f.z - c.z) <= c.r);
+  }
+
+  /** The level's circle (its edge), rings and trees as points (x, y, z in a row), for the camera's whole view. */
+  framePoints(): number[] {
+    const l = this.level; if (!l || l.lesson) return [];
+    const p = places(l), out: number[] = [];
+    if (p.circle) { const c = p.circle; out.push(c.x - c.r, c.y, c.z - c.r, c.x + c.r, c.y, c.z + c.r); }
+    for (const r of p.rings) out.push(r.x, r.y, r.z);
+    for (const z of p.zones) out.push(z.x - z.r, z.y, z.z - z.r, z.x + z.r, z.y, z.z + z.r);
+    return out;
   }
 
   /** Why a run with a piece added (or swapped) is not allowed in this level, as a strip tag and a sentence. */
