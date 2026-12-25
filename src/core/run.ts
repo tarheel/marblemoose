@@ -435,6 +435,9 @@ export class Run {
     return out;
   }
 
+  /** Every piece's room (its blobs), thin ones too: what Marblebot keeps clear of (core/botSpot.ts). */
+  get room(): readonly Blob[] { return this.blobs; }
+
   /** Solid things besides the track that can hide a marble from the camera (the finish tub). */
   get occluders(): Blob[] { return this.blobs.filter(b => !b.thin); }
 
