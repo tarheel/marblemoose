@@ -145,9 +145,10 @@ export class Challenges {
     const head = el('div', 'ch-planet');
     head.innerHTML = planetSvg(alive, fresh);
     const words = el('div');
-    const lands = alive.filter(t => t >= 1).length;
+    // Only lands with levels are counted; the rest stay gray on the planet, for chapters still to come.
+    const lands = alive.filter(t => t >= 1).length, made = LANDS.filter((_, k) => LEVELS.some(l => l.chapter === k + 1)).length;
     words.append(el('h2', '', 'Challenges'), el('p', 'ch-blurb', "This is Marblebot's home planet. Pass levels to bring each land back to life!"),
-      el('p', 'ch-total', `${lands} of ${LANDS.length} lands alive · ${total} of ${LEVELS.length * 3} stars`));
+      el('p', 'ch-total', `${lands} of ${made} lands alive · ${total} of ${LEVELS.length * 3} stars`));
     if (fresh >= 0) { const msg = `${LANDS[fresh].name} is alive again!`; words.appendChild(el('p', 'ch-fresh', '🎉 ' + msg)); voice.speak(msg); }
     head.appendChild(words); p.appendChild(head);
     for (const c of CHAPTERS) {
@@ -169,7 +170,7 @@ export class Challenges {
       });
       sec.appendChild(row); p.appendChild(sec);
     }
-    p.appendChild(el('p', 'ch-soon', 'More chapters are coming: toys, trains, coasters, space and disasters.'));
+    p.appendChild(el('p', 'ch-soon', 'More lands are coming: toys, trains, coasters, space and disasters.'));
     const row = el('div', 'row end');
     if (this.level) row.appendChild(button('Back to free play', '', () => { this.map.box.hidden = true; this.exit(); }));
     row.appendChild(button(this.level ? 'Back to the level' : 'Close', 'done', () => { this.map.box.hidden = true; }));
