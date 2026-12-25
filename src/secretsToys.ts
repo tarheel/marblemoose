@@ -5,7 +5,7 @@ import type { Machine, MachineEvent } from './core/machines';
 import { Duck, Claw, Gumball, Toilet, Drums, Frog, Volcano, Well, Susan, Pileup, Pegs, Tornado, Jack, Rocket, Trebuchet, Wheel, Gondola } from './core/machines';
 import { Hole } from './core/hole';
 import { Trampoline } from './core/trampoline';
-import { oneIn, isNight, burst } from './core/secrets';
+import { rare, RARE, isNight, burst } from './core/secrets';
 import { DESIGNS } from './core/marbles';
 import type { MachineView } from './machines3d';
 import { type Act, ease, mat, sphere, box, free, popSign, wordSprite, glowTexture } from './secretKit';
@@ -62,7 +62,7 @@ export class ToySecrets {
   setRun(run: Run, machines: Machine[], views: readonly MachineView[]) {
     for (const [, s] of this.st) for (const o of [s.prop, s.extra]) if (o) { o.parent?.remove(o); free(o); }
     for (const o of [...this.group.children]) { this.group.remove(o); free(o); }
-    this.st.clear(); this.machines = machines; this.views = views; this.wormhole = null;
+    this.st.clear(); this.luck.clear(); this.machines = machines; this.views = views; this.wormhole = null;
     this.ground = (x, z) => run.terrain.height(x, z);
     const P = run.swept.P;
     this.mids = run.placements.map(pl => { const k = Math.round((pl.from + pl.to) / 2); return new THREE.Vector3(P[3 * k], P[3 * k + 1], P[3 * k + 2]); });
@@ -75,8 +75,11 @@ export class ToySecrets {
     }
   }
 
-  newRace() { for (const [, s] of this.st) s.done = false; }
+  newRace() { for (const [, s] of this.st) s.done = false; this.luck.clear(); }
 
+  /** Secrets that are a look rather than a moment (a nightcap, an alien aboard): each comes up for a whole race, rarely. */
+  private luck = new Map<string, boolean>();
+  private lucky(key: string) { let v = this.luck.get(key); if (v === undefined) { v = rare(this.rnd); this.luck.set(key, v); } return v; }
   private of(m: Machine): ToyState { let s = this.st.get(m); if (!s) { s = {}; this.st.set(m, s); } return s; }
   private viewOf(m: Machine) { const i = this.machines.indexOf(m); return i >= 0 ? this.views[i] : undefined; }
   private sign(at: THREE.Vector3, text: string, secs?: number, fg?: string, bg?: string | null, h?: number) { const s = popSign(at, text, secs, fg, bg, h); this.play(s.act, s.obj); }
@@ -87,16 +90,16 @@ export class ToySecrets {
   /** A mechanism's event (SecretsView passes each on). */
   hear(e: MachineEvent, m: Machine, sim: Sim) {
     const s = this.of(m), t = this.clock;
-    if (m instanceof Claw && e.type === 'slip') { this.sign(V(m.head, 0.6), 'SO CLOSE!', 2, '#ffffff', '#d4261c', 0.55); this.s.soClose(); this.found('claw-close'); }
+    if (m instanceof Claw && e.type === 'slip' && rare(this.rnd)) { this.sign(V(m.head, 0.6), 'SO CLOSE!', 2, '#ffffff', '#d4261c', 0.55); this.s.soClose(); this.found('claw-close'); }
     else if (m instanceof Gumball && e.type === 'coin') this.gumball(m);
     else if (m instanceof Toilet && e.type === 'flush') this.royal(m, sim);
-    else if (m instanceof Toilet && e.type === 'plop' && burst(s.times ??= [], t, 4, 5) && !s.busy) this.plunger(m, s);
+    else if (m instanceof Toilet && e.type === 'plop' && burst(s.times ??= [], t, 4, 5) && !s.busy && rare(this.rnd)) this.plunger(m, s);
     else if (m instanceof Drums && e.type === 'drum') this.drums(m, s, sim);
-    else if (m instanceof Frog && e.type === 'croak' && isNight(this.host.now()) && !(t < (s.until ?? 0))) { s.until = t + 6; this.s.frogChorus(); this.found('frog-chorus'); }
-    else if (m instanceof Trampoline && e.type === 'boing' && this.host.skin() === 'moon' && !(t < (s.until ?? 0))) { s.until = t + 0.6; this.s.moonBoing(); this.found('tramp-moon'); }
+    else if (m instanceof Frog && e.type === 'croak' && isNight(this.host.now()) && !(t < (s.until ?? 0)) && rare(this.rnd)) { s.until = t + 6; this.s.frogChorus(); this.found('frog-chorus'); }
+    else if (m instanceof Trampoline && e.type === 'boing' && this.host.skin() === 'moon' && !(t < (s.until ?? 0)) && this.lucky('moon-boing')) { s.until = t + 0.6; this.s.moonBoing(); this.found('tramp-moon'); }
     else if (m instanceof Volcano && e.type === 'erupt') this.erupt(m, sim);
     else if (m instanceof Hole && e.type === 'warp') this.warp(m);
-    else if (m instanceof Pileup && e.type === 'release' && oneIn(4, this.rnd)) this.guard(m);
+    else if (m instanceof Pileup && e.type === 'release' && rare(this.rnd)) this.guard(m);
     else if (m instanceof Rocket && e.type === 'launch') this.launch(m, s, sim);
     else if (m instanceof Rocket && e.type === 'land') this.landed(m, s);
     else if (m instanceof Trebuchet && e.type === 'fling') this.fling(m);
@@ -123,17 +126,17 @@ export class ToySecrets {
     this.clock += dt; this.racing = sim.marbles.length;
     const night = isNight(this.host.now());
     for (const m of this.machines) {
-      if (m instanceof Duck) this.duck(m, night);
-      else if (m instanceof Toilet) this.lid(m, night);
+      if (m instanceof Duck) this.duck(m, night && this.lucky('cap' + m.piece));
+      else if (m instanceof Toilet) this.lid(m, night && this.lucky('lid' + m.piece));
       else if (m instanceof Frog) this.frogFull(m, sim);
-      else if (m instanceof Volcano) this.marshmallow(m, night);
+      else if (m instanceof Volcano) this.marshmallow(m, night && this.lucky('mallow' + m.piece));
       else if (m instanceof Pileup) this.jam(m, sim);
       else if (m instanceof Pegs) this.plinko(m, sim);
       else if (m instanceof Tornado) this.rainbow(m, sim);
-      else if (m instanceof Wheel) this.wheel(m, sim, night);
+      else if (m instanceof Wheel) this.wheel(m, sim, night && this.lucky('lights' + m.piece));
       else if (m instanceof Gondola) this.gondola(m);
     }
-    if (this.wormhole) {
+    if (this.wormhole && this.lucky('wormhole')) {
       const { a, b, sprites } = this.wormhole, lift = 2 + 0.25 * Math.hypot(a.x - b.x, a.z - b.z);
       sprites.forEach((sp, k) => {
         const u = (k / sprites.length + this.clock * 0.15) % 1, y = a.y + (b.y - a.y) * u + Math.sin(u * Math.PI) * lift;
@@ -144,13 +147,13 @@ export class ToySecrets {
     }
   }
 
-  // ---- Duck: a duckling every 25th marble carried; a nightcap at night.
+  // ---- Duck: a duckling every 100th marble carried; a nightcap on a rare night race.
   private duck(d: Duck, night: boolean) {
     const s = this.of(d), part = this.viewOf(d)?.parts?.duck;
     if (!part) return;
     if (s.was !== 'out' && d.phase === 'out') {
       const before = this.host.log.counts('duck-riders'), after = this.host.log.add('duck-riders', d.riders);
-      if (Math.floor(after / 25) > Math.floor(before / 25) && !s.extra) {
+      if (Math.floor(after / RARE) > Math.floor(before / RARE) && !s.extra) {
         const baby = new THREE.Group(), y = mat(0xffd21f, { roughness: 0.35 });
         baby.add(sphere(0.3, y, 0, 0, 0, 1.2, 0.8, 1), sphere(0.2, y, 0.3, 0.28, 0), sphere(0.08, mat(0xff8a1c), 0.5, 0.25, 0, 1.6, 0.5, 1));
         for (const z of [-0.08, 0.08]) baby.add(sphere(0.035, mat(0x111111), 0.45, 0.35, z));
@@ -177,10 +180,10 @@ export class ToySecrets {
     }
   }
 
-  // ---- Gumball: every 50th marble, a real gumball and a bubble.
+  // ---- Gumball: every 100th marble, a real gumball and a bubble.
   private gumball(g: Gumball) {
     const n = this.host.log.add('gumball-coins', 1), c = g.spec.globe;
-    if (n % 50 === 0) {
+    if (n % RARE === 0) {
       const b = sphere(0.1, mat(0xff7ac8, { transparent: true, opacity: 0.75, roughness: 0.15 }), c.x, c.y + c.r + 0.35, c.z);
       let t = 0;
       this.play({ update: dt => { t += dt; b.scale.setScalar(1 + 6 * ease(t / 2)); if (t > 2.2) { this.s.pop(); return false; } return true; } }, b);
@@ -190,7 +193,7 @@ export class ToySecrets {
 
   // ---- Toilet: a royal flush for the poop marble; the plunger when it is crowded; the lid down at night.
   private royal(t: Toilet, sim: Sim) {
-    if (!sim.marbles.some(m => near(m, t.spec.c, t.spec.rimR + 0.3) && this.design(m) === 'poop')) return;
+    if (!sim.marbles.some(m => near(m, t.spec.c, t.spec.rimR + 0.3) && this.design(m) === 'poop') || !rare(this.rnd)) return;
     const crown = new THREE.Group(), gold = mat(0xffcc33, { metalness: 0.8, roughness: 0.25 });
     crown.add(new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.38, 0.22, 20, 1, true), gold));
     for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2, p = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.26, 8), gold); p.position.set(Math.cos(a) * 0.4, 0.22, Math.sin(a) * 0.4); crown.add(p); crown.add(sphere(0.05, mat([0xd4261c, 0x3b6fd8, 0x3ddc84][k % 3]), Math.cos(a) * 0.41, 0, Math.sin(a) * 0.41)); }
@@ -229,13 +232,13 @@ export class ToySecrets {
   // ---- Drums: a solo for four quick hits; a rimshot for the last marble of a race.
   private drums(d: Drums, s: ToyState, sim: Sim) {
     const at = this.mids[d.piece]; if (!at) return;
-    if (burst(s.times ??= [], this.clock, 1.5, 4) && !(this.clock < (s.until ?? 0))) {
+    if (burst(s.times ??= [], this.clock, 1.5, 4) && !(this.clock < (s.until ?? 0)) && rare(this.rnd)) {
       s.until = this.clock + 8; s.times = [];
       setTimeout(() => this.s.drumSolo(), 250);
       this.sign(V(at, 2.4), 'SOLO!', 2, '#ffd23f', '#d4261c', 0.6); this.found('drums-solo');
     }
     if (sim.marbles.length === 1 && sim.finished.length > 0 && !s.done) {
-      s.done = true; setTimeout(() => this.s.rimshot(), 300);
+      s.done = true; if (!rare(this.rnd)) return; setTimeout(() => this.s.rimshot(), 300);
       this.sign(V(at, 2.4), 'BA-DUM-TSS', 2, '#ffffff', '#1b2238', 0.5); this.found('drums-rimshot');
     }
   }
@@ -244,7 +247,7 @@ export class ToySecrets {
   private frogFull(f: Frog, sim: Sim) {
     const s = this.of(f);
     if (s.was === 'wait' && f.phase === 'gulp') s.count = sim.marbles.filter(m => near(m, f.spec.c, 1.2, 1)).length;
-    if (s.was !== 'back' && f.phase === 'back' && (s.count ?? 0) >= Frog.LOAD) {
+    if (s.was !== 'back' && f.phase === 'back' && (s.count ?? 0) >= Frog.LOAD && rare(this.rnd)) {
       s.count = 0; setTimeout(() => this.s.burp(), 200);
       this.sign(V(f.spec.c, 2.2), 'BUURP!', 1.6, '#3ddc84', '#1b2238', 0.55); this.found('frog-burp');
     }
@@ -253,18 +256,18 @@ export class ToySecrets {
 
   // ---- Volcano: a big eruption for three in the crater; sprinkles in Candy; a marshmallow at night; a smoke ring on a tap.
   private erupt(v: Volcano, sim: Sim) {
-    const c = v.spec.c, n = sim.marbles.filter(m => near(m, c, 1.4, 1.5)).length, candy = this.host.skin() === 'candy';
-    if (n < 3 && !candy) return;
+    const c = v.spec.c, n = sim.marbles.filter(m => near(m, c, 1.4, 1.5)).length, candy = this.host.skin() === 'candy' && rare(this.rnd), big = n >= 3 && rare(this.rnd);
+    if (!big && !candy) return;
     const g = new THREE.Group(), parts: { o: THREE.Mesh; v: THREE.Vector3 }[] = [];
-    const count = n >= 3 ? 40 : 30;
+    const count = big ? 40 : 30;
     for (let k = 0; k < count; k++) {
       const o = candy ? new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.16, 3, 6), mat([0xff4f9a, 0x2ec4ff, 0xffd23f, 0x3ddc84, 0xffffff][k % 5])) : sphere(0.12 + 0.08 * ((k * 7) % 3), mat(0xff5a1f, { emissive: 0xff3a00, emissiveIntensity: 1.2 }));
       const a = this.rnd() * Math.PI * 2, r = 1 + this.rnd() * 2.5;
-      o.position.set(c.x, c.y + 0.6, c.z); g.add(o); parts.push({ o, v: new THREE.Vector3(Math.cos(a) * r, 6 + this.rnd() * (n >= 3 ? 6 : 3), Math.sin(a) * r) });
+      o.position.set(c.x, c.y + 0.6, c.z); g.add(o); parts.push({ o, v: new THREE.Vector3(Math.cos(a) * r, 6 + this.rnd() * (big ? 6 : 3), Math.sin(a) * r) });
     }
     let t = 0;
     this.play({ update: dt => { t += dt; for (const p of parts) { p.v.y -= 9.8 * dt; p.o.position.addScaledVector(p.v, dt); p.o.rotation.x += dt * 6; p.o.visible = p.o.position.y > this.ground(p.o.position.x, p.o.position.z); } return t < 2.5; } }, g);
-    if (n >= 3) { this.s.boom(); this.sign(V(c, 3.5), 'KABOOM!', 1.8, '#ffd23f', '#d4261c', 0.7); this.found('volcano-big'); }
+    if (big) { this.s.boom(); this.sign(V(c, 3.5), 'KABOOM!', 1.8, '#ffd23f', '#d4261c', 0.7); this.found('volcano-big'); }
     if (candy) { this.s.sprinkles(); this.found('volcano-sweets'); }
   }
   private marshmallow(v: Volcano, night: boolean) {
@@ -292,13 +295,13 @@ export class ToySecrets {
 
   // ---- Black hole: now and then a marble comes out stretched, or a lost sock goes in.
   private warp(h: Hole) {
-    if (oneIn(8, this.rnd)) {
+    if (rare(this.rnd)) {
       const e = h.spec.exit, a = h.spec.ahead, len = Math.hypot(a.x - e.x, a.z - e.z) || 1;
       const streak = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 1, 6, 12), mat(0xdfe6f0, { metalness: 0.6, roughness: 0.2, transparent: true, opacity: 0.85 }));
       streak.position.set(e.x, e.y + 0.4, e.z); streak.rotation.set(0, -Math.atan2(a.z - e.z, a.x - e.x), Math.PI / 2);
       let t = 0; this.s.stretch(); this.found('hole-stretch');
       this.play({ update: dt => { t += dt; streak.scale.set(1, 1 + 3 * Math.max(0, 1 - t / 0.4) * Math.min(1, t / 0.1), 1); (streak.material as THREE.MeshStandardMaterial).opacity = Math.max(0, 0.85 - Math.max(0, t - 0.4) * 3); void len; return t < 0.7; } }, streak);
-    } else if (oneIn(10, this.rnd)) {
+    } else if (rare(this.rnd)) {
       const c = h.spec.c, sock = new THREE.Group(), wool = mat([0xd4261c, 0x3b6fd8, 0x3ddc84][Math.floor(this.rnd() * 3)], { roughness: 1 });
       sock.add(box(0.18, 0.5, 0.14, wool, 0, 0.25, 0), box(0.18, 0.14, 0.32, wool, 0, 0, 0.09), box(0.2, 0.08, 0.16, mat(0xffffff), 0, 0.5, 0));
       let t = 0; this.s.slurp(); this.found('hole-sock');
@@ -321,7 +324,7 @@ export class ToySecrets {
     if (!p.waiting || s.done) return;
     const g = p.spec.gate, n = sim.marbles.filter(m => near(m, g, p.spec.back + 0.6, 1.2)).length;
     if (n < 6) return;
-    s.done = true; this.s.honk(3); this.sign(V(g, 1.8), 'JAM!', 2, '#ffd23f', '#d4261c', 0.55); this.found('pileup-jam');
+    s.done = true; if (!rare(this.rnd)) return; this.s.honk(3); this.sign(V(g, 1.8), 'JAM!', 2, '#ffd23f', '#d4261c', 0.55); this.found('pileup-jam');
   }
   private guard(p: Pileup) {
     const g = p.spec.gate, yaw = p.spec.yaw, side = { x: -Math.sin(yaw), z: Math.cos(yaw) }, d = p.spec.halfWide + 0.7;
@@ -342,13 +345,13 @@ export class ToySecrets {
   private plinko(p: Pegs, sim: Sim) {
     const s = this.of(p), sp = p.spec, ux = Math.cos(sp.yaw), uz = Math.sin(sp.yaw);
     const wiggling = Math.abs(p.shift) > 1e-4;
-    if (wiggling && s.was === false && oneIn(3, this.rnd)) { this.s.giggle(); this.found('plinko-giggle'); }
+    if (wiggling && s.was === false && rare(this.rnd)) { this.s.giggle(); this.found('plinko-giggle'); }
     s.was = wiggling;
     if (this.clock < (s.until ?? 0)) return;
     for (const m of sim.marbles) {
       const q = m.body.translation(), dx = q.x - sp.top.x, dz = q.z - sp.top.z, along = dx * ux + dz * uz, side = dz * ux - dx * uz;
       if (along > sp.long - 0.35 && along < sp.long && Math.abs(side) < 0.14 && Math.abs(q.y - (sp.top.y - along * sp.fall)) < 0.8) {
-        s.until = this.clock + 6; this.s.fanfare();
+        s.until = this.clock + 6; if (!rare(this.rnd)) break; this.s.fanfare();
         this.sign(new THREE.Vector3(q.x, q.y + 1.6, q.z), 'DEAD CENTER!', 2, '#ffd23f', '#3b6fd8', 0.5); this.found('plinko-center'); break;
       }
     }
@@ -360,7 +363,8 @@ export class ToySecrets {
     if (s.busy || this.clock < (s.until ?? 0)) return;
     const n = sim.marbles.filter(m => { const q = m.body.translation(); return Math.hypot(q.x - c.x, q.z - c.z) < t.spec.radius + 0.6 && q.y > c.y - 0.5 && q.y < c.y + t.spec.high + 0.5; }).length;
     if (n < 5) return;
-    s.busy = true; s.until = this.clock + 15;
+    s.until = this.clock + 15; if (!rare(this.rnd)) return;
+    s.busy = true;
     const g = new THREE.Group(), cols = [0xff3b30, 0xff9500, 0xffcc00, 0x34c759, 0x007aff, 0x5856d6, 0xaf52de];
     const rings = cols.map((col, k) => { const r = new THREE.Mesh(new THREE.TorusGeometry(t.spec.radius + 0.5 + k * 0.12, 0.13, 6, 40), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.85, depthWrite: false })); r.rotation.x = Math.PI / 2; g.add(r); return r; });
     g.position.set(c.x, c.y, c.z); let k = 0;
@@ -368,11 +372,11 @@ export class ToySecrets {
     this.play({ update: dt => { k += dt; rings.forEach((r, i) => { const u = ((k * 0.5 + i / cols.length) % 1); r.position.y = u * t.spec.high; r.scale.setScalar(0.7 + 0.6 * u); (r.material as THREE.MeshBasicMaterial).opacity = 0.85 * Math.sin(Math.PI * u) * Math.min(1, (4 - k) * 2); }); if (k > 4) s.busy = false; return k < 4; } }, g);
   }
 
-  // ---- Rocket: an astronaut waves (a flag every 10th flight); on the Moon an alien hitches a ride; faces get helmets.
+  // ---- Rocket: an astronaut waves (a flag every 100th flight); on the Moon an alien hitches a ride; faces get helmets.
   private launch(r: Rocket, s: ToyState, sim: Sim) {
     const pad = r.spec.pad, yaw = r.spec.yaw;
-    const tenth = r.flights > 0 && r.flights % 10 === 0;
-    if (tenth || oneIn(3, this.rnd)) {
+    const tenth = r.flights > 0 && r.flights % RARE === 0;
+    if (tenth || rare(this.rnd)) {
       // On the pad's slab beside the rocket (rocketView: the slab's top is 1.35 under the bay floor).
       const c = Math.cos(yaw), n = Math.sin(yaw), w = (x: number, z: number) => ({ x: pad.x + x * c - z * n, z: pad.z + x * n + z * c });
       const at = w(0.85, 0.45), y = pad.y - 1.35, a = person(0xf4f4f4, 0xf4f4f4);
@@ -388,7 +392,7 @@ export class ToySecrets {
       this.play({ update: dt => { t += dt; a.arm.rotation.z = 2.5 + 0.5 * Math.sin(t * 9); a.g.scale.setScalar(0.85 * (t < 0.3 ? ease(t / 0.3) : t > 5 ? Math.max(0, 1 - (t - 5) * 3) : 1)); return t < 5.4; } }, a.g);
     }
     const ship = this.viewOf(r)?.parts?.ship;
-    if (ship && this.host.skin() === 'moon' && !s.prop) {
+    if (ship && this.host.skin() === 'moon' && !s.prop && rare(this.rnd)) {
       const al = new THREE.Group(), green = mat(0x7ddc4a, { roughness: 0.5 });
       al.add(sphere(0.22, green, 0, 0.3, 0, 1, 1.1, 1), sphere(0.17, green, 0, 0.62, 0), sphere(0.08, mat(0xffffff), 0, 0.66, 0.13), sphere(0.04, mat(0x111111), 0, 0.66, 0.2));
       for (const x of [-0.08, 0.08]) { const st = box(0.02, 0.2, 0.02, green, x, 0.82, 0); st.rotation.z = -x * 3; al.add(st, sphere(0.04, mat(0xff4f9a), x * 1.6, 0.92, 0)); }
@@ -396,7 +400,7 @@ export class ToySecrets {
       this.s.alien(); this.found('rocket-alien');
     }
     const face = sim.marbles.find(m => near(m, pad, 1, 1.5) && FACES.has(this.design(m)));
-    if (face && !s.extra) {
+    if (face && !s.extra && rare(this.rnd)) {
       const helmet = sphere(0.36, new THREE.MeshStandardMaterial({ color: 0xcfeaff, transparent: true, opacity: 0.35, roughness: 0.05, metalness: 0.2, depthWrite: false }), 0, 0, 0);
       helmet.add(new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.05, 8, 24), mat(0xf4f4f4)).rotateX(Math.PI / 2).translateZ(0.2));
       this.group.add(helmet); s.extra = helmet; s.count = 0;
@@ -413,14 +417,14 @@ export class ToySecrets {
   // ---- Trebuchet: a test cabbage now and then; "Huzzah!" for some throws.
   private fling(t: Trebuchet) {
     const p = t.spec.pivot, f = t.spec.funnel;
-    if (oneIn(8, this.rnd)) {
+    if (rare(this.rnd)) {
       const cab = new THREE.Group(), leaf = mat(0x8fd16a, { roughness: 0.8 });
       cab.add(sphere(0.3, leaf, 0, 0, 0)); for (let k = 0; k < 5; k++) cab.add(sphere(0.2, mat(0x6fbf4a, { roughness: 0.8 }), Math.cos(k) * 0.18, Math.sin(k * 2) * 0.15, Math.sin(k) * 0.18, 1, 0.6, 1));
       const dx = f.x - p.x, dz = f.z - p.z, end = { x: f.x + dx * 0.6, z: f.z + dz * 0.6 }, gy = this.ground(end.x, end.z);
       let k = 0, landed = false;
       this.found('treb-cabbage');
       this.play({ update: dt => { k += dt; const u = Math.min(1, k / 1.6); cab.position.set(p.x + (end.x - p.x) * u, p.y + 1.5 + (gy - p.y - 1.5) * u + 2.5 * Math.sin(Math.PI * u), p.z + (end.z - p.z) * u); cab.rotation.x += dt * 8; if (u >= 1 && !landed) { landed = true; this.s.splat(); } return k < 2.4; } }, cab);
-    } else if (oneIn(4, this.rnd)) {
+    } else if (rare(this.rnd)) {
       setTimeout(() => this.s.huzzah(), 900);
       const at = V(f, 2); setTimeout(() => this.sign(at, 'HUZZAH!', 1.8, '#ffd23f', '#6b2fb5', 0.55), 900);
       this.found('treb-huzzah');
@@ -434,7 +438,7 @@ export class ToySecrets {
     if (sp.look === 'hamster') {
       const torso = this.viewOf(w)?.parts?.torso, idle = !this.racing && !w.busy;
       s.count = idle ? (s.count ?? 0) + 1 / 60 : 0;
-      if (torso && s.count > 6 && !s.prop) {
+      if (torso && s.count > 6 && !s.prop && this.lucky('seed' + w.piece)) {
         const seed = sphere(0.05, mat(0xe8d6a0, { roughness: 0.8 }), 0.2, 0.22, 0, 0.7, 1.3, 0.7); torso.add(seed); s.prop = seed;
         this.s.nibble(); this.found('hamster-snack');
       } else if (s.prop && !idle) { s.prop.parent?.remove(s.prop); free(s.prop); s.prop = null; }
@@ -445,7 +449,7 @@ export class ToySecrets {
     // The rim lights: a ring of bulbs in the wheel's plane, chasing at night, all flashing when the wheel is full.
     const lights = s.prop as THREE.Group | null | undefined;
     const full = sim.marbles.length >= sp.seats && Array.from({ length: sp.seats }, (_, k) => w.seat(k)).every(q => sim.marbles.some(m => near(m, q, 0.6, 0.7)));
-    if (full && !(this.clock < (s.until ?? 0))) {
+    if (full && !(this.clock < (s.until ?? 0)) && this.lucky('full' + w.piece)) {
       s.until = this.clock + 2 * Math.PI / (Wheel.SPEED * Math.sqrt(sim.g / 9.81));
       this.s.waltzLift(2); this.s.cymbal(); this.found('wheel-full');
       setTimeout(() => this.s.waltzLift(0), (s.until - this.clock) * 1000);
@@ -472,7 +476,7 @@ export class ToySecrets {
   private gondola(g: Gondola) {
     const s = this.of(g);
     if (!s.was && g.busy) {
-      if (oneIn(5, this.rnd) && !s.prop) {
+      if (rare(this.rnd) && !s.prop) {
         const p = person([0x3b6fd8, 0xd4261c, 0x3ddc84][Math.floor(this.rnd() * 3)], 0xf2c7a0, 0x7a4a2a);
         p.g.scale.setScalar(0.55); this.group.add(p.g); s.prop = p.g; s.count = Math.floor(this.rnd() * g.cabins);
         this.found('gondola-rider');
@@ -480,7 +484,7 @@ export class ToySecrets {
     }
     if (s.was && !g.busy) {
       if (s.prop) { this.group.remove(s.prop); free(s.prop); s.prop = null; }
-      if (oneIn(4, this.rnd)) { this.s.yodel(); this.found('gondola-yodel'); }
+      if (rare(this.rnd)) { this.s.yodel(); this.found('gondola-yodel'); }
     }
     s.was = g.busy;
     if (s.prop) { const at = g.cabin(s.count ?? 0); s.prop.position.set(at.x, at.y - 0.35, at.z); s.prop.rotation.y = -at.yaw; }

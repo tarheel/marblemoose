@@ -3,6 +3,7 @@ import { roundedBox } from './looks';
 import type { Run } from './core/run';
 import { surface, type Terrain } from './core/terrain';
 import { FaceScreen, type Mood } from './botFace';
+import { standSpot, blocksView, clearance, type Room } from './core/botSpot';
 import type { TapId } from './botLines';
 
 /**
@@ -201,6 +202,12 @@ export class BotView {
   /** The lift's height now and wanted, in world units. */
   private liftH = 0;
   private liftGoal = 0;
+  /** The run it stands beside (to find a new spot when it is in the way of the Finish). */
+  private run: Run | null = null;
+  /** How long it has stood between the camera and the Finish (it moves aside after a moment). */
+  private blockT = 0;
+  /** Called when it moves aside by itself, with where it will stand (so the scenery there can be cleared). */
+  onMove: (at: { x: number; z: number; r: number }) => void = () => {};
   /** 0 to 1: how far it has ducked out of the camera's way. */
   private away = 0;
 
@@ -241,30 +248,11 @@ export class BotView {
   private liftFor(y: number, g: number) { const h = y - LIFT.below - g; return h < LIFT.least ? 0 : Math.min(LIFT.most, h); }
 
   /**
-   * Where to stand beside a point of the run (`at`, the way forward `yaw`): the spot round it with the most room from
-   * low track, preferring spots no nearer the camera (`eye`) than the point, so it never stands in front of the run.
-   * Its lift counts: track lower than the top of its head there is in the way.
+   * Where to stand beside a point of the run (`at`): the nearest spot with the whole robot, lift included, clear of every
+   * piece, not nearer the camera (`eye`) than the point, and not between the camera and the Finish (core/botSpot.ts).
    */
-  private spot(run: Run, terrain: Terrain, at: { x: number; y: number; z: number; yaw: number }, eye?: THREE.Vector3): { x: number; z: number; lift: number } {
-    const fx = Math.cos(at.yaw), fz = Math.sin(at.yaw);             // the run's way forward (a piece's +x)
-    const pts: number[] = [];
-    for (let i = 0; i < run.ids.length; i++) for (const line of run.centerOf(i)) for (let k = 0; k < line.length; k += 9) pts.push(line[k], line[k + 1], line[k + 2]);
-    let best = { x: at.x - fz * 4, z: at.z + fx * 4, lift: 0 }, score = -Infinity;
-    const eyeTo = eye ? Math.hypot(eye.x - at.x, eye.z - at.z) : 0;
-    for (const [side, back] of [[1, 1.5], [-1, 1.5], [1, -1], [-1, -1], [1, 4], [-1, 4], [0, 5], [1, -3], [-1, -3]]) {
-      const x = at.x + side * fz * 4 - fx * back, z = at.z - side * fx * 4 - fz * back;
-      const g = surface(terrain, x, z), lift = this.liftFor(at.y, g);
-      let near = Infinity;
-      for (let k = 0; k < pts.length; k += 3) {
-        if (pts[k + 1] - g > lift + 6) continue;                       // track high over its head is no trouble
-        near = Math.min(near, Math.hypot(pts[k] - x, pts[k + 2] - z));
-      }
-      // Room counts up to 4 (more is no better); in front of the run (nearer the camera than it) counts against.
-      let s = Math.min(near, 4);
-      if (eye && Math.hypot(eye.x - x, eye.z - z) < eyeTo - 1.5) s -= 2.5;
-      if (s > score) { score = s; best = { x, z, lift }; }
-    }
-    return best;
+  private spot(run: Run, terrain: Terrain, at: { x: number; y: number; z: number; yaw: number }, eye?: THREE.Vector3): { x: number; z: number; lift: number; clear: boolean } {
+    return standSpot(roomOf(run), at, (x, z) => surface(terrain, x, z), g => this.liftFor(at.y, g), eye, run.finish);
   }
 
   /**
@@ -272,7 +260,7 @@ export class BotView {
    * so the scenery there can be cleared.
    */
   place(run: Run, terrain: Terrain): { x: number; z: number; r: number } {
-    this.terrain = terrain;
+    this.terrain = terrain; this.run = run;
     const at = run.placements[0]?.at ?? { x: 0, y: 10, z: 0, yaw: 0 };
     const s = this.spot(run, terrain, at);
     this.goal.set(s.x, s.z); this.popT = -1;
@@ -287,7 +275,7 @@ export class BotView {
    * will stand, so the scenery there can be cleared. Not while a race is on: it stays put.
    */
   goTo(run: Run, terrain: Terrain, i: number, eye: THREE.Vector3): { x: number; z: number; r: number } | null {
-    this.terrain = terrain;
+    this.terrain = terrain; this.run = run;
     const p = run.placements[Math.max(0, Math.min(i, run.placements.length - 1))]?.at;
     if (!p) return null;
     this.look(p.x, p.y, p.z, 4);
@@ -297,9 +285,16 @@ export class BotView {
     this.liftGoal = s.lift;
     if (d < 1.5) { this.play('bounce'); return null; }
     this.goal.set(s.x, s.z);
-    if (d > POP_FROM) this.popT = 0;
+    if (d > POP_FROM || !this.clearWay(run, s)) this.popT = 0;
     this.idle = false;
     return { x: s.x, z: s.z, r: 2 };
+  }
+
+  /** Can it roll straight from where it is to `to` without passing through anything built? (If not, it pops over.) */
+  private clearWay(run: Run, to: { x: number; z: number }): boolean {
+    const P = this.group.position, d = Math.hypot(to.x - P.x, to.z - P.z), room = roomOf(run);
+    for (let u = 0.6; u < d; u += 0.6) if (clearance(room, P.x + ((to.x - P.x) * u) / d, P.z + ((to.z - P.z) * u) / d) < 0) return false;
+    return true;
   }
 
   /** Looks at a point for `secs` (its head turns, and its body if it must). */
@@ -376,6 +371,21 @@ export class BotView {
       const u = ((P.x - eye.x) * ex + (P.y + 2.5 - eye.y) * ey + (P.z - eye.z) * ez) / Math.max(1e-6, len2);
       if (u > 0 && u < 0.95) inWay = Math.hypot(eye.x + ex * u - P.x, eye.y + ey * u - P.y - 2.5, eye.z + ez * u - P.z) < 3;
     }
+    // Out of a race, never in the camera's view of the Finish (where the marbles sit after a race): after a moment there,
+    // it rolls to a spot beside the Finish that is clear of the view.
+    const F = this.run?.finish;
+    if (!this.racing && F && this.run && this.terrain && !moving && this.popT < 0 && blocksView({ x: P.x, y: P.y + 2.5, z: P.z }, eye, F)) {
+      this.blockT += dt;
+      if (this.blockT > 0.6) {
+        this.blockT = 0;
+        const s = this.spot(this.run, this.terrain, { x: F.x, y: F.y, z: F.z, yaw: Math.atan2(eye.z - F.z, eye.x - F.x) + Math.PI / 2 }, eye);
+        if (s.clear && !blocksView({ x: s.x, y: surface(this.terrain, s.x, s.z) + s.lift + 2.5, z: s.z }, eye, F)) {
+          this.goal.set(s.x, s.z); this.liftGoal = s.lift;
+          if (Math.hypot(s.x - P.x, s.z - P.z) > POP_FROM || !this.clearWay(this.run, s)) this.popT = 0;
+          this.onMove({ x: s.x, z: s.z, r: 2 });
+        }
+      }
+    } else this.blockT = 0;
     this.away += ((inWay ? 1 : 0) - this.away) * Math.min(1, dt * 6);
     scale *= 1 - this.away;
     G.visible = scale > 0.01;
@@ -504,3 +514,15 @@ export class BotView {
 
 const ease = (x: number) => x * x * (3 - 2 * x);
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
+
+/** The run's track points and pieces' room, for standSpot (worked out once per run). */
+const rooms = new WeakMap<Run, { key: string; room: Room }>();
+function roomOf(run: Run): Room {
+  const had = rooms.get(run), key = run.ids.join(' ');
+  if (had && had.key === key) return had.room;
+  const track: number[] = [];
+  for (let i = 0; i < run.ids.length; i++) for (const line of run.centerOf(i)) for (let k = 0; k < line.length; k += 3) track.push(line[k], line[k + 1], line[k + 2]);
+  const room = { track, blobs: run.room };
+  rooms.set(run, { key, room });
+  return room;
+}

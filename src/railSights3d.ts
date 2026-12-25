@@ -147,7 +147,7 @@ function driver(g: THREE.Group, half: number, end: number, stop: number, seed: n
     body.rotation.y = -Math.atan2(dir, 0) + Math.PI * turned;
   };
   place();
-  // The toys' secrets: a car kept waiting honks as it sets off; every 20th trip over a crossing is an ice cream truck.
+  // The toys' secrets: a car kept waiting sometimes (1 in 100) honks as it sets off; every 100th trip over a crossing is an ice cream truck.
   let cone: THREE.Group | null = null;
   return (go: boolean, clock: number) => {
     const dt = last < 0 ? 0 : Math.min(0.1, Math.max(0, clock - last)); last = clock;
@@ -157,7 +157,7 @@ function driver(g: THREE.Group, half: number, end: number, stop: number, seed: n
         phase = 'turn'; t = 0;
         if (cone) { body.remove(cone); freeAll(cone); cone = null; }
         const n = sightSound.count?.('xing-cars') ?? 0;
-        if (n > 0 && n % 20 === 0) {
+        if (n > 0 && n % 100 === 0) {
           cone = new THREE.Group();
           const c = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.42, 12), matte(0xd9a35b)); c.rotation.x = Math.PI; c.position.y = 0.62; cone.add(c);
           cone.add(ballOf(0.17, matte(0xff9ec4), 0, 0.88, 0), ballOf(0.13, matte(0xfff3d6), 0, 1.05, 0), ballOf(0.04, matte(0xd4261c), 0, 1.2, 0));
@@ -168,7 +168,7 @@ function driver(g: THREE.Group, half: number, end: number, stop: number, seed: n
     }
     if (phase === 'turn') { t += dt / 1.1; if (t >= 1) { dir = -dir; phase = 'drive'; place(); } else place(t); return; }
     const before = dir * z < -stop + 0.01;                           // still short of its stop line
-    if (phase === 'wait') { if (go) { phase = 'drive'; if (Math.random() < 0.5) sightSound.honk?.(); } else return; }
+    if (phase === 'wait') { if (go) { phase = 'drive'; if (Math.random() < 0.01) sightSound.honk?.(); } else return; }
     const next = z + dir * S * dt;
     if (before && dir * next >= -stop && !go) { z = -dir * stop; phase = 'wait'; place(); return; }
     z = next;
@@ -303,7 +303,7 @@ function oldGates(g: THREE.Group, below: Below, seed: number): Move {
     const st = state(trains, passes, L);
     if (st.shut && !rang) {
       rang = true; sightSound.bell?.();
-      if (!cows && Math.random() < 1 / 3) {
+      if (!cows && Math.random() < 0.01) {
         cows = new THREE.Group(); const sd = Math.random() < 0.5 ? -1 : 1;
         for (let k = 0; k < (Math.random() < 0.5 ? 1 : 2); k++) { const c = toyCow(); c.scale.setScalar(0.55); c.position.set((k ? 0.5 : -0.45), -0.27, sd * (S.stop + 0.6 + k * 0.9)); c.rotation.y = sd > 0 ? Math.PI / 2 : -Math.PI / 2; cows.add(c); }
         cows.userData.sd = sd; g.add(cows); cowT = 0; sightSound.moo?.(); sightSound.found?.('gates-cows');
@@ -401,7 +401,7 @@ function signals(g: THREE.Group): Move {
   bird.add(ballOf(0.015, matte(0x111111), 0.11, 0.07, 0.03), boxOf(0.03, 0.01, 0.04, matte(0xf2a33a), 0.13, 0.05, 0));
   const wings = [-1, 1].map(sd => { const w = boxOf(0.1, 0.01, 0.08, feathers, -0.02, 0.02, sd * 0.06); bird.add(w); return w; });
   const perch = posts.find(p => p.out)!;
-  let perched = Math.random() < 0.6, away = 0, flight = -1;
+  let perched = Math.random() < 0.01, away = 0, flight = -1;
   const sit = () => { perch.arm.add(bird); bird.position.set(0, 0.1, S.arm - 0.12); bird.rotation.set(0, -Math.PI / 2, 0); bird.scale.setScalar(1.4); bird.visible = true; };
   if (perched) sit(); else { bird.visible = false; perch.arm.add(bird); }
   let last = -1;
@@ -411,7 +411,7 @@ function signals(g: THREE.Group): Move {
     if (flight >= 0) {
       flight += dt; bird.position.y = 0.1 + flight * 1.5; bird.position.x = -flight * 1.2; wings.forEach((w, k) => { w.rotation.x = (k ? 1 : -1) * Math.sin(flight * 30) * 0.9; });
       if (flight > 2) { flight = -1; bird.visible = false; away = 25 + Math.random() * 30; }
-    } else if (!perched && !bird.visible) { away -= dt; if (away <= 0 && perch.up < 0.05) { if (Math.random() < 0.5) { perched = true; sit(); } else away = 20; } }
+    } else if (!perched && !bird.visible) { away -= dt; if (away <= 0 && perch.up < 0.05) { if (Math.random() < 0.01) { perched = true; sit(); } else away = 20; } }
     for (const p of posts) {
       const pass = passes.find(q => q.out === p.out);
       const clear = !!pass && signalClear(trains, pass.a + S.at, L);
@@ -472,7 +472,7 @@ function tower(g: THREE.Group, below: Below): Move {
     down = toward(down, want ? 1 : 0, 1.4, dt);
     pivot.rotation.x = STOW * (1 - down * down * (3 - 2 * down));
     pour.visible = under && down > 0.95;
-    if (pour.visible && !pouring && bowT < 0 && Math.random() < 0.25) { bowT = 0; sightSound.steam?.(); sightSound.found?.('tank-rainbow'); }
+    if (pour.visible && !pouring && bowT < 0 && Math.random() < 0.01) { bowT = 0; sightSound.steam?.(); sightSound.found?.('tank-rainbow'); }
     pouring = pour.visible;
     if (bowT >= 0) {
       bowT += dt; bow.visible = true;
@@ -519,7 +519,7 @@ function bridge(g: THREE.Group) {
 
 /**
  * Toys with secrets (src/core/secrets.ts, 'bridge-troll'): a troll lives under the bridge. When a train starts across, one
- * time in three, he peeks out from under the deck on one side, says "heh", and ducks back. Drawing only.
+ * time in 100, he peeks out from under the deck on one side, says "heh", and ducks back. Drawing only.
  */
 function troll(g: THREE.Group): Move {
   const S = SIGHT.bridge, skin = new THREE.MeshStandardMaterial({ color: 0x7d9a6a, roughness: 0.85 }), dark = new THREE.MeshStandardMaterial({ color: 0x222018, roughness: 0.4 });
@@ -540,7 +540,7 @@ function troll(g: THREE.Group): Move {
   return (trains, passes, L, clock) => {
     const dt = last < 0 ? 0 : Math.min(0.1, Math.max(0, clock - last)); last = clock;
     const on = trains.some(t => passes.some(p => overlaps(t, p.a, p.b, L)));
-    if (on && !was && peek < 0 && Math.random() < 1 / 3) { peek = 0; side = Math.random() < 0.5 ? -1 : 1; said = false; }
+    if (on && !was && peek < 0 && Math.random() < 0.01) { peek = 0; side = Math.random() < 0.5 ? -1 : 1; said = false; }
     was = on;
     if (peek < 0) { who.visible = false; return; }
     peek += dt;
