@@ -53,6 +53,9 @@ steps. The same seed takes the same steps while the game behaves the same, so a 
     npx vitest run --config tools/chaos/vitest.config.ts unfinished --silent=false   # all of them on short unfinished runs (CHAOS_SEED, CHAOS_RUNS)
     node tools/chaos/disasters.cjs --skin moon                                       # in the browser: end card, See replay, Rebuild, a race after
     node tools/chaos/disasters.cjs --skin moon --only ufo --again 10                 # the same one ten times: what the page holds after each
+    node tools/chaos/disasters.cjs --skin meadow --line rail --twice                 # on a railway (or --line coaster), twice in a row, then Undo
+    CHAOS_SEED=1 CHAOS_RUNS=40 npx vitest run --config tools/chaos/vitest.config.ts lines --silent=false   # railways and coasters broken part-way, mended, raced
+    CHAPTER=5,6 RACES=30 npx vitest run --config tools/chaos/vitest.config.ts levels --silent=false        # each challenge level's solution, raced many times
 
 ## 4. Long sessions and lost marbles
 

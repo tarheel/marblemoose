@@ -183,8 +183,9 @@ async function boot() {
       for (const [id, mesh] of replaying.meshes) if (!seen.has(id)) mesh.visible = false;
     } else if (endFor !== d) tape.record(tapeT, sim.marbles);
     if (!d.done || endFor === d) return;
-    // Once the damage is done, the camera pulls back to show the whole run again (owner, 2026-12-25).
-    if (overFor === 0 && !testing) view.frame(run, true);
+    // Once the damage is done, the camera pulls back to show the whole run again (owner, 2026-12-25). It lets go of the marble
+    // it was following, or that would pull it straight back; Follow, or the next GO, takes it up again.
+    if (overFor === 0 && !testing) { setFollow(false); view.frame(run, true); }
     overFor += dt;
     if (overFor < 1.5 || (replaying && tapeT < tape.end)) return;
     endFor = d;
@@ -1661,11 +1662,13 @@ async function boot() {
     }
     tracking = !!(watch || (follow && lead));
     // The ride view, if the followed marble is riding a coaster or a train; otherwise (or if anything is odd) the usual camera.
-    const riding = riddenCoaster(lead);
+    // Not while a disaster is happening: riding along in a wagon, one would miss it.
+    const riding = watch ? null : riddenCoaster(lead);
     aboard = null;
     const placed = follow && lead ? place.update(run.swept, lead.at, lead.body.translation(), lead.body.linvel(), paused ? 0 : dt) : -1;
     const bores = tunnelsOf(run);
-    if (riding ? rideEye(riding, eye) : trainRide(lead)) { rideAt.eye.fromArray(eye.eye); rideAt.look.fromArray(eye.look); rideAt.up.fromArray(eye.up); rideAt.deep = bores ? lineDeep(bores, eye.eye[0], eye.eye[1], eye.eye[2]) : 0; view.ride = rideAt; }
+    if (watch) view.ride = null;
+    else if (riding ? rideEye(riding, eye) : trainRide(lead)) { rideAt.eye.fromArray(eye.eye); rideAt.look.fromArray(eye.look); rideAt.up.fromArray(eye.up); rideAt.deep = bores ? lineDeep(bores, eye.eye[0], eye.eye[1], eye.eye[2]) : 0; view.ride = rideAt; }
     else if (follow && lead && bores && tunnelEye(bores, run.swept, placed, place.v, rideAt, behind())) view.ride = rideAt;   // through a tunnel
     else if (behind() && follow && lead && !lead.home && marbleEye(run.swept, lead.at >= 0 ? placed : -1, lead.body.translation(), lead.body.linvel(), rideAt)) view.ride = rideAt;   // behind the marble itself
     else view.ride = null;
@@ -1674,7 +1677,7 @@ async function boot() {
     handsOff = touches.size ? 0 : handsOff + dt;
     sinceLook += dt;
     // In a tunnel the marble shows through the hill (its ghost), so the camera stays put; in a cutting the ground is cut away.
-    if (follow && lead && !view.ride && lead.at >= 0 && sinceLook > 0.2 && !bores?.bored(lead.at)) {
+    if (follow && lead && !watch && !view.ride && lead.at >= 0 && sinceLook > 0.2 && !bores?.bored(lead.at)) {
       const p = lead.body.translation(), sw = run.swept, angles = view.goal ?? view.cam, land = bores ? bores.drawn(run.terrain) : run.terrain;
       hidden = blocked(sw, run.occluders, eyeAt(p, angles, view.cam.radius, land), p, lead.at, land) ? hidden + sinceLook : 0;
       sinceLook = 0;
