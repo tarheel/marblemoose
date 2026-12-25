@@ -241,3 +241,14 @@ export function tapeLoop(figure: string, period: number, from: number, total: nu
   for (let at = from; at < total; at += period) for (const e of one) if (at + e.t < total) out.push({ ...e, t: at + e.t, d: Math.min(e.d, total - at - e.t) });
   return out;
 }
+
+/** An ambience (crickets) that comes and goes under a whole song: about `on` steps heard, then about `off` steps of rest. */
+export function spells(total: number, on: number, off: number, v: number): Ev[] {
+  const out: Ev[] = [];
+  for (let t = 0, k = 0; t + on < total - 1; k++) {
+    const d = Math.round(on * [1, 0.7, 0.9, 0.6][k % 4]);
+    out.push({ t, d, m: 60, v });
+    t += d + Math.round(off * [0.9, 1.2, 0.8, 1.1, 1][k % 5]);
+  }
+  return out;
+}

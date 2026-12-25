@@ -4,7 +4,7 @@
  * the chords with a player's spread and unevenness, and cellos hold the bass.
  */
 import type { Ev, StudioSong } from '../engine';
-import { feel, form, mel, midi, prog, voicing, type Span } from '../compose';
+import { feel, form, mel, midi, prog, spells, voicing, type Span } from '../compose';
 
 const A = 'D:16 G:16 D:16 A7:16 D:16 G:16 A7:16 D:16';
 const B = 'G:16 D:16 G:16 A:16 G:16 D/F#:16 Em7:16 A7:16';
@@ -28,7 +28,7 @@ export const CAMPFIRE: StudioSong = {
   reverb: { secs: 1.8, bright: 0.45 }, level: 1.26,
   tracks: [
     { name: 'fire', inst: 'rec:fire', vol: 0.9, lp: 1500, pan: -0.2, att: 2, notes: [{ t: 0, d: total - 1, m: 60, v: 0.5 }] },
-    { name: 'crickets', inst: 'rec:crickets', vol: 0.28, pan: 0.3, att: 4, notes: [{ t: 0, d: total - 1, m: 60, v: 0.5 }] },
+    { name: 'crickets', inst: 'rec:crickets', vol: 0.13, pan: 0.3, att: 4, notes: spells(total, 80, 130, 0.5) },
     { name: 'guitar', inst: 'rec:nylon', vol: 0.55, pan: -0.25, rev: 0.25, notes: human(part({ intro: pick, a1: pick, a2: pick, b1: pick, a3: pick, b2: pick, a4: pick, out: pick }), 1, 0.08) },
     { name: 'cellos', inst: 'rec:vcellos', vol: 0.6, pan: 0.15, rev: 0.35, att: 0.5, notes: human(part({ a2: cello, b1: cello, a3: cello, b2: cello, a4: cello }), 2, 0.05) },
     { name: 'harmonica', inst: 'rec:harmonica', vol: 0.24, pan: 0.1, rev: 0.35, vib: 15, notes: human(part({ a1: () => mel(TA, 0, 0.55), a2: () => mel(TA, 0, 0.5), a3: () => mel(TA, 0, 0.55), a4: () => mel(TA, 0, 0.5) }), 3) },

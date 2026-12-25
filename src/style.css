@@ -297,6 +297,12 @@ button.done{min-width:120px;justify-content:center;background:var(--sun)}
 /* Race screen (2026-12-18, owner and play-test): while a race runs almost every control steps aside so it can be watched,
    and GO turns into Pause, with Stop beside it. The live race order stands at the top right. Paint pots come out only when wanted. */
 body.challenge.racing .hud.top .group,body.racing .paints-wrap,body.racing .piece-tools,body.racing .tabs,body.racing .palette{display:none}
+/* With the piece menu gone, the camera buttons, Stop and Pause (and what stands on them: Pan's arrows, the guide's bubble) drop to the
+   bottom of the screen (owner, 2026-12-24). Set on body only: view.ts reads --strip from the page itself, so the picture doesn't jump. */
+body.racing{--strip:0px}
+/* When the menu comes back it lands under the finger that tapped Stop: it takes no taps for a moment, so a double tap adds no piece. */
+.palette,.tabs,.piece-tools{animation:menu-back .4s}
+@keyframes menu-back{0%,99%{pointer-events:none}}
 /* Menu stays in free play, for a disaster in the middle of a race; it offers only that and Settings then. */
 body.racing .menu-list button:not(#disasters,#settings-open){display:none!important}
 .set .row[hidden],.set-note[hidden]{display:none}
