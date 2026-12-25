@@ -173,7 +173,8 @@ describe('challenge: what the player is told agrees with the race', () => {
         const race = await raceLevel(l, 3, r.ids), got = stars(l, r, race);
         const raceGoals = l.goals.filter(isRaceGoal).every(g => met(l, g, r, race));
         expect({ ids: r.ids.join(' '), passed: got > 0 }).toEqual({ ids: r.ids.join(' '), passed: buildDone(l, r) && raceGoals });
-        if (buildDone(l, r)) expect({ ids: r.ids.join(' '), home: race.home >= 8 }).toEqual({ ids: r.ids.join(' '), home: true });
+        // (In a level with a disaster, a slow run that is built right still loses marbles: that is the level.)
+        if (buildDone(l, r) && !l.disaster) expect({ ids: r.ids.join(' '), home: race.home >= 8 }).toEqual({ ids: r.ids.join(' '), home: true });
       }
     }, 240000);
   }

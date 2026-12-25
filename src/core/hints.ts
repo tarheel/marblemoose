@@ -126,6 +126,7 @@ export function hintFor(l: Level, run: Run, last: RaceResult | null): Hint {
       if (wins(l, run)) return say(READY);                              // a good run with bad luck: race it again
       if (l.goals.some(g => g.kind === 'fast' && !met(l, g, run, last))) why.push(SLOW);
       if (l.goals.some(g => g.kind === 'slow' && !met(l, g, run, last))) why.push(QUICK);
+      if (l.disaster && l.goals.some(g => g.kind === 'home' && !met(l, g, run, last))) why.push(SLOW);
     } else why.push(missReason(l, l.goals.find(g => !isRaceGoal(g) && !met(l, g, run, null))!));
     const m = nearMiss(l, run);
     if (m) {

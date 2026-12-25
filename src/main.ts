@@ -67,7 +67,7 @@ import { BotBubble } from './botBubble';
 import { LOOPS, BIG_TOYS, type Moment } from './botLines';
 import { Voice, controlNames, type Talk } from './voice';
 import { voice as guideVoice, readAloud } from './guide';
-import { levelTerrain, levelGravity, spent, price, type Level } from './core/challenge';
+import { levelTerrain, levelGravity, STRIKE_SEED, spent, price, type Level } from './core/challenge';
 import { surprisePiece, finishPieces, ideaPieces } from './core/assist';
 import { GestureCard, GhostHand, HELLO, gestureOf, seen, markSeen } from './onboard';
 import { SecretsView } from './secrets3d';
@@ -1162,6 +1162,8 @@ async function boot() {
     hint.hidden = true;
     setPaused(false);
     const gate = sim.machines.find(m => m instanceof Gate) as Gate;
+    // A level's disaster broke the track last race: mend it first (the rewind plays), then GO again.
+    if (ch?.level?.disaster && (disaster || sim.broken.size)) { $('rebuild').click(); say('Fixing the track first. Then press GO again.'); return; }
     if (ch && !ch.go()) return;
     const n = Math.min(count, MAX_MARBLES - sim.marbles.length);
     if (n <= 0) { say('Wait for some marbles to finish.'); return; }
@@ -1541,6 +1543,8 @@ async function boot() {
     // Sounds for what the mechanisms just did.
     if (tests.active) for (const e of sim.events) tests.notes.event(e.type);
     for (const e of sim.events) botHears(e.type, e.piece, e.which);
+    // A level's disaster strikes when its time comes: at the last piece before the Finish, the same way every race.
+    { const due = ch?.due(sim.clock); if (due && !disaster) { const pool = breakable(run, sim.broken); launchDisaster(due.kind, pool[pool.length - 1] ?? -1, STRIKE_SEED); } }
     for (const e of sim.events) {
       if (e.type === 'start') { ch?.gateOpened(sim.clock); if (!drama.over && sim.home === 0) drama.start(); }
       if (e.type === 'drum') sound.drum(e.which ?? 0, e.strength);

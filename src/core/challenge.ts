@@ -3,6 +3,7 @@ import { pieceDef, catOf, type Cat } from './pieces';
 import { FLAT, terrainOf, type Terrain } from './terrain';
 import { WORLDS } from './constants';
 import type { SkinId } from './scenery';
+import type { DisasterKind } from './disasters';
 
 /*
  * Challenge mode: levels with goals. No drawing here, so tests can check every level in Node.
@@ -100,6 +101,11 @@ export interface Level {
    * own scenery at the usual pace.
    */
   skin?: SkinId;
+  /**
+   * A disaster that strikes in every race (chapter 9, Disaster zone): `at` seconds after the gate opens, it goes for the
+   * last piece before the Finish, so marbles still on the way are lost. The race is to get them home first.
+   */
+  disaster?: { kind: DisasterKind; at: number };
 }
 
 export interface Chapter { n: number; name: string; blurb: string }
@@ -112,6 +118,7 @@ export const CHAPTERS: Chapter[] = [
   { n: 6, name: 'All aboard', blurb: 'Trains carry your marbles.' },
   { n: 7, name: 'Coaster park', blurb: 'Roller coasters: lift hill first, then the thrills.' },
   { n: 8, name: 'Space', blurb: 'Races on the Moon, in slow motion.' },
+  { n: 9, name: 'Disaster zone', blurb: 'Get your marbles home before disaster strikes!' },
 ];
 
 const TRACK = ['straight', 'long', 'curve-l', 'curve-r', 'finish'];
@@ -430,6 +437,91 @@ export const LEVELS: Level[] = [
     goals: [{ kind: 'use', id: 'loop' }, { kind: 'use', id: 'hole' }, { kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 6 }],
     solution: ['start', 'lift', 'chute', 'chute', 'loop', 'hole', 'finish'],
   },
+  // Chapter 9, Disaster zone (the challenge plan's last chapter): a disaster strikes the end of the run at a set time in
+  // every race (Level.disaster), and only marbles already home are safe. The ways are every run to the circle that got 9
+  // or 10 home in each of 3 races (2026-12-25); runs that wander with turns get none home before it lands.
+  {
+    id: '9-1', chapter: 9, name: 'Meteor coming!', blurb: 'A meteor will hit the end of your run! Get 8 marbles home first.',
+    pieces: [...TRACK, 'wave', 'chute', 'lift'], coins: 8, circle: 2.5, disaster: { kind: 'meteor', at: 3 },
+    goals: [{ kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 4 }],
+    solution: ['start', 'wave', 'wave', 'long', 'finish'],
+    ways: [
+      'start straight straight straight straight wave finish',
+      'start straight straight straight straight chute finish',
+      'start straight straight straight chute straight finish',
+      'start straight straight long long finish',
+      'start straight straight long wave finish',
+      'start straight straight long chute finish',
+      'start straight straight wave straight straight finish',
+      'start straight straight wave long finish',
+      'start straight straight wave wave finish',
+      'start straight straight chute straight straight finish',
+      'start straight straight chute long finish',
+      'start straight long straight long finish',
+      'start straight long straight wave finish',
+      'start straight long straight chute finish',
+      'start straight long chute straight finish',
+      'start straight wave straight straight straight finish',
+      'start straight wave straight long finish',
+      'start straight wave straight wave finish',
+      'start straight wave long straight finish',
+      'start straight wave wave straight finish',
+      'start straight chute straight straight straight finish',
+      'start straight chute straight long finish',
+      'start straight chute long straight finish',
+      'start long straight straight long finish',
+      'start long straight straight wave finish',
+      'start long straight straight chute finish',
+      'start long straight chute straight finish',
+      'start long long long finish',
+      'start long long wave finish',
+      'start long long chute finish',
+      'start long wave straight straight finish',
+      'start long wave long finish',
+      'start long wave wave finish',
+      'start long chute straight straight finish',
+      'start long chute long finish',
+      'start wave straight straight straight straight finish',
+      'start wave straight straight long finish',
+      'start wave straight straight wave finish',
+      'start wave straight long straight finish',
+      'start wave straight wave straight finish',
+      'start wave long straight straight finish',
+      'start wave long long finish',
+      'start wave long wave finish',
+      'start wave wave straight straight finish',
+      'start wave wave long finish',
+      'start wave wave wave finish',
+      'start chute straight straight straight straight finish',
+      'start chute straight straight long finish',
+      'start chute straight long straight finish',
+      'start chute long straight straight finish',
+      'start chute long long finish',
+    ].map(w => w.split(' ')),
+  },
+  {
+    // Lightning strikes the end of the run 5 seconds in (and takes a moment to hit). Of 88 runs to the circle, the 13 that
+    // got 9 or 10 home in each of 3 races all turn first and then go fast (a Wave or a Chute); plain track is too slow.
+    id: '9-2', chapter: 9, name: 'Lightning!', blurb: 'Lightning is coming. Turn, then go fast!',
+    pieces: [...TRACK, 'wave', 'chute', 'lift'], coins: 8, circle: 2.5, disaster: { kind: 'lightning', at: 5 },
+    goals: [{ kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 4 }],
+    solution: ['start', 'curve-r', 'wave', 'long', 'finish'],
+    ways: [
+      'start curve-r straight straight wave finish',
+      'start curve-r straight straight chute finish',
+      'start curve-r straight wave straight finish',
+      'start curve-r straight chute straight finish',
+      'start curve-r long wave finish',
+      'start curve-r long chute finish',
+      'start curve-r wave straight straight finish',
+      'start curve-r wave long finish',
+      'start curve-r wave wave finish',
+      'start curve-r wave chute finish',
+      'start curve-r chute straight straight finish',
+      'start curve-r chute long finish',
+      'start curve-r chute wave finish',
+    ].map(w => w.split(' ')),
+  },
 ];
 
 export const levelById = (id: string) => LEVELS.find(l => l.id === id);
@@ -438,6 +530,8 @@ export const levelById = (id: string) => LEVELS.find(l => l.id === id);
  * the Moon plays at the Moon's, sped up by the same factor as the free-play sceneries (main.ts gravityOf), so it keeps the
  * true ratio: about a sixth.
  */
+/** The seed for a level's disaster: the same every race, so the same run meets the same disaster. */
+export const STRIKE_SEED = 7;
 export const levelGravity = (l: Level) => (l.skin === 'moon' ? WORLDS.moon.g * (WORLDS.jupiter.g / WORLDS.earth.g) : WORLDS.jupiter.g);
 export const levelTerrain = (l: Level): Terrain => (l.map ? terrainOf({ id: l.map.id, seed: l.map.seed ?? 1 }) : FLAT);
 

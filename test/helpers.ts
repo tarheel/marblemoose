@@ -3,7 +3,8 @@ import { Run } from '../src/core/run';
 import { Sim, STEP, along } from '../src/core/sim';
 import { G0, START_HEIGHT } from '../src/core/constants';
 import { Gate } from '../src/core/machines';
-import { levelTerrain, levelGravity, LeadCount, type Level, type RaceResult } from '../src/core/challenge';
+import { breakable, startDisaster, type Disaster } from '../src/core/disasters';
+import { levelTerrain, levelGravity, STRIKE_SEED, LeadCount, type Level, type RaceResult } from '../src/core/challenge';
 
 let ready: Promise<void> | null = null;
 export const rapier = async () => { await (ready ??= RAPIER.init()); return RAPIER; };
@@ -114,8 +115,13 @@ export async function raceLevel(l: Level, seed: number, ids = l.solution): Promi
   let t = 0, open: number | null = null, winner: number | null = null;
   // Lead changes as the game counts them (main.ts feeds the marble furthest along to LeadCount each frame).
   const leads = new LeadCount();
+  // A level's disaster strikes when its time comes, as main.ts does it: at the last piece before the Finish.
+  let strike: Disaster | null = null;
   while (t < 120 && sim.home < 10) {
     sim.step(); t += STEP;
+    if (l.disaster && !strike && open !== null && t - open >= l.disaster.at) { const pool = breakable(run, sim.broken); strike = startDisaster(l.disaster.kind, run, STRIKE_SEED, sim.broken, pool[pool.length - 1] ?? -1); }
+    if (strike && !strike.done) strike.step(sim, STEP);
+    if (strike && sim.marbles.length === 0) break;
     for (const e of sim.events) if (e.type === 'start' && open === null) open = t;
     sim.events.length = 0;
     if (winner === null && sim.home > 0 && open !== null) winner = t - open;

@@ -100,7 +100,7 @@ export class Challenges {
   /** Lead changes in the race under way (the style star's lead goals). */
   private leads = new LeadCount();
   /** The race under way: game time when the gate opened, and the winner's time. */
-  private race: { open: number | null; winner: number | null } | null = null;
+  private race: { open: number | null; winner: number | null; struck?: boolean } | null = null;
 
   constructor(private g: ChallengeGame) {
     current = this;
@@ -357,6 +357,13 @@ export class Challenges {
   cancelRace() { this.race = null; }
   /** Each frame of a race: the racer in the lead (or -1), for the style star's lead-change goals. */
   leader(racer: number, dt: number, anyHome: boolean) { if (this.race && this.race.open !== null) this.leads.tick(racer, dt, anyHome); }
+  /** The level's disaster, once, when its time in the race comes (core/challenge.ts Level.disaster). */
+  due(clock: number) {
+    const d = this.level?.disaster, r = this.race;
+    if (!d || !r || r.open === null || r.struck || clock - r.open < d.at) return null;
+    r.struck = true;
+    return d;
+  }
   gateOpened(clock: number) { if (this.race && this.race.open === null) this.race.open = clock; }
   firstHome(clock: number) { if (this.race && this.race.winner === null) this.race.winner = clock - (this.race.open ?? clock); }
   /** Every marble is home or out: judge the race. */
