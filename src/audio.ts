@@ -7,6 +7,7 @@ import { WALTZ, SONGS, DRUM_SOUNDS, isInstPart, readPart, type Song, type Voice,
 export { WALTZ, readPart } from './music';
 import { STUDIO_SONGS, LAND_SONG, CAROUSELS, jackSong, landPlaylist, landStyle, raceThemes } from './studio/songs';
 import { StudioPlayer, bufferJobs, recLoads } from './studio/engine';
+import { NightAnimals } from './nightSounds';
 import { SfxBank, type PlayOpts, type Playing } from './sfx';
 import { MARBLE_KINDS, type MarbleKind } from './core/constants';
 
@@ -458,16 +459,19 @@ export class Sound {
     this.style = landStyle(skin, map); this.readyJack();
   }
 
-  /** Night sounds for each land style: a loop that fades in after dark, and a call now and then. Space has no air, so none. */
-  private static readonly NIGHT: Record<string, { loop: string; vol: number; call?: string; callVol?: number }> = {
-    meadow: { loop: 'night-meadow', vol: 0.35, call: 'owl', callVol: 0.45 },
-    desert: { loop: 'night-crickets', vol: 0.12 },
-    candy: { loop: 'night-crickets', vol: 0.09 },
-    snow: { loop: 'night-snow', vol: 0.35, call: 'owl', callVol: 0.4 },
-    island: { loop: 'night-island', vol: 0.3 },
+  /**
+   * Night sounds for each land style, after dark: crickets that come and go or a soft wind, and rarely a call: the owl,
+   * or a few seconds of a longer recording (`chorus`: frogs) swelling and fading. Kept quiet. Space has no air, so none.
+   */
+  private static readonly NIGHT: Record<string, { loop: string; vol: number; calls?: { name: string; vol: number; chorus?: boolean }[] }> = {
+    meadow: { loop: 'night-crickets', vol: 0.06, calls: [{ name: 'owl', vol: 0.22 }, { name: 'night-meadow', vol: 0.12, chorus: true }] },
+    desert: { loop: 'night-crickets', vol: 0.05 },
+    candy: { loop: 'night-crickets', vol: 0.04 },
+    snow: { loop: 'night-snow', vol: 0.35, calls: [{ name: 'owl', vol: 0.2 }] },
+    island: { loop: 'night-crickets', vol: 0.05, calls: [{ name: 'night-island', vol: 0.12, chorus: true }] },
   };
   private nightLoop: { name: string; p: Playing } | null = null;
-  private nightCallIn = 20;
+  private animals = new NightAnimals();
   /**
    * How dark it is (0 day, 1 night; view.day.night). Night sounds fade in as it gets dark, and once it is properly
    * night the land's music turns to its night playlist (when the song playing now ends). Call every frame.
@@ -487,11 +491,14 @@ export class Sound {
       const old = this.nightLoop; old.p.gain.gain.setTargetAtTime(0, t, 0.6); old.p.src.stop(t + 4); this.nightLoop = null;
     }
     if (want && !this.nightLoop) this.nightLoop = { name: want, p: this.bank.play(ctx, this.master, want, { loop: true, exact: true, vol: 0 })! };
-    if (this.nightLoop && spec) this.nightLoop.p.gain.gain.setTargetAtTime(this.bank.gain(want!) * spec.vol * k, t, 0.8);
-    this.nightCallIn -= dt;
-    if (this.nightCallIn <= 0) {
-      this.nightCallIn = 25 + Math.random() * 45;
-      if (spec?.call && k > 0.8) this.bank.play(ctx, this.master, spec.call, { vol: (spec.callVol ?? 0.4) * (0.6 + 0.4 * Math.random()) });
+    const called = k > 0.8 && this.animals.step(dt);
+    if (this.nightLoop && spec) {
+      const singing = want === 'night-crickets' ? this.animals.crickets : 1;   // a spell swells and dies away over a few seconds
+      this.nightLoop.p.gain.gain.setTargetAtTime(this.bank.gain(want!) * spec.vol * k * singing, t, 1.6);
+    }
+    if (called && spec?.calls) {
+      const c = spec.calls[Math.floor(Math.random() * spec.calls.length)], vol = c.vol * (0.6 + 0.4 * Math.random());
+      this.bank.play(ctx, this.master, c.name, c.chorus ? { vol, exact: true, offset: Math.random() * 3, dur: 6, fadeIn: 2, fadeOut: 2.5 } : { vol });
     }
   }
 
