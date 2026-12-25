@@ -311,8 +311,10 @@ def phrase(text):
         n_syl, said, whole = syllables(text), on[-1] - on[0] - paused, len(x) / SR
         lo, hi = PACE['?' if asks(text) else '!' if cheers(text) and len(text.split()) > 3 else '.']
         off = n_syl > 2 and not lo <= n_syl / said <= hi
+        # A word or two that lasts much too long was said twice or has a stray sound in it ("Goal", "Track": owner, 2026-12-25).
+        long = n_syl <= 2 and said + paused > 0.24 + 0.29 * n_syl
         if off: pace *= whole / (n_syl / ((lo or hi - 0.4) + hi) * 2 + whole - said)
-        even = clear and not off and (asks(text) or not drags(words, on[0], on[-1]))
+        even = clear and not off and not long and (asks(text) or not drags(words, on[0], on[-1]))
         if cheers(text) and feel < 1: marks = max(1, marks - 1) if feel == -3 else min(3, marks + 1)
         if best and best['even'] and dry + 0.05 < best['dry']: continue
         y = finish(x)

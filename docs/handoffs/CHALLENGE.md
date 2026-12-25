@@ -147,3 +147,6 @@ Claude Doc "Puzzle levels: can our pieces make real puzzles?".
 - Chapter 4, Going up (the Dec 17 plan's chapter of lifts and height): lessons, not puzzles. Rings high up, a Gondola ride,
   up and back, the highest ring (an Air lift climbs most per coin), and a big build. The Rolling hills land is too gentle
   (about 4 up or down near the start) for "hills in the way" levels, so this chapter is on flat land.
+- Chapters 5 Toy box, 6 All aboard, 7 Coaster park (lessons). Toys drop the marbles low from a level's start height, so toy
+  levels carry an Air lift. A rail or coaster line must end at its far station before the Finish (chaos's wrong runs skip
+  one that would drop it). Coaster loops and camel hills need the lift hill and drop first ("too slow").

@@ -103,6 +103,7 @@ export const CHAPTERS: Chapter[] = [
   { n: 4, name: 'Going up', blurb: 'Lifts take your run up high.' },
   { n: 5, name: 'Toy box', blurb: 'Toys in your run, and long races.' },
   { n: 6, name: 'All aboard', blurb: 'Trains carry your marbles.' },
+  { n: 7, name: 'Coaster park', blurb: 'Roller coasters: lift hill first, then the thrills.' },
 ];
 
 const TRACK = ['straight', 'long', 'curve-l', 'curve-r', 'finish'];
@@ -355,6 +356,38 @@ export const LEVELS: Level[] = [
     pieces: [...TRACK, 'station', 'rail', 'rail-long', 'rail-l', 'rail-r', 'rail-up', 'rail-down', 'station-end'], coins: 14, circle: 2.5,
     goals: [{ kind: 'use', id: 'station' }, { kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'coins', max: 12 }],
     solution: ['start', 'station', 'rail-long', 'rail-l', 'rail-long', 'station-end', 'curve-r', 'finish'],
+  },
+  // Chapter 7, Coaster park (the challenge plan's coaster chapter). Like chapter 2, order matters: a coaster's loop and hill
+  // need the speed of the lift hill and its drop first ("too slow" otherwise).
+  {
+    id: '7-1', chapter: 7, name: 'First coaster', blurb: 'Build a roller coaster to the circle.',
+    pieces: [...TRACK, 'coaster', 'cst-track', 'cst-lift', 'cst-drop', 'cst-end'], coins: 8, circle: 2.5,
+    goals: [{ kind: 'use', id: 'coaster' }, { kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 4 }],
+    solution: ['start', 'coaster', 'cst-track', 'cst-end', 'finish'],
+  },
+  {
+    id: '7-2', chapter: 7, name: 'Lift hill', blurb: 'Up the lift hill, then down the big drop!',
+    pieces: [...TRACK, 'coaster', 'cst-track', 'cst-lift', 'cst-drop', 'cst-end'], coins: 10,
+    goals: [{ kind: 'use', id: 'cst-drop' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 5 }],
+    solution: ['start', 'coaster', 'cst-lift', 'cst-drop', 'cst-end', 'finish'],
+  },
+  {
+    id: '7-3', chapter: 7, name: 'Coaster loop', blurb: 'Put a loop in your coaster.',
+    pieces: [...TRACK, 'coaster', 'cst-track', 'cst-lift', 'cst-drop', 'cst-loop', 'cst-hill', 'cst-end'], coins: 12,
+    goals: [{ kind: 'use', id: 'cst-loop' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 6 }],
+    solution: ['start', 'coaster', 'cst-lift', 'cst-drop', 'cst-loop', 'cst-end', 'finish'],
+  },
+  {
+    id: '7-4', chapter: 7, name: 'Turn and loop', blurb: 'A turn and a loop, then on to the circle.',
+    pieces: [...TRACK, 'coaster', 'cst-track', 'cst-lift', 'cst-drop', 'cst-loop', 'cst-l', 'cst-r', 'cst-end'], coins: 15, circle: 2.5,
+    goals: [{ kind: 'use', id: 'cst-loop' }, { kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 8 }],
+    solution: ['start', 'coaster', 'cst-lift', 'cst-drop', 'cst-r', 'cst-loop', 'cst-end', 'curve-l', 'finish'],
+  },
+  {
+    id: '7-5', chapter: 7, name: 'Big build: thrill coaster', blurb: 'A camel hill and both turns, then the circle.',
+    pieces: [...TRACK, 'coaster', 'cst-track', 'cst-lift', 'cst-drop', 'cst-loop', 'cst-hill', 'cst-l', 'cst-r', 'cst-end'], coins: 20, circle: 2.5,
+    goals: [{ kind: 'use', id: 'cst-hill' }, { kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 10 }],
+    solution: ['start', 'coaster', 'cst-lift', 'cst-drop', 'cst-hill', 'cst-l', 'cst-track', 'cst-r', 'cst-end', 'straight', 'finish'],
   },
 ];
 
