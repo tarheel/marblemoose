@@ -39,7 +39,8 @@ def cat():
         ball('head', (26.6, 30.35, s * 2.1), (2.7, 2.15, 2.1), (s * 0.45, 0, 0), k=1.3, tag=2); rod('jaw', (26.0, 28.7, s * 1.75), (29.6, 27.75, s * 0.6), 1.25, 0.75, k=1.0, tag=2); ball('head', (30.45, 28.85, s * 0.72), (1.6, 0.86, 1.02), k=0.95, tag=4)
         # The eye's opening is an almond, higher at its outer end, with a lid above and below.
         rod('head', (29.8, 32.65, s * 0.9), (28.4, 32.9, s * 2.7), 0.52, 0.42, k=0.8, tag=2); rod('head', (29.8, 31.1, s * 1.2), (28.7, 31.1, s * 2.7), 0.42, 0.4, k=0.7, tag=2)
-        ball('head', (EYE[0] + 0.95, EYE[1], s * (EYE[2] + 0.16)), (1.3, 0.64, 0.95), turn=(-s * 0.26, -s * 0.3, 0), k=0.14, cut=True, tag=9); m.mark('eye' + S, 'head', at(EYE[0] - 0.14, EYE[1], s * EYE[2]), 1.05 * BIG)
+        ball('head', (EYE[0] + 0.95, EYE[1], s * (EYE[2] + 0.14)), (1.4, 0.7, 0.8), turn=(-s * 0.26, -s * 0.3, 0), k=0.12, cut=True, tag=9); m.mark('eye' + S, 'head', at(EYE[0] - 0.3, EYE[1], s * (EYE[2] + 0.1)), 1.22 * BIG)
+        rod('head', (29.55, 31.85, s * 1.45), (30.0, 31.42, s * 0.78), 0.46, 0.1, k=0.1, cut=True, tag=9); rod('head', (29.1, 31.98, s * 2.05), (28.5, 32.22, s * 2.7), 0.5, 0.12, k=0.1, cut=True, tag=9)
         B('ear' + S, 'head', at(24.8, 34.0, s * 2.6)); e = 'ear' + S
         rod(e, (24.7, 33.9, s * 2.65), (24.0, 37.6, s * 4.2), 2.15, 0.35, k=0.7, tag=5, flat=(0, 0.38)); rod(e, (25.85, 34.6, s * 2.95), (24.75, 37.0, s * 4.05), 1.6, 0.25, k=0.25, cut=True, tag=6, flat=(0, 0.55))
         # Fore leg: shoulder, elbow by the ribs, straight forearm, wrist, a neat round paw.
@@ -139,7 +140,7 @@ def coat(base, ground=None, stripe=0x000000, stripes=0.0, blotch=False, white=()
             down = bump(az, 0.72 + 0.1 * (y - 30.6), 0.17) * step(29.7, 30.3, y) * step(31.6, 31.1, y) * (x > 28.9); back = bump(y, 32.0 - 0.32 * (28.4 - x), 0.24 + 0.05 * (28.4 - x)) * step(28.6, 28.2, x) * step(24.6, 26.0, x) * (az > 2.2); col = mix(col, hexc(liner), (t == 2) * np.clip(np.maximum(down * 0.8, back), 0, 1) * tears)
         # Skin: nose, inside of the ears, mouth, lids; dark lines down from the nose to the lip.
         col = mix(col, hexc(nose), (t == 3) * 0.97); col = mix(col, hexc(ear), (c == 6) * (0.6 + 0.3 * step(35.0, 36.5, y)) * (0.75 + 0.5 * fine)); col = mix(col, hexc(0x5a2526), (c == 7) * 0.95); col = mix(col, hexc(liner), (c == 7) * np.maximum(step(30.4, 30.9, x), step(0.5, 0.62, az)) * 0.85)
-        rim = bump(np.sqrt(((y - EYE[1] - 0.2 * (az - EYE[2])) / 0.7) ** 2 + ((az - EYE[2] - 0.16) / 0.9) ** 2), 1.0, 0.16) * (x > 27.6) * (t == 2); col = mix(col, hexc(liner), np.maximum((c == 9) * 1.0, rim * 0.8)); col = mix(col, hexc(liner), (t == 4) * bump(az, 0, 0.1) * (y > 28.4) * 0.6)
+        rim = bump(np.sqrt(((y - EYE[1] - 0.2 * (az - EYE[2])) / 0.7) ** 2 + ((az - EYE[2] - 0.16) / 0.9) ** 2), 1.0, 0.13) * (x > 27.6) * (t == 2); col = mix(col, hexc(liner), np.maximum((c == 9) * 1.0, rim * 0.55)); col = mix(col, hexc(liner), (t == 4) * bump(az, 0, 0.1) * (y > 28.4) * 0.6)
         col = mix(col, hexc(liner), (t == 3) * step(0.62, 1.0, (az / 0.52) ** 2 + ((y - 29.82) / 0.36) ** 2 + 0.5 * (y < 29.6) * az) * 0.75)
         nostril = (t == 3) * bump(az, 0.36, 0.12) * bump(y, 29.6, 0.12); col = mix(col, hexc(0x2a1414), nostril * 0.9)
         # How long the fur is where: short on the face and paws, longer on the ruff, belly, back of the thighs and tail.

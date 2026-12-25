@@ -168,7 +168,7 @@ export const shells = (q: Quality, len: number, density: number, droop: number) 
 
 /* ---------- Eyes ---------- */
 
-export interface EyeLook { iris: number; rim: number; white: number; pupil: 'round' | 'oval' | 'slit' | 'bar'; size: number; glow?: number; iris2?: number; /** How wide open an oval or slit pupil is (times). */ wide?: number }
+export interface EyeLook { iris: number; rim: number; white: number; pupil: 'round' | 'cat' | 'slit' | 'bar'; size: number; glow?: number; iris2?: number; /** How wide open a cat's pupil is (times). */ wide?: number; /** The lid's shade on it and a glint. */ wet?: boolean }
 const eyeTex = new Map<string, THREE.Texture>();
 function eyeTexture(e: EyeLook): THREE.Texture {
   const key = JSON.stringify(e); let t = eyeTex.get(key);
@@ -186,8 +186,12 @@ function eyeTexture(e: EyeLook): THREE.Texture {
     g.beginPath(); g.moveTo(mid + Math.cos(a) * r0, mid + Math.sin(a) * r0); g.lineTo(mid + Math.cos(a) * r1, mid + Math.sin(a) * r1); g.stroke();
   }
   g.fillStyle = '#060505'; g.beginPath();
-  if (e.pupil === 'round') g.arc(mid, mid, r * 0.42, 0, 7); else if (e.pupil === 'oval') g.ellipse(mid, mid, r * 0.3 * (e.wide ?? 1), r * 0.48 * (e.wide ?? 1) ** 0.3, 0, 0, 7); else if (e.pupil === 'slit') g.ellipse(mid, mid, r * 0.2 * (e.wide ?? 1), r * 0.82, 0, 0, 7); else g.ellipse(mid, mid, r * 0.7, r * 0.24, 0, 0, 7);
+  if (e.pupil === 'round') g.arc(mid, mid, r * 0.42, 0, 7); else if (e.pupil === 'cat') { const w = r * 0.42 * (e.wide ?? 1), h = r * 0.62; g.moveTo(mid, mid - h); g.bezierCurveTo(mid + w, mid - h * 0.45, mid + w, mid + h * 0.45, mid, mid + h); g.bezierCurveTo(mid - w, mid + h * 0.45, mid - w, mid - h * 0.45, mid, mid - h); } else if (e.pupil === 'slit') g.ellipse(mid, mid, r * 0.2, r * 0.82, 0, 0, 7); else g.ellipse(mid, mid, r * 0.7, r * 0.24, 0, 0, 7);
   g.fill();
+  if (e.wet) {
+    const shade = g.createLinearGradient(0, mid - r, 0, mid + r * 0.1); shade.addColorStop(0, 'rgba(8,6,4,0.85)'); shade.addColorStop(0.45, 'rgba(8,6,4,0.35)'); shade.addColorStop(1, 'rgba(8,6,4,0)'); g.fillStyle = shade; g.fillRect(0, 0, S, S);
+    const glint = g.createRadialGradient(mid - r * 0.2, mid - r * 0.27, 0, mid - r * 0.2, mid - r * 0.27, r * 0.1); glint.addColorStop(0, 'rgba(255,255,255,0.95)'); glint.addColorStop(0.55, 'rgba(255,255,255,0.85)'); glint.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = glint; g.fillRect(0, 0, S, S);
+  }
   t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; eyeTex.set(key, t); return t;
 }
 /** An eyeball of radius `r` looking along +x. */
