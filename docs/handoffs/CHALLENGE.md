@@ -140,3 +140,10 @@ Claude Doc "Puzzle levels: can our pieces make real puzzles?".
 - **Ring stands**: each ring has a thin pole to the ground, a glowing spot and a soft shade under it, colored with the ring
   (`Places.rings[].ground`), and the ring casts a shadow, so its height can be judged.
 - Measured with the search tools in /mnt/project-files/beta-test-2/scripts (ring.beta.ts takes level variants).
+- 3-6 Only lefts (only left pieces, the circle on the right: round and back under your own track; 1,021 runs, 9 in the
+  circle) and 3-7 Make it last (9 coins buy two toys; only slow toys make the winner take 18 s; timings in the comment).
+  A level won only in the race has no build goal to miss: `hints.ts` says "That was too quick." for a missed `slow` goal,
+  and challengeAgree skips its fail/near-miss counts.
+- Chapter 4, Going up (the Dec 17 plan's chapter of lifts and height): lessons, not puzzles. Rings high up, a Gondola ride,
+  up and back, the highest ring (an Air lift climbs most per coin), and a big build. The Rolling hills land is too gentle
+  (about 4 up or down near the start) for "hills in the way" levels, so this chapter is on flat land.
