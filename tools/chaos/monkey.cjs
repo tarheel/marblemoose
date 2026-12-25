@@ -14,7 +14,7 @@ const fs = require('fs');
 const path = require('path');
 
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
-const SEED = +arg('seed', 1), STEPS = +arg('steps', 300), OUT = arg('out', '/tmp/chaos'), RENDER = +arg('render', 4);
+const SEED = +arg('seed', 1), STEPS = +arg('steps', 300), OUT = arg('out', '/tmp/chaos'), RENDER = +arg('render', 30), PLAIN = process.argv.includes('--plain');
 const URL = arg('url', 'http://localhost:5199/marblemoose/'), W = +arg('w', 1180), H = +arg('h', 820);
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -65,9 +65,9 @@ async function boot(fresh) {
   if (page) await page.close();
   context ??= await browser.newContext({ viewport: { width: W, height: H } });
   page = await context.newPage();
-  page.on('console', m => { if (m.type() === 'error') consoleErrs.push(m.text()); });
+  page.on('console', m => { if (m.type() === 'error' && !/ERR_TUNNEL|ERR_INTERNET/.test(m.text())) consoleErrs.push(m.text()); });
   page.on('pageerror', e => consoleErrs.push('pageerror: ' + (e.stack || e)));
-  page.on('requestfailed', r => { if (!/fonts\.g|googleapis|cloud|\/api\//.test(r.url())) consoleErrs.push('request failed: ' + r.url()); });
+  page.on('requestfailed', r => { if (!/fonts\.g|googleapis|cloud|marblemoose-server|\/api\//.test(r.url())) consoleErrs.push('request failed: ' + r.url()); });
   page.on('response', r => { if (r.status() >= 400 && !/fonts\.g|googleapis|\/api\//.test(r.url())) consoleErrs.push(`HTTP ${r.status()}: ${r.url()}`); });
   if (fresh) await page.addInitScript(() => { if (!sessionStorage.getItem('chaos-kept')) { localStorage.clear(); sessionStorage.setItem('chaos-kept', '1'); localStorage.setItem('marblemoose.settings', JSON.stringify({ v: 1, sound: false, music: 'off', musicVol: 0.5, sfxVol: 1, skin: 'meadow', graphics: 'simple' })); } });
   await page.addInitScript(INIT, RENDER);
@@ -118,7 +118,7 @@ const look = () => page.evaluate(async () => {
   const M = window.marblemoose, run = M.run, sim = M.sim;
   const vis = el => el && !el.hidden && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
   const hint = document.getElementById('hint');
-  const cards = [...document.querySelectorAll('#palette button')].filter(vis).map(b => ({ id: b.dataset.id, no: b.getAttribute('aria-disabled') === 'true', why: b.querySelector('.why')?.textContent ?? '' }));
+  const cards = [...document.querySelectorAll('#palette button')].filter(vis).map(b => ({ id: b.dataset.id ?? (b.dataset.id = 'helper ' + b.textContent.trim().slice(0, 24)), no: b.getAttribute('aria-disabled') === 'true', why: b.querySelector('.why')?.textContent ?? '' }));
   const sheets = ['saves', 'disaster-pick', 'settings'].filter(id => !document.getElementById(id).hidden);
   let bad = 0, maxSpeed = 0;
   const marbles = sim.marbles.map(m => { const p = m.body.translation(), v = m.body.linvel(); const sp = Math.hypot(v.x, v.y, v.z); if (!(sp === sp) || !(p.x === p.x)) bad++; maxSpeed = Math.max(maxSpeed, sp || 0); return { at: m.at, reach: m.reach, home: m.home, lost: m.lost, rest: m.rest, held: m.held, riding: m.riding, y: p.y, floor: sim.floor(p.x, p.z), piece: sim.pieceOf(m.at >= 0 ? m.at : m.reach), water: sim.afloat(m) }; });
@@ -186,7 +186,12 @@ async function clickIn(scope) {
 async function addPiece(fits) {
   if (chance(0.5)) await clickIn('#tabs button:not([aria-disabled="true"])');
   const cards = await page.$$eval('#palette button', bs => bs.filter(b => !b.hidden && b.getClientRects().length).map(b => ({ id: b.dataset.id, no: b.getAttribute('aria-disabled') === 'true' })));
-  if (!cards.length) return 'no cards';
+  if (!cards.length) {
+    // The strip steps aside in a race: a child waits for the end, or stops it.
+    if (chance(0.4)) { await click('#reset'); return 'no cards, stopped the race'; }
+    for (let k = 0; k < 6 && await page.evaluate(() => document.body.classList.contains('racing')); k++) { await advance(200); await check('waiting for the race', 0); }
+    return 'no cards, waited';
+  }
   const pool = fits ? cards.filter(c => !c.no) : cards;
   // Once a run is a fair length, children like to finish it and race.
   const len = await page.evaluate(() => window.marblemoose.run.ids.length);
@@ -250,14 +255,55 @@ const ACTIONS = [
     if (!(await click('#disasters'))) { await click('#menu-close'); return 'no button'; }
     const d = await clickIn('#disaster-list button:not([hidden])');
     if (!d && chance(0.5)) await click('#disaster-close');
-    await advance(20);
-    return d;
+    // Most disasters then ask for a piece to hit: Anywhere, a tap on a piece, or wander off with the question still up.
+    let how = '';
+    if (await page.$('#aim-bar:not([hidden])')) {
+      const k = rnd();
+      if (k < 0.5) { await click('#aim-random'); how = ' anywhere'; }
+      else if (k < 0.85) how = ` at ${await tapPiece()}`;
+      else if (k < 0.9) { await click('#aim-cancel'); how = ' cancelled'; }
+      else how = ' left aiming';
+    }
+    await advance(20 + Math.floor(rnd() * 300));
+    return d + how;
+  }],
+  [6, 'disaster card', async () => (await clickIn('#disaster-end:not([hidden]) button')) ?? 'none up'],
+  [1, 'watch', async () => {
+    await click('#menu-open'); if (!(await click('#watch-open'))) { await click('#menu-close'); return 'no button'; }
+    const n = 1 + Math.floor(rnd() * 3);
+    for (let i = 0; i < n; i++) { await advance(100 + Math.floor(rnd() * 900)); await check('watching', 0); if (chance(0.3)) { await click('#demo-pause'); await advance(20); } if (chance(0.6)) await click('#demo-next'); }
+    await click('#demo-stop'); await advance(5);
+    return n + ' looks';
+  }],
+  [1.5, 'challenge', async () => {
+    const own = (await look()).ids.join(' ');
+    await click('#menu-open'); if (!(await click('#challenges-open'))) { await click('#menu-close'); return 'no button'; }
+    const l = await clickIn('.ch-level:not(.locked)');
+    await clickIn('.challenge-sheet:not([hidden]) button');
+    for (let i = 0, n = 3 + Math.floor(rnd() * 8); i < n; i++) {
+      if (chance(0.3)) await clickIn('.challenge-sheet:not([hidden]) button, #ch-hint, #ch-goal');
+      else await addPiece(true);
+      if (chance(0.2)) { await click('#go'); await advance(400); }
+    }
+    // Out again: the level map's Exit, whatever it is called now.
+    for (let k = 0; k < 6 && await page.evaluate(() => document.body.classList.contains('challenge')); k++) {
+      await page.$$eval('.challenge-sheet', es => es.forEach(e => { e.hidden = true; }));
+      if (await click('#ch-skip')) continue;
+      await click('#ch-levels');
+      const ex = page.locator('.challenge-sheet:not([hidden]) button', { hasText: /exit|own run|leave|free play/i }).first();
+      if (await ex.count()) { await ex.click({ force: true }); await advance(5); }
+    }
+    await page.$$eval('.challenge-sheet', es => es.forEach(e => { e.hidden = true; }));
+    if (await page.evaluate(() => document.body.classList.contains('challenge'))) { note('stuck in a challenge', String(l)); await boot(false); }
+    const back = (await look()).ids.join(' ');
+    if (back !== own) note('own run lost by a challenge', `before ${own} after ${back}`);
+    return l;
   }],
   [3, 'rebuild', async () => { await click('#rebuild'); await click('#rebuild'); }],
   [5, 'settings', async () => {
     await click('#menu-open'); await click('#settings-open');
     // Not the test scenes (each takes minutes) or signing in (a Google window).
-    await page.$$eval('#settings-body button', bs => bs.forEach(b => { if (/test|costs|parts|sign|google|account/i.test(b.id + ' ' + b.textContent)) b.dataset.chaosSkip = '1'; }));
+    await page.$$eval('#settings-body button', (bs, plain) => bs.forEach(b => { if (/test|costs|parts|sign|google|account|grown|parent/i.test(b.id + ' ' + b.textContent) || (plain && /^(auto|nice|best|simple)$/i.test(b.textContent.trim()))) b.dataset.chaosSkip = '1'; }), PLAIN);
     const out = [];
     for (let i = 0, n = 1 + Math.floor(rnd() * 3); i < n; i++) {
       // Everything in Settings except the test scenes (each takes minutes).
@@ -296,8 +342,8 @@ async function check(label, ms) {
   if (ms > 4000 && !/play on|go|reload|settings|edit bar/.test(label)) note('slow action', `${label} took ${ms} ms`, { ids: st.ids, terrain: st.terrain });
   if (st.hint) stats.hints[st.hint] = (stats.hints[st.hint] ?? 0) + 1;
   // What was built must be what is saved, and what a fresh build of the same pieces gives.
-  if (st.saved && st.saved.join() !== st.ids.join()) note('save out of step', `saved ${st.saved.join(' ')} vs run ${st.ids.join(' ')}`);
-  if (st.savedMap?.id && st.savedMap.id !== st.terrain) note('save out of step', `saved map ${st.savedMap.id} vs ${st.terrain}`);
+  if (!/^watching/.test(label) && st.saved && st.saved.join() !== st.ids.join()) note('save out of step', `saved ${st.saved.join(' ')} vs run ${st.ids.join(' ')}`);
+  if (!/^watching/.test(label) && st.savedMap?.id && st.savedMap.id !== st.terrain) note('save out of step', `saved map ${st.savedMap.id} vs ${st.terrain}`);
   const inc = await consistent();
   if (inc) note('run differs from a fresh build', JSON.stringify(inc), { ids: st.ids, terrain: st.terrain });
   // Dead ends: an unfinished run where nothing in any tab can go on.
@@ -331,6 +377,16 @@ async function check(label, ms) {
   return st;
 }
 
+/** What the page holds, now and then: anything that only ever grows would in the end make an iPad reload the page. */
+const weights = [];
+async function weigh() {
+  const w = await page.evaluate(() => {
+    const M = window.marblemoose, i = M.view.renderer.info; let objects = 0; M.view.scene.traverse(() => objects++);
+    return { geometries: i.memory.geometries, textures: i.memory.textures, programs: i.programs?.length ?? 0, objects, dom: document.querySelectorAll('*').length, heapMB: Math.round((performance.memory?.usedJSHeapSize ?? 0) / 1e6), bodies: M.sim.world?.bodies?.len?.() ?? -1, colliders: M.sim.world?.colliders?.len?.() ?? -1, pieces: M.run.ids.length };
+  }).catch(() => null);
+  if (w) weights.push({ step, ...w });
+}
+
 let browser;
 (async () => {
   browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] });
@@ -349,14 +405,18 @@ let browser;
       label = r == null ? name : `${name}: ${r}`;
     } catch (e) { note('driver error', `${name}: ${String(e.message).split('\n')[0]}`); }
     const ms = Date.now() - before;
-    trail.push(`${step} ${label}`);
+    trail.push(`${step} ${label}`); if (process.argv.includes('--verbose')) console.log(`  ${step} ${label} (${ms} ms)`);
     if (name === 'add') {
       stats.taps++;
       if (/marked no/.test(label)) stats.refusedMarked++;
     }
-    if (/disaster: \w/.test(label)) stats.disasters++;
+    if (/anywhere|at \d/.test(label) && name === 'disaster') stats.disasters++;
     if (name === 'go') stats.races++;
+    const c0 = Date.now();
     try { await check(label, ms); } catch (e) { note('driver error', `check: ${String(e.message).split('\n')[0]}`); if (/closed|crash|Target|destroyed|navigation|reading/.test(e.message)) await recover(); }
+    if (process.argv.includes('--shots')) await page.screenshot({ path: path.join(OUT, `shot-${SEED}-${String(step).padStart(4, '0')}.jpg`), type: 'jpeg', quality: 60 }).catch(() => {});
+    if (process.argv.includes('--verbose')) console.log(`    check ${Date.now() - c0} ms`);
+    if (step % 25 === 0) await weigh();
     // A race left to itself until it ends, now and then, to see where marbles get stuck.
     if (step % 50 === 0) {
       const st = await look();
@@ -364,7 +424,7 @@ let browser;
     }
   }
   const final = await look();
-  const report = { seed: SEED, steps: STEPS, minutes: +((Date.now() - t0) / 60000).toFixed(1), finalRun: final.ids, terrain: final.terrain, stats, findings, repeats: Object.fromEntries([...seen].filter(([, n]) => n > 1)), trail };
+  const report = { seed: SEED, steps: STEPS, minutes: +((Date.now() - t0) / 60000).toFixed(1), finalRun: final.ids, terrain: final.terrain, stats, weights, findings, repeats: Object.fromEntries([...seen].filter(([, n]) => n > 1)), trail };
   fs.writeFileSync(path.join(OUT, `report-${SEED}.json`), JSON.stringify(report, null, 1));
   console.log(`seed ${SEED}: ${STEPS} steps in ${report.minutes} min, ${findings.length} findings, longest run ${stats.longest} pieces`);
   await browser.close();

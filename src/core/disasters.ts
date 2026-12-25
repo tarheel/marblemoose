@@ -360,7 +360,7 @@ export class Meteor extends Disaster {
         this.events.push({ type: 'ground', ground });
       }
       this.events.push({ type: 'impact', ...c, r: M.blast });
-      this.breakNow(sim, [...hit].filter(i => openPointsOf(this.run, i).length > 0));
+      this.breakNow(sim, [...hit].filter(i => i < this.run.placements.length && openPointsOf(this.run, i).length > 0));   // the target may be the last piece
       const k = Math.sqrt(sim.g / G0);
       for (const m of sim.marbles) {
         if (m.home) continue;

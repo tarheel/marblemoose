@@ -113,7 +113,7 @@ function make() { return class extends Disaster implements CandyStorm {
         for (const i of breakable(this.run)) if (openPointsOf(this.run, i).some(q => Math.hypot(q.x - c.x, q.y - c.y, q.z - c.z) < G.blast)) hit.add(i);
       }
       this.events.push({ type: 'impact', ...c, r: G.blast });
-      this.breakNow(sim, [...hit].filter(i => openPointsOf(this.run, i).length > 0));
+      this.breakNow(sim, [...hit].filter(i => i < this.run.placements.length && openPointsOf(this.run, i).length > 0));   // the target may be the last piece
       const k = Math.sqrt(sim.g / G0);
       for (const m of sim.marbles) {
         if (m.home) continue;
