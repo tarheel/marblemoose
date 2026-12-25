@@ -238,8 +238,8 @@ const ACTIONS = [
   [12, 'tap piece', tapPiece],
   [14, 'edit bar', async () => {
     if (!(await page.$eval('#edit', e => !e.hidden))) { const p = await tapPiece(); if (p == null || p < 0) return 'nothing to tap'; }
-    const b = await clickIn('#edit button');
-    if (b === 'ed-swap' || b === 'ed-add') { await advance(20); return b + ' > ' + await addPiece(chance(0.7)); }
+    const b = await clickIn('#edit button, .on-piece');
+    if (chance(0.6) && await page.$('.plus')) { await advance(20); return b + ' > ' + await addPiece(chance(0.7)); }
     return b;
   }],
   [10, 'go', async () => { await click('#go'); await advance(2); if (await page.$('.mp-sheet:not([hidden])')) { if (chance(0.3)) await clickIn('.mp-sheet button'); while (await page.$('dialog[open]')) await click('dialog[open] .mp-ok'); if (await page.$('.mp-sheet:not([hidden])')) await click(chance(0.9) ? '.mp-start' : '.mp-top button:not(.mp-start):last-of-type'); } await advance(30); }],

@@ -38,8 +38,6 @@ button.toy[aria-pressed="true"]{background:var(--sun)}
 #back svg,#menu-open svg{width:24px;height:24px;fill:none;stroke:var(--ink);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
 #back[aria-disabled="true"]{opacity:.45}
 .hud.launch[hidden]{display:none}
-/* A chosen piece's Replace or Insert piece after where it cannot be used: greyed, and a tap says why. */
-button.toy.off{opacity:.45}
 /* The Menu: everything that is not building or racing, one big button each. */
 .menu-panel{width:min(380px,100%)}
 .menu-list{display:grid;gap:10px;margin-bottom:14px}
@@ -48,16 +46,24 @@ button.toy.off{opacity:.45}
 .menu-list svg [fill]{stroke-width:1.5}
 #menu #help-open{width:100%;font-family:var(--body);font-size:21px;padding:0 18px;justify-content:flex-start}
 
+/* The buttons standing on a chosen piece in the 3D view (pieceHandles.ts): a + at each end, and Remove. */
+.on-piece{position:fixed;left:0;top:0;z-index:4}
+.on-piece[hidden]{display:none!important}
+.on-piece svg{fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
+.plus{width:52px;height:52px;padding:0;display:grid;place-items:center;border:3px solid var(--ink);border-radius:50%;background:var(--paper);box-shadow:0 3px 0 var(--ink)}
+.plus svg{width:28px;height:28px;stroke-width:4}
+.plus.on{background:var(--sun);animation:plus-glow 1.4s ease-in-out infinite;box-shadow:0 0 0 7px rgba(255,210,63,.55)}
+@keyframes plus-glow{50%{box-shadow:0 0 0 13px rgba(255,210,63,.3)}}
+.on-piece.remove{color:#b81f14}
+.on-piece.remove svg{width:24px;height:24px;stroke-width:2.6}
 /* The bar for a chosen piece. It takes the place of GO and its friends while a piece is chosen. Big targets. */
 .editbar{bottom:calc(var(--strip) + 14px + env(safe-area-inset-bottom));justify-content:center;
   padding-left:max(76px,env(safe-area-inset-left))}
 .bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px 10px;max-width:100%}
 .bar[hidden]{display:none}
-.bar .what{font-family:var(--display);font-size:26px;padding:0 8px;white-space:nowrap}
+.bar .what{font-family:var(--display);font-size:24px;padding:0 8px;min-width:0}
 .bar button.toy{min-height:64px;padding:0 20px;font-size:21px}
 .bar button.danger{background:var(--go);color:#fff}
-.bar .swatch{width:30px;height:30px;border-radius:50%;border:3px solid var(--ink);display:inline-block}
-.bar .swatch.rainbow{background:conic-gradient(#ff4a3d,#ff8a1f,#ffd23f,#3ddc84,#2ec4ff,#9a6bff,#ff4f9a,#ff4a3d)}
 
 .score{display:flex;align-items:baseline;gap:8px;padding:6px 18px;font-weight:700}
 .score b{font-family:var(--display);font-weight:400;font-size:36px;line-height:1;font-variant-numeric:tabular-nums}
@@ -251,7 +257,7 @@ button.done{min-width:120px;justify-content:center;background:var(--sun)}
 /* All seven tabs fit an iPad held sideways. */
 @media (min-width:641px) and (max-width:1180px){.tabs{gap:5px;padding-right:8px}.tab{min-width:0;font-size:18px;gap:3px;padding:0 6px 0 4px}.tab svg{width:27px;height:27px}
   .bar{gap:7px;padding:8px}.bar .what{font-size:22px;padding:0 5px}.bar button.toy{padding:0 14px;font-size:18px}}
-@media (min-width:641px) and (max-width:900px){.bar{gap:5px}.bar .what{font-size:18px;padding:0 3px}.bar button.toy{padding:0 9px;font-size:16px;min-height:56px;gap:5px}.bar .swatch{width:22px;height:22px}}
+@media (min-width:641px) and (max-width:900px){.bar{gap:5px}.bar .what{font-size:18px;padding:0 3px}.bar button.toy{padding:0 9px;font-size:16px;min-height:56px;gap:5px}}
 @media (max-width:640px){
   :root{--cards:98px;--tabs:56px;--strip:154px}
   .tab{min-width:92px;height:46px;font-size:18px;padding:0 8px 0 6px}.tab[aria-selected="true"]{height:48px}.tab svg{width:28px;height:28px}
@@ -352,7 +358,7 @@ body.racing .menu-list button:not(#disasters,#settings-open){display:none!import
 .move-pad .up{grid-area:1/2}.move-pad .left{grid-area:2/1}.move-pad .right{grid-area:2/3}.move-pad .down{grid-area:3/2}
 body.racing .move-pad{bottom:calc(120px + env(safe-area-inset-bottom))}
 /* Watch mode (demo.ts): only the race order and the Watching bar; nothing to build with. */
-body.watching .hud.top .group,body.watching .paints-wrap,body.watching .piece-tools,body.watching .tabs,body.watching .palette,body.watching .hud.launch,body.watching .hud.editbar,body.watching .move-pad{display:none}
+body.watching .hud.top .group,body.watching .paints-wrap,body.watching .piece-tools,body.watching .tabs,body.watching .palette,body.watching .hud.launch,body.watching .hud.editbar,body.watching .on-piece,body.watching .move-pad{display:none}
 .demo-bar{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:10px 12px 10px 20px;z-index:5;font-weight:700;max-width:calc(100% - 24px)}
 .demo-bar[hidden]{display:none}
 .demo-bar button{min-height:60px;padding:0 22px;font-size:20px;white-space:nowrap}

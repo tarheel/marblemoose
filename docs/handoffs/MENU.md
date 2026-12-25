@@ -6,6 +6,8 @@ Stream: branch `claude/project-thread-fxgziz`, 2026-12-17. Statements are facts 
 
 2026-12-21, later: tabs with nothing to offer are grayed out, never hidden. A finished run takes more pieces: they go in before the Finish (`Run.insertSpot`, `beforeFinish` in main.ts). Follow is now Follow during race. The note button beside Menu is a shortcut for the Sound switch in Settings.
 
+2026-12-24: tap to swap (owner chose A of three mocks). The Replace, Insert and Paint buttons are gone: with a piece chosen the strip swaps it, a + at each end (`src/pieceHandles.ts`) inserts, Remove stands under it. `select(ix, gap)` in main.ts picks the mode; `gap` is the place in the run the next piece takes.
+
 ## What was built
 
 - Six tabs in a row directly over the piece strip: Track, Thrills, Lifts, Toys, Trains, Coaster, each with a line drawing and its name. Only the chosen tab's cards show. It starts on Track, and the chosen tab stays chosen while adding pieces. Tapping a tab scrolls the strip back to its start.

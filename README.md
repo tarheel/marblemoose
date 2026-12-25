@@ -36,26 +36,26 @@ Two promises, kept by different parts of the code:
 
 ## Changing a piece in the middle
 
-Tap a piece to choose it. It gets a glowing outline (`src/outline.ts`). Only a short press that hardly moves chooses; a drag turns the camera as before. A bar takes the place of GO with big buttons for that piece:
+Tap a piece to choose it. It gets a glowing outline (`src/outline.ts`). Only a short press that hardly moves chooses; a drag turns the camera as before. A small bar in GO's place says what a tap will do, and three buttons stand on the piece itself (`src/pieceHandles.ts`):
 
-- **Remove** takes it out, and everything after it moves up to join the piece before.
-- **Replace** turns the strip into the pieces that could take its place. Each is tagged before it is tapped: no tag means it fits; "too low" means it does not fit there itself; "loop too slow" means it fits, but a later piece (here, a loop) would not. Choosing one puts it in that piece's place, in that piece's paint.
-- **Insert piece after** does the same for a new piece after it (in the chosen pot's paint). On the Finish it is **Insert piece before**.
-- **Paint** paints it with the chosen pot. Tapping a pot while a piece is chosen does the same.
-- **Done**, or a tap on empty ground, lets go of it.
+- **Tap a piece on the strip** and it takes the chosen piece's place, in that piece's paint. Each is tagged before it is tapped: no tag means it fits; "too low" means it does not fit there itself; "loop too slow" means it fits, but a later piece (here, a loop) would not. The new piece stays chosen, so others can be tried.
+- **+** at either end chooses the place there: the next piece tapped goes in (in the chosen pot's paint), and the + after it is chosen, so several can go in one after another. A second tap on the + goes back to swapping. The Finish has one in front only.
+- **Remove**, under the piece, takes it out, and everything after it moves up to join the piece before. The Finish can be removed too.
+- **A paint pot** paints it.
+- **Done**, a second tap on the piece, or a tap on empty ground, lets go of it.
 
 Everything after the change is laid again by the same rules as adding. If a later piece no longer fits, nothing changes: the hint names it ("The loop after it would be too slow.") and its outline blinks red.
 
 Rules, kept few:
 
-| Piece | Remove | Replace | Insert piece after |
+| Piece | Remove | Swap | At a + |
 |---|---|---|---|
-| Start | no | no | yes |
+| Start | no | no (Higher and Lower move it) | after it; chosen from the outset |
 | Ordinary piece, Finish | yes | for any ordinary piece or the Finish | ordinary pieces |
-| Station (either end of a railway or coaster) | the whole line goes, after "Remove the whole railway?" (or coaster) | no | that line's pieces (after the first station), ordinary pieces (after the last) |
+| Station (either end of a railway or coaster) | the whole line goes, after "Remove the whole railway?" (or coaster) | no; the + after it is chosen from the outset | that line's pieces inside the line, ordinary pieces outside it |
 | Rail or coaster piece | yes | for another piece of the same line | that line's pieces |
 
-Deleting the Finish leaves the run unfinished. Tapping a piece card on a finished run chooses the Finish, so its Remove is right there. **Undo** goes back one step for any change: adding, deleting, swapping, painting, Clear, opening a save (up to 50 steps, not saved).
+Deleting the Finish leaves the run unfinished. With nothing chosen, a piece tapped on a finished run goes in before the Finish; a station card chooses the Finish, so its Remove is right there. **Undo** goes back one step for any change: adding, deleting, swapping, painting, Clear, opening a save (up to 50 steps, not saved).
 
 Marbles: a change in the middle during a race sends every marble back to the start (as Stop does), and the mechanisms start afresh, because everything after the change has moved. Adding to or deleting from the end keeps marbles and mechanisms going, as before. Saves are unchanged: a run is its list of pieces and colors, and paint stays with its piece. (Pieces left on the automatic rainbow take their color from their place in the run, so their color changes when they move up.)
 
