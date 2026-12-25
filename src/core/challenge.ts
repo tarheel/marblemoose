@@ -233,6 +233,26 @@ export const LEVELS: Level[] = [
     goals: [{ kind: 'use', id: 'loop' }, { kind: 'ring', ring: 0 }, { kind: 'home', n: 8 }], bonus: [],
     solution: ['start', 'lift', 'chute', 'chute', 'loop', 'straight', 'finish'],
   },
+  {
+    // Only left pieces, and the circle off to the right: the run goes round to the left and comes back under its own
+    // track (1,021 finished runs, 6 in the circle, all that one idea). A tree behind the pen stops the way round the back.
+    id: '3-6', chapter: 3, name: 'Only lefts', blurb: 'Only left turns, but the circle is on your right.',
+    pieces: ['straight', 'long', 'curve-l', 'uturn-l', 'finish'], coins: 7, circle: 2.5,
+    zones: [{ x: -4, z: 1, r: 2.5, look: 'tree' }],
+    goals: [{ kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 5 }],
+    solution: ['start', 'straight', 'curve-l', 'uturn-l', 'long', 'finish'],
+  },
+  {
+    // The toys finally matter: 9 coins buy two toys and the Finish, and only the slow ones (Gondola, Ferris wheel) make the
+    // winner take 18 seconds. Winner's times over 6 races each (2026-12-24): two Gondolas 20.4 to 21.6 s, Gondola and
+    // Ferris wheel 19.5 to 21.8, two Ferris wheels 18.2 to 19.8; one slow toy and a quick one 13.4 to 16.6; one slow toy
+    // and track for the rest of the coins at most 17.0.
+    id: '3-7', chapter: 3, name: 'Make it last', blurb: 'Make the race last. Which toys are slow?',
+    pieces: [...TRACK, 'lanes', 'pileup', 'plinko', 'gondola', 'wheel'], coins: 9,
+    goals: [{ kind: 'slow', secs: 18 }, { kind: 'home', n: 8 }], bonus: [],
+    solution: ['start', 'gondola', 'gondola', 'finish'],
+    ways: [['start', 'gondola', 'gondola', 'finish'], ['start', 'gondola', 'wheel', 'finish'], ['start', 'wheel', 'gondola', 'finish']],
+  },
 ];
 
 export const levelById = (id: string) => LEVELS.find(l => l.id === id);
