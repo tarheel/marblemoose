@@ -1260,12 +1260,14 @@ export class Sound {
    * bell, with a metallic overtone. Only one crossing rings at a time.
    */
   private crossingUntil = 0;
+  static readonly CROSSING_REST = 60;
   crossingBell(secs = 3) {
     if (!this.ctx || !this.master) return;
     const t = this.now();
     if (t < this.crossingUntil) return;
-    this.crossingUntil = t + secs;
-    if (this.rec('crossingBell', { at: t, loop: true, exact: true, dur: secs, fadeOut: 0.3 })) return;
+    // Rarely: at most once every CROSSING_REST seconds across all crossings (owner, 2026-12-24: "way too frequently").
+    this.crossingUntil = t + Math.max(secs, Sound.CROSSING_REST);
+    if (this.rec('crossingBell', { at: t, exact: true })) return;     // eight strikes, then the ring dies away (build.py 'ring')
     for (let d = 0; d < secs; d += 0.34) { this.ping(t + d, 'sine', 1180, 1176, 0.11, 0.3); this.ping(t + d, 'sine', 1180 * 2.76, 1180 * 2.72, 0.03, 0.12); }
   }
 

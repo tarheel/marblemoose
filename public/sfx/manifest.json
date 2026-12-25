@@ -737,10 +737,10 @@
  },
  "crossingBell": {
   "files": [
-   "crossingBell.wav"
+   "crossingBell.mp3"
   ],
   "gain": 0.0396,
-  "secs": 3.073,
+  "secs": 4.243,
   "source": [
    457125
   ]

@@ -10,6 +10,7 @@ The script downloads each one's high-quality preview (cached in tools/sfx/.cache
   - 'whole' : keeps the start, up to a length;
   - 'build' : keeps the stretch that builds up to the loudest moment (a meteor coming in);
   - 'takes' : ids are 'id:k', take k of that recording as 'hit1' cuts it (the owner chose single takes on the picker);
+  - 'ring'  : a whole number of strikes, then the ring dies away (a one-shot, not a loop);
   - 'beats' : a loop of a whole number of beats of something that repeats steadily (a bell), so it loops in time;
   - 'mix'   : several recordings laid over each other, slowed down, with an echo (MIXES: a giant's roar and tread);
   - 'span'  : keeps the stretch between two times (seconds instead of a length);
@@ -105,7 +106,7 @@ SOUNDS = {
     'roar':         ('loop', 8.0, [19344]),
     'puff':         ('one', 0.9, [185515]),
     'whistle':      ('one', 4.0, [854370]),
-    'crossingBell': ('beats', 3.1, [457125]),    # 8 strikes: the 9th has a crackle in the recording
+    'crossingBell': ('ring', 3.1, [457125]),     # 8 strikes, then it dies away: the 9th has a crackle in the recording
     'beep':         ('span', (0.0, 0.71), [881249]),   # a racing game's countdown: the red light's pips, then "go"
     'beepGo':       ('span', (3.01, 4.26), [881249]),
     # Third round (2026-12-21): the black hole's transporter beam ("a Star Trek-like teleporter sound"), and its arrival.
@@ -297,7 +298,31 @@ def beats(x, L):
     return out
 
 
+def ringout(x, L):
+    """A bell ringing a whole number of strikes (as 'beats' finds them) that then dies away on its own: after the last
+    strike the ring carries on, made from short overlapping grains of its steady tail, fading over about a second."""
+    y = beats(x, L)
+    w = 220; s0 = int(0.1 * len(x)); seg = x[s0:s0 + min(len(x) - s0, 8 * SR)]
+    e = np.sqrt((seg[:len(seg) // w * w].reshape(-1, w) ** 2).mean(1)); d = np.maximum(np.diff(e, prepend=e[0]), 0); d = d - d.mean()
+    ac = np.correlate(d, d, 'full')[len(d) - 1:]; lo, hi = int(0.15 * SR / w), int(1.5 * SR / w)
+    per = (lo + int(np.argmax(ac[lo:hi]))) * w
+    # the loop's head holds the crossfade into the first strike; the plain strikes run from there on
+    last = y[len(y) - per:]
+    src = last[per // 3:]                                         # the ring after the last strike's clang
+    G, hop, T = int(0.06 * SR), int(0.02 * SR), int(1.2 * SR)
+    win = np.hanning(G).astype(np.float32); tail = np.zeros(T + G, np.float32); seed = 7
+    for k in range(0, T, hop):
+        seed = (seed * 1103515245 + 12345) % 2 ** 31; o = seed % max(1, len(src) - G); tail[k:k + G] += src[o:o + G] * win
+    tail *= (hop * 2 / G)                                         # Hann grains at this overlap add up to about 1x
+    tail = tail[:T] * np.exp(-np.arange(T) / (0.3 * SR)).astype(np.float32)
+    X = int(0.03 * SR); t = np.linspace(0, 1, X)
+    out = np.concatenate([y, np.zeros(T - X, np.float32)])
+    out[len(y) - X:] = np.concatenate([y[-X:] * np.sqrt(1 - t), np.zeros(T - X, np.float32)]) + tail * np.concatenate([np.sqrt(t), np.ones(T - X)]).astype(np.float32)
+    return fade(out, 0.001, 0.2)
+
+
 def cut(kind, L, xs, span=None):
+    if kind == 'ring': return [ringout(xs[0], L)]
     if kind == 'beats': return [beats(xs[0], L)]
     if kind == 'hit1': return [single(h) for x in xs for h in hits(x, L, 3 if len(xs) == 1 else 1)][:3]
     if kind == 'span': return [fade(xs[0][int(span[0] * SR):int(span[1] * SR)].copy(), 0.002)]
