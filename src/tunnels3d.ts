@@ -4,6 +4,7 @@ import { Tunnels, BORE, BORES, type Portal, type BoreSize } from './core/tunnels
 import { RAIL } from './core/rails';
 import { gridHeight, type Terrain } from './core/terrain';
 import type { Swept } from './core/sweep';
+import type { GroundLook, GroundLooks } from './terrain3d';
 import { plastic, kept } from './looks';
 import { trackPoint } from './ridePlace';
 
@@ -496,8 +497,10 @@ export class VehicleGhosts {
  * The drawn ground at each portal, finer than the grid (TUNNEL3D.fine cells to a grid cell): the cutting ends in a cut
  * face square to the track with a round mouth in it behind the arch, blending back into the grid's own surface at the
  * patch's edge so no seam shows. Returns the grid cells it replaces (to leave out of the ground mesh) and a function
- * that makes its mesh from the ground mesh's own attributes (colors for the plain ground, shade and weights for a
- * realistic one), so it is lit and textured alike.
+ * that makes its mesh with the ground mesh's own attributes (colors for the plain ground, shade and weights for a
+ * realistic one), so it is lit and textured alike. Each point is colored for the surface drawn there (GroundLooks): the
+ * map's own look where the hill is not cut, gravel or snow on a cut's floor, rock on its steep sides; not from the grid
+ * points 2 apart round it, which take the step at a portal for a steep slope and would lay rock on the level ground.
  */
 export function portalPatches(tn: Tunnels, orig: Terrain, land: Terrain): { skip: Uint8Array; build: (ground: THREE.BufferGeometry, material: THREE.Material, rock: THREE.Color) => THREE.Mesh | null } {
   const g = land.grid!, n = g.n, skip = new Uint8Array((n - 1) * (n - 1)), cells: number[][] = [], dims = tn.portals.map(portalDims);
@@ -515,16 +518,21 @@ export function portalPatches(tn: Tunnels, orig: Terrain, land: Terrain): { skip
   const build = (ground: THREE.BufferGeometry, material: THREE.Material, rock: THREE.Color): THREE.Mesh | null => {
     const gc = ground.getAttribute('color'), gt = ground.getAttribute('tint'), gs = ground.getAttribute('splat');
     const pos: number[] = [], color: number[] = [], uv: number[] = [], tint: number[] = [], splat: number[] = [], idx: number[] = [];
-    const F = T3.fine, step = g.cell / F, c3 = new THREE.Color(), reach = tn.reach(orig);
-    // Attributes of the grid's triangle under (x, z), interpolated as the ground mesh does.
-    const lerpAttr = (attr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, size: number, x: number, z: number, out: number[]) => {
+    const looks = ground.userData.looks as GroundLooks, gn = ground.getAttribute('normal');
+    // Per point: how much of it is the finer surface's (0 at the patch's edge), how far that is from the map's own ground (0 to 1), a cut face's or not.
+    const fineness: number[] = [], moved: number[] = [], face: boolean[] = [];
+    const F = T3.fine, step = g.cell / F, reach = tn.reach(orig);
+    // The grid's triangle under (x, z): its corners and their shares, as the ground mesh interpolates.
+    const on = [0, 0, 0], share = [0, 0, 0];
+    const locate = (x: number, z: number) => {
       const fx = (x - g.x0) / g.cell, fz = (z - g.z0) / g.cell, ix = Math.min(n - 2, Math.max(0, Math.floor(fx))), iz = Math.min(n - 2, Math.max(0, Math.floor(fz))), u = fx - ix, w = fz - iz, k = iz * n + ix;
-      const A = k, B = k + 1, C = k + n, D = k + n + 1;
-      for (let e = 0; e < size; e++) {
-        const a = attr.getComponent(A, e), b = attr.getComponent(B, e), c = attr.getComponent(C, e), d = attr.getComponent(D, e);
-        out.push(u + w <= 1 ? a + (b - a) * u + (c - a) * w : d + (c - d) * (1 - u) + (b - d) * (1 - w));
-      }
+      on[1] = k + 1; on[2] = k + n;
+      if (u + w <= 1) { on[0] = k; share[0] = 1 - u - w; share[1] = u; share[2] = w; }
+      else { on[0] = k + n + 1; share[0] = u + w - 1; share[1] = 1 - w; share[2] = 1 - u; }
     };
+    /** Component e of a per-grid-point array (`size` numbers a point) where `locate` was last asked. */
+    const read = (a: ArrayLike<number>, size: number, e: number) => a[size * on[0] + e] * share[0] + a[size * on[1] + e] * share[1] + a[size * on[2] + e] * share[2];
+    const mix = (a: number, b: number, t: number) => a + (b - a) * t, ease = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
     // The drawn surface at (x, z), finer than the grid: the ground with the cuttings' trench, worked out at this point
     // rather than at grid points (so a cutting ends in a cut face square to the track), blended to the grid's own
     // surface toward the patch's edge; in front of each portal an apron the arch stands on, never above its foot
@@ -532,6 +540,7 @@ export function portalPatches(tn: Tunnels, orig: Terrain, land: Terrain): { skip
     // never buries half the arch); and behind it the hill comes up to the arch where it falls away to one side (a bank
     // hugging the arch's round top and sloping down from there), so the arch never stands clear of a steep side slope.
     const frames = tn.portals.map(frame);
+    let share1 = 0;       // how much of the last height asked for was the finer surface's
     const height = (x: number, z: number) => {
       const coarse = gridHeight(g, land.outer, x, z);
       let fine = Math.min(orig.height(x, z), tn.drawnAt(orig, x, z, reach)), wgt = 0;
@@ -545,15 +554,58 @@ export function portalPatches(tn: Tunnels, orig: Terrain, land: Terrain): { skip
         // The bank: along the arch's round top, then on down at 45 degrees; falling away into the hill.
         else fine = Math.max(fine, p.y + D.lift + D.archUp - BANK + (v < D.arch * Math.SQRT1_2 ? Math.sqrt(D.arch * D.arch - v * v) : D.arch * Math.SQRT2 - v) - 0.8 * Math.max(0, u - 0.8));
       });
-      return coarse + (fine - coarse) * wgt * wgt * (3 - 2 * wgt);
+      share1 = wgt * wgt * (3 - 2 * wgt);
+      return coarse + (fine - coarse) * share1;
     };
-    /** Adds a point at (x, y, z) with the ground's attributes there (as the ground mesh has them), its uv given. */
-    const point = (x: number, y: number, z: number, u0: number, v0: number) => {
-      pos.push(x, y, z); uv.push(u0, v0);
-      if (gc) lerpAttr(gc, 3, x, z, color);
-      if (gt) lerpAttr(gt, 3, x, z, tint);
-      if (gs) lerpAttr(gs, 4, x, z, splat);
+    /** Adds a point at (x, y, z), its uv given: of the ground (on these `sides` of the portals' planes it lies on), `fw` of it the finer surface's; or of a cut face. */
+    const point = (x: number, y: number, z: number, u0: number, v0: number, sides: [number, number][] | null = null, fw = 1) => {
+      const cut = !sides, off = orig.height(x, z) - y, dug = cut ? 1 : ease(0.15, 0.6, off), away = cut ? 1 : ease(0.15, 0.6, Math.abs(off)), rk = cut ? 1 : away > 0 && fw > 0 ? ease(0.35, 0.9, steepness(x, z, y, sides)) * ease(0.1, 0.9, Math.abs(off)) : 0;
+      pos.push(x, y, z); uv.push(u0, v0); fineness.push(fw); moved.push(away); face.push(cut);
+      locate(x, z);
+      const add = (out: number[], attr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, look: (l: GroundLook) => Float32Array, size: number, steep: (v: number, e: number) => number) => {
+        for (let e = 0; e < size; e++) out.push(mix(read(attr.array, size, e), steep(mix(read(look(looks.own), size, e), read(look(looks.floor), size, e), dug), e), fw));
+      };
+      if (gc) add(color, gc, l => l.color, 3, (v, e) => mix(v, e === 0 ? rock.r : e === 1 ? rock.g : rock.b, rk));
+      if (gt) add(tint, gt, l => l.tint!, 3, v => v);
+      // Rock on the steep, and no sand or snow (laid from above) on it.
+      if (gs) add(splat, gs, l => l.splat!, 4, (v, e) => (e === 0 ? mix(v, 1, rk) : e === 1 ? v * (1 - rk) : v));
       return pos.length / 3 - 1;
+    };
+    // Heights at the finer grid's own points, worked out once (and how much of each is the finer surface's).
+    const heights = new Map<number, [number, number]>(), row = (n + 7) * F;
+    const heightAt = (fi: number, fj: number) => {
+      const key = (fj + 8) * row + fi + 8;
+      let q = heights.get(key);
+      if (!q) { const y = height(g.x0 + fi * step, g.z0 + fj * step); heights.set(key, q = [y, share1]); }
+      return q;
+    };
+    // The surface's steepness at a point: a plane laid through the heights round it, WIDE finer steps away, on the point's
+    // own side of any portal's plane near it. Wider than the finer triangles, so an edge of rock running across them has
+    // no teeth, and a triangle a little steeper than its neighbor does not show as one.
+    const WIDE = 3;
+    const steepness = (x: number, z: number, y: number, sides: [number, number][]) => {
+      let sxx = 0, szz = 0, sxz = 0, sxy = 0, szy = 0;
+      const near = tn.portals.map((p, pi) => {
+        const f = frames[pi], u = (x - p.x) * f.ux + (z - p.z) * f.uz, v = (x - p.x) * f.vx + (z - p.z) * f.vz;
+        return Math.abs(u) > WIDE * step * 1.5 || Math.abs(v) > dims[pi].across ? 0 : sides.find(q => q[0] === pi)?.[1] ?? Math.sign(u);
+      });
+      const fi = Math.round((x - g.x0) / step), fj = Math.round((z - g.z0) / step), whole = Math.abs(g.x0 + fi * step - x) + Math.abs(g.z0 + fj * step - z) < 1e-6;
+      for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+        if (!a && !b) continue;
+        const dx = a * WIDE * step, dz = b * WIDE * step;
+        let X = x + dx, Z = z + dz, there = true, moved = false;
+        near.forEach((s, pi) => {
+          if (!s) return;
+          const f = frames[pi], u = ((X - tn.portals[pi].x) * f.ux + (Z - tn.portals[pi].z) * f.uz) * s;
+          if (u < -0.01) there = false;
+          else if (u < 0.02) { X += f.ux * 0.02 * s; Z += f.uz * 0.02 * s; moved = true; }      // on the plane: a hair to the point's own side
+        });
+        if (!there) continue;
+        const d = (whole && !moved ? heightAt(fi + a * WIDE, fj + b * WIDE)[0] : height(X, Z)) - y;
+        sxx += dx * dx; szz += dz * dz; sxz += dx * dz; sxy += dx * d; szy += dz * d;
+      }
+      const det = sxx * szz - sxz * sxz;
+      return det < 1e-9 ? 0 : Math.hypot((sxy * szz - szy * sxz) / det, (szy * sxx - sxy * sxz) / det);
     };
     // One finer grid over every portal's cells, cut along each portal's plane: the ground steps there (the apron in
     // front, the hill behind), so a triangle the plane crosses is split on it, and the points on it are made twice, one
@@ -568,17 +620,17 @@ export function portalPatches(tn: Tunnels, orig: Terrain, land: Terrain): { skip
     const index = (q: V): number => {
       const key = keyOf(q.base, q.on), k = at.get(key);
       if (k !== undefined) return k;
-      const y = sided(q);
+      const [y, fw] = q.on.length ? [sided(q), share1] : heightAt(Math.round((q.x - g.x0) / step), Math.round((q.z - g.z0) / step));
       if (q.on.length === 1) {
         // Where the ground does not step at the plane (further out), one point for both sides, so no crease shows.
         const other = sided(q, -1);
         if (Math.abs(y - other) <= 0.1) {
-          const i = point(q.x, (y + other) / 2, q.z, q.x / 5, q.z / 5), [pi, side] = q.on[0];
+          const i = point(q.x, (y + other) / 2, q.z, q.x / 5, q.z / 5, q.on, fw), [pi, side] = q.on[0];
           at.set(key, i); at.set(keyOf(q.base, [[pi, -side]]), i);
           return i;
         }
       }
-      const i = point(q.x, y, q.z, q.x / 5, q.z / 5); at.set(key, i);
+      const i = point(q.x, y, q.z, q.x / 5, q.z / 5, q.on, fw); at.set(key, i);
       return i;
     };
     /** Splits the polygon `poly` on portal `pi`'s plane: the part in front, the part behind. */
@@ -652,15 +704,18 @@ export function portalPatches(tn: Tunnels, orig: Terrain, land: Terrain): { skip
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     geo.setIndex(idx); geo.computeVertexNormals();
-    // A cut face is rock: weigh rock in by the finer surface's own slope (and no sand or snow, laid from above, on it).
-    const nr = geo.getAttribute('normal');
-    const steep = (k: number) => { const ny = Math.abs(nr.getY(k)), sl = Math.sqrt(Math.max(0, 1 - ny * ny)) / Math.max(ny, 1e-3); return sl <= 0.5 ? 0 : sl >= 0.8 ? 1 : ((sl - 0.5) / 0.3) ** 2 * (3 - 2 * (sl - 0.5) / 0.3); };
-    if (gc) {
-      for (let k = 0; k < pos.length / 3; k++) { c3.setRGB(color[3 * k], color[3 * k + 1], color[3 * k + 2]).lerp(rock, steep(k)); color[3 * k] = c3.r; color[3 * k + 1] = c3.g; color[3 * k + 2] = c3.b; }
-      geo.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+    // Shaded as the ground mesh is at the patch's edge, and as the map's own ground where the hill is not cut (its flat
+    // triangles, laid again finer, would each show); by the finer surface where that is cut.
+    const nr = geo.getAttribute('normal'), v = new THREE.Vector3(), w = [0, 0, 0];
+    for (let k = 0; k < nr.count; k++) {
+      if (face[k]) continue;
+      locate(pos[3 * k], pos[3 * k + 2]);
+      for (let e = 0; e < 3; e++) w[e] = mix(read(gn.array, 3, e), mix(read(looks.normal, 3, e), nr.getComponent(k, e), moved[k]), fineness[k]);
+      v.fromArray(w).normalize(); nr.setXYZ(k, v.x, v.y, v.z);
     }
+    if (gc) geo.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
     if (gt) geo.setAttribute('tint', new THREE.Float32BufferAttribute(tint, 3));
-    if (gs) { for (let k = 0; k < pos.length / 3; k++) { const r = steep(k); splat[4 * k] = Math.max(splat[4 * k], r); splat[4 * k + 1] *= 1 - r; } geo.setAttribute('splat', new THREE.Float32BufferAttribute(splat, 4)); }
+    if (gs) geo.setAttribute('splat', new THREE.Float32BufferAttribute(splat, 4));
     const mesh = new THREE.Mesh(geo, material);
     mesh.receiveShadow = true; mesh.userData.tunnel = 'patch';
     return mesh;
