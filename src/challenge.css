@@ -80,6 +80,8 @@ body.lesson .photo-finish{display:none}
   width:min(600px,calc(100% - 200px));display:flex;gap:12px;align-items:center;padding:10px 14px}
 .guide-bubble[hidden]{display:none}
 /* A chosen piece has its own buttons in the middle of the view: the words move up out of their way. */
+/* A disaster's own words and buttons (Tap a piece to hit, what it destroyed) stand in the same place: Marblebot waits. */
+body:has(#aim-bar:not([hidden])) .guide-bubble,body:has(.disaster-end:not([hidden])) .guide-bubble{display:none}
 /* So do words about a race, or about a piece of the run to tap (guide.ts). */
 body.piece-chosen .guide-bubble,body.guide-high .guide-bubble{top:84px;bottom:auto}
 body.piece-chosen.guided .hint,body.guide-high .hint{top:210px}

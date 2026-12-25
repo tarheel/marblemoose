@@ -196,6 +196,8 @@ async function boot() {
   const sharpCap = () => Math.min(window.devicePixelRatio || 1, 2);
   const sharp = new Sharpness(sharpCap(), view.sharpest);
   let sharpNext: number | null = null;
+  /** Auto has just dropped to Simple: applied just before the next picture too, as changing the canvas empties it (a flash of plain blue in the race). */
+  let qualityNext = false;
   /** For timing the graphics chip: reading one pixel back makes the page wait until the chip has finished the picture. */
   const onePixel = new Uint8Array(4);
   const quality = (): Quality => (settings.graphics === 'auto' ? auto.level : settings.graphics);
@@ -1655,6 +1657,7 @@ async function boot() {
     tests.before();
     const tDraw = performance.now(), ri = view.renderer.info, progs = ri.programs?.length ?? 0, texs = ri.memory.textures, geos = ri.memory.geometries;
     // A new sharpness clears the picture, so it is set here, just before drawing, never after (the page would flash).
+    if (qualityNext) { qualityNext = false; applyQuality(); }
     if (sharpNext !== null) { view.setSharpness(sharpNext); sharpNext = null; }
     // A device that had to give up sharpness also draws its shadows every other picture (the first thing given up
     // costs the least to look at). Never under a measurement at a fixed level or one that leaves things out.
@@ -1699,7 +1702,7 @@ async function boot() {
       // show the sharpness at work, but never change the level under a measurement.
       const r = sharp.feed(real);
       if (r !== null) sharpNext = r;                       // applied just before the next picture is drawn
-      if (!tests.active && sharp.floored && auto.feed(real, sim.marbles.length > 0 && !paused) === 'simple') applyQuality();
+      if (!tests.active && sharp.floored && auto.feed(real, sim.marbles.length > 0 && !paused) === 'simple') qualityNext = true;
     }
   }
   /*
