@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { BotMind, GAP, CHATTER_GAP } from '../src/core/botMind';
-import { LINES, TAPS } from '../src/botLines';
+import { LINES, TAPS, UNFINISHED_ONLY } from '../src/botLines';
 
 const seq = (k = 1) => { let s = k; return () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; }; };
 
@@ -36,6 +36,19 @@ describe('Marblebot speaks rarely and never repeats itself', () => {
     expect(m.line('ten', 1000 + GAP)).not.toBeNull();
     expect(m.line('twenty', 1000 + 2 * GAP)).toBeNull();           // within CHATTER_GAP
     expect(m.line('twenty', 1000 + GAP + CHATTER_GAP)).not.toBeNull();
+  });
+  it('never wonders what goes next once the run has its finish, and still may later', () => {
+    const all = Object.values(LINES).flat() as (string | null)[];
+    for (const l of UNFINISHED_ONLY) expect(all).toContain(l);       // (a reworded line must be reworded in both places)
+    for (let k = 1; k < 40; k++) {
+      const m = new BotMind(seq(k)), ended: string[] = [], open: string[] = [];
+      let t = 0;
+      for (; t < 20 * CHATTER_GAP; t += CHATTER_GAP) { const l = m.line('idle', t, false, true); if (l) ended.push(l); }
+      expect(ended.filter(l => UNFINISHED_ONLY.has(l))).toEqual([]);
+      expect(ended.length).toBe(LINES.idle.filter(l => l && !UNFINISHED_ONLY.has(l)).length);
+      for (const end = t + 10 * CHATTER_GAP; t < end; t += CHATTER_GAP) { const l = m.line('idle', t); if (l) open.push(l); }
+      expect(open).toEqual([...UNFINISHED_ONLY]);
+    }
   });
   it('always reacts to a tap, gets dizzy after four quick taps, counts to seven, and speaks only now and then', () => {
     const m = new BotMind(seq(3));

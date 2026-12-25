@@ -222,7 +222,7 @@ async function boot() {
   window.addEventListener('pointerdown', () => { mind.touched(secs()); lastTouch = secs(); if (botIdle) { botIdle = false; bot.setIdle(false); } }, { capture: true, passive: true });
   /** Moment `m` happened: maybe a line (with the bubble), else maybe a beep. */
   function botSays(m: Moment, beep?: 'boop' | 'laugh' | 'uhoh' | 'wow') {
-    const line = mind.line(m, secs(), talker.speaking || document.body.classList.contains('guided'));
+    const line = mind.line(m, secs(), talker.speaking || document.body.classList.contains('guided'), run.ended);
     if (line) { bubble.show(line); talker.speak(line, 'chat'); } else if (beep) sound.botBeep(beep);
   }
   /** A reaction to something in the run, at most every `gap` seconds of its kind (a stream of marbles flushing is one moment). */
