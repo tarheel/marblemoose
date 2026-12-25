@@ -5,6 +5,8 @@ import { Run } from '../src/core/run';
 import { Sim, STEP } from '../src/core/sim';
 import { Trains } from '../src/core/machines';
 import { bit, breakApart, comeApart, cut, leavesOf, solidsOf, spill, type Bit } from '../src/fracture3d';
+import { makeTerrain } from '../src/core/terrain';
+import { sunk, SINKHOLE } from '../src/core/world/sinkhole';
 import { MOST_PARTS, Wreckage } from '../src/wreckage3d';
 
 /** Pieces break into their own parts, which fall, lie on the ground, and go back on Rebuild (owner, 2026-12-25). Drawing only. */
@@ -89,6 +91,22 @@ describe('wreckage', () => {
     w.clear3d();
     expect(w.parts.length).toBe(0); expect(w.group.children.length).toBe(spare);
     expect(MOST_PARTS).toBeLessThan(400);
+  });
+
+  it('a heap of it settles on the ground, flat or fallen in, and does not sink through once it has lain a while', () => {
+    const S = SINKHOLE, flat = makeTerrain('flat');
+    for (const land of [flat, sunk(flat, flat, 30, 0, S.r, S.deep, S.wall)]) {
+      const w = new Wreckage(), rnd = dice(3), box = thing(new THREE.BoxGeometry(3, 2, 1));
+      w.setGround(land);
+      for (let k = 0; k < 10; k++) {
+        box.position.set(30 + (rnd() - 0.5) * 10, 8, (rnd() - 0.5) * 10); box.updateMatrixWorld(true);
+        w.together(breakApart(leavesOf(box), 7, rnd).map(b => w.make(b)!), new THREE.Vector3(1, 0, 0), new THREE.Vector3(), 2.5);
+      }
+      for (let t = 0; t < 16; t += 1 / 60) w.step(1 / 60);
+      expect(w.moving).toBe(false);
+      for (const p of w.parts) { const o = p.obj.position; expect(o.y).toBeGreaterThan(land.height(o.x, o.z) - 0.4); }
+      w.clear3d();
+    }
   });
 });
 

@@ -34,6 +34,9 @@ export interface Part {
 }
 interface Crew { body: RAPIER.RigidBody; parts: { part: Part; p: THREE.Vector3; q: THREE.Quaternion }[]; crackAt: number; age: number; onHit?: (at: THREE.Vector3, v: THREE.Vector3) => void }
 
+/** It lies still: asleep, or stopped for good (`Wreckage.step`). */
+const still = (b: RAPIER.RigidBody) => b.isSleeping() || b.isFixed();
+
 export class Wreckage {
   readonly group = new THREE.Group();
   readonly parts: Part[] = [];
@@ -117,8 +120,13 @@ export class Wreckage {
   setGround(t: Terrain) {
     if (this.terrain === t) return;
     this.terrain = t;
-    if (this.world) { this.ground(); this.world.forEachRigidBody(b => b.wakeUp()); this.quiet = false; }
+    if (!this.world) return;
+    // What lay still has time to fall or settle again on the new ground (`step` stops whatever has been moving long).
+    this.ground(); this.world.forEachRigidBody(b => b.wakeUp()); this.quiet = false;
+    for (const p of this.parts) this.stir(p);
   }
+  /** It may move again as freely as when it was let go. */
+  private stir(p: Part) { p.age = Math.min(p.age, 1); if (p.body?.isFixed()) p.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true); p.body?.setLinearDamping(0.05); p.body?.setAngularDamping(0.5); }
   private ground() {
     const w = this.world!, t = this.terrain; if (!t) return;
     if (this.fixed) { w.removeRigidBody(this.fixed); this.track = null; }
@@ -139,6 +147,8 @@ export class Wreckage {
     const w = this.world; if (!w || !this.fixed) return;
     if (this.track) w.removeCollider(this.track, false);
     this.track = null;
+    // What lies up on the track (or on other wreckage) may have lost what held it.
+    for (const p of this.parts) if (p.body && p.obj.position.y > this.terrain!.height(p.obj.position.x, p.obj.position.z) + p.r + 0.6) { this.stir(p); p.body.wakeUp(); this.quiet = false; }
     const brk = Uint8Array.from(sw.brk);
     for (let i = 1; i < sw.n; i++) if (broken.has(sw.piece[i]) || broken.has(sw.piece[i - 1])) brk[i] = 1;
     const m = colliderMesh({ ...sw, brk }, 8);
@@ -193,12 +203,13 @@ export class Wreckage {
       const b = p.body; if (!b) continue;
       const d = this.v.copy(p.obj.position).sub(at), far = d.length(); if (far > r) continue;
       const k = speed * (1 - far / r); d.y = Math.abs(d.y) + 0.4 * far + 0.3; d.normalize();
+      this.stir(p);
       const u = b.linvel(); b.setLinvel({ x: u.x + d.x * k, y: u.y + d.y * k, z: u.z + d.z * k }, true);
       b.setAngvel({ x: (Math.random() - 0.5) * k * 1.6, y: (Math.random() - 0.5) * k * 1.6, z: (Math.random() - 0.5) * k * 1.6 }, true);
     }
   }
 
-  get moving(): boolean { return this.crews.length > 0 || this.parts.some(p => p.body && !p.body.isSleeping()); }
+  get moving(): boolean { return this.crews.length > 0 || this.parts.some(p => p.body && !still(p.body)); }
 
   step(dt: number) {
     if (!this.world || this.quiet) return;
@@ -211,10 +222,12 @@ export class Wreckage {
     }
     let live = this.crews.length;
     for (const p of this.parts) {
-      const b = p.body; if (!b || b.isSleeping()) continue;
+      const b = p.body; if (!b || still(b)) continue;
       live++; p.age += dt;
       const t = b.translation(), r = b.rotation(); p.obj.position.set(t.x, t.y, t.z); p.obj.quaternion.set(r.x, r.y, r.z, r.w);
-      if (p.age > 8) b.sleep();                       // whatever still rocks or slides by now stops
+      // Whatever still rocks or slides by now stops: fixed where it is. (Put to sleep by force, it sank through the ground:
+      // its neighbors woke it at every step, before it had been set against the ground again.)
+      if (p.age > 8) b.setBodyType(RAPIER.RigidBodyType.Fixed, false);
       else if (p.age > 3 && p.age - dt <= 3) { b.setLinearDamping(1.2); b.setAngularDamping(3); }
       this.lift(p);
     }
@@ -228,7 +241,7 @@ export class Wreckage {
     const wet = Number.isFinite(t.water);
     for (const c of this.crews) { const v = c.body.linvel(), a = c.body.angvel(); was.set(c, { v: new THREE.Vector3(v.x, v.y, v.z), w: new THREE.Vector3(a.x, a.y, a.z) }); }
     for (const p of this.parts) {
-      const b = p.body; if (!b || b.isSleeping()) continue;
+      const b = p.body; if (!b || still(b)) continue;
       const v = b.linvel(); fell.set(p, v.y);
       // In water: plastic, wood and rubber float, metal and glass sink slowly.
       if (wet) {
@@ -259,7 +272,7 @@ export class Wreckage {
 
   /** Draws what has come to lie still, if it is at least `few` parts, as one mesh per material (no more than `most` in a batch). The parts themselves stay, hidden, for the rewind. */
   private merge(few: number, most: number): boolean {
-    const own = this.parts.filter(p => p.obj.parent === this.group && !this.batched.has(p) && (p.body ? p.body.isSleeping() : !p.crew)).slice(0, most), meshes: THREE.Mesh[] = [];
+    const own = this.parts.filter(p => p.obj.parent === this.group && !this.batched.has(p) && (p.body ? still(p.body) : !p.crew)).slice(0, most), meshes: THREE.Mesh[] = [];
     if (own.length < few) return false;
     for (const clear of [false, true]) {
       const list: THREE.BufferGeometry[] = [];

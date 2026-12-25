@@ -295,8 +295,10 @@ function stations(b: Beams, group: THREE.Group, tr: CoasterTrack, postBlocked: (
   return made;
 }
 
-/** The Coaster station's sign: a board on the roof, readable from both sides. */
-function sign(x: number, y: number, z: number, fx: number, fz: number): THREE.Mesh {
+let signLook: THREE.MeshStandardMaterial | null = null;
+/** The sign's picture. Painted once and kept: the station is drawn again at every edit and every break. */
+function signPaint(): THREE.MeshStandardMaterial {
+  if (signLook) return signLook;
   const c = document.createElement('canvas'); c.width = 512; c.height = 128;
   const g = c.getContext('2d')!;
   g.fillStyle = '#1d3a8a'; g.fillRect(0, 0, 512, 128);
@@ -307,6 +309,12 @@ function sign(x: number, y: number, z: number, fx: number, fz: number): THREE.Me
   let px = 256 - w / 2;
   for (let k = 0; k < word.length; k++) { const cw = g.measureText(word[k]).width; g.fillStyle = colors[k]; g.fillText(word[k], px + cw / 2, 68); px += cw + 4; }
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const m = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 });
+  if (document.fonts?.check('84px "Lilita One"')) { m.userData.keep = true; signLook = m; }   // (until its lettering has loaded, one that will not be kept)
+  return m;
+}
+/** The Coaster station's sign: a board on the roof, readable from both sides. */
+function sign(x: number, y: number, z: number, fx: number, fz: number): THREE.Mesh {
   const front = new THREE.PlaneGeometry(PLATFORM.sign.wide, PLATFORM.sign.high), backFace = new THREE.PlaneGeometry(PLATFORM.sign.wide, PLATFORM.sign.high); backFace.rotateY(Math.PI);
   const geo = new THREE.BufferGeometry();
   for (const name of ['position', 'normal', 'uv'] as const) {
@@ -316,7 +324,7 @@ function sign(x: number, y: number, z: number, fx: number, fz: number): THREE.Me
   }
   const fi = front.index!.array, bi = backFace.index!.array, nv = front.getAttribute('position').count;
   geo.setIndex([...fi, ...Array.from(bi, v => v + nv)]);
-  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 }));
+  const m = new THREE.Mesh(geo, signPaint());
   m.position.set(x, y, z); m.lookAt(x + fz, y, z - fx);          // facing out over the platform, across the track
   m.castShadow = true;
   return m;

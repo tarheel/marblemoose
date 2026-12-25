@@ -700,7 +700,7 @@ export class DisasterView {
   private fresh = false;
   private freshIn = 0;
   /** A disaster is starting: gets the wreckage's world ready now, not in the frame the first piece breaks. */
-  prepare(run: Run) { this.wreck.setGround(run.terrain); this.wreck.prepare(run.swept, this.view.brokenNow); }
+  prepare(run: Run) { this.wreck.setGround(this.cut ?? run.terrain); this.wreck.prepare(run.swept, this.view.brokenNow); }
   private piers: { o: THREE.Object3D; piece: number }[] = [];
 
   /** Water spilling out of a broken bowl, bath or well, over a circle `r` about `at`: drops and spray falling, and a splash where they land. */
@@ -1458,6 +1458,8 @@ export class DisasterView {
     this.bolt = null;
   }
 
+  /** The soft edge of a crater's glow (one for all of them). */
+  private ember = softDisc(0.7);
   /**
    * A crater draped over the ground: a bowl inside a raised, ragged rim (the ground itself cannot be dug, so the bowl's
    * floor sits at ground level and the rim stands up round it), scorched rays of thrown dirt fading out into the grass,
@@ -1501,7 +1503,7 @@ export class DisasterView {
     const y0 = groundAt(run, x, z);
     const stone = new THREE.Mesh(lumpy(0.55 + 0.15 * r / 3, 1, 0.25), new THREE.MeshStandardMaterial({ color: 0x2b2522, roughness: 0.9, emissive: 0xff5a10, emissiveIntensity: 1.6, flatShading: true }));
     stone.position.set(0, 0.12, 0); stone.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3); stone.castShadow = true;
-    const glow = new THREE.Mesh(new THREE.CircleGeometry(r * 0.5, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff6a20, transparent: true, opacity: 0.8, depthWrite: false, alphaMap: softDisc(0.7), blending: THREE.AdditiveBlending }));
+    const glow = new THREE.Mesh(new THREE.CircleGeometry(r * 0.5, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff6a20, transparent: true, opacity: 0.8, depthWrite: false, alphaMap: this.ember, blending: THREE.AdditiveBlending }));
     glow.position.y = 0.06;
     const mid = new THREE.Group(); mid.position.y = y0; mid.add(stone, glow);
     // Rocks thrown out onto the rim and beyond.
