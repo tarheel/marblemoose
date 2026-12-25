@@ -71,7 +71,7 @@ export function finishFrom(l: Level, run: Run, depth = 7, nodes = 2500): string[
 
 /**
  * One change to a finished run that does not win which would make it one that does: swap a piece for another on the strip,
- * remove one, or insert one after it (the edit bar's Replace, Remove and Insert piece after). Changes near the finish come
+ * remove one, or insert one after it (tap it and then a piece, Remove, or the + after it). Changes near the finish come
  * first, as they are the easiest to see. Null when no single change does it.
  */
 export interface NearMiss { at: number; how: 'swap' | 'delete' | 'add'; id?: string }
@@ -96,8 +96,8 @@ export interface Hint { parts: string[]; red: number[]; ghost: { run: Run; at: n
 
 const NEXT = (id: string) => `Try ${aName(id)} next. Look for the glowing ghost!`;
 const BACK = (id: string) => `Take off the red pieces first. Then try ${aName(id)}.`;
-const SWAP = (id: string) => `Tap the red piece and replace it with ${aName(id)}.`;
-const AFTER = (id: string) => `Tap the red piece and insert ${aName(id)} after it.`;
+const SWAP = (id: string) => `Tap the red piece. Then tap ${pieceDef(id)?.name ?? id} to replace it.`;
+const AFTER = (id: string) => `Tap the red piece, then the + after it. Then tap ${pieceDef(id)?.name ?? id}.`;
 const REMOVE = 'Tap the red piece and remove it.';
 export const READY = 'Press GO to start.';
 const SLOW = 'That was too slow.', PASSED = 'You passed! For another star, try this.', ALL = 'You have every star here! Tap Levels to pick another.', LOST = 'Start again with a new idea. Tap Undo to go back.';
