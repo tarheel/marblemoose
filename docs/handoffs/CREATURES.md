@@ -38,7 +38,7 @@ nothing. Original designs only (not a copy of any famous monster). Pieces stay w
 - Nothing passes through track. `parts()` gives a body as balls; `touch()` knocks over any piece (or post) they meet, that very
   step, shoved the way that part was going. `gentle` is the piece a head or hand is busy with. `goFor` moves on to another piece
   if the body knocked the first one over on the way. The test fails if a body is ever inside whole track.
-- Running gait: `Build.bound` (stride), `beat` (when each foot lands), `top` (speed); `run` and `phase` tell the drawing.
+- Running gait: `Build.bound` (stride), `beat` (when each foot lands), `top` (speed); `gallop` and `phase` tell the drawing.
 - The rival robot was invisible when a new version of the game went live while a page was open: its code was a separate file with
   a name of that version, gone by then. It and the jellyfish are now part of the game's main file. Do not `import()` a puppet.
 - Sounds: `mix` in `tools/sfx/build.py` lays recordings over each other (`cr-far-*` on the horizon, `cr-step`, `cr-tread`, `cr-growl`).

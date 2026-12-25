@@ -71,7 +71,7 @@ export abstract class Creature {
   /** Off the ground (a hop or a leap), and squashed (-1) or stretched (1). */
   air = 0; squash = 0;
   /** Running (0 a walk, 1 flat out), and how far through a stride it is (0 to 1). */
-  run = 0; phase = 0;
+  gallop = 0; phase = 0;
   /** On its way out: what it came to do is done. */
   leaving = false;
   visible = false;
@@ -182,7 +182,7 @@ export abstract class Creature {
       let p = way[i]; while (i < way.length - 1 && Math.hypot(p.x - this.x, p.z - this.z) < 1.6) p = way[++i];
       const left = Math.hypot(end.x - this.x, end.z - this.z); if (left < 0.35) break;
       const togo = rest[i] + Math.hypot(p.x - this.x, p.z - this.z), speed = typeof pace === 'number' ? pace : pace(togo, rest[0] - togo);
-      this.run = smooth((this.speed / b.speed - 1.3) / 1.2);
+      this.gallop = smooth((this.speed / b.speed - 1.3) / 1.2);
       const a = this.angleTo(p), turned = a - this.crabwise, off = Math.abs(Math.atan2(Math.sin(turned - this.heading), Math.cos(turned - this.heading)));
       this.heading = turnTo(this.heading, turned, (1.6 + speed * 0.12) * this.dt);
       const want = speed * clamp(1.25 - off, 0.12) * clamp(left / 3, 0.25);
@@ -190,7 +190,7 @@ export abstract class Creature {
       this.x += Math.cos(a) * this.speed * this.dt; this.z += Math.sin(a) * this.speed * this.dt;
       yield;
     }
-    this.speed = this.run = 0;
+    this.speed = this.gallop = 0;
   }
   /** In from the horizon at a run, slowing to a walk as it comes near. */
   protected *comeIn(): Beat {
@@ -257,7 +257,7 @@ export abstract class Creature {
   /** Every step: the body settles over its feet, feet that are left behind swing forward, idle hands hang at its sides. */
   protected stand() {
     const b = this.build, c = Math.cos(this.heading), s = Math.sin(this.heading), n = this.feet.length;
-    let low = 0; const running = this.run > 0.2 && !!b.bound;
+    let low = 0; const running = this.gallop > 0.2 && !!b.bound;
     if (running) this.phase = (this.phase + (Math.max(this.speed, b.speed) / b.bound!) * this.dt) % 1; else if (this.leapt) { this.leapt = false; this.air = 0; }
     this.feet.forEach((f, i) => {
       if (running && !f.own) { this.pound(f, i); low += this.ground(f.x, f.z); return; }
@@ -290,7 +290,7 @@ export abstract class Creature {
   /** One foot at a run: on the ground for a third of the stride, then through the air to where the body will be. */
   private pound(f: Foot, i: number) {
     const b = this.build, L = b.bound!, n = this.feet.length, u = (this.phase + (b.beat?.[i] ?? (this.group(i) ? 0.5 : 0))) % 1, on = 0.34, rate = Math.max(this.speed, b.speed) / L;
-    if (!i) { this.leapt = true; this.air = 0.02 + L * 0.055 * this.run * Math.abs(Math.sin(Math.PI * this.phase * (n === 2 ? 2 : 1))); }
+    if (!i) { this.leapt = true; this.air = 0.02 + L * 0.055 * this.gallop * Math.abs(Math.sin(Math.PI * this.phase * (n === 2 ? 2 : 1))); }
     if (u < on) { if (f.k < 1) { f.k = 1; f.y = this.ground(f.x, f.z); this.landed(f); } return; }
     const w = (u - on) / (1 - on), [hf, hr] = b.feet[i], c = Math.cos(this.heading), s = Math.sin(this.heading), go = this.heading + this.crabwise, ahead = this.speed * ((1 - u) / rate) + L * on * 0.5;
     if (f.k >= 1) f.from = { x: f.x, y: f.y, z: f.z };
@@ -301,7 +301,7 @@ export abstract class Creature {
   protected group(i: number) { return i % 2; }
   private landed(f: Foot) {
     // Heard and felt more the nearer it comes.
-    this.say('step', f, Math.min(1, this.build.weight * (1 + 0.5 * this.run)) * clamp(1.15 - Math.hypot(f.x - this.at.x, f.z - this.at.z) / (AWAY * 1.2), 0.12)); this.shove(f, this.build.footR * 1.6, 2.2 * this.build.weight, 2);
+    this.say('step', f, Math.min(1, this.build.weight * (1 + 0.5 * this.gallop)) * clamp(1.15 - Math.hypot(f.x - this.at.x, f.z - this.at.z) / (AWAY * 1.2), 0.12)); this.shove(f, this.build.footR * 1.6, 2.2 * this.build.weight, 2);
     if (this.track.terrain.water > f.y + 0.3) this.say('splash', { x: f.x, y: this.track.terrain.water, z: f.z }, this.build.weight);
   }
   /** Moves a hand to a place over `secs`; `arc` lifts it on the way. `to` may move meanwhile. */
