@@ -263,6 +263,24 @@ export class RealLook implements RealProps {
     return flat ? (best ? M.bestFlat : M.niceFlat) : (best ? M.best : M.nice);
   }
 
+  /**
+   * A cheaper version of the shaped ground's Nice material, to measure on a device (View.probe, 2026-12-25): made when
+   * first asked for and kept. Null with today's ground.
+   */
+  groundTrial(kind: 'lambert' | 'rockOne'): THREE.Material | null {
+    if (!this.partsOn.ground || !this.on) return null;
+    const L = this.cur!, id = `${L.skin}:${kind}`;
+    let m = this.trials.get(id);
+    if (!m) { m = realGround(L.maps, false, false, L.spec!.ground, `${L.skin}:${kind}`, false, undefined, { [kind]: true }); this.trials.set(id, m); }
+    return m;
+  }
+  private trials = new Map<string, THREE.Material>();
+  /** The ground's photos (grass, rock, sand, snow) of the look shown, as loaded so far. */
+  groundPhotos(): THREE.Texture[] {
+    const M = this.cur?.maps;
+    return M ? [M.grass.value, M.rock.value, M.sand.value, M.snow.value].filter((t): t is THREE.Texture => !!t) : [];
+  }
+
   /** The water's settings with the photo ground (null: today's). */
   water() { return this.on && this.partsOn.ground ? this.spec!.water ?? null : null; }
 

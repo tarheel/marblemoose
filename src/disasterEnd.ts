@@ -30,13 +30,11 @@ export interface EndChoices { replay(): void; rebuild(): void }
 export class DisasterEnd {
   private card: HTMLElement;
   private title: HTMLElement;
-  private text: HTMLElement;
   private replayButton: HTMLButtonElement;
   constructor(choices: EndChoices) {
     const c = this.card = document.createElement('div');
     c.className = 'toy disaster-end'; c.id = 'disaster-end'; c.setAttribute('role', 'dialog'); c.setAttribute('aria-label', 'Disaster over'); c.hidden = true;
     this.title = document.createElement('h3');
-    this.text = document.createElement('p');
     const row = document.createElement('div'); row.className = 'row';
     const button = (label: string, id: string, f: () => void, cls = '') => {
       const b = document.createElement('button'); b.type = 'button'; b.className = `toy ${cls}`.trim(); b.id = id; b.textContent = label;
@@ -46,13 +44,13 @@ export class DisasterEnd {
     this.replayButton = button('See replay', 'disaster-replay', () => choices.replay());
     button('Rebuild', 'disaster-rebuild', () => choices.rebuild(), 'done');
     button('Close', 'disaster-close-end', () => { /* just closes */ });
-    c.append(this.title, this.text, row);
+    c.append(this.title, row);
     document.body.appendChild(c);
   }
   get shown() { return !this.card.hidden; }
-  show(name: string, destroyed: string, canReplay: boolean, creature = false) {
+  /** No list of what was destroyed (owner, 2026-12-25: not interesting), only what happened and what next. */
+  show(name: string, canReplay: boolean, creature = false) {
     this.title.textContent = name === 'UFO' ? 'The UFO has flown off' : name === 'Beavers' ? 'The beavers have gone' : `The ${name.toLowerCase()} ${creature ? 'has gone' : 'is over'}`;
-    this.text.textContent = destroyed ? `Destroyed: ${destroyed}.` : 'Nothing was destroyed.';
     this.replayButton.hidden = !canReplay;
     this.card.hidden = false;
   }
