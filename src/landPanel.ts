@@ -28,7 +28,7 @@ export function landSection(panel: SettingsPanel, now: () => Terrain, built: () 
   /** Runs `go` now, or after a yes in a dialog if the run would be lost. */
   const confirm = (go: () => void) => {
     if (!built()) return go();
-    void ask('This starts a new run. The run you have built will be cleared.', 'New run').then(ok => { if (ok) go(); });
+    void ask('This starts a new run. The run you\'ve built will be cleared.', 'New run').then(ok => { if (ok) go(); });
   };
   const button = (svg: string, label: string, id: string, into: HTMLElement = row) => {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'toy choice'; b.dataset.id = id; b.dataset.label = label;

@@ -53,7 +53,7 @@ const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 
 /** Everything drawn: the ground, the track, marbles, and a camera that orbits a point it glides toward. */
 /** One thing left out of the picture, for the cost test (see View.probe). */
-export type Probe = 'none' | 'no-shadows' | 'no-scenery-shadows' | 'no-scenery' | 'no-sky' | 'no-pieces' | 'old-meadow' | 'soft-pixels' | 'small-shadow-map' | 'no-env' | 'no-tone' | 'half-shadows' | 'no-ghosts' | 'no-towers' | 'no-passers';
+export type Probe = 'none' | 'no-shadows' | 'no-scenery-shadows' | 'no-scenery' | 'no-sky' | 'no-pieces' | 'old-meadow' | 'soft-pixels' | 'small-shadow-map' | 'no-env' | 'no-tone' | 'half-shadows' | 'no-ghosts' | 'no-towers' | 'no-passers' | 'ground-plain' | 'ground-grass' | 'ground-depth';
 
 export class View {
   readonly renderer: THREE.WebGLRenderer;
@@ -410,6 +410,28 @@ export class View {
       const list = p === 'no-towers' ? this.towers : [this.ghosts.mesh, this.vehicleGhosts.mesh, ...(this.tunnelGhost ? [this.tunnelGhost] : [])], was = list.map(o => o.layers.mask);
       for (const o of list) o.layers.mask = 0;
       this.unprobe = () => list.forEach((o, i) => { o.layers.mask = was[i]; });
+    }
+    else if ((p === 'ground-plain' || p === 'ground-grass' || p === 'ground-depth') && this.shaped) {
+      // The shaped ground's cost on a device, three ways (2026-12-25: the Mountain cost the owner's iPad 10 frames a
+      // second): one plain lit color in place of its photos; grass alone (no rock, sand or snow weights, so the shader
+      // skips those photos); and its depth drawn first, so no pixel of it hidden by a nearer slope is shaded.
+      const shaped = this.shaped, undo: (() => void)[] = [], grounds: THREE.Mesh[] = [];
+      shaped.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && m.geometry.getAttribute('splat')) grounds.push(m); });
+      for (const m of grounds) {
+        if (p === 'ground-plain') {
+          const was = m.material, plain = new THREE.MeshLambertMaterial({ color: 0x7f8a5e });
+          m.material = plain; undo.push(() => { m.material = was; plain.dispose(); });
+        } else if (p === 'ground-grass') {
+          const at = m.geometry.getAttribute('splat') as THREE.BufferAttribute, was = (at.array as Float32Array).slice();
+          (at.array as Float32Array).fill(0); at.needsUpdate = true;
+          undo.push(() => { (at.array as Float32Array).set(was); at.needsUpdate = true; });
+        } else {
+          const mat = new THREE.MeshBasicMaterial({ colorWrite: false }), first = new THREE.Mesh(m.geometry, mat);
+          first.renderOrder = m.renderOrder - 1; first.matrixAutoUpdate = false; first.matrix.copy(m.matrix);
+          (m.parent ?? shaped).add(first); undo.push(() => { first.removeFromParent(); mat.dispose(); });
+        }
+      }
+      this.unprobe = () => { if (this.shaped === shaped) for (const f of undo) f(); };
     }
     else if (p === 'no-sky') out(this.sky.group, this.sky.world);
     else if (p === 'no-pieces') out(this.machineGroup);

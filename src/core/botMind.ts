@@ -1,14 +1,14 @@
-import { LINES, UNFINISHED_ONLY, REACTIONS, CHATTER, BITS, TAPS, RARE_TAP, SEVENTH_TAP, DIZZY_TAP, type Moment, type TapId } from '../botLines';
+import { LINES, REACTIONS, CHATTER, TAPS, RARE_TAP, SEVENTH_TAP, DIZZY_TAP, type Moment, type TapId } from '../botLines';
 
 /**
  * When Marblebot speaks, and what (the character bible's section on staying fun, not annoying, 2026-12-21). Most of its
  * personality is in what it does (bot3d.ts); talking is the exception. Pure: times are passed in, in seconds, and the
  * random numbers come from `rnd`, so the rules are tested (test/botMind.test.ts).
  *
- * - Reactions (a loop goes in, the toilet flushes, a disaster) are spoken about one time in three; chatter (idle,
- *   counting) at most once every CHATTER_GAP seconds. Either kind: no unprompted line within GAP seconds of the last.
+ * - Reactions (a loop goes in, the toilet flushes, a disaster) are spoken about one time in three; chatter
+ *   (counting pieces) at most once every CHATTER_GAP seconds. Either kind: no unprompted line within GAP seconds of the last.
  * - Quiet while the player is busy: two or more touches in the last BUSY seconds (the touch that placed the piece is one).
- * - Never the same line twice in a visit: each moment is a shuffled deck, some cards silent. Running bits once a visit.
+ * - Never the same line twice in a visit: each moment is a shuffled deck, some cards silent.
  * - Tapping it always gets a move; a line only now and then (TAP_GAP), and each line once a visit.
  */
 export const GAP = 45, CHATTER_GAP = 180, BUSY = 5, TAP_GAP = 8, SPEAK_ODDS = 1 / 3;
@@ -16,7 +16,6 @@ export const GAP = 45, CHATTER_GAP = 180, BUSY = 5, TAP_GAP = 8, SPEAK_ODDS = 1 
 export class BotMind {
   private decks = new Map<Moment, (string | null)[]>();
   private said = new Set<string>();
-  private bits = new Set<Moment>();
   private lastLine = -Infinity;
   private lastChatter = -Infinity;
   private touches: number[] = [];
@@ -36,37 +35,29 @@ export class BotMind {
 
   /**
    * Moment `m` happened at `now`. The line to say, or null to only act. `quiet`: something else is going on (a race,
-   * a line already playing, the guide): say nothing. `ended`: the run has its finish, so nothing about what goes next.
+   * a line already playing, the guide): say nothing.
    */
-  line(m: Moment, now: number, quiet = false, ended = false): string | null {
+  line(m: Moment, now: number, quiet = false): string | null {
     if (quiet || now - this.lastLine < GAP || this.busy(now)) return null;
-    const bit = BITS.includes(m), chatter = CHATTER.includes(m) || bit;
-    if (bit && this.bits.has(m)) return null;
+    const chatter = CHATTER.includes(m);
     if (chatter && now - this.lastChatter < CHATTER_GAP) return null;
     if (REACTIONS.includes(m) && this.rnd() >= SPEAK_ODDS) return null;
-    const card = this.draw(m, ended);
+    const card = this.draw(m);
     if (!card) return null;
     this.said.add(card); this.lastLine = now;
     if (chatter) this.lastChatter = now;
-    if (bit) this.bits.add(m);
     return card;
   }
 
-  /**
-   * The next card of a moment's deck that has not been said this visit (null: a silent card, or none left). Lines that
-   * do not suit a finished run (`ended`) stay in the deck for later.
-   */
-  private draw(m: Moment, ended: boolean): string | null {
+  /** The next card of a moment's deck that has not been said this visit (null: a silent card, or none left). */
+  private draw(m: Moment): string | null {
     let deck = this.decks.get(m);
     if (!deck || !deck.length) {
       deck = this.shuffle(LINES[m].filter(l => l === null || !this.said.has(l)));
       if (!deck.some(l => l)) { this.decks.set(m, []); return null; }
       this.decks.set(m, deck);
     }
-    let i = deck.length - 1;
-    while (ended && i >= 0 && UNFINISHED_ONLY.has(deck[i] ?? '')) i--;
-    if (i < 0) return null;
-    const [card] = deck.splice(i, 1);
+    const card = deck.pop() ?? null;
     return card && this.said.has(card) ? null : card;
   }
 

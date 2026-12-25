@@ -45,6 +45,8 @@ function variants(l: Level, seed: number, random: number): string[][] {
 }
 
 const PERFECT = { home: 10, winner: 0 };
+/** The best race for a level: every marble home, and the winner as quick as it can be, or as slow as a level asks. */
+const perfect = (l: { goals: { kind: string; secs?: number }[] }) => ({ home: 10, winner: Math.max(0, ...l.goals.flatMap(g => (g.kind === 'slow' ? [g.secs!] : []))) });
 /** The run after a near-miss tip is done (with the edit bar's Swap, Delete or Add after). */
 const applyTip = (ids: string[], m: NearMiss) => m.how === 'swap' ? [...ids.slice(0, m.at), m.id!, ...ids.slice(m.at + 1)]
   : m.how === 'delete' ? [...ids.slice(0, m.at), ...ids.slice(m.at + 1)] : [...ids.slice(0, m.at + 1), m.id!, ...ids.slice(m.at + 1)];
@@ -75,7 +77,7 @@ describe('challenge: what the player is told agrees with the race', () => {
     expect(buildDone(l, run)).toBe(false);
     expect(stars(l, run, PERFECT)).toBe(0);
     const h = hintFor(l, run, null), m = nearMiss(l, run)!;
-    expect(h.parts[0]).toMatch(/not in the circle/);
+    expect(h.parts[0]).toMatch(/isn.t in the circle/);
     expect(h.red).toEqual([m.at]);
     const fixed = build(l, applyTip(run.ids, m))!;
     expect(fixed && buildDone(l, fixed)).toBe(true);
@@ -120,7 +122,7 @@ describe('challenge: what the player is told agrees with the race', () => {
         const run = build(l, ids);
         if (!run) continue;
         built++;
-        const done = buildDone(l, run), win = stars(l, run, PERFECT);
+        const done = buildDone(l, run), win = stars(l, run, perfect(l));
         // The Goal button turns green exactly when a perfect race would pass.
         expect({ ids: ids.join(' '), green: done }).toEqual({ ids: ids.join(' '), green: win > 0 });
         if (run.ended) { finished++; if (done) pass++; else fail++; }
@@ -157,8 +159,11 @@ describe('challenge: what the player is told agrees with the race', () => {
       expect(built).toBeGreaterThan(40);
       expect(finished).toBeGreaterThan(10);
       expect(pass, `${l.id}: no other run passes`).toBeGreaterThan(0);
-      expect(fail, `${l.id}: no finished run fails`).toBeGreaterThan(0);
-      expect(tips, `${l.id}: no near miss has a tip`).toBeGreaterThan(0);
+      // A level won only in the race (3-7, Make it last) has no build goal to miss, so every finished run is ready to race.
+      if (l.goals.some(g => !isRaceGoal(g))) {
+        expect(fail, `${l.id}: no finished run fails`).toBeGreaterThan(0);
+        expect(tips, `${l.id}: no near miss has a tip`).toBeGreaterThan(0);
+      }
     });
 
     it(`${l.id} ${l.name}: other runs that pass while building also pass the race, and runs that miss fail it`, async () => {
