@@ -38,6 +38,7 @@ export const DESERT: RealSkin = {
     // Some ground paler and dustier, some redder.
     patch: [[0.92, 0.9, 0.88], [1.08, 1.0, 0.9]],
     roughness: 0.98,
+    plainLight: true,
     grid: 0.05,
   },
   // Poly Haven's "Syferfontein 18d Clear (Pure Sky)", its upper half: a clear deep-blue sky, pale and hazy low down.

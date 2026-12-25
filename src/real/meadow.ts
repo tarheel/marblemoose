@@ -32,6 +32,7 @@ export const MEADOW: RealSkin = {
     // Some ground drier and lighter, some lusher and darker.
     patch: [[0.86, 0.93, 0.84], [1.12, 1.08, 0.9]], patchBaked: true,
     roughness: 0.97,
+    plainLight: true,
     grid: 0.05,
   },
   // Poly Haven's "Kloofendal 48d Partly Cloudy (Pure Sky)", its upper half.

@@ -40,6 +40,7 @@ export const MOON: RealSkin = {
     grassN: 'regolithN', rockN: 'rockN',
     patch: [[0.88, 0.88, 0.87], [1.08, 1.08, 1.07]],
     roughness: 0.98,
+    plainLight: true,
     grid: 0.05,
   },
   sky: null,

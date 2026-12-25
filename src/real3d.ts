@@ -78,7 +78,7 @@ export class RealLook implements RealProps {
   private early = new Map<SkinId, THREE.MeshStandardMaterial[]>();
 
   constructor(private renderer: THREE.WebGLRenderer, private camera: THREE.Camera, private scene: THREE.Scene, private changed: () => void) {
-    for (const skin of Object.keys(REAL_SKINS) as SkinId[]) this.early.set(skin, [0, 1, 2, 3, 4].map(() => new THREE.MeshStandardMaterial()));
+    for (const skin of Object.keys(REAL_SKINS) as SkinId[]) this.early.set(skin, [...[0, 1, 2, 3, 4].map(() => new THREE.MeshStandardMaterial()), ...[5, 6, 7].map(() => new THREE.MeshLambertMaterial() as unknown as THREE.MeshStandardMaterial)]);   // the last three: Nice's with plain light (RealGround.plainLight)
   }
 
   /** The look of the skin shown, if it has one (its spec may still be loading). */
@@ -106,10 +106,11 @@ export class RealLook implements RealProps {
     this.looks.set(skin, L);
     REAL_SKINS[skin]!().then(spec => {
       L.spec = spec;
-      const G = spec.ground, M = L.maps, E = this.early.get(skin)!;
+      const G = spec.ground, M = L.maps, E = this.early.get(skin)!, P = !!G.plainLight, T = { lambert: P };
       L.groundMats = {
-        nice: realGround(M, false, false, G, skin, false, E[0]), best: realGround(M, false, true, G, skin, false, E[1]),
-        niceFlat: realGround(M, true, false, G, skin, false, E[2]), bestFlat: realGround(M, true, true, G, skin, false, E[3]), bare: realGround(M, true, false, G, skin, true, E[4]),
+        // Nice's ground (and the props that blend into it) with plain diffuse light where the look says so; Best keeps the standard light.
+        nice: realGround(M, false, false, G, skin, false, P ? E[5] : E[0], T), best: realGround(M, false, true, G, skin, false, E[1]),
+        niceFlat: realGround(M, true, false, G, skin, false, P ? E[6] : E[2], T), bestFlat: realGround(M, true, true, G, skin, false, E[3]), bare: realGround(M, true, false, G, skin, true, P ? E[7] : E[4], T),
       };
       if (spec.sky) { L.domeMat = photoSkyMaterial('dome', spec.sky, spec.light.horizon, spec.light.envGround); L.envMat = photoSkyMaterial('env', spec.sky, spec.light.horizon, spec.light.envGround); }
     }, () => { L.failed = true; });
