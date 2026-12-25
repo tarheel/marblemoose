@@ -16,6 +16,8 @@ export interface Shape {
   tail?: number; brush?: number;
   /** How far its belly hangs (units). */
   belly?: number;
+  /** How much stouter it is where its fur is long (units), all but its face. */
+  fluff?: number;
   /** The loose flap of belly before its hind legs: how far it hangs (units). It is a bone of its own, so that it swings. */
   pouch?: number;
   /** Its face, over the shared one: how big its eyes are, how far they stand apart (skull units, about 0.47 each) and slant up outward (radians); its muzzle's length, width, and depth; its nose's size; how full its cheeks are (skull units). */
@@ -65,14 +67,16 @@ export function shaped(b: Body, s: Shape): Body {
   const more = b.bones.map(([n]) => /^(arm[AB]|leg[ABC])/.test(n) ? s.limbs ?? 0 : n === 'neck' ? s.throat ?? 0 : n.startsWith('tail') ? s.brush ?? 0 : 0), soft = b.bones.map(([n]) => /^(hips|spine|chest)$/.test(n) ? s.belly ?? 0 : 0), waist = (old.spine[0] + old.hips[0]) / 2;
 
   const heads = new Set(b.bones.map(([n], i) => (/^(head|jaw|ear)/.test(n) ? i : -1))), skull = (i: number) => { for (let q = 0; q < 4; q++) if (w.getComponent(i, q) && heads.has(ix.getComponent(i, q))) return true; return false; };
+  const free = b.geo.getAttribute('aFree');
   const p = b.geo.getAttribute('position'), n = b.geo.getAttribute('normal'), ix = b.geo.getAttribute('skinIndex'), w = b.geo.getAttribute('skinWeight'), pos = new Float32Array(p.count * 3), nor = new Int8Array(p.count * 4), from = [0, 0, 0], out = [0, 0, 0], face = [0, 0, 0], to = [0, 0, 0];
   for (let i = 0; i < p.count; i++) {
     from[0] = p.getX(i); from[1] = p.getY(i); from[2] = p.getZ(i); face[0] = n.getX(i); face[1] = n.getY(i); face[2] = n.getZ(i);
-    if (skull(i)) molded(from, face, s); out.fill(0); to.fill(0); let all = 0, fat = 0, sag = 0;
+    if (skull(i)) molded(from, face, s); out.fill(0); to.fill(0); let all = 0, fat = 0, sag = 0, face0 = 0;
     for (let q = 0; q < 4; q++) {
-      const much = w.getComponent(i, q); if (!much) continue; const o = ix.getComponent(i, q), name = b.bones[o][0]; all += much; fat += much * more[o]; sag += much * soft[o];
+      const much = w.getComponent(i, q); if (!much) continue; const o = ix.getComponent(i, q), name = b.bones[o][0]; all += much; fat += much * more[o]; if (heads.has(o)) face0 += much; sag += much * soft[o];
       for (let j = 0; j < 3; j++) { out[j] += much * (at[name][j] + by[o][j] * (from[j] - old[name][j])); to[j] += much * face[j] / by[o][j]; }
     }
+    fat += (all - face0) * (s.fluff ?? 0) * free.getX(i) ** 2;
     const long = Math.hypot(to[0], to[1], to[2]) || 1; sag *= Math.exp(-(((from[0] - waist) / 3.4) ** 2)) * Math.max(0, 0.25 - face[1]);
     for (let j = 0; j < 3; j++) { pos[3 * i + j] = out[j] / all + (to[j] / long) * (fat / all) + (j === 1 ? -sag : j === 2 ? face[2] * sag * 0.6 : 0); nor[4 * i + j] = Math.round((to[j] / long) * 127); }
   }

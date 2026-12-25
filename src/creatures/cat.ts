@@ -15,16 +15,16 @@ import { Sculpted, Soft, type Puppet } from './sculpted';
 
 const { sin, cos, PI, max, min, exp, sqrt, atan2 } = Math;
 
-/** The coats (their markings are in tools/creatures/cat.py) and what goes with each: eyes, lids, how long the longest fur is, and how rough (0.88) or sleek it looks; `scowl`: how far its lids hang; `fat`: how stout it is under its fur; `shape`: its own build and face; `ear`: how far its ears lean out; `frown`: how much its lids slant in; `whisker`: their color; `plush`: a stuffed toy with a body of its own and button eyes. */
-export const COATS: Record<string, { iris: number; iris2: number; rim: number; lid: number; fur?: number; gloss?: number; slit?: boolean; wide?: number; scowl?: number; plush?: boolean; fat?: number; shape?: Shape; ear?: number; whisker?: number; frown?: number }> = {
-  plume: { iris: 0x968344, iris2: 0xc0ab70, rim: 0x3a3c18, lid: 0x6f6252, fur: 3.3, fat: 0.85, scowl: 0.34, wide: 0.85,
-    shape: { size: 0.93, deep: 1.07, wide: 1.14, legs: 0.93, limbs: 0.04, head: 0.98, ears: 0.92, eyes: 1.12, apart: -0.12, muzzle: [0.84, 0.86, 0.9], nose: 0.85, cheeks: 0.35, jaw: [0.98, 0.9] }, ear: 0.2 },
+/** The coats (their markings are in tools/creatures/cat.py) and what goes with each: eyes, lids, how long the longest fur is, and how rough (0.88) or sleek it looks; `scowl`: how far its lids hang; `shape`: its own build and face; `ear`: how far its ears lean out; `frown`: how much its lids slant in; `whisker`: their color; `plush`: a stuffed toy with a body of its own and button eyes. */
+export const COATS: Record<string, { iris: number; iris2: number; rim: number; lid: number; fur?: number; gloss?: number; slit?: boolean; wide?: number; scowl?: number; plush?: boolean; shape?: Shape; ear?: number; whisker?: number; frown?: number }> = {
+  plume: { iris: 0x968344, iris2: 0xc0ab70, rim: 0x3a3c18, lid: 0x6f6252, fur: 3.3, scowl: 0.34, wide: 0.85,
+    shape: { size: 0.93, fluff: 0.85, deep: 1.07, wide: 1.14, legs: 0.93, limbs: 0.04, head: 0.98, ears: 0.92, eyes: 1.12, apart: 0.1, muzzle: [0.84, 0.86, 0.9], nose: 0.85, face: 0.96, cheeks: -0.05, jaw: [0.9, 0.78] }, ear: 0.1 },
   black: { iris: 0xa89a48, iris2: 0xd2c680, rim: 0x4a4a18, lid: 0x121011, gloss: 0.6, fur: 1.5, wide: 0.62,
-    shape: { deep: 1.09, wide: 1.14, legs: 1.12, limbs: 0.05, neck: 1.02, throat: 0.08, head: 0.98, ears: 1.2, tail: 1.06, belly: 0.7, eyes: 1.1, apart: 0.08, slant: -0.1, muzzle: [0.9, 0.86, 0.9], cheeks: -0.05, jaw: [0.86, 0.96] }, ear: 0.22, frown: 0.02, whisker: 0x8d8884 },
+    shape: { deep: 1.09, wide: 1.14, legs: 1.12, limbs: 0.05, neck: 1.02, throat: 0.08, head: 0.98, ears: 1.2, tail: 1.06, belly: 0.7, eyes: 1.1, apart: 0.08, slant: -0.1, muzzle: [0.9, 0.86, 0.9], cheeks: -0.05, jaw: [0.86, 0.88] }, ear: 0.22, frown: 0.02, whisker: 0x8d8884 },
   silver: { iris: 0x90a684, iris2: 0xc2d4b4, rim: 0x2c4028, lid: 0x6a6664, slit: true, wide: 0.75, scowl: 0.48,
     shape: { size: 0.99, deep: 1.13, wide: 1.32, legs: 0.93, limbs: 0.05, face: 1.06, ears: 1.1, belly: 1.2, eyes: 1.16, apart: 0.04, slant: 0.06, muzzle: [0.95, 1.04, 1], nose: 1.05, cheeks: 0.3, jaw: [1.1, 0.96], pouch: 1.0 }, ear: 0.12 },
-  lion: { iris: 0x8c9152, iris2: 0xb6ba84, rim: 0x3c3a14, lid: 0x54452f, slit: true, wide: 0.8, fur: 3.41, scowl: 0.5, fat: 1,
-    shape: { size: 1.07, deep: 1.12, wide: 1.26, legs: 0.94, paws: 1.08, limbs: 0.14, head: 1.05, face: 1.0, ears: 0.96, eyes: 0.94, slant: 0.16, muzzle: [1.08, 1.05, 1.05], nose: 1.02, cheeks: 0.15, jaw: [1.1, 1.1] }, ear: 0.3, frown: 0.2 },
+  lion: { iris: 0x8c9152, iris2: 0xb6ba84, rim: 0x3c3a14, lid: 0x54452f, slit: true, wide: 0.8, fur: 3.41, scowl: 0.5,
+    shape: { size: 1.07, fluff: 1, deep: 1.12, wide: 1.26, legs: 0.94, paws: 1.08, limbs: 0.14, head: 1.05, face: 0.95, ears: 0.96, eyes: 0.98, apart: 0.14, slant: 0.16, muzzle: [1.08, 1.05, 1.05], nose: 1.02, cheeks: -0.15, jaw: [0.98, 0.9] }, ear: 0.14, frown: 0.2 },
   tiger: { iris: 0x0b0a0c, iris2: 0x0b0a0c, rim: 0x050506, lid: 0xc8452a, plush: true },
 };
 
@@ -33,7 +33,7 @@ const builds = new Map<string, Promise<Body>>();
 export async function cat(q: Quality, luck = Math.random()): Promise<Puppet> {
   const names = Object.keys(COATS), name = names[min(names.length - 1, Math.floor(luck * names.length))], c = COATS[name];
   let b = builds.get(name); if (!b) { b = (c.plush ? body(name) : name === 'plume' ? body('cat') : inCoat('cat', name)).then(o => (c.shape ? shaped(o, c.shape) : o)); b.catch(() => builds.delete(name)); builds.set(name, b); }
-  return new Cat(new Rig(await b, [under(c.gloss, c.fat), ...fur(q, 0.62 * (c.fur ?? 1), 1.5, c.gloss, c.fat)]), name);
+  return new Cat(new Rig(await b, [under(c.gloss), ...fur(q, 0.62 * (c.fur ?? 1), 1.5, c.gloss)]), name);
 }
 
 const TAIL = 9;

@@ -28,14 +28,14 @@ float hairs(float den) {
   for (int i = 0; i < 5; i++) a += texture(fNoise, q + f * (float(i) - 2.0)).r;
   return clamp(0.5 + (a * 0.2 - 0.5) * 2.3, 0.0, 1.0);
 }`;
-const VERT = '#include <common>\nattribute float aFree;\nattribute vec3 aFlow;\nvarying vec3 cP, cF;\nvarying float cFree;\nuniform float fFat;';
+const VERT = '#include <common>\nattribute float aFree;\nattribute vec3 aFlow;\nvarying vec3 cP, cF;\nvarying float cFree;';
 
-/** The skin under the fur, streaked like it: all the coat there is at Simple. `fat`: how much stouter the cat is where its fur is long. */
-export function under(rough = 0.92, fat = 0): THREE.MeshStandardMaterial {
+/** The skin under the fur, streaked like it: all the coat there is at Simple. */
+export function under(rough = 0.92): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: rough });
   m.onBeforeCompile = s => {
-    s.uniforms.fNoise = { value: noise() }; s.uniforms.fFat = { value: fat };
-    s.vertexShader = s.vertexShader.replace('#include <common>', VERT).replace('#include <begin_vertex>', '#include <begin_vertex>\ncP = position; cF = aFlow; cFree = aFree; transformed += normal * fFat * aFree * aFree;');
+    s.uniforms.fNoise = { value: noise() };
+    s.vertexShader = s.vertexShader.replace('#include <common>', VERT).replace('#include <begin_vertex>', '#include <begin_vertex>\ncP = position; cF = aFlow; cFree = aFree;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${HEAD}`)
       .replace('#include <color_fragment>', '#include <color_fragment>\nfloat hs = smoothstep(0.04, 0.2, cFree), h1 = hairs(0.24) * 0.5 + hairs(0.62) * 0.5;\ndiffuseColor.rgb *= 1.0 + (h1 - 0.5) * 0.75 * hs;')
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.55, roughnessFactor, hs);');   // bare skin (nose, lids) shines a little
@@ -45,12 +45,12 @@ export function under(rough = 0.92, fat = 0): THREE.MeshStandardMaterial {
 }
 
 /** One shell of the fur, `k` from the skin (0) to the tips (1). `len`: how thick the coat stands; `lean`: how far its hairs lie over. */
-function shell(k: number, len: number, lean: number, rough: number, fat: number): THREE.MeshStandardMaterial {
+function shell(k: number, len: number, lean: number, rough: number): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: rough });
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { fNoise: { value: noise() }, fK: { value: k }, fLen: { value: len }, fLean: { value: lean }, fFat: { value: fat } });
+    Object.assign(s.uniforms, { fNoise: { value: noise() }, fK: { value: k }, fLen: { value: len }, fLean: { value: lean } });
     s.vertexShader = s.vertexShader.replace('#include <common>', `${VERT}\nuniform float fK, fLen, fLean;`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\ncP = position; cF = aFlow; cFree = aFree; float fL = fLen * aFree * aFree;\ntransformed += normal * fFat * aFree * aFree + (normal * fK * (1.0 - 0.3 * fK) + aFlow * fLean * fK * fK * min(1.0, 0.75 / (fL + 0.01))) * fL;');
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ncP = position; cF = aFlow; cFree = aFree; float fL = fLen * aFree * aFree;\ntransformed += (normal * fK * (1.0 - 0.3 * fK) + aFlow * fLean * fK * fK * min(1.0, 0.75 / (fL + 0.01))) * fL;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${HEAD}\nuniform float fK;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 if (cFree < 0.06) discard;
@@ -61,4 +61,4 @@ diffuseColor.rgb *= mix(0.74, 1.28, fK) * (0.82 + 0.36 * fine);`);
   m.customProgramCacheKey = () => 'cat-fur';
   return m;
 }
-export const fur = (q: Quality, len: number, lean: number, rough = 0.88, fat = 0) => Array.from({ length: SHELLS[q] }, (_, i) => shell((i + 1) / SHELLS[q], len, lean, rough, fat));
+export const fur = (q: Quality, len: number, lean: number, rough = 0.88) => Array.from({ length: SHELLS[q] }, (_, i) => shell((i + 1) / SHELLS[q], len, lean, rough));

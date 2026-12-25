@@ -108,7 +108,7 @@ def coat(base, ground=None, stripe=0x000000, stripes=0.0, blotch=False, white=()
             st = np.where(tail, np.maximum(step(0.1, 0.5, np.sin(along * 4.4 + w)) * rings, step(4.5 + 3 * rings, 7.8 + 0.4 * rings, along)), st)
             # The M on the brow and the lines over the crown, the line back from the eye, the one across the cheek.
             brow = step(32.5, 33.2, y); mm = step(0.2, 0.55, np.cos((az - 0.45) * (7.2 - 1.6 * step(33, 35.5, y)) + wob * 0.2)) * (az < 2.6) * brow * (x > 21); out = az - 3.0
-            cheek = np.clip(bump(y, 31.7 - 0.25 * out - 0.1 * (28 - x), 0.36) * step(2.9, 3.4, az) * (x < 28.7) + 0.5 * bump(y, 29.5 - 0.15 * (28 - x), 0.3) * step(2.6, 3.4, az) * (x < 28.5), 0, 1); side = (t == 2) & (x < 24.5) & (y < 33); lines = step(0.3, 0.7, np.sin(x * 1.9 + y * 0.5 + wob * 0.3))
+            cheek = np.clip(bump(y, 31.7 - 0.25 * out - 0.1 * (28 - x), 0.36) * step(2.9, 3.4, az) * (x < 28.7) + 0.85 * bump(y, 29.7 - 0.3 * (28 - x), 0.24) * step(2.6, 3.4, az) * (x < 28.5), 0, 1); side = (t == 2) & (x < 24.5) & (y < 33); lines = step(0.3, 0.7, np.sin(x * 1.9 + y * 0.5 + wob * 0.3))
             st = np.where(t == 2, np.maximum(np.maximum(mm * 1.1, cheek * 1.15), side * lines * 0.75), st); st = np.where(t == 5, (0.3 + 0.5 * (saddle > 0)) * step(34.6, 35.8, y) + 0.5 * step(36.8, 38.0, y), st)
             if saddle: st = np.maximum(st, saddle * np.where(torso, step(22.2, 25.5, y + wob * 0.4 - 1.5 * (x > 15)) * (x < 20), np.where(tail, 0.15, (t == 2) * crown * step(33.5, 34.9, y + 0.15 * (28 - x) + 0.5 * fine))) * (0.65 + 0.6 * fine))
             col = mix(col, hexc(stripe), np.clip(st, 0, 1) * stripes)
@@ -117,7 +117,7 @@ def coat(base, ground=None, stripe=0x000000, stripes=0.0, blotch=False, white=()
             far = np.where(tail, 1.0, np.where(legs, 1 - step(3, 13, y), np.where(t == 5, 1.0, np.where(head, step(26.5, 29.5, x), 0)))); col = mix(col, hexc(stripe), far * smoke)
         ring = bump(np.sqrt((y - EYE[1]) ** 2 + ((az - EYE[2] - 0.1) * 0.8) ** 2), 1.12, 0.26) * (x > 27.4) * (t == 2)
         if pale:
-            light = mix(col, V(1, 0.96, 0.9), 0.72 * ones); under = body * (1 - step(-0.75, -0.1, n[:, 1])) * (y > 13); col = col + (light - col) * np.clip(np.maximum.reduce([ring * 0.6, (t == 4) * np.where(y > 28.2, pads, 0.95), (t == 2) * (1 - step(27.6, 28.7, y)) * step(24.5, 26.5, x), under * 0.75]), 0, 1)[:, None] * pale
+            light = mix(col, V(1, 0.96, 0.9), 0.72 * ones); under = body * (1 - step(-0.75, -0.1, n[:, 1])) * (y > 13); col = col + (light - col) * np.clip(np.maximum.reduce([ring * 0.6, (t == 4) * np.where(y > 28.2, pads, 0.95), (t == 2) * (1 - step(27.6, 28.7, y)) * step(25.5, 28, x) * step(2.0, 0.8, az), under * 0.75]), 0, 1)[:, None] * pale
         if head.any() and stripes: col = mix(col, hexc(ground if ground is not None else base) * V(0.62, 0.59, 0.56), (t == 2) * step(1.1, 0.55, az + 0.25 * (fine - 0.5)) * step(28.9, 30.0, x) * step(32.6, 31.4, y) * bridge)
         # White markings, each with a soft uneven edge.
         e = (fine - 0.5) * 1.4 + wob * 0.15; wh = 0 * x; soft = lambda d: step(-0.22, 0.22, d)
@@ -143,8 +143,8 @@ def coat(base, ground=None, stripe=0x000000, stripes=0.0, blotch=False, white=()
         col = mix(col, hexc(liner), (t == 3) * step(0.62, 1.0, (az / 0.52) ** 2 + ((y - 29.82) / 0.36) ** 2 + 0.5 * (y < 29.6) * az) * 0.75)
         nostril = (t == 3) * bump(az, 0.36, 0.12) * bump(y, 29.6, 0.12); col = mix(col, hexc(0x2a1414), nostril * 0.9)
         # How long the fur is where: short on the face and paws, longer on the ruff, belly, back of the thighs and tail.
-        f = np.where(head, 0.30, np.where(tail, 0.95, 0.72)); f = np.where(t == 2, 0.22 + 0.4 * step(29.5, 24, x) + 0.25 * step(3.2, 4.4, az), f); f = np.where(t == 4, 0.12, f); f = np.where(t == 5, 0.2, f); f = np.where(legs, np.minimum(0.72, 0.18 + 0.045 * y), f)
-        f = np.where(torso, f + 0.28 * step(13.5, 17, x) * step(25, 21, y) + 0.2 * (n[:, 1] < -0.5), f); f = f * (1 + (ruff - 1) * np.where(body, step(11, 16, x) * step(12.5, 16, y), (t == 2) * step(27.5, 25, x) * step(2.8, 4.0, az) * step(33, 30.5, y))); f = f * np.where(head | legs, 1, np.where(tail, max(fluff, tailfur), fluff))
+        f = np.where(head, 0.30, np.where(tail, 0.95, 0.72)); f = np.where(t == 2, 0.22 + 0.55 * step(26.8, 23, x), f); f = np.where(t == 4, 0.12, f); f = np.where(t == 5, 0.2, f); f = np.where(legs, np.minimum(0.72, 0.18 + 0.045 * y), f)
+        f = np.where(torso, f + 0.28 * step(13.5, 17, x) * step(25, 21, y) + 0.2 * (n[:, 1] < -0.5), f); f = f * (1 + (ruff - 1) * np.where(body, step(11, 16, x) * step(12.5, 16, y), 0.7 * (t == 2) * step(26, 23.5, x) * step(2.8, 4.0, az) * step(33, 30.5, y))); f = f * np.where(head | legs, 1, np.where(tail, max(fluff, tailfur), fluff))
         f = f * (1 - 0.95 * bump(np.sqrt((y - EYE[1]) ** 2 + ((az - EYE[2] - 0.1) * 0.8) ** 2), 0, 1.2) * (x > 27.2)); f = np.where((t == 3) | (c == 7) | (c == 9), 0, np.where(c == 6, tufts, f)); f = np.where((y < 0.5), 0, f)
         return np.c_[col, np.sqrt(np.clip(f * 0.8 / max(1, tailfur, ruff * fluff), 0, 1))]   # its root, so that short fur keeps its fineness
     return paint
