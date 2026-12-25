@@ -452,3 +452,27 @@ Pictures: /mnt/project-files/terrain/tunnels/v3/step5-* (every disaster on a Can
 Meadow at Simple and Nice and Snow at Nice: before, during, after, and after Rebuild; one sheet per scenery, rows in
 the order meteor, lightning, earthquake, tornado, flood, flood on the tunnel, hail, beavers, wildfire, tsunami,
 eruption, candy). tools/dev/shots/disaster_shot.cjs takes `focus: 'tunnel'` and `rebuild`.
+
+### 2026-12-25: portals on steep side slopes, and the ride view kept in the bore
+
+- **The sliver.** On a steep side slope the sky showed through thin gaps beside an arch: the cut face, the hill over it
+  and the finer ground round them were separate sheets that only overlapped, and on steep ground two sheets sampled at
+  different points stand apart. The finer ground is now one skin (`portalPatches`): its triangles are split along each
+  portal's plane, the points on the plane are made once for each side, and the cut face is laid between those very
+  points, so there is nothing to see through but the mouth, however steep the slope (also where two cut faces cross).
+  The hill behind an arch comes up to the arch where it falls away to one side (a bank along its round top, then down at
+  45 degrees; `BANK`). The arch's hole is a little wider than the lining, which leans in it on sloped track (it cut
+  shards out of the lining's floor), and the ring a little thicker to cover that. The same code serves plain track,
+  railway and coaster portals. Drawing only; the physics ground is unchanged.
+- **Ride view.** Measured on six runs (Mountain 3 and Canyon 9, one race each, 60 frames a second, camera against the
+  lining and the drawn hill). Before: the camera was inside the hill but outside the lining in frames of four of the six
+  races, up to 4 from the bore's middle, because it began gliding down from outside only 5 units before the portal and
+  because a new leader deep in a tunnel made it glide through the hill; and it stepped 0.2 at a time (a whole track
+  sample). Now: 0 such frames on all six, with Follow and with "Follow from behind"; the change of its step from frame to
+  frame is at most 0.04 (was 0.22). How: `src/ridePlace.ts` keeps the marble's place as a smooth fraction of a sample and
+  carries on for 0.6 s when the marble hops clear; `tunnelEye` begins a second ahead; and a ride that begins or ends deep
+  in a tunnel is a cut, not a glide (`View.rideView`). "Follow from behind" uses the same place.
+- **Tests:** test/tunnelRide.test.ts (the eye inside the lining through a race, for plain track and the coaster; the patch
+  welded and checked for holes on a plain, a railway and a coaster run).
+- **Not checked:** an iPad. The rock photo still streaks on steep ground beside some line portals, and the 2-unit grid's
+  jagged rock patches in front of a line's portal (Mountain) are as before.

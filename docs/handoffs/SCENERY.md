@@ -393,3 +393,16 @@ Owner: "OK, let's improve those" (the realistic Meadow animals had only been che
   Test scenes (Meadow, Nice; tools/dev/shots/test_scenes.cjs), culling on vs off, triangles: Small 221k vs 258k, Medium 539k vs 544k, Large 935k vs 990k; draws 165/521/285 vs 164/519/287. Their frame times in SwiftShader are not a guide to an iPad.
 - **Pictures** (project files, terrain/motion3): `cull-on-off.jpg` (every case, on beside off), `cull-counts.txt` (all the numbers).
 - **Not done.** A far stand-in for realistic trees (a cheaper model past some distance): not built, so no measured win to show. Not checked on an iPad.
+
+### 2026-12-25: deer hooves planted, ears and tails flick
+
+- **Hooves.** Going down to graze, the deer's body tips about its hind hips; every leg used to tip with it (and the front
+  ones splayed), so hooves slid 0.13. Each leg now turns about its hoof as the body tips (`plantLeg` in src/life3d.ts), for
+  both looks: at most 0.0004 on Flat and 0.003 on Rolling hills over a whole graze (test/motion.test.ts). The splay is
+  gone: with planted hooves it would have needed a step.
+- **The faceted deer's neck** showed a gap at the chest when it grazed; it now reaches down inside the chest.
+- **Flicks.** src/flick3d.ts: while an animal stands (hold above 0), now and then an ear flicks or the tail wags, worked out
+  from its own clock and seed (no two together, nothing remembered). Ears and tail stay in the model they belong to: their
+  points are marked and turned in the vertex shader by three angles per figure, so no draw call and no triangles are added.
+  Deer and rabbit, both looks. The shadow does not flick. Another animal: build its geometry with `flickable`, its
+  material with `flicking`.
