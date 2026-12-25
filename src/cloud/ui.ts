@@ -49,19 +49,39 @@ export function grownUpGate(): Promise<boolean> {
     const a = 6 + Math.floor(Math.random() * 4), b = 6 + Math.floor(Math.random() * 4);
     const s = makeSheet('gate', 'For grown-ups', 'gate');
     const q = el('p', 'question', `What is ${a} × ${b}?`);
-    const input = el('input'); input.type = 'text'; input.inputMode = 'numeric'; input.autocomplete = 'off'; input.setAttribute('aria-label', 'Answer');
+    // Number buttons, not a text box: typed text makes the iPad offer "Undo Typing" whenever it is moved afterwards.
+    let typed = '';
+    const answer = el('output', 'answer'); answer.setAttribute('aria-label', 'Answer');
     const wrong = el('p', 'note', ''); wrong.hidden = true;
     let done = false;
-    const finish = (ok: boolean) => { if (done) return; done = true; s.sheet.remove(); resolve(ok); };
-    const check = () => {
-      if (Number(input.value.trim()) === a * b) finish(true);
-      else { wrong.textContent = 'Not quite.'; wrong.hidden = false; input.value = ''; }
+    const finish = (ok: boolean) => {
+      if (done) return;
+      done = true; document.removeEventListener('keydown', onKey, true); s.sheet.remove(); resolve(ok);
     };
-    const go = button('OK', check);
-    input.addEventListener('keydown', e => { if (e.key === 'Enter') check(); });
-    const row = el('div', 'row'); row.append(input, go);
-    s.body.append(q, row, wrong);
+    const show = (t: string) => { typed = t.slice(0, 3); answer.textContent = typed; };
+    const digit = (d: string) => { wrong.hidden = true; show(typed + d); };
+    const erase = () => show(typed.slice(0, -1));
+    const check = () => {
+      if (!typed) return;
+      if (Number(typed) === a * b) finish(true);
+      else { wrong.textContent = 'Not quite.'; wrong.hidden = false; show(''); }
+    };
+    // A real keyboard still works. Enter means OK, unless Close is focused.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (/^[0-9]$/.test(e.key)) digit(e.key);
+      else if (e.key === 'Backspace') erase();
+      else if (e.key === 'Enter' && (!(document.activeElement instanceof HTMLButtonElement) || pad.contains(document.activeElement))) check();
+      else return;
+      e.preventDefault(); e.stopPropagation();
+    };
+    const pad = el('div', 'pad');
+    for (const d of ['1', '2', '3', '4', '5', '6', '7', '8', '9']) pad.append(button(d, () => digit(d)));
+    const back = button('⌫', erase); back.setAttribute('aria-label', 'Erase');
+    pad.append(back, button('0', () => digit('0')), button('OK', check));
+    s.body.append(q, answer, wrong, pad);
     s.onClose = () => finish(false);
-    s.open(); input.focus();
+    document.addEventListener('keydown', onKey, true);
+    s.open(); s.panel.tabIndex = -1; s.panel.focus();
   });
 }
