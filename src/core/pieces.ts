@@ -91,13 +91,13 @@ export type MachineSpec =
    * Trains going round a finished railway line. `loop` is its track (world coordinates), `stops` where on it
    * the two apexes are, `hopper` the first station's hopper. Made by the run, not by one piece.
    */
-  | { kind: 'train'; loop: number[]; stops: number[]; loader: Loader; out: number }
+  | { kind: 'train'; loop: number[]; pieces: number[]; stops: number[]; loader: Loader; out: number }
   /**
    * The ridden coaster on one line: its track (`pts`, world coordinates, with FLAG_CHAIN/FLAG_LOOP per point), whether the
    * end station is built, the station's gate (the end of the marble track in, heading the piece's yaw) and chute, and the
    * marble track samples marbles queue on. Made by the run, not by one piece.
    */
-  | { kind: 'coaster'; pts: number[]; flags: number[]; finished: boolean; gate: Vec; chute: Vec; queue: [number, number]; out: number };
+  | { kind: 'coaster'; pts: number[]; pieces: number[]; flags: number[]; finished: boolean; gate: Vec; chute: Vec; queue: [number, number]; out: number };
 
 /**
  * Room a piece takes up, for the no-overlap rule. A `thin` blob stands for a thin wall in the air (the volcano's clear screen):

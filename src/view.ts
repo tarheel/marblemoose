@@ -683,7 +683,7 @@ export class View {
     for (const line of run.lines) for (let k = 0; k < line.piece.length; k += 2) this.railHits.push({ at: new THREE.Vector3(line.center[3 * k], line.center[3 * k + 1], line.center[3 * k + 2]), piece: line.piece[k] });
 
     // Railways.
-    this.drawLines(run, run.lines, ground);
+    this.drawLines(run, ground);
 
     // (The top end of the track opens into the race start's pen, drawn with the pieces' fixed parts.)
 
@@ -694,13 +694,26 @@ export class View {
     this.marker.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(Math.cos(e.yaw), -0.15, Math.sin(e.yaw)).normalize());
   }
 
-  /** Railways and coasters, all of them or (after a disaster) only `lines`. */
-  private drawLines(run: Run, lines = run.lines, ground = (x: number, z: number) => run.terrain.height(x, z)) {
+  /** Railways and coasters: all of them, or (after a disaster) all but the `broken` pieces' stretches. */
+  private drawLines(run: Run, ground: (x: number, z: number) => number, broken?: ReadonlySet<number>) {
     for (const o of this.lineGroups) { this.track.remove(o); o.traverse(c => { const m = c as THREE.Mesh; if (!m.geometry?.userData.keep) m.geometry?.dispose(); }); }   // the looks kit's shapes stay
-    // The drawing code reads the run's lines; hand it the same run with only some of them.
-    const only = lines === run.lines ? run : (Object.create(run, { lines: { value: lines } }) as Run);
-    this.lineGroups = [buildRails(only, (x, z, below) => run.postBlocked(x, z, below, -100), ground).group, buildCoaster(only, (x, z, below) => run.postBlocked(x, z, below, -100), ground)];
+    const clear = (x: number, z: number, below: number) => run.postBlocked(x, z, below, -100), part = broken?.size ? { has: (p: number) => !broken.has(p) } : undefined;
+    this.lineGroups = [buildRails(run, clear, ground, part).group, buildCoaster(run, clear, ground, part)];
     for (const o of this.lineGroups) this.track.add(o);
+  }
+
+  /**
+   * For disasters: a copy of one piece's stretch of its railway or coaster (null if it is on none), and of each of its
+   * piers or supports, to topple. All drawn where they stand.
+   */
+  linePart(piece: number): { deck: THREE.Object3D; piers: THREE.Object3D[] } | null {
+    const run = this.run, line = run?.lines.find(l => l.piece.includes(piece));
+    if (!run || !line) return null;
+    // The drawing code reads the run's lines; hand it the same run with only this one.
+    const only = Object.create(run, { lines: { value: [line] } }) as Run, land = this.tunnels ? this.tunnels.drawn(run.terrain) : run.terrain;
+    const part = { has: (p: number) => p === piece, piers: [] as THREE.Object3D[] }, clear = (x: number, z: number, below: number) => run.postBlocked(x, z, below, -100), ground = (x: number, z: number) => land.height(x, z);
+    const deck = line.kind === 'rail' ? buildRails(only, clear, ground, part).group : buildCoaster(only, clear, ground, part);
+    return { deck, piers: part.piers };
   }
 
   /** For disasters: the drawn meshes of a piece (its track and its extras), to copy and topple. */
@@ -713,7 +726,7 @@ export class View {
     return out;
   }
 
-  /** Hides what a disaster broke (see disasters.ts): the pieces' track, covers, extras, posts and rings, and whole lines. Call after setRun. */
+  /** Hides what a disaster broke (see disasters.ts): the pieces' track, covers, extras, posts and rings, and their stretch of a railway or coaster. Call after setRun. */
   setBroken(broken: Set<number>) {
     const run = this.run, sw = this.sw;
     if (!run || !sw) return;
@@ -727,8 +740,8 @@ export class View {
       this.cover.geometry.setIndex(new THREE.BufferAttribute(cv.indices, 1));
     }
     // With tunnels, the lines' posts stand on the ground drawn (cuttings cut), as setRun has them; the ghost shows the gaps.
-    const land = this.tunnels ? this.tunnels.drawn(run.terrain) : null;
-    this.drawLines(run, run.lines.filter(l => !broken.has(l.from)), land ? (x, z) => land.height(x, z) : undefined);
+    const land = this.tunnels ? this.tunnels.drawn(run.terrain) : run.terrain;
+    this.drawLines(run, (x, z) => land.height(x, z), broken);
     if (this.tunnelGhost) ghostBroken(this.tunnelGhost as THREE.Mesh, broken);
   }
 
