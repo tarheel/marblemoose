@@ -23,6 +23,8 @@ belong to the music stream and were left alone.
   and jackpot. First picks by Claude; the owner can swap any on the second picker page (project files sfx/picker2).
 - Still made up on purpose: Marblebot's beeps (a robot's voice), and the tunes (fanfare, prize, jack-in-the-box,
   Ferris wheel), which belong to the music stream.
+- Night (owner, 2026-12-24: "excessive", "too loud", crickets less continuous): `NIGHT` in audio.ts holds the loudness of
+  crickets, wind and calls per land; `src/nightSounds.ts` holds how long crickets sing and rest and how rarely others call.
 
 ## Rebuilding
 

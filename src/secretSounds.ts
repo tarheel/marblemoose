@@ -156,7 +156,7 @@ export class SecretSounds {
   slideWhistle() { this.r('secret-slide', { vol: 0.8 }) || this.fx?.tone('sine', 1800, 300, 0.06, 1.4); }
   hiccup() { this.r('secret-hiccup') || this.fx?.tone('sine', 500, 900, 0.1, 0.1); }
   whoosh() { this.r('whoosh', { rate: 1.2, vol: 0.6 }) || this.noiseBurst(0.5, 1200, 0.05); }
-  howl() { this.r('secret-howl', { vol: 0.6 }) || this.fx?.tone('sine', 400, 600, 0.04, 2.5); }
+  howl() { this.r('secret-howl', { vol: 0.3 }) || this.fx?.tone('sine', 400, 600, 0.02, 2.5); }
   nervousQuack() { for (let k = 0; k < 3; k++) this.r('quack', { at: this.later(k * 0.12), rate: 1.4, vol: 0.7 }) || this.fx?.tone('sawtooth', 500, 450, 0.05, 0.08, k * 0.12); }
   noonBell() { for (let k = 0; k < 12; k++) this.r('bell', { at: this.later(k * 0.9), vol: 0.7 }) || this.fx?.tone('sine', 660, 655, 0.12, 0.8, k * 0.9); }
   cheer() { this.r('secret-cheer') || this.noiseBurst(1.5, 1500, 0.08); }
