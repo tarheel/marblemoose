@@ -168,6 +168,8 @@ export class View {
    */
   ride: { eye: THREE.Vector3; look: THREE.Vector3; up: THREE.Vector3; deep?: number } | null = null;
   private rideBlend = 0;
+  /** How deep in a tunnel the ride view was last (0: not in one). */
+  private rideDeep = 0;
   private rideEye = new THREE.Vector3();
   private rideDir = new THREE.Vector3(1, 0, 0);
   private rideUp = new THREE.Vector3(0, 1, 0);
@@ -998,6 +1000,11 @@ export class View {
       else { this.rideDir.lerp(dir, 1 - Math.exp(-dt * 9)).normalize(); this.rideUp.lerp(R.up, 1 - Math.exp(-dt * 4)).normalize(); }
       this.rideEye.copy(R.eye);
     }
+    // Starting or ending in the middle of a tunnel (the marble followed changes, or is taken off): straight there, not
+    // gliding through the hill.
+    if (R && this.rideBlend <= 0 && (R.deep ?? 0) > 0) this.rideBlend = 1;
+    if (!R && this.rideDeep > 0) this.rideBlend = 0;
+    this.rideDeep = R?.deep ?? 0;
     this.rideBlend = clamp(this.rideBlend + (R ? dt : -dt) / 0.7, 0, 1);
     const b = this.rideBlend * this.rideBlend * (3 - 2 * this.rideBlend), fov = View.FOV + (View.RIDE_FOV - View.FOV) * b;
     if (this.camera.fov !== fov) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }

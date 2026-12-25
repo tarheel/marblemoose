@@ -49,6 +49,7 @@ import { RaceDrama, trackLeft, type Runner, type DramaEvent } from './core/drama
 import { PhotoFinish } from './photoFinish';
 import { inTheWay } from './sightline';
 import { marbleEye } from './marbleEye';
+import { RidePlace } from './ridePlace';
 import { FinishReplay, REPLAY } from './replay';
 import { ask } from './ask';
 import { wheelZoomFactor } from './wheelZoom';
@@ -808,6 +809,8 @@ async function boot() {
   // outside shows little, on a coaster and through a tunnel; Settings "Follow from behind" rides behind the marble everywhere.)
   const behind = () => ride || settings.followCam === 'behind';
   const eye = rideEyeBuf(), rideAt = { eye: new THREE.Vector3(), look: new THREE.Vector3(), up: new THREE.Vector3(), deep: 0 };
+  /** The followed marble's place on the track, smoothed for the ride views. */
+  const place = new RidePlace();
   /** The coaster the followed marble is riding, if the ride view can be used now. */
   function riddenCoaster(lead: Marble | null): Coaster | null {
     if (!follow || !lead || !lead.riding) return null;
@@ -1595,10 +1598,11 @@ async function boot() {
     tracking = !!(watch || (follow && lead));
     // The ride view, if it is on and the followed marble is riding a coaster; otherwise (or if anything is odd) the usual camera.
     const riding = riddenCoaster(lead);
+    const placed = follow && lead ? place.update(run.swept, lead.at, lead.body.translation(), lead.body.linvel(), paused ? 0 : dt) : -1;
     const bores = tunnelsOf(run);
     if (riding && rideEye(riding, eye)) { rideAt.eye.fromArray(eye.eye); rideAt.look.fromArray(eye.look); rideAt.up.fromArray(eye.up); rideAt.deep = bores ? lineDeep(bores, eye.eye[0], eye.eye[1], eye.eye[2]) : 0; view.ride = rideAt; }
-    else if (follow && lead && bores && tunnelEye(bores, run.swept, lead.at, lead.body.translation(), rideAt)) view.ride = rideAt;   // through a tunnel
-    else if (behind() && follow && lead && !lead.home && marbleEye(run.swept, lead.at, lead.body.translation(), lead.body.linvel(), rideAt)) view.ride = rideAt;   // behind the marble itself
+    else if (follow && lead && bores && tunnelEye(bores, run.swept, placed, place.v, rideAt, behind())) view.ride = rideAt;   // through a tunnel
+    else if (behind() && follow && lead && !lead.home && marbleEye(run.swept, lead.at >= 0 ? placed : -1, lead.body.translation(), lead.body.linvel(), rideAt)) view.ride = rideAt;   // behind the marble itself
     else view.ride = null;
 
     // If built pieces stand between the camera and the marble it is following, swing round to a clear view.
