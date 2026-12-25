@@ -173,14 +173,33 @@ describe('the ground along a cutting', () => {
     }
     expect(border).toBeGreaterThan(100); expect(gap).toBe(0); expect(off).toBe(0);
   });
-  test('where a cut face runs out between two portals, its wall is rock to the end', () => {
-    const { tn, geo } = patchOf(S.ids, 18, 'summit', 3), P = geo.getAttribute('position'), W = geo.getAttribute('splat'), p = tn.portals[1];
-    let wall = 0, snowy = 0;
+  test('the hill\'s own snow runs down its sides to where a cut face runs out, with no rock in between; the face at the portal is rock', () => {
+    const { tn, geo } = patchOf(S.ids, 18, 'summit', 3), P = geo.getAttribute('position'), W = geo.getAttribute('splat'), N = geo.getAttribute('normal'), p = tn.portals[1];
+    let side = 0, rocky = 0, face = 0, bare = 0;
     for (let i = 0; i < P.count; i++) {
       const dx = P.getX(i) - p.x, dz = P.getZ(i) - p.z, u = dx * p.dx + dz * p.dz, v = -dx * p.dz + dz * p.dx;
-      if (Math.abs(u) < 0.001 && v < -4 && v > -5) { wall++; if (W.getX(i) < 0.5) snowy++; }         // the ridge beside the trench, 1 in 1
+      if (Math.abs(u) >= 0.001) continue;
+      if (v < -4 && v > -5 && N.getY(i) > 0.3) { side++; if (W.getX(i) > 0.5) rocky++; }           // the ridge beside the trench, 1 in 1
+      if (Math.abs(v) < 5 && Math.abs(N.getY(i)) < 0.01) { face++; if (W.getX(i) === 1) bare++; }
     }
-    expect(wall).toBeGreaterThan(5); expect(snowy).toBe(0);
+    expect(side).toBeGreaterThan(5); expect(rocky).toBe(0); expect(face).toBeGreaterThan(20); expect(bare).toBe(face);
+  });
+  test('asking only the pieces of the route near a place gives the same ground as asking them all', () => {
+    for (const [ids, start, map, seed] of [[S.ids, 18, 'summit', 3], [COASTER, 14, 'canyon', 9]] as const) {
+      const t = makeTerrain(map, seed), tn = tunnelsOf(new Run([...ids], start, [], t))!, reach = tn.reach(t);
+      let changed = 0;
+      for (let k = 0; k < tn.total; k += 7) {
+        if (!tn.kind[k]) continue;
+        const cx = tn.P[3 * k] + 9 * Math.sin(k), cz = tn.P[3 * k + 2] + 9 * Math.cos(k), near = tn.near(cx, cz, 1.5, reach, reach + 3, Infinity);
+        for (const [dx, dz] of [[0, 0], [1, 1], [-1, 0.5], [0.3, -1.4]]) {
+          const whole = Math.min(t.height(cx + dx, cz + dz), tn.drawnAt(t, cx + dx, cz + dz, reach));
+          expect(Math.min(t.height(cx + dx, cz + dz), tn.drawnAt(t, cx + dx, cz + dz, reach, near))).toBe(whole);
+          expect(tn.raiseAt(cx + dx, cz + dz, reach, near.lines)).toBe(tn.raiseAt(cx + dx, cz + dz, reach));
+          if (whole < t.height(cx + dx, cz + dz)) changed++;
+        }
+      }
+      expect(changed).toBeGreaterThan(20);
+    }
   });
 });
 

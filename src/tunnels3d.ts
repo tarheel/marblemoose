@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { R, WALL, MR } from './core/constants';
-import { Tunnels, BORE, BORES, type Portal, type BoreSize } from './core/tunnels';
+import { Tunnels, BORE, BORES, type Portal, type BoreSize, type Near } from './core/tunnels';
 import { RAIL } from './core/rails';
 import { gridHeight, type Terrain } from './core/terrain';
 import type { Swept } from './core/sweep';
@@ -31,8 +31,6 @@ export const TUNNEL3D = {
   back: 5, ahead: 5, across: 9.5, fine: 8,
   /** The finer ground along a cutting, away from the portals: its cells per grid cell (a divisor of `fine`). */
   fineCut: 4,
-  /** How a cutting's sides look: 'rock' (bare rock), or 'green' (the hill's own ground runs down them, and only what is steeper than they are is rock). */
-  sides: 'green' as 'rock' | 'green',
   /** Ribs in the lining, this far apart, and how wide (they stand in 0.8 of that). */
   ribEvery: 1.5, rib: 0.045,
   /** In the ride view, the eye gets used to the dark over this far into a tunnel: the lining brightens by `seeDark`,
@@ -504,7 +502,7 @@ export class VehicleGhosts {
  * patch's edge so no seam shows. Returns the grid cells it replaces (to leave out of the ground mesh) and a function
  * that makes its mesh with the ground mesh's own attributes (colors for the plain ground, shade and weights for a
  * realistic one), so it is lit and textured alike. Each point is colored for the surface drawn there (GroundLooks): the
- * map's own look where the hill is not cut, gravel or snow on a cut's floor, rock on its steep sides; not from the grid
+ * map's own look where the hill is not cut and down a cut's sides, gravel or snow on its floor, rock on what is steeper; not from the grid
  * points 2 apart round it, which take the step at a portal for a steep slope and would lay rock on the level ground.
  */
 export function portalPatches(tn: Tunnels, orig: Terrain, land: Terrain): { skip: Uint8Array; build: (ground: THREE.BufferGeometry, material: THREE.Material, rock: THREE.Color) => THREE.Mesh | null } {
@@ -578,42 +576,40 @@ export function portalPatches(tn: Tunnels, orig: Terrain, land: Terrain): { skip
      */
     let low = 0, far = 0, off = 0, above = false;
     const BEYOND = 3;
-    // The tunnels as seen from a grid cell: only the parts of the route that come within reach of it, so the thousands of
-    // points asked for do not each go through the whole route. (Each part ends on a sample out of reach.) With them, the
-    // height that ground must stand over to meet the end of a trench's reach there, and whether a line's tunnel is near.
-    interface Local { tn: Tunnels; rim: number; line: boolean }
+    // The tunnels as seen from a grid cell: only the pieces of the route that matter there (Tunnels.near), so the thousands
+    // of points asked for do not each go through the whole route. With them, the height that ground must stand over to
+    // meet the end of a trench's reach there, and whether a line's tunnel is near.
+    interface Local { near: Near; rim: number; line: boolean }
     const TILE = g.cell, tiles = new Map<number, Local>();
     const local = (x: number, z: number): Local => {
       const a = Math.floor(x / TILE), b = Math.floor(z / TILE), key = (b + 4096) * 8192 + a + 4096;
       let t = tiles.get(key);
       if (!t) {
-        const stretches: Tunnels['stretches'] = [], far = reach + BEYOND + 0.1;
-        let rim = Infinity, line = false;
-        const gap = (v: number, i: number) => Math.max(0, i * TILE - v, v - (i + 1) * TILE);
-        const out = (i: number) => Math.hypot(gap(tn.P[3 * i], a), gap(tn.P[3 * i + 2], b)) > far;
-        for (const s of tn.stretches) for (let i = s.from; i <= s.to; i++) {
-          if (out(i)) continue;
-          let to = i;
-          while (to < s.to && !out(to)) to++;
-          const from = Math.max(s.from, i - 1), size = tn.sizeAt(s.from);
-          for (let k = from; k <= to; k++) if (tn.kind[k] === BORE) line ||= size.kind !== 'track'; else rim = Math.min(rim, tn.P[3 * k + 1] - size.base - 0.2 + reach - size.wide);
-          stretches.push({ ...s, from, to }); i = to;
-        }
-        tiles.set(key, t = { tn: Object.create(tn, { stretches: { value: stretches } }) as Tunnels, rim, line });
+        // (The ground is flat triangles between the grid's points, which these cells are laid on: its highest is at a corner.)
+        const top = Math.max(...[0, 1, 2, 3].map(c => orig.height((a + (c & 1)) * TILE, (b + (c >> 1)) * TILE)));
+        const near = tn.near((a + 0.5) * TILE, (b + 0.5) * TILE, TILE * Math.SQRT1_2 + 1e-3, reach, reach + BEYOND, top + 0.01);
+        let rim = Infinity;
+        for (const { i } of near.outer) { const size = tn.sizeAt(i); rim = Math.min(rim, tn.P[3 * i + 1] - size.base - 0.2 + reach - size.wide); }
+        tiles.set(key, t = { near, rim, line: near.lines.length > 0 });
       }
       return t;
     };
-    const cuts = (of: Tunnels, x: number, z: number) => {
+    const cuts = (of: Tunnels, x: number, z: number, near: Near | null = null) => {
       low = far = off = Infinity; above = false;
-      of.around(x, z, reach + BEYOND, (d, floor, _top, bored, over, size) => {
+      const at = (d: number, floor: number, _top: number, bored: boolean, over: boolean, size: BoreSize) => {
         if (!bored) { const y = floor + Math.max(0, d - size.wide) + Math.max(0, d - reach); low = Math.min(low, y); if (d > reach) far = Math.min(far, y); }
         else if (over && d <= reach) { above = true; if (size.kind !== 'track') off = Math.min(off, d); }
-      });
+      };
+      if (!near) { of.around(x, z, reach + BEYOND, at); return; }
+      // Only what `height` goes on to ask for: over no tunnel, `far`; near a line's, `low`.
+      of.around(x, z, reach, at, near.over, bound => above && (!near.lines.length || bound >= off));
+      if (!above) of.around(x, z, reach + BEYOND, at, near.outer, bound => bound >= far);
+      else if (off < reach) { of.around(x, z, reach, at, near.cuts, bound => bound >= low); of.around(x, z, reach + BEYOND, at, near.outer, bound => bound >= low); }
     };
     let share1 = 0;       // how much of the last height asked for was the finer surface's
     const height = (x: number, z: number) => {
       let coarse = gridHeight(g, land.outer, x, z);
-      const here = local(x, z), cut = Math.min(orig.height(x, z), here.tn.drawnAt(orig, x, z, reach));
+      const here = local(x, z), cut = Math.min(orig.height(x, z), tn.drawnAt(orig, x, z, reach, here.near));
       let fine = cut, wgt = 0;
       tn.portals.forEach((p, pi) => {
         const f = frames[pi], D = dims[pi], dx = x - p.x, dz = z - p.z, u = dx * f.ux + dz * f.uz, v = Math.abs(dx * f.vx + dz * f.vz);
@@ -639,20 +635,19 @@ export function portalPatches(tn: Tunnels, orig: Terrain, land: Terrain): { skip
         // The trench ends in a sheer drop where its reach does on rising ground, and where it comes on the hill over a
         // line's tunnel (kept whole as far out as a trench can reach): drawn as steep banks up to the hill instead.
         let side = cut;
-        if (here.line || here.rim < cut) cuts(here.tn, x, z); else { far = Infinity; above = false; }
+        if (here.line || here.rim < cut) cuts(tn, x, z, here.near); else { far = Infinity; above = false; }
         if (!above) side = Math.min(side, far);
-        else if (off < reach) side = Math.max(Math.min(side, low + 2 * (reach - off)), here.tn.raiseAt(x, z, reach));
+        else if (off < reach) side = Math.max(Math.min(side, low + 2 * (reach - off)), tn.raiseAt(x, z, reach, here.near.lines));
         coarse += (side - coarse) * q;
       }
       share1 = 1 - (1 - p) * (1 - q);
       return coarse + (fine - coarse) * p;
     };
-    /** How much rock a point of the ground at (x, y, z) shows (0 to 1): by the surface's steepness, where the hill is cut (or banked up). */
-    const [from, full] = T3.sides === 'green' ? [1.25, 1.8] : [0.35, 0.9];
-    const rocky = (x: number, y: number, z: number, sides: [number, number][], steep = -1) => { const off = Math.abs(orig.height(x, z) - y); return off > 0.1 ? ease(from, full, steep < 0 ? steepness(x, z, y, sides) : steep) * ease(0.1, 0.9, off) : 0; };
+    /** How much rock a point of the ground at (x, y, z) shows (0 to 1), where the hill is cut (or banked up): only what is steeper than a cutting's sides, down which the hill's own grass or snow runs (owner's choice, 2026-12-25). */
+    const rocky = (x: number, y: number, z: number, sides: [number, number][], steep = -1) => { const off = Math.abs(orig.height(x, z) - y); return off > 0.1 ? ease(1.25, 1.8, steep < 0 ? steepness(x, z, y, sides) : steep) * ease(0.1, 0.9, off) : 0; };
     /** Adds a point at (x, y, z), its uv given: of the ground (on these `sides` of the portals' planes it lies on), `fw` of it the finer surface's; or of a cut face. */
     const point = (x: number, y: number, z: number, u0: number, v0: number, sides: [number, number][] | null = null, fw = 1) => {
-      const cut = !sides, off = orig.height(x, z) - y, steep = sides && Math.abs(off) > 0.1 ? steepness(x, z, y, sides) : 0, floor = T3.sides === 'green' && !cut ? 1 - ease(0.35, 0.8, steep) : 1, dug = cut ? 1 : ease(0.15, 0.6, off) * floor, away = cut ? 1 : ease(0.15, 0.6, Math.abs(off)), rk = cut ? 1 : away > 0 && fw > 0 ? rocky(x, y, z, sides, steep) : 0;
+      const cut = !sides, off = orig.height(x, z) - y, steep = sides && Math.abs(off) > 0.1 ? steepness(x, z, y, sides) : 0, dug = cut ? 1 : ease(0.15, 0.6, off) * (1 - ease(0.35, 0.8, steep)), away = cut ? 1 : ease(0.15, 0.6, Math.abs(off)), rk = cut ? 1 : away > 0 && fw > 0 ? rocky(x, y, z, sides, steep) : 0;
       pos.push(x, y, z); uv.push(u0, v0); fineness.push(fw); moved.push(away); face.push(cut);
       locate(x, z);
       const add = (out: number[], attr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, look: (l: GroundLook) => Float32Array, size: number, steep: (v: number, e: number) => number) => {

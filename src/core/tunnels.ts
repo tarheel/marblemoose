@@ -60,6 +60,9 @@ export const LINE_TUNNEL_PIECES: Record<'rail' | 'coaster', Set<string>> = {
 
 /** What each track sample is: open, a cutting, or a tunnel. */
 export const OPEN = 0, CUT = 1, BORE = 2;
+/** Pieces of the route, by their first samples, best first: `bound` is the best each can give anywhere near (`Tunnels.near`). */
+export interface Pieces { i: number; bound: number }
+export interface Near { cuts: Pieces[]; bores: Pieces[]; outer: Pieces[]; over: Pieces[]; lines: Pieces[] }
 
 const RW = R + WALL;
 
@@ -144,6 +147,8 @@ export class Tunnels {
   readonly route: Uint8Array;
   readonly sizes: BoreSize[];
   readonly starts: number[];
+  /** Per sample, the top of what passes over the piece of the route from it on (0 until asked for). */
+  private tops: Float64Array;
   private physics = new WeakMap<Terrain, Terrain>();
   private shown = new WeakMap<Terrain, Terrain>();
 
@@ -152,6 +157,7 @@ export class Tunnels {
     route?: Uint8Array, sizes: BoreSize[] = [BORES.track], starts: number[] = [0]) {
     this.kind = kind; this.cover = cover;
     const all = this.total = kind.length;
+    this.tops = new Float64Array(all);
     this.route = route ?? new Uint8Array(all); this.sizes = sizes; this.starts = starts;
     const rt = this.route;
     let key = '';
@@ -221,22 +227,60 @@ export class Tunnels {
    * from above): the distance across, the trench floor's height there, the top of what passes, whether it is a tunnel's
    * (a segment touching a tunnel sample is a tunnel's), and the size of what passes. A cutting's segment that ends at a
    * tunnel does not reach past that end: the cutting stops square at the portal instead of biting into the hill.
+   * `only`: look at the pieces from these samples alone (`near`), not at the whole route,
+   * and stop when `done` says that nothing from this bound on can matter.
    */
-  around(x: number, z: number, reach: number, f: (d: number, floor: number, top: number, bored: boolean, over: boolean, size: BoreSize) => void) {
-    const P = this.P, kind = this.kind, all = this.total;
-    for (const s of this.stretches) {
-      const size = this.sizes[this.route[s.from]];
-      for (let i = s.from; i <= s.to; i++) {
-        const j = Math.min(i + 1, s.to), a = 3 * i, b = 3 * j, ex = P[b] - P[a], ez = P[b + 2] - P[a + 2], L = ex * ex + ez * ez;
-        const raw = L > 0 ? ((x - P[a]) * ex + (z - P[a + 2]) * ez) / L : 0, u = Math.max(0, Math.min(1, raw));
-        const dx = x - P[a] - ex * u, dz = z - P[a + 2] - ez * u, d2 = dx * dx + dz * dz;
-        if (d2 > reach * reach) continue;
-        const bored = kind[i] === BORE || kind[j] === BORE;
-        if (!bored && ((raw < 0 && i > 0 && kind[i - 1] === BORE && this.same(i, i - 1)) || (raw > 1 && j + 1 < all && kind[j + 1] === BORE && this.same(j, j + 1)))) continue;
-        const y = P[a + 1] + (P[b + 1] - P[a + 1]) * u, top = size === BORES.track || L === 0 ? size.top : pitchedTop(size, (P[b + 1] - P[a + 1]) / Math.sqrt(L));
-        f(Math.sqrt(d2), y - size.base - TUNNEL.floor, y + top, bored, kind[i] === BORE && kind[j] === BORE && (raw > -0.01 || this.wedge(x, z, i, i - 1)) && (raw < 1.01 || this.wedge(x, z, j, j + 1)), size);
+  around(x: number, z: number, reach: number, f: (d: number, floor: number, top: number, bored: boolean, over: boolean, size: BoreSize) => void, only: readonly Pieces[] | null = null, done: ((bound: number) => boolean) | null = null) {
+    if (only) { for (let k = 0; k < only.length; k++) { const { i, bound } = only[k]; if (done?.(bound)) return; this.part(x, z, reach, i, this.kind[i + 1] && this.same(i, i + 1) ? i + 1 : i, f); } }
+    else for (const s of this.stretches) for (let i = s.from; i <= s.to; i++) this.part(x, z, reach, i, Math.min(i + 1, s.to), f);
+  }
+  /** `around` for the one piece of the route from sample i to j. */
+  private part(x: number, z: number, reach: number, i: number, j: number, f: (d: number, floor: number, top: number, bored: boolean, over: boolean, size: BoreSize) => void) {
+    const P = this.P, kind = this.kind, a = 3 * i, b = 3 * j, ex = P[b] - P[a], ez = P[b + 2] - P[a + 2], L = ex * ex + ez * ez;
+    const raw = L > 0 ? ((x - P[a]) * ex + (z - P[a + 2]) * ez) / L : 0, u = Math.max(0, Math.min(1, raw));
+    const dx = x - P[a] - ex * u, dz = z - P[a + 2] - ez * u, d2 = dx * dx + dz * dz;
+    if (d2 > reach * reach) return;
+    const bored = kind[i] === BORE || kind[j] === BORE;
+    if (!bored && ((raw < 0 && i > 0 && kind[i - 1] === BORE && this.same(i, i - 1)) || (raw > 1 && j + 1 < this.total && kind[j + 1] === BORE && this.same(j, j + 1)))) return;
+    const size = this.sizes[this.route[i]], y = P[a + 1] + (P[b + 1] - P[a + 1]) * u;
+    let top = this.tops[i];
+    if (!top) top = this.tops[i] = size === BORES.track || L === 0 ? size.top : pitchedTop(size, (P[b + 1] - P[a + 1]) / Math.sqrt(L));
+    f(Math.sqrt(d2), y - size.base - TUNNEL.floor, y + top, bored, kind[i] === BORE && kind[j] === BORE && (raw > -0.01 || this.wedge(x, z, i, i - 1)) && (raw < 1.01 || this.wedge(x, z, j, j + 1)), size);
+  }
+
+  /**
+   * The pieces of the route (by their first samples) that can matter to the drawn ground anywhere within `r` of (x, z):
+   * for many points close together, to hand to `drawnAt` and `around`. A piece is left out only where it cannot change the
+   * answer within that circle, so the answers are the same as with the whole route. `cuts` (cuttings, the lowest first) and
+   * `bores` (tunnels, those that can keep the hill highest first) are for `drawnAt`. `outer`: the cuttings that can be from
+   * `reach` to `far` away and there, carried on up, come below `top` (the highest the ground is in the circle), the lowest
+   * first. `over`: every tunnel's piece in `reach`, the nearest first; `lines`: those of `over` that are a line's.
+   */
+  near(x: number, z: number, r: number, reach: number, far: number, top: number): Near {
+    const P = this.P, kind = this.kind, all: Pieces[] = [], bores: (Pieces & { d: number })[] = [], outer: Pieces[] = [], over: Pieces[] = [], HAIR = 1e-3;
+    let least = Infinity, most = Infinity;          // the trench's floor is between these all over the circle
+    for (const s of this.stretches) for (let i = s.from; i <= s.to; i++) {
+      const j = Math.min(i + 1, s.to), a = 3 * i, b = 3 * j, ex = P[b] - P[a], ez = P[b + 2] - P[a + 2], L = ex * ex + ez * ez;
+      const u = L > 0 ? Math.max(0, Math.min(1, ((x - P[a]) * ex + (z - P[a + 2]) * ez) / L)) : 0, d = Math.hypot(x - P[a] - ex * u, z - P[a + 2] - ez * u);
+      if (d - r > far) continue;
+      const size = this.sizeAt(i), hi = Math.max(P[a + 1], P[b + 1]);
+      if (kind[i] === BORE || kind[j] === BORE) {
+        if (d - r > reach) continue;
+        over.push({ i, bound: d - r });
+        bores.push({ i, d, bound: size === BORES.track ? hi + size.top + TUNNEL.keep - Math.max(0, d - r - TUNNEL.lining - 0.4) * TUNNEL.side + HAIR : Infinity });
+        continue;
       }
+      const lo = Math.min(P[a + 1], P[b + 1]) - size.base - TUNNEL.floor - HAIR, high = hi - size.base - TUNNEL.floor, rim = lo + reach - size.wide;
+      if (d + r > reach && rim < top) outer.push({ i, bound: rim });
+      if (d - r > reach) continue;
+      const bound = lo + Math.max(0, d - r - size.wide) * TUNNEL.side;
+      all.push({ i, bound }); least = Math.min(least, bound);
+      // (One at a tunnel's end does not reach past it, so it may not count everywhere.)
+      if (d + r <= reach && !(i > 0 && kind[i - 1] === BORE) && !(j + 1 < this.total && kind[j + 1] === BORE)) most = Math.min(most, high + Math.max(0, d + r - size.wide) * TUNNEL.side);
     }
+    const up = (a: Pieces, b: Pieces) => a.bound - b.bound;
+    over.sort(up);
+    return { cuts: all.filter(c => c.bound <= most).sort(up), bores: bores.filter(c => c.bound >= least).sort((a, b) => (a.bound === b.bound ? a.d - b.d : b.bound - a.bound)), outer: outer.sort(up), over, lines: over.filter(c => this.sizeAt(c.i) !== BORES.track) };
   }
 
   /**
@@ -264,14 +308,18 @@ export class Tunnels {
    * over a tunnel the hill is kept at least TUNNEL.keep over the trough's top, so a cutting nearby (a run doubling back
    * down a slope) never cuts the hill off a tunnel.
    */
-  drawnAt(orig: Terrain, x: number, z: number, reach: number): number {
+  drawnAt(orig: Terrain, x: number, z: number, reach: number, near: Near | null = null): number {
     let low = Infinity, keep = -Infinity;
-    this.around(x, z, reach, (d, floor, top, bored, over, size) => {
+    const at = (d: number, floor: number, top: number, bored: boolean, over: boolean, size: BoreSize) => {
       if (!bored) low = Math.min(low, floor + Math.max(0, d - size.wide) * TUNNEL.side);
       // Over a line's tunnel the hill is never cut down (its cuttings' wider sides would reach far over it): only raised (raiseAt).
       else if (over) keep = Math.max(keep, size === BORES.track ? top + TUNNEL.keep - Math.max(0, d - TUNNEL.lining - 0.4) * TUNNEL.side : Infinity);   // sloped as a cutting's sides
-    });
-    return low === Infinity ? low : Math.max(low, Math.min(orig.height(x, z), keep));
+    };
+    this.around(x, z, reach, at, near && near.cuts, bound => bound >= low);
+    if (low === Infinity) return low;
+    const own = orig.height(x, z);
+    if (near && low < own) this.around(x, z, reach, at, near.bores, bound => keep >= own || bound <= keep);
+    return Math.max(low, Math.min(own, keep));
   }
   /**
    * Over a line's tunnel the drawn hill is never lower than its lining's top and a little more (TUNNEL.keep over what
@@ -279,11 +327,11 @@ export class Tunnels {
    * would show through it between the grid's points. -Infinity where no line's tunnel is near. Plain track's tunnels
    * are not raised (their 1.5 of cover over a trough is plenty).
    */
-  raiseAt(x: number, z: number, reach: number): number {
+  raiseAt(x: number, z: number, reach: number, only: readonly Pieces[] | null = null): number {
     let raise = -Infinity;
     this.around(x, z, reach, (d, _floor, top, bored, over, size) => {
       if (bored && over && size !== BORES.track) raise = Math.max(raise, lineKeep(d, top, size));
-    });
+    }, only);
     return raise;
   }
 
