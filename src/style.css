@@ -94,14 +94,14 @@ button.toy[aria-pressed="true"]{background:var(--sun)}
 .p-jupiter{background:radial-gradient(ellipse at 68% 63%,#c2452d 0 10%,transparent 11%),linear-gradient(#ecd0a8 0 18%,#c98d5a 18% 30%,#f2dfc4 30% 46%,#b9774a 46% 58%,#ecd3b0 58% 74%,#c98d5a 74% 86%,#e9c9a0 86%)}
 
 .board li.mine span::after{content:" ★"}
-/* GO: one round green play and pause button; the round red square beside it stops the race (owner, 2026-12-21). */
+/* GO: one round green play and pause button; the round red one beside it, the same size, stops the race (owner, 2026-12-21 and 2026-12-24). */
 #go,#reset{flex:none;border-radius:50%;border:4px solid var(--ink);color:#fff;font-family:var(--display);letter-spacing:.02em;line-height:1;padding:0;
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;box-shadow:0 7px 0 var(--ink);transition:transform .06s,box-shadow .06s}
-#go{width:104px;height:104px;background:var(--play);font-size:22px}
-#reset{width:84px;height:84px;background:var(--stop);font-size:18px}
+#go,#reset{width:104px;height:104px;font-size:22px}
+#go{background:var(--play)}#reset{background:var(--stop)}
 #go[hidden],#reset[hidden]{display:none}
 #go svg,#reset svg{fill:#fff;stroke:var(--ink);stroke-width:1.6;stroke-linejoin:round;overflow:visible}
-#go svg{width:50px;height:50px}#reset svg{width:38px;height:38px}
+#go svg,#reset svg{width:50px;height:50px}
 #go span,#reset span{text-shadow:0 2px 0 rgba(0,0,0,.35)}
 #go.pausing .play,#go:not(.pausing) .hold{display:none}
 #go:active,#reset:active{transform:translateY(6px);box-shadow:0 1px 0 var(--ink)}
@@ -265,7 +265,7 @@ button.done{min-width:120px;justify-content:center;background:var(--sun)}
   button.toy{min-height:44px;padding:0 10px}
   .world{width:56px;font-size:12px}.planet{width:34px;height:34px}.world .label{min-width:54px}.world .label b{font-size:16px}
   .score b{font-size:28px}.score{padding:4px 12px}
-  #go{width:82px;height:82px;font-size:20px}#go svg{width:38px;height:38px}#reset{width:70px;height:70px;font-size:16px}#reset svg{width:30px;height:30px}
+  #go,#reset{width:82px;height:82px;font-size:20px}#go svg,#reset svg{width:38px;height:38px}
   .piece{width:74px;height:80px;font-size:12px}.piece svg{width:40px;height:40px}
   .hint{top:124px;font-size:18px}
   .pot{width:34px;height:34px}
