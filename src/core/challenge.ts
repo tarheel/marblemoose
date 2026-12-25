@@ -102,6 +102,7 @@ export const CHAPTERS: Chapter[] = [
   { n: 3, name: 'Tight spots', blurb: 'Puzzles: find the one piece that fits.' },
   { n: 4, name: 'Going up', blurb: 'Lifts take your run up high.' },
   { n: 5, name: 'Toy box', blurb: 'Toys in your run, and long races.' },
+  { n: 6, name: 'All aboard', blurb: 'Trains carry your marbles.' },
 ];
 
 const TRACK = ['straight', 'long', 'curve-l', 'curve-r', 'finish'];
@@ -323,6 +324,37 @@ export const LEVELS: Level[] = [
     pieces: [...TRACK, 'wheel', 'gondola', 'trampoline', 'plinko', 'uturn-l', 'uturn-r'], coins: 12, circle: 2.5, rings: [{ piece: 3 }],
     goals: [{ kind: 'use', id: 'wheel' }, { kind: 'ring', ring: 0 }, { kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'coins', max: 10 }],
     solution: ['start', 'straight', 'wheel', 'curve-r', 'long', 'finish'],
+  },
+  // Chapter 6, All aboard (the challenge plan's railway chapter). A line starts at a Station and ends at the other Station.
+  {
+    id: '6-1', chapter: 6, name: 'All aboard', blurb: 'Take the train to the circle: a station, rails, and the station at the end.',
+    pieces: [...TRACK, 'station', 'rail', 'rail-long', 'station-end'], coins: 8, circle: 2.5,
+    goals: [{ kind: 'use', id: 'station' }, { kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 4 }],
+    solution: ['start', 'station', 'rail-long', 'station-end', 'finish'],
+  },
+  {
+    id: '6-2', chapter: 6, name: 'Round the bend', blurb: 'Take the train round the bend to the circle.',
+    pieces: [...TRACK, 'station', 'rail', 'rail-long', 'rail-l', 'rail-r', 'station-end'], coins: 10, circle: 2.5,
+    goals: [{ kind: 'use', id: 'station' }, { kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 5 }],
+    solution: ['start', 'station', 'rail-l', 'rail-long', 'station-end', 'finish'],
+  },
+  {
+    id: '6-3', chapter: 6, name: 'Up the hill', blurb: 'The circle is far away. Take the train up the hills.',
+    pieces: [...TRACK, 'station', 'rail', 'rail-long', 'rail-up', 'rail-down', 'station-end'], coins: 10, circle: 2.5,
+    goals: [{ kind: 'use', id: 'rail-up' }, { kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 5 }],
+    solution: ['start', 'station', 'rail-up', 'rail-up', 'station-end', 'finish'],
+  },
+  {
+    id: '6-4', chapter: 6, name: 'Railway sights', blurb: 'Give your train a crossing and a bridge.',
+    pieces: [...TRACK, 'station', 'rail', 'rail-long', 'rail-xing', 'rail-bridge', 'rail-signal', 'station-end'], coins: 10,
+    goals: [{ kind: 'use', id: 'rail-xing' }, { kind: 'use', id: 'rail-bridge' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 5 }],
+    solution: ['start', 'station', 'rail-xing', 'rail-bridge', 'station-end', 'finish'],
+  },
+  {
+    id: '6-5', chapter: 6, name: 'Big build: long line', blurb: 'A long train ride, then on to the circle.',
+    pieces: [...TRACK, 'station', 'rail', 'rail-long', 'rail-l', 'rail-r', 'rail-up', 'rail-down', 'station-end'], coins: 14, circle: 2.5,
+    goals: [{ kind: 'use', id: 'station' }, { kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'coins', max: 12 }],
+    solution: ['start', 'station', 'rail-long', 'rail-l', 'rail-long', 'station-end', 'curve-r', 'finish'],
   },
 ];
 
