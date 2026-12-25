@@ -6,6 +6,7 @@ import { Player, forget, gql, player, readStore, refreshMe, writeStore } from '.
 import { googleButton } from './google';
 import { button, el, grownUpGate, makeSheet, sureButton } from './ui';
 import type { SettingsPanel } from '../settingsPanel';
+import { parentCornerOn } from '../parent/flag';
 
 const ERR: Record<string, string> = {
   NOT_INVITED: 'This email is not on the invite list yet.',
@@ -31,8 +32,11 @@ export class Account {
   draw() {
     const s = this.section, store = readStore();
     s.querySelectorAll(':scope > :not(h3)').forEach(n => n.remove());
+    const corner = parentCornerOn();
     if (!store.token) {
-      s.append(el('p', 'note', 'A grown-up can sign in under For grown-ups, to save runs online and share them.'));
+      if (corner) { s.append(el('p', 'note', 'A grown-up can sign in under For grown-ups, to save runs online and share them.')); return; }
+      s.append(el('p', 'note', 'Grown-ups can sign in to save runs online and share them.'));
+      s.append(button('Sign in (grown-ups)', () => void this.signIn()));
       return;
     }
     const me = player();
@@ -44,6 +48,7 @@ export class Account {
       box.append(b);
     }
     if (store.players.length) s.append(box);
+    if (!corner) s.append(button('Grown-ups', () => void this.grownUps()));
   }
 
   /** Sign-in. The parent corner calls it already past the grown-ups gate. */

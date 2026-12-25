@@ -758,7 +758,7 @@ async function boot() {
     setWorld(WORLDS[w] ? w : 'earth'); setCount(n);
     rebuilt(false, true);
     select(-1);
-    view.frame(run);
+    view.frame(run, false, ch?.framePoints());
     persist();
   }
 
@@ -797,7 +797,7 @@ async function boot() {
     for (const end of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(end, () => { panHeld = null; });
   });
   // The camera's reset: the whole run in view, from the usual angle (and no longer following a marble).
-  $('view-all').addEventListener('click', () => { setFollow(false); view.frame(run, true); });
+  $('view-all').addEventListener('click', () => { setFollow(false); view.frame(run, true, ch?.framePoints()); });
   /** Set when Follow is turned on: the next frame with a marble to follow sends the camera to its starting place. */
   let toVantage = false;
   function setFollow(on: boolean) { follow = toVantage = on; $('follow').setAttribute('aria-pressed', String(on)); }
@@ -1752,7 +1752,7 @@ async function boot() {
       for (const p of view.scenery.props()) if (spots.some(s => Math.hypot(p.x - s.x, p.z - s.z) < s.r + p.r)) view.scenery.hide(p.id);
     },
     say, scene: view.scene,
-    whole: () => { setFollow(false); view.frame(run, true); }, selected: () => sel >= 0, warn: pieces => view.mark('warn', pieces, 8),
+    whole: () => { setFollow(false); view.frame(run, true, ch?.framePoints()); }, selected: () => sel >= 0, warn: pieces => view.mark('warn', pieces, 8),
     hands: () => (matchMedia('(pointer: fine)').matches ? 'mouse' : oneFingerMoves() ? 'touch-pan' : 'touch'),
     // The pictures show fingers: not for a mouse.
     ghost: look => { if (!matchMedia('(pointer: fine)').matches) ghostHand.show(gestureOf(look)); },

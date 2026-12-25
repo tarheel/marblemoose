@@ -8,7 +8,7 @@ import type { SettingsPanel } from '../settingsPanel';
 import { Slot, SavedRun } from '../save';
 import { gql, player, readStore, refreshMe } from './api';
 import { Account } from './account';
-import { API_URL, GAME_VERSION } from './config';
+import { API_URL, GAME_VERSION, onlineOn } from './config';
 import { FIELDS, Gallery, Shared } from './gallery';
 import { share } from './share';
 import { claim, cloudOnly, deleteCloud, forgetSlot, pushPending } from './sync';
@@ -47,7 +47,7 @@ export interface Cloud {
 const ASIDE = 'marblemoose.aside';
 
 export function startCloud(game: Game): Cloud | null {
-  if (!API_URL) return null;
+  if (!API_URL || !onlineOn()) return null;
   const account = new Account(game.panel, game.say);
   const visitor = new Visitor(game);
   const gallery = new Gallery(b => visitor.start(b));
