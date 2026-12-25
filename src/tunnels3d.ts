@@ -31,6 +31,8 @@ export const TUNNEL3D = {
   back: 5, ahead: 5, across: 9.5, fine: 8,
   /** The finer ground along a cutting, away from the portals: its cells per grid cell (a divisor of `fine`). */
   fineCut: 4,
+  /** How a cutting's sides look: 'rock' (bare rock), or 'green' (the hill's own ground runs down them, and only what is steeper than they are is rock). */
+  sides: 'green' as 'rock' | 'green',
   /** Ribs in the lining, this far apart, and how wide (they stand in 0.8 of that). */
   ribEvery: 1.5, rib: 0.045,
   /** In the ride view, the eye gets used to the dark over this far into a tunnel: the lining brightens by `seeDark`,
@@ -646,10 +648,11 @@ export function portalPatches(tn: Tunnels, orig: Terrain, land: Terrain): { skip
       return coarse + (fine - coarse) * p;
     };
     /** How much rock a point of the ground at (x, y, z) shows (0 to 1): by the surface's steepness, where the hill is cut (or banked up). */
-    const rocky = (x: number, y: number, z: number, sides: [number, number][]) => { const off = Math.abs(orig.height(x, z) - y); return off > 0.1 ? ease(0.35, 0.9, steepness(x, z, y, sides)) * ease(0.1, 0.9, off) : 0; };
+    const [from, full] = T3.sides === 'green' ? [1.25, 1.8] : [0.35, 0.9];
+    const rocky = (x: number, y: number, z: number, sides: [number, number][], steep = -1) => { const off = Math.abs(orig.height(x, z) - y); return off > 0.1 ? ease(from, full, steep < 0 ? steepness(x, z, y, sides) : steep) * ease(0.1, 0.9, off) : 0; };
     /** Adds a point at (x, y, z), its uv given: of the ground (on these `sides` of the portals' planes it lies on), `fw` of it the finer surface's; or of a cut face. */
     const point = (x: number, y: number, z: number, u0: number, v0: number, sides: [number, number][] | null = null, fw = 1) => {
-      const cut = !sides, off = orig.height(x, z) - y, dug = cut ? 1 : ease(0.15, 0.6, off), away = cut ? 1 : ease(0.15, 0.6, Math.abs(off)), rk = cut ? 1 : away > 0 && fw > 0 ? rocky(x, y, z, sides) : 0;
+      const cut = !sides, off = orig.height(x, z) - y, steep = sides && Math.abs(off) > 0.1 ? steepness(x, z, y, sides) : 0, floor = T3.sides === 'green' && !cut ? 1 - ease(0.35, 0.8, steep) : 1, dug = cut ? 1 : ease(0.15, 0.6, off) * floor, away = cut ? 1 : ease(0.15, 0.6, Math.abs(off)), rk = cut ? 1 : away > 0 && fw > 0 ? rocky(x, y, z, sides, steep) : 0;
       pos.push(x, y, z); uv.push(u0, v0); fineness.push(fw); moved.push(away); face.push(cut);
       locate(x, z);
       const add = (out: number[], attr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, look: (l: GroundLook) => Float32Array, size: number, steep: (v: number, e: number) => number) => {

@@ -547,3 +547,11 @@ version before the ride-view work (the mode does not exist in 6e52162); "new" is
 - **New, and meant:** a ride view that starts more than 30 away now goes straight there; it used to glide.
 - **So** they are older than the ride-view work or meant, and no code was changed. A smoother crossing of the gaps would
   be a change to what the mode does.
+
+### 2026-12-25: a third look for cutting sides (trial, not on main; the owner is choosing)
+
+`TUNNEL3D.sides`: 'rock' is the version above; 'green' lets the hill's own ground (grass, snow, icing) run down a cutting's
+sides, with rock only on what is steeper than they are (the face round a portal). Same shape and same smooth edge.
+Ground of the Tunnels scene, headless in Node: 237 to 292 ms on main, 380 to 526 with this (noisy, two or three runs each).
+The race that ended 8 home of 10 is not from this work: src/core is unchanged, and main itself ends with 8, 9 or 10 home
+over eight races with shuffled starting spots.
