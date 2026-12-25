@@ -21,7 +21,7 @@ export class Gallery {
 
   constructor(private visit: (b: Shared) => void) {
     this.sheet = makeSheet('gallery', 'Gallery', 'gallery');
-    const tabs = el('div', 'row tabs');
+    const tabs = el('div', 'row sorts');
     for (const [s, label] of [['NEWEST', 'Newest'], ['TOP', 'Most +1s'], ['RANDOM', 'Surprise me']] as [Sort, string][]) {
       const b = button(label, () => void this.show(s)); b.dataset.sort = s;
       this.tabs.push(b); tabs.append(b);

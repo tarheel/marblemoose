@@ -30,7 +30,7 @@ export function price(id: string): number {
 export const spent = (ids: readonly string[]) => ids.reduce((n, id) => n + price(id), 0);
 
 /** A gold ring the track must pass through: in the middle of piece `piece` of the level's solution. */
-export interface RingSpec { piece: number }
+export interface RingSpec { piece: number; /** The ring's radius, if bigger than RING_R (a gentler ring). */ r?: number }
 /** Something the run must keep clear of, standing on the ground (drawn as a big tree). */
 export interface Zone { x: number; z: number; r: number; look: 'tree' }
 /** How tall a zone's tree stands: track may pass over it above this. */
@@ -60,7 +60,7 @@ export type Until = { has: string; n?: number } | { race: true } | { home: numbe
   | { over: true } | { selected: true } | { painted: true };
 /** The camera gestures a guide step can ask for: turn (orbit or twist), slide (pan) and zoom (pinch). */
 export type Look = 'around' | 'zoom' | 'slide';
-export interface GuideStep { say: string; point?: Point; until?: Until; cheer?: string; /** Brings the whole run into view as the step begins. */ whole?: boolean }
+export interface GuideStep { say: string; point?: Point; until?: Until; cheer?: string; /** Brings the whole run into view as the step begins. */ whole?: boolean; /** The tutorial's pieces may change during this step (a swap, then Undo) without taking the player back to the step that added them. */ hold?: boolean }
 
 export interface Level {
   id: string;
@@ -97,8 +97,14 @@ export interface Level {
 
 export interface Chapter { n: number; name: string; blurb: string }
 export const CHAPTERS: Chapter[] = [
+<<<<<<< HEAD
   { n: 1, name: 'First runs', blurb: 'Short runs, turns, and gold rings.' },
   { n: 2, name: 'Need for speed', blurb: 'Loops, drops, and fast races.' },
+=======
+  { n: 1, name: 'First runs', blurb: 'Short runs, turns and gold rings.' },
+  { n: 2, name: 'Need for speed', blurb: 'Loops, drops and fast races.' },
+  { n: 3, name: 'Tight spots', blurb: 'Puzzles: find the one piece that fits.' },
+>>>>>>> origin/main
 ];
 
 const TRACK = ['straight', 'long', 'curve-l', 'curve-r', 'finish'];
@@ -119,7 +125,8 @@ export const LEVELS: Level[] = [
   {
     id: '1-3', chapter: 1, name: 'Gold ring', blurb: 'Send the track through the gold ring.',
     pieces: TRACK, coins: 7,
-    rings: [{ piece: 3 }],
+    // Chapter 1's rings are bigger than the usual RING_R (beta test 2: 1-3 passed for 34 of 936 short runs, 53 now).
+    rings: [{ piece: 3, r: 2.4 }],
     goals: [{ kind: 'ring', ring: 0 }, { kind: 'home', n: 8 }], bonus: [{ kind: 'coins', max: 5 }, { kind: 'pieces', max: 4 }],
     solution: ['start', 'straight', 'curve-r', 'long', 'finish'],
     style: [{ kind: 'slow', secs: 6.5 }], styleRun: ['start', 'straight', 'curve-r', 'long', 'long', 'finish'],
@@ -134,7 +141,8 @@ export const LEVELS: Level[] = [
   {
     id: '1-5', chapter: 1, name: 'Big build', blurb: 'Through both rings, then end in the circle.',
     pieces: [...TRACK, 'uturn-l', 'uturn-r', 'chute', 'lift'], coins: 12, circle: 3.5,
-    rings: [{ piece: 2 }, { piece: 6 }],
+    // Bigger rings (beta test 2): 32 of the 103,147 runs of up to eight track pieces pass, twice as many as with RING_R.
+    rings: [{ piece: 2, r: 2.4 }, { piece: 6, r: 2.4 }],
     goals: [{ kind: 'ring', ring: 0 }, { kind: 'ring', ring: 1 }, { kind: 'circle' }, { kind: 'home', n: 8 }],
     bonus: [{ kind: 'coins', max: 10 }, { kind: 'pieces', max: 7 }],
     solution: ['start', 'curve-l', 'long', 'curve-r', 'straight', 'curve-r', 'long', 'finish'],
@@ -189,6 +197,47 @@ export const LEVELS: Level[] = [
     solution: ['start', 'chute', 'chute', 'loop', 'lift', 'lift', 'drop', 'corkscrew', 'finish'],
     style: [{ kind: 'use', id: 'wave' }], styleRun: ['start', 'chute', 'chute', 'loop', 'lift', 'wave', 'lift', 'drop', 'corkscrew', 'finish'],
   },
+  // Chapter 3, Tight spots (owner, 2026-12-24: puzzle levels from the game designer study). Each level is built round one
+  // idea, found by counting every run the level allows: a tight spot leaves only one or two kinds of answer. Counts as
+  // built (finished runs, runs that meet the build goals): 3-1 8,445 / 17, all a turn back past the pen; 3-2 278 / 4, a
+  // Slide or a Left, U-turn, Left weave; 3-3 734 / 5, a Spiral then a turn, or a turn and a Helix back; 3-4 about 11 in a
+  // sample of 50,000, all an Air lift before the hedge; 3-5 about 8 in a sample of 74,000, all speed first, then the loop
+  // straight into the ring.
+  {
+    id: '3-1', chapter: 3, name: 'Behind you', blurb: 'The circle is behind the start. Turn around!',
+    pieces: [...TRACK, 'uturn-l', 'uturn-r', 's-l', 's-r'], coins: 6, circle: 2.0,
+    zones: [{ x: 5, z: -9, r: 3, look: 'tree' }, { x: 5, z: 9, r: 3, look: 'tree' }, { x: -11, z: 1.5, r: 2.2, look: 'tree' }, { x: -11, z: -10.5, r: 2.2, look: 'tree' }],
+    goals: [{ kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 4 }],
+    solution: ['start', 'uturn-l', 'long', 'long', 'finish'],
+  },
+  {
+    id: '3-2', chapter: 3, name: 'Squeeze', blurb: 'Two trees, one narrow gap. Which piece fits through?',
+    pieces: [...TRACK, 's-l', 's-r', 'uturn-l', 'uturn-r'], coins: 4, circle: 2.5,
+    zones: [{ x: 13, z: 3.2, r: 2.2, look: 'tree' }, { x: 14, z: -6.5, r: 2.2, look: 'tree' }],
+    goals: [{ kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 3 }],
+    solution: ['start', 'straight', 's-l', 'finish'],
+  },
+  {
+    id: '3-3', chapter: 3, name: 'Down the stairs', blurb: 'The ring is close, but way down low.',
+    pieces: [...TRACK, 'spiral-l', 'spiral-r', 'helix-l', 'helix-r', 'chute'], coins: 6,
+    rings: [{ piece: 2 }],
+    goals: [{ kind: 'ring', ring: 0 }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 3 }],
+    solution: ['start', 'spiral-r', 'curve-l', 'finish'],
+  },
+  {
+    id: '3-4', chapter: 3, name: 'Over the hedge', blurb: 'A row of trees blocks the way. Find a way past.',
+    pieces: [...TRACK, 'uturn-l', 'uturn-r', 'chute', 'lift'], coins: 8, circle: 2.5,
+    zones: [-14, -7, 0, 7, 14].map(z => ({ x: 20, z, r: 3.5, look: 'tree' as const })),
+    goals: [{ kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 4 }],
+    solution: ['start', 'lift', 'long', 'long', 'finish'],
+  },
+  {
+    id: '3-5', chapter: 3, name: 'Loop, then ring', blurb: 'Loop the loop, then straight through the low ring.',
+    pieces: [...TRACK, 'chute', 'loop', 'lift', 'drop'], coins: 12,
+    rings: [{ piece: 5 }],
+    goals: [{ kind: 'use', id: 'loop' }, { kind: 'ring', ring: 0 }, { kind: 'home', n: 8 }], bonus: [],
+    solution: ['start', 'lift', 'chute', 'chute', 'loop', 'straight', 'finish'],
+  },
 ];
 
 export const levelById = (id: string) => LEVELS.find(l => l.id === id);
@@ -196,7 +245,7 @@ export const levelTerrain = (l: Level): Terrain => (l.map ? terrainOf({ id: l.ma
 
 /** Rings, the target circle and zones in the world, worked out from the level's solution. */
 export interface Places {
-  rings: { x: number; y: number; z: number; yaw: number; pitch: number; r: number }[];
+  rings: { x: number; y: number; z: number; yaw: number; pitch: number; r: number; /** The ground's height under the ring. */ ground: number }[];
   circle: { x: number; y: number; z: number; r: number } | null;
   zones: (Zone & { y: number })[];
 }
@@ -210,7 +259,7 @@ export function places(l: Level): Places {
     const line = run.centerOf(s.piece)[0] ?? [];
     const n = line.length / 3, k = Math.floor(n / 2), a = Math.max(0, k - 1), b = Math.min(n - 1, k + 1);
     const dx = line[3 * b] - line[3 * a], dy = line[3 * b + 1] - line[3 * a + 1], dz = line[3 * b + 2] - line[3 * a + 2];
-    return { x: line[3 * k], y: line[3 * k + 1], z: line[3 * k + 2], yaw: Math.atan2(dz, dx), pitch: Math.atan2(dy, Math.hypot(dx, dz)), r: RING_R };
+    return { x: line[3 * k], y: line[3 * k + 1], z: line[3 * k + 2], yaw: Math.atan2(dz, dx), pitch: Math.atan2(dy, Math.hypot(dx, dz)), r: s.r ?? RING_R, ground: run.terrain.height(line[3 * k], line[3 * k + 2]) };
   });
   const f = run.finish;
   const p: Places = { rings, circle: l.circle && f ? { x: f.x, y: run.terrain.height(f.x, f.z), z: f.z, r: l.circle } : null, zones: (l.zones ?? []).map(z => ({ ...z, y: run.terrain.height(z.x, z.z) })) };
@@ -223,7 +272,8 @@ export function places(l: Level): Places {
 export interface RaceResult { home: number; winner: number | null; leads?: number }
 
 /** How far from a ring's middle the track's middle may cross it: the ring's hole less the track's half width, so a track that counts is drawn inside the ring. */
-export const RING_HOLE = RING_R - 0.5;
+export const ringHole = (ring: { r: number }) => ring.r - 0.5;
+export const RING_HOLE = ringHole({ r: RING_R });
 /** Does the track's middle cross the ring's disk, inside its hole? (Crossing near the ring is not enough.) */
 const throughRing = (run: Run, ring: Places['rings'][number]) => {
   const ax = Math.cos(ring.pitch) * Math.cos(ring.yaw), ay = Math.sin(ring.pitch), az = Math.cos(ring.pitch) * Math.sin(ring.yaw);
@@ -233,7 +283,7 @@ const throughRing = (run: Run, ring: Places['rings'][number]) => {
       const a = side(line[k - 3], line[k - 2], line[k - 1]), b = side(line[k], line[k + 1], line[k + 2]);
       if (a === b || (a > 0 && b > 0) || (a < 0 && b < 0)) continue;
       const t = a / (a - b), x = line[k - 3] + t * (line[k] - line[k - 3]), y = line[k - 2] + t * (line[k + 1] - line[k - 2]), z = line[k - 1] + t * (line[k + 2] - line[k - 1]);
-      if (Math.hypot(x - ring.x, y - ring.y, z - ring.z) < RING_HOLE) return true;
+      if (Math.hypot(x - ring.x, y - ring.y, z - ring.z) < ringHole(ring)) return true;
     }
   }
   return false;

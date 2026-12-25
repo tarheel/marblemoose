@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { REAL_SKINS, FETCH_AFTER_FRAMES, filesFor, wantsReal, ALL_PARTS, PARTS_FALLBACK } from './real/index';
 import type { RealSkin, RealParts, RealFile, RealFiles } from './real/types';
-import { realGround, type GroundMaps } from './terrain3d';
+import { realGround, patchTexture, type GroundMaps } from './terrain3d';
 import { photoSkyMaterial, SKY_LOOKS, type RealSky } from './sky3d';
 import type { RealLife } from './life3d';
 import type { RealProps } from './scenery3d';
@@ -172,6 +172,7 @@ export class RealLook implements RealProps {
     const spec = L.spec!, G = spec.ground, F = this.files(L), T = (k: string | undefined) => (k ? F.tex(k) : null);
     L.maps.grass.value = T(G.grass.file); L.maps.rock.value = T(G.rock.file); L.maps.sand.value = T(G.sand.file); L.maps.snow.value = T(G.snow.file);
     L.maps.grassN.value = T(G.grassN); L.maps.rockN.value = T(G.rockN);
+    if (G.patch && G.patchBaked) this.renderer.initTexture(patchTexture());
     if (!L.envMade) {
       L.envMade = true;
       const src = spec.light.source?.(F) ?? null, pmrem = new THREE.PMREMGenerator(this.renderer);

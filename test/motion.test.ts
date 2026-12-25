@@ -237,3 +237,63 @@ describe('grazing reaches the grass', () => {
     });
   }
 });
+
+describe('grazing deer keep their hooves planted; ears and tails flick', () => {
+  for (const land of [FLAT, makeTerrain('hills', 0)]) {
+    test(`on ${land.id}: from standing, through going down to graze and back up, no hoof slides`, async () => {
+      const { LifeView, rigOf } = await import('../src/life3d');
+      const life = new LifeView();
+      (life as unknown as { wander: Wander }).wander = new Wander(5);
+      life.ground = land;
+      life.update('meadow', new Run(DEMO_RUN, undefined, [], land));
+      const W = life.wander, legs = (life as unknown as { kinds: { id: string; meshes: THREE.InstancedMesh[] }[] }).kinds.find(k => k.id === 'deer')!.meshes[2];
+      const sole = rigOf('deer')!.parts[2].foot!.at, A = new THREE.Matrix4(), v = new THREE.Vector3(), at = new Map<string, { x: number; z: number; heading: number }>();
+      let worst = 0, over = 0, held = 0;
+      for (let f = 0; f < 600 * 60 && held < 8000; f++) {
+        life.tick(1 / 60);
+        let fig = 0;
+        W.parties.forEach((p, pi) => {
+          if (!p.active || p.spec.id !== 'deer') return;
+          for (let m = 0; m < p.members; m++, fig++) {
+            // Standing (the walk's own swing has died away), somewhere between up and down.
+            const on = p.pauseKind === 'graze' && p.hold > 0 && p.speed < 0.01 && p.size >= 1;
+            for (let k = 0; k < 4; k++) {
+              const key = `${pi}:${m}:${k}`;
+              if (!on) { at.delete(key); continue; }
+              legs.getMatrixAt(4 * fig + k, A); v.set(sole[0], sole[1], sole[2]).applyMatrix4(A);
+              const was = at.get(key);
+              if (!was || Math.abs(was.heading - p.head[m]) > 0.02) at.set(key, { x: v.x, z: v.z, heading: p.head[m] });
+              else { held++; worst = Math.max(worst, Math.hypot(v.x - was.x, v.z - was.z)); over = Math.max(over, Math.abs(v.y - land.height(v.x, v.z))); }
+            }
+          }
+        });
+      }
+      if (process.env.MOTION_REPORT) console.log(land.id, held, worst.toFixed(4), over.toFixed(4));
+      expect(held).toBeGreaterThan(1000);
+      expect(worst, 'a hoof slid (it was 0.13 before they were planted)').toBeLessThan(0.03);
+      expect(over, 'a hoof off the ground').toBeLessThan(0.03);
+    });
+  }
+
+  test('ears and tails flick only while standing, now and then, eased, and never two animals alike', async () => {
+    const { flicks } = await import('../src/flick3d'), { newPose } = await import('../src/core/wander');
+    const p = { ...newPose(), pause: 'graze' as const, hold: 1 }, out = new Float32Array(3), prev = new Float32Array(3);
+    const busy: number[][] = [];
+    for (const seed of [0.21, 0.58, 0.95]) {
+      const frames = [0, 0, 0], row: number[] = [];
+      prev.fill(0);
+      for (let f = 0; f < 120 * 60; f++) {
+        p.seed = seed; p.age = f / 60; flicks(p, out);
+        for (let k = 0; k < 3; k++) { if (out[k]) frames[k]++; if (f) expect(Math.abs(out[k] - prev[k])).toBeLessThan(0.25); }
+        row.push(out[0] ? 1 : 0); prev.set(out);
+      }
+      // Each part moves some of the time and is still most of it.
+      for (const n of frames) { expect(n).toBeGreaterThan(60); expect(n).toBeLessThan(0.3 * 7200); }
+      busy.push(row);
+    }
+    const both = busy[0].filter((x, i) => x && busy[1][i]).length, one = busy[0].filter(x => x).length;
+    expect(both).toBeLessThan(one / 2);
+    p.pause = null as never; p.hold = 0; flicks(p, out);
+    expect([...out]).toEqual([0, 0, 0]);
+  });
+});

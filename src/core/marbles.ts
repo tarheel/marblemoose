@@ -181,6 +181,17 @@ export function earnedPrizes(stars: Record<string, number>, levels: readonly { i
           : id === 'marblebot' && levels.length > 0 && threes === levels.length).map(x => x.id);
 }
 
+/**
+ * Whether a prize can be won with the levels there are: a prize for a chapter not made yet cannot, so the picker leaves
+ * it out until the chapter is there. Secrets always can.
+ */
+export function winnable(p: Prize, levels: readonly { chapter: number }[]): boolean {
+  if ('chapter' in p) return levels.some(l => l.chapter === p.chapter);
+  if ('stars' in p) return levels.some(l => l.chapter === p.stars);
+  if ('starsOn' in p) return levels.length >= p.starsOn;
+  return true;
+}
+
 /** A racer showing off a prize: the prize on the player's racer, keeping what does not clash. */
 export function withPrize(s: Spec, id: string): Spec {
   const p = prizes().find(x => x.id === id);

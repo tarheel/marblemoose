@@ -572,6 +572,7 @@ export class Volcano implements Machine {
         // from the track coming in so none is thrown back onto it.
         const c = this.spec.c, fx = Math.cos(this.spec.yaw), fz = Math.sin(this.spec.yaw);
         for (const m of this.blown) {
+          if (!sim.marbles.includes(m)) continue;                      // taken off mid-blast (Stop, Rebuild): its body is gone
           const t = m.body.translation(), v = m.body.linvel(); if (t.y > c.y + VOLCANO.deep + 1.6) continue;
           const dx = t.x - c.x, dz = t.z - c.z, r = Math.hypot(dx, dz);
           // The steam rises from the crater's mouth. A marble knocked out over the rim onto the cone is out of it: pushed
@@ -1546,6 +1547,7 @@ export class Gumball implements Machine {
     for (const m of sim.marbles) if (m.at >= 0 && m.at < s.out && sim.pieceOf(m.at) === s.piece) m.held = true;    // queueing is not being stuck
     const m = this.feed.update(sim, dt);
     if (m) this.ready = m;
+    if (this.ready && !sim.marbles.includes(this.ready)) this.ready = null;   // taken off while the hand was at work (Stop, Rebuild): its body is gone
     if (this.reach === 0) { if (this.ready && m) this.reach = 0.001; return; }
     const before = this.reach;
     this.reach = Math.min(1, this.reach + dt / Gumball.VISIT);

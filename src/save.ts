@@ -34,6 +34,12 @@ export function addSlot(run: SavedRun): Slot | null {
   s.next++; s.slots.push(slot); write(s);
   return slot;
 }
+/** Is this run in My runs already, piece for piece, with the same paint, land and start? (How many marbles race does not matter.) */
+export function isSaved(run: SavedRun): boolean {
+  const same = (r: SavedRun) => JSON.stringify([r.ids, r.ids.map((_, i) => r.colors?.[i] ?? null), r.map?.id ?? 'flat', r.map?.seed ?? 0, r.start ?? 10]);
+  const now = same(run);
+  return listSlots().some(s => same(s) === now);
+}
 export function removeSlot(savedAt: number) { const s = read(); s.slots = s.slots.filter(x => x.savedAt !== savedAt); write(s); }
 /** Change a saved slot's cloud fields (never its run). */
 export function patchSlot(savedAt: number, patch: Pick<Partial<Slot>, 'cid' | 'pid' | 'bid' | 'shared'>) {

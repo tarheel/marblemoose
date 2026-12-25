@@ -8,7 +8,7 @@ import type { SettingsPanel } from '../settingsPanel';
 import { Slot, SavedRun } from '../save';
 import { gql, player, readStore, refreshMe } from './api';
 import { Account } from './account';
-import { API_URL, GAME_VERSION } from './config';
+import { API_URL, GAME_VERSION, onlineOn } from './config';
 import { FIELDS, Gallery, Shared } from './gallery';
 import { share } from './share';
 import { claim, cloudOnly, deleteCloud, forgetSlot, pushPending } from './sync';
@@ -19,6 +19,8 @@ import './cloud.css';
 export interface Game {
   /** Load a run into the builder (and keep it as the current run). */
   load(run: SavedRun): void;
+  /** Whether the run in the builder may be replaced: asks the player if it is not saved. */
+  mayReplace(): Promise<boolean>;
   /** The run in the builder now. */
   current(): SavedRun;
   say(text: string, hold?: number): void;
@@ -47,7 +49,7 @@ export interface Cloud {
 const ASIDE = 'marblemoose.aside';
 
 export function startCloud(game: Game): Cloud | null {
-  if (!API_URL) return null;
+  if (!API_URL || !onlineOn()) return null;
   const account = new Account(game.panel, game.say);
   const visitor = new Visitor(game);
   const gallery = new Gallery(b => visitor.start(b));
@@ -93,7 +95,7 @@ export function startCloud(game: Game): Cloud | null {
           const li = el('li', 'cloud-slot');
           const name = el('span', 'name', b.name ?? new Date(b.createdAt).toLocaleDateString());
           name.append(el('small', '', `${b.pieceCount - 1} pieces`));
-          const open = button('Open', () => { game.load(b.data); document.getElementById('saves')!.hidden = true; });
+          const open = button('Open', async () => { if (!(await game.mayReplace())) return; game.load(b.data); document.getElementById('saves')!.hidden = true; });
           const del = button('Delete', async () => {
             if (!(await ask('Delete this saved run?', 'Delete'))) return;
             if (await deleteCloud(b.id)) li.remove();

@@ -15,6 +15,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Pose } from '../core/wander';
 import { rigOf, type Move } from '../life3d';
 import type { RealRigPart } from './types';
+import { flickable, flicking } from '../flick3d';
 
 type V3 = [number, number, number];
 /** A paint: a linear color for a point and the outward direction there (both in the part's own frame). */
@@ -132,11 +133,11 @@ function deerBody() {
     // Haunches and shoulders, so the legs come out of muscle, not a barrel.
     ...pair(s => egg([s * 0.12, 0.93, -0.44], [0.09, 0.21, 0.18], coat, 8, 6)),
     ...pair(s => egg([s * 0.1, 0.99, 0.36], [0.07, 0.16, 0.12], coat, 8, 6)),
-    // The tail: brown on top, white underneath.
-    loft([{ at: [0, 1.2, -0.68], a: 0.045, b: 0.03 }, { at: [0, 1.15, -0.78], a: 0.055, b: 0.035 }, { at: [0, 1.06, -0.84], a: 0.035, b: 0.025 }], 8, [0, 1, 0],
-      (_p, d) => mix(DEER.back, DEER.white, smooth(0.2, -0.4, d.y + d.z * 0.5))),
   ];
-  return join(parts);
+  // The tail: brown on top, white underneath. It wags about its root (flick3d.ts).
+  const tail = loft([{ at: [0, 1.2, -0.68], a: 0.045, b: 0.03 }, { at: [0, 1.15, -0.78], a: 0.055, b: 0.035 }, { at: [0, 1.06, -0.84], a: 0.035, b: 0.025 }], 8, [0, 1, 0],
+      (_p, d) => mix(DEER.back, DEER.white, smooth(0.2, -0.4, d.y + d.z * 0.5)));
+  return flickable([{ geo: join(parts) }, { geo: tail, which: 3, at: [0, 1.19, -0.67] }]);
 }
 
 function deerHead() {
@@ -169,7 +170,7 @@ function deerHead() {
     [[s * 0.06, 0.67, 0.15], [s * 0.1, 0.72, 0.13], [s * 0.15, 0.77, 0.11], [s * 0.19, 0.82, 0.095], [s * 0.22, 0.86, 0.085], [s * 0.235, 0.88, 0.08]],
     [0.032, 0.058, 0.07, 0.062, 0.04, 0.008], [0.014, 0.012, 0.011, 0.01, 0.008, 0.004], [1, 0, 0],
     (_p, d) => mix(DEER.side, DEER.ear, smooth(0.2, 0.7, d.z)), 6));
-  return join([neck, head, nose, ...eyes, ...ears]);
+  return flickable([{ geo: join([neck, head, nose, ...eyes]) }, { geo: ears[0], which: 1, at: [0.06, 0.67, 0.15] }, { geo: ears[1], which: 2, at: [-0.06, 0.67, 0.15] }]);
 }
 
 function deerLeg() {
@@ -220,7 +221,8 @@ function rabbit() {
   const haunch = pair(s => egg([s * 0.1, 0.14, -0.17], [0.065, 0.12, 0.15], fur, 8, 6, [0.35, 0, 0]));
   const feet = pair(s => egg([s * 0.095, 0.022, -0.1], [0.034, 0.024, 0.12], (_p, d) => mix(RABBIT.side, RABBIT.belly, smooth(0, -0.6, d.y)), 6, 4));
   const front = pair(s => loft([{ at: [s * 0.055, 0.16, 0.12], a: 0.022, b: 0.026 }, { at: [s * 0.058, 0.07, 0.13], a: 0.018, b: 0.02 }, { at: [s * 0.058, 0.015, 0.15], a: 0.018, b: 0.024 }], 6, [0, 0, 1], () => RABBIT.side));
-  return join([body, head, ...eyes, ...ears, tail, ...haunch, ...feet, ...front]);
+  return flickable([{ geo: join([body, head, ...eyes, ...haunch, ...feet, ...front]) },
+    { geo: ears[0], which: 1, at: [0.035, 0.43, 0.15] }, { geo: ears[1], which: 2, at: [-0.035, 0.43, 0.15] }, { geo: tail, which: 3, at: [0, 0.24, -0.27] }]);
 }
 
 /* ---------- Butterfly ---------- */
@@ -471,14 +473,15 @@ function butterflyWing(k: number, p: Pose, o: Move) {
  */
 export function meadowRigs(): Record<string, RealRigPart[]> {
   const fur = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
+  const flickFur = flicking(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }));      // for the models with ears or a tail that flick
   const wet = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45 });
   const W = SHARK_WAVE, F = FISH_WAVE;
   const sharkSkin = swimming(W.amp, W.k, W.w, W.from, W.len, 0.45), fishSkin = swimming(F.amp, F.k, F.w, F.from, F.len, 0.45);
   const insect = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
   const wing = new THREE.MeshStandardMaterial({ map: wingTexture(), roughness: 0.75, side: THREE.DoubleSide });
   return {
-    deer: [{ geo: deerBody(), mat: fur }, { geo: deerHead(), mat: fur }, { geo: deerLeg(), mat: fur }],
-    rabbit: [{ geo: rabbit(), mat: fur, body: rabbitBody }],
+    deer: [{ geo: deerBody(), mat: flickFur }, { geo: deerHead(), mat: flickFur }, { geo: deerLeg(), mat: fur }],
+    rabbit: [{ geo: rabbit(), mat: flickFur, body: rabbitBody }],
     butterfly: [{ geo: butterflyGeo(), mat: insect, body: butterflyBody }, { geo: wingGeo(), mat: wing, tint: (_k: number, p: Pose) => WING_TINTS[Math.floor(p.seed * 7) % 4], move: butterflyWing }],
     shark: [{ geo: sharkGeo(), mat: sharkSkin, body: sharkBody }, { geo: sharkTail(), mat: wet, move: sharkTailMove }],
     fish: [{ geo: fishBody(), mat: fishSkin, body: fishBodyMove }],

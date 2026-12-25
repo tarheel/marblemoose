@@ -6,6 +6,7 @@ import { FLAT, type Terrain } from './core/terrain';
 import type { RealRigPart } from './real/types';
 import { unicornBody, unicornHead, unicornLeg, unicornWing, UNICORN } from './candyUnicorn3d';
 import { AIR, FLIGHT } from './candyFlight';
+import { flicks, flickable, flicking } from './flick3d';
 
 /**
  * Drawing the passers-by (src/core/wander.ts decides where they go). Each kind is a small rig of rigid low-poly parts
@@ -170,10 +171,23 @@ function quadBody(G: Gait, len: number, p: Pose, o: Move) {
 const penguinRoll = (p: Pose) => -0.13 * Math.min(1.3, p.gait) * (1 - p.slide) * Math.sin(2 * Math.PI * (p.pace / stride(PENGUIN) - PENGUIN.beta / 2 + 0.25)) - bank(p);
 /**
  * The deer grazing (2026-12-18): the head and neck reach the grass. The neck turns down about a point low in the chest
- * (`GRAZE.root`, below and behind today's pivot, which stays for every other motion), the body tips forward about the
- * hind hips and the front legs splay a little, so the muzzle comes down to the ground.
+ * (`GRAZE.root`, below and behind today's pivot, which stays for every other motion) and the body tips forward about the
+ * hind hips, so the muzzle comes down to the ground. All four hooves stay where they stood (2026-12-25): the legs turn
+ * about them as the body tips (`plantLeg`).
  */
-const GRAZE = { angle: 1.82, root: [0, 0.87, 0.4] as const, pitch: 0.07, splay: 0.14, reach: 0.18 };
+const GRAZE = { angle: 1.82, root: [0, 0.87, 0.4] as const, pitch: 0.07 };
+/** The deer's hips and shoulders: this high, the hind hips this far back; the body tips about the hind ones. */
+const DEER_HIPS = { y: 0.95, z: -0.4 };
+/**
+ * A leg whose body is tipped by `a` about the hips at (y, z), its hoof kept on the ground where it stood: the leg turns
+ * back (and shortens or stretches a little) from its carried hip at height y, `hz` along, to the same spot under it.
+ */
+function plantLeg(o: Move, a: number, y: number, z: number, hz: number) {
+  if (!a) return;
+  // From the tipping point to the hoof (y below, hz - z ahead), turned back into the body's frame, less the hip.
+  const c = Math.cos(a), sn = Math.sin(a), dz = hz - z, hy = -y * c + dz * sn, hh = y * sn + dz * c - dz;
+  o.rx += Math.atan2(-hh, -hy); o.sy = (o.sy ?? 1) * Math.hypot(hy, hh) / y;
+}
 /** Tips a body forward by `a` about the hips at (y, z) in its own frame (the hind hooves stay put). */
 function pitchAbout(o: Move, a: number, y: number, z: number) {
   if (!a) return;
@@ -272,38 +286,42 @@ const WINGS = [0xffa63f, 0xffe14f, 0x8fd0ff, 0xff9ad0], ALIENS = [0x7fe07a, 0xb8
 const RIGS: Record<string, Rig> = {
   deer: {
     parts: [
-      { geo: () => merge([
-        part(ball(1, 12, 8), (c) => (c.y < -0.45 ? 0xead6b4 : 0xa8693a), [0, 1.0, 0], [0, 0, 0], [0.32, 0.34, 0.62]),
-        part(ball(0.1, 6, 4), 0xffffff, [0, 1.15, -0.6]),
+      { geo: () => flickable([
+        { geo: merge([part(ball(1, 12, 8), (c) => (c.y < -0.45 ? 0xead6b4 : 0xa8693a), [0, 1.0, 0], [0, 0, 0], [0.32, 0.34, 0.62])]) },
+        { geo: merge([part(ball(0.1, 6, 4), 0xffffff, [0, 1.15, -0.6])]), which: 3, at: [0, 1.13, -0.42] },
       ]), n: 1, at: [[0, 0, 0]], shadow: true },
-      { geo: () => merge([
-        part(cyl(0.11, 0.08, 0.6, 6), 0xa8693a, [0, 0.25, 0.08], [0.45, 0, 0]),
+      { geo: () => flickable([{ geo: merge([
+        // (The neck reaches down into the chest, where it turns to graze: GRAZE.root.)
+        part(cyl(0.11, 0.08, 0.6, 6), 0xa8693a, [0, 0.25, 0.08], [0.45, 0, 0]), part(rod([0, -0.25, -0.08], [0, 0.02, -0.03], 0.13, 0.115, 6), 0xa8693a),
         part(ball(1, 9, 6), 0xa8693a, [0, 0.55, 0.22], [0.3, 0, 0], [0.15, 0.15, 0.27]),
         part(ball(0.06, 6, 4), 0x2a2020, [0, 0.47, 0.47]),
-        part(cone(0.07, 0.22, 5), 0x8f5630, [0.11, 0.72, 0.12], [0, 0, -0.5]), part(cone(0.07, 0.22, 5), 0x8f5630, [-0.11, 0.72, 0.12], [0, 0, 0.5]),
         ...eyes(0.1, 0.6, 0.3, 0.028),
+      ]) },
+      { geo: merge([part(cone(0.07, 0.22, 5), 0x8f5630, [0.11, 0.72, 0.12], [0, 0, -0.5])]), which: 1, at: [0.06, 0.63, 0.12] },
+      { geo: merge([part(cone(0.07, 0.22, 5), 0x8f5630, [-0.11, 0.72, 0.12], [0, 0, 0.5])]), which: 2, at: [-0.06, 0.63, 0.12] },
       ]), n: 1, at: [[0, 1.12, 0.48]],
         move: deerHead },
       { geo: () => merge(limb(0.055, 0.04, 0.9, 0xa8693a, 0x3a2a20)), n: 4, at: [[0.16, 0.95, 0.42], [-0.16, 0.95, 0.42], [0.16, 0.95, -0.4], [-0.16, 0.95, -0.4]],
         move: (k, p, o) => {
           quadLeg(DEER, k, p, o);
-          // Grazing, the front legs splay a little (out and forward) as the shoulders come down.
-          const g = holding(p, 'graze');
-          if (k < 2 && g > 0) { o.rz += (k ? -1 : 1) * GRAZE.splay * g; o.rx -= GRAZE.reach * g; }
+          // Grazing, the body tips and the hooves stay put.
+          plantLeg(o, GRAZE.pitch * holding(p, 'graze'), DEER_HIPS.y, DEER_HIPS.z, k < 2 ? 0.42 : -0.4);
         }, foot: { at: [0, -0.95, 0], fit: 'stretch' } },
     ],
-    body: (p, o) => { quadBody(DEER, 0.82, p, o); pitchAbout(o, GRAZE.pitch * holding(p, 'graze'), 0.95, -0.4); },
+    body: (p, o) => { quadBody(DEER, 0.82, p, o); pitchAbout(o, GRAZE.pitch * holding(p, 'graze'), DEER_HIPS.y, DEER_HIPS.z); },
     tilt: [0.85, 0.85],
   },
   rabbit: {
-    parts: [{ geo: () => merge([
-      part(ball(1, 10, 7), 0xb59b84, [0, 0.22, 0], [0, 0, 0], [0.2, 0.19, 0.27]),
-      part(ball(0.14, 9, 6), 0xb59b84, [0, 0.4, 0.2]),
-      part(ball(1, 6, 4), 0xb59b84, [0.055, 0.62, 0.16], [-0.2, 0, -0.15], [0.04, 0.17, 0.025]),
-      part(ball(1, 6, 4), 0xb59b84, [-0.055, 0.62, 0.16], [-0.2, 0, 0.15], [0.04, 0.17, 0.025]),
-      part(ball(0.07, 6, 4), 0xffffff, [0, 0.27, -0.27]),
-      part(ball(0.025, 5, 3), 0xff9aa8, [0, 0.4, 0.34]),
-      ...eyes(0.08, 0.45, 0.29, 0.022),
+    parts: [{ geo: () => flickable([
+      { geo: merge([
+        part(ball(1, 10, 7), 0xb59b84, [0, 0.22, 0], [0, 0, 0], [0.2, 0.19, 0.27]),
+        part(ball(0.14, 9, 6), 0xb59b84, [0, 0.4, 0.2]),
+        part(ball(0.025, 5, 3), 0xff9aa8, [0, 0.4, 0.34]),
+        ...eyes(0.08, 0.45, 0.29, 0.022),
+      ]) },
+      { geo: merge([part(ball(1, 6, 4), 0xb59b84, [0.055, 0.62, 0.16], [-0.2, 0, -0.15], [0.04, 0.17, 0.025])]), which: 1, at: [0.035, 0.48, 0.18] },
+      { geo: merge([part(ball(1, 6, 4), 0xb59b84, [-0.055, 0.62, 0.16], [-0.2, 0, 0.15], [0.04, 0.17, 0.025])]), which: 2, at: [-0.035, 0.48, 0.18] },
+      { geo: merge([part(ball(0.07, 6, 4), 0xffffff, [0, 0.27, -0.27])]), which: 3, at: [0, 0.26, -0.15] },
     ]), n: 1, at: [[0, 0, 0]], shadow: true }],
     // Hops: crouched on the ground a moment, nose up off it, nose down into the landing; still while on the ground.
     body: (p, o) => { hop(RABBIT, p, o); o.rz = -bank(p); },
@@ -692,6 +710,12 @@ export class LifeView {
   /** A disaster here: walkers near it look, then hurry on (see Wander.scare). */
   scare(x: number, z: number, reach?: number, secs?: number) { this.wander.scare(x, z, reach, secs); }
 
+  /** For the test scenes: the same passers-by at once for the same seed, on paths past `look` (see Wander.stage). */
+  stage(seed: number, look: THREE.Vector3): number {
+    const f = this.wander.focus; f.x = look.x; f.y = look.y; f.z = look.z; f.on = true;
+    return this.wander.stage(seed);
+  }
+
   private build(skin: SkinId) {
     for (const k of this.kinds) k.meshes.forEach((m, i) => { this.group.remove(m); k.own[i].geo.dispose(); k.own[i].mat.dispose(); m.dispose(); });
     this.kinds = []; this.byId = {};
@@ -701,7 +725,8 @@ export class LifeView {
       const rig = RIGS[S.id];
       if (!rig) continue;
       const meshes = rig.parts.map(pt => {
-        const mesh = new THREE.InstancedMesh(pt.geo(), new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: shiny, side: THREE.DoubleSide }), MAX.walkers * pt.n);
+        const geo = pt.geo(), mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: shiny, side: THREE.DoubleSide });
+        const mesh = new THREE.InstancedMesh(geo, geo.getAttribute('flickNow') ? flicking(mat) : mat, MAX.walkers * pt.n);
         if (pt.tint) mesh.setColorAt(0, this.tmp.c.setHex(0xffffff));
         mesh.castShadow = !!pt.shadow; mesh.frustumCulled = false; mesh.count = 0; mesh.visible = false;
         this.group.add(mesh);
@@ -792,6 +817,9 @@ export class LifeView {
             if (foot) this.place(foot, P, size);
             const i = kind.used[pi]++;
             mesh.setMatrixAt(i, T.local.premultiply(T.base));
+            // Ears and tail, now and then (flick3d.ts).
+            const flick = mesh.geometry.getAttribute('flickNow') as THREE.InstancedBufferAttribute | undefined;
+            if (flick) { flicks(P, flick.array as Float32Array, 3 * i); flick.needsUpdate = true; }
             if (tint) mesh.setColorAt(i, T.c.setHex(tint(k, P)));
           }
         }

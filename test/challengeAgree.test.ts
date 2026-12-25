@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Run } from '../src/core/run';
-import { LEVELS, levelTerrain, met, isRaceGoal, refuse, places, stars, buildDone, missReason, RING_HOLE, type Level } from '../src/core/challenge';
+import { LEVELS, levelTerrain, met, isRaceGoal, refuse, places, stars, buildDone, missReason, ringHole, type Level } from '../src/core/challenge';
 import { hintFor, hintLines, nearMiss, sentences, wins, READY, type NearMiss } from '../src/core/hints';
 import { raceLevel } from './helpers';
 
@@ -133,8 +133,8 @@ describe('challenge: what the player is told agrees with the race', () => {
           let near = Infinity;
           for (let i = 0; i < run.ids.length; i++) for (const line of run.centerOf(i)) for (let j = 0; j < line.length; j += 3) near = Math.min(near, Math.hypot(line[j] - r.x, line[j + 1] - r.y, line[j + 2] - r.z));
           const ok = met(l, { kind: 'ring', ring: k }, run, null);
-          if (run.ended && near < RING_HOLE * 0.5) expect({ ids: ids.join(' '), ring: k, ok }).toEqual({ ids: ids.join(' '), ring: k, ok: true });
-          if (ok) expect(near).toBeLessThan(RING_HOLE + 0.1);
+          if (run.ended && near < ringHole(r) * 0.5) expect({ ids: ids.join(' '), ring: k, ok }).toEqual({ ids: ids.join(' '), ring: k, ok: true });
+          if (ok) expect(near).toBeLessThan(ringHole(r) + 0.1);
         });
         // A one-change tip really fixes the build; and following the hints from a run (a sample of them) ends in one that wins.
         if (run.ended && !done) {

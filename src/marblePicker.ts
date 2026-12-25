@@ -11,9 +11,13 @@
  * tap outside) goes back to building.
  */
 import './marbles.css';
-import { COLORS, DESIGNS, MATERIALS, racerName, setLineup, saveLineup, lineup, type Spec, type DesignGroup } from './core/marbles';
+import { COLORS, DESIGNS, MATERIALS, racerName, setLineup, saveLineup, lineup, winnable, type Prize, type Spec, type DesignGroup } from './core/marbles';
+import { LEVELS } from './core/challenge';
 import { ballFor } from './marbleBall';
 import { isOpen, howToWin, isSecret } from './unlocks';
+
+/** Prizes for chapters not made yet are left out, unless already won. */
+const shown = (x: { id: string; prize?: Prize }) => !x.prize || isOpen(x.id, x.prize) || winnable(x.prize, LEVELS);
 
 export type PickerHost = {
   count(): number; setCount(n: number): void;
@@ -191,7 +195,7 @@ export class MarblePicker {
         t.setAttribute('aria-pressed', String(id === this.tab)); tabs.append(t);
       }
       const grid = el('div', 'mp-grid');
-      for (const d of DESIGNS.filter(x => x.group === this.tab)) {
+      for (const d of DESIGNS.filter(x => x.group === this.tab && shown(x))) {
         const locked = !isOpen(d.id, d.prize), secret = locked && isSecret(d.prize), label = secret ? '???' : d.name;
         const look: Spec = { design: d.id, color: own ? (d.pick ?? 'red') : cur.color, material: locked ? 'glass' : cur.material };
         const b = btn('mp-cell' + (d.id === cur.design ? ' on' : ''), label + (locked ? ', locked' : ''), () => {
@@ -211,7 +215,7 @@ export class MarblePicker {
     rows.append(rowB('color', 'Color', sw, own ? 'Its own colors' : (COLORS.find(c => c.id === cur.color)?.name ?? ''), '', own));
     if (this.row === 'color') {
       const box = el('div', 'mp-options mp-colors');
-      for (const c of COLORS) {
+      for (const c of COLORS.filter(shown)) {
         const locked = !isOpen(c.id, c.prize), h = '#' + c.hex.toString(16).padStart(6, '0');
         const b = btn('mp-color' + (c.id === cur.color ? ' on' : ''), c.name + (locked ? ', locked' : ''), () => {
           if (locked) return this.showLock('Prize color', c.name, howToWin(c.prize!), { design: 'swirl', color: c.id, material: 'steel' }, false);
@@ -228,7 +232,7 @@ export class MarblePicker {
     rows.append(rowB('material', 'Made of', ballFor({ design: 'solid', color: 'white', material: cur.material }), curM.name, hint(curM.hint)));
     if (this.row === 'material') {
       const box = el('div', 'mp-options mp-mats');
-      for (const m of MATERIALS) {
+      for (const m of MATERIALS.filter(shown)) {
         const locked = !isOpen(m.id, m.prize), secret = locked && isSecret(m.prize), name = secret ? '???' : m.name;
         const look: Spec = { design: 'solid', color: secret ? 'black' : 'white', material: secret ? 'stone' : m.id };
         const b = btn('mp-mat' + (m.id === cur.material ? ' on' : '') + (locked ? ' locked' : ''), name + (locked ? ', locked' : ''), () => {

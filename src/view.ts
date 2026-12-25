@@ -53,7 +53,7 @@ const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 
 /** Everything drawn: the ground, the track, marbles, and a camera that orbits a point it glides toward. */
 /** One thing left out of the picture, for the cost test (see View.probe). */
-export type Probe = 'none' | 'no-shadows' | 'no-scenery-shadows' | 'no-scenery' | 'no-sky' | 'no-pieces' | 'old-meadow' | 'soft-pixels' | 'small-shadow-map' | 'no-env' | 'no-tone' | 'half-shadows';
+export type Probe = 'none' | 'no-shadows' | 'no-scenery-shadows' | 'no-scenery' | 'no-sky' | 'no-pieces' | 'old-meadow' | 'soft-pixels' | 'small-shadow-map' | 'no-env' | 'no-tone' | 'half-shadows' | 'no-ghosts' | 'no-towers' | 'no-passers';
 
 export class View {
   readonly renderer: THREE.WebGLRenderer;
@@ -156,6 +156,8 @@ export class View {
   readonly vehicleGhosts = new VehicleGhosts();
   private vehicles: VehicleGhost[] = [];
   private tunnelGhost: THREE.Object3D | null = null;
+  /** The towers' legs, braces and hubs (for the cost test: see probe). */
+  private towers: THREE.Object3D[] = [];
   /** The tunnel lining's and daylight's materials, brightened in the ride view as the eye gets used to the dark. */
   private tunnelLit: { lining: THREE.MeshBasicMaterial | null; day: THREE.MeshBasicMaterial | null } = { lining: null, day: null };
   /** Angles the camera is easing toward, when it is moving itself to a clearer view. */
@@ -168,6 +170,8 @@ export class View {
    */
   ride: { eye: THREE.Vector3; look: THREE.Vector3; up: THREE.Vector3; deep?: number } | null = null;
   private rideBlend = 0;
+  /** How deep in a tunnel the ride view was last (0: not in one). */
+  private rideDeep = 0;
   private rideEye = new THREE.Vector3();
   private rideDir = new THREE.Vector3(1, 0, 0);
   private rideUp = new THREE.Vector3(0, 1, 0);
@@ -400,6 +404,13 @@ export class View {
       this.unprobe = () => { for (const o of was) o.castShadow = true; };
     }
     else if (p === 'no-scenery') out(this.scenery.group, this.life.group, this.rare.group);
+    else if (p === 'no-passers') out(this.life.group, this.rare.group);
+    else if (p === 'no-ghosts' || p === 'no-towers') {
+      // Off every layer, so neither the picture nor the shadow map has them, whatever else turns them on and off.
+      const list = p === 'no-towers' ? this.towers : [this.ghosts.mesh, this.vehicleGhosts.mesh, ...(this.tunnelGhost ? [this.tunnelGhost] : [])], was = list.map(o => o.layers.mask);
+      for (const o of list) o.layers.mask = 0;
+      this.unprobe = () => list.forEach((o, i) => { o.layers.mask = was[i]; });
+    }
     else if (p === 'no-sky') out(this.sky.group, this.sky.world);
     else if (p === 'no-pieces') out(this.machineGroup);
     else if (p === 'old-meadow') { this.noReal = true; this.applyReal(); this.unprobe = () => { this.noReal = false; this.applyReal(); }; }
@@ -461,7 +472,8 @@ export class View {
     for (const o of [...this.track.children]) {
       this.track.remove(o);
       const m = o as THREE.Mesh;
-      if (!m.geometry?.userData.keep) m.geometry?.dispose();
+      // With everything hung on it (props, line groups): left behind, their shapes would pile up on the graphics chip with every edit.
+      o.traverse(c => { const g = (c as THREE.Mesh).geometry; if (g && !g.userData.keep) g.dispose(); if ((c as THREE.InstancedMesh).isInstancedMesh) (c as THREE.InstancedMesh).dispose(); });
       (Array.isArray(m.material) ? m.material : [m.material]).forEach(mat => { if (!mat?.userData.keep) mat?.dispose(); });   // the looks kit's shared ones stay
     }
     const sw = run.swept;
@@ -622,10 +634,12 @@ export class View {
       return [{ geo: new THREE.TorusGeometry(r, t, 6, 8, 1.5), turn: [0, 0, -Math.PI / 2 - 0.75], size: [1, 1, 1.7] }, end(-Math.PI / 2 - 0.75), end(-Math.PI / 2 + 0.75)];
     }), plastic(0xffffff), saddles, postPiece, paintOf(postPiece));
     // Towers: cream legs and braces, and a ball in the piece's paint at each joint, like a construction kit's hubs.
+    const notTowers = this.props.length;
     instanced(kept('tower-leg', () => new THREE.CylinderGeometry(TOWER.leg, TOWER.leg, 1, 8, 1, true)), plastic(0xf4f1e8), legs, legPiece);
     instanced(kept('tower-brace', () => new THREE.CylinderGeometry(TOWER.brace, TOWER.brace, 1, 6, 1, true)), plastic(0xf4f1e8), braces, bracePiece);
     instanced(kept('tower-hub', () => new THREE.SphereGeometry(TOWER.hub, 6, 4)), plastic(0xffffff), hubs, hubPiece, paintOf(hubPiece));
     if (hubs.length) this.props[this.props.length - 1].mesh.castShadow = false;      // too small to show in a shadow
+    this.towers = this.props.slice(notTowers).map(p => p.mesh);
     // Rings round tube track: a glossy plastic collar with rounded edges, hugging the tube from just outside the marbles' room (R).
     const c0 = R + 0.06, c1 = R + WALL + 0.055;
     instanced(kept('tube-ring', () => new THREE.LatheGeometry([[c0, -0.06], [c1 - 0.025, -0.065], [c1, -0.04], [c1 + 0.005, 0], [c1, 0.04], [c1 - 0.025, 0.065], [c0, 0.06], [c0, -0.06]].map(([r, y]) => new THREE.Vector2(r, y)), 28).rotateX(Math.PI / 2)),
@@ -908,9 +922,12 @@ export class View {
     this.sky.screen(h * this.renderer.getPixelRatio(), this.camera.fov);
   }
 
-  /** Pulls back far enough to see the whole run. */
-  frame(run: Run, smooth = false) {
-    const P = run.swept.P;
+  /**
+   * Pulls back far enough to see the whole run. `extra`: more points to keep in view, x, y, z in a row (a challenge
+   * level's circle, rings and trees, so the goal is on screen with the run).
+   */
+  frame(run: Run, smooth = false, extra: number[] = []) {
+    const P = extra.length ? [...run.swept.P, ...extra] : run.swept.P;
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (let i = 0; i < P.length; i += 3) {
       x0 = Math.min(x0, P[i]); x1 = Math.max(x1, P[i]); y0 = Math.min(y0, P[i + 1]); y1 = Math.max(y1, P[i + 1]);
@@ -994,10 +1011,15 @@ export class View {
     const R = this.ride, S = this.scratch;
     if (R) {
       const dir = S.v.subVectors(R.look, R.eye).normalize();
-      if (this.rideBlend <= 0) { this.rideDir.copy(dir); this.rideUp.copy(R.up); }
+      if (this.rideBlend <= 0 || this.rideEye.distanceToSquared(R.eye) > 16) { this.rideDir.copy(dir); this.rideUp.copy(R.up); }
       else { this.rideDir.lerp(dir, 1 - Math.exp(-dt * 9)).normalize(); this.rideUp.lerp(R.up, 1 - Math.exp(-dt * 4)).normalize(); }
       this.rideEye.copy(R.eye);
     }
+    // Starting or ending in the middle of a tunnel (the marble followed changes, or is taken off), or starting far off
+    // (the one followed got home): straight there, not gliding through the hill.
+    if (R && this.rideBlend <= 0 && ((R.deep ?? 0) > 0 || this.camera.position.distanceToSquared(R.eye) > 900)) this.rideBlend = 1;
+    if (!R && this.rideDeep > 0) this.rideBlend = 0;
+    this.rideDeep = R?.deep ?? 0;
     this.rideBlend = clamp(this.rideBlend + (R ? dt : -dt) / 0.7, 0, 1);
     const b = this.rideBlend * this.rideBlend * (3 - 2 * this.rideBlend), fov = View.FOV + (View.RIDE_FOV - View.FOV) * b;
     if (this.camera.fov !== fov) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }

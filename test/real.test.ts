@@ -152,11 +152,34 @@ describe('the realistic looks, by skin (2026-12-18)', () => {
     expect(mf).toContain('#define RG_GRASS_GAIN vec3(2.050, 2.250, 2.500)');
     for (const s of ['ROCK', 'SAND', 'SNOW']) expect(mf).not.toContain(`RG_${s}_GAIN vec3`);
     expect(mf).toContain('#define RG_PATCH_LO vec3(0.860, 0.930, 0.840)'); expect(mf).toContain('#define RG_PATCH_HI vec3(1.120, 1.080, 0.900)');
+    // Meadow reads its patchiness from the small baked picture; a look that does not ask keeps the shader's own noise.
+    expect(mf).toContain('#define RG_PATCH_MAP 0.00250'); expect(mf).toContain('#define RG_GRID_ON');
+    expect(f).not.toContain('#define RG_PATCH_MAP');
     // The ground for a prop: grass only, no grid, placed per instance.
     const bare = shaderOf(realGround(maps, true, false, FAKE.ground, 'candy', true));
     expect(bare).toContain('#define RG_BARE'); expect(bare).toContain('#define RG_FLAT'); expect(bare).toContain('#define RG_GRID 0.000');
   });
 
+  test('the baked patchiness: repeats with no seam, spread like the noise it stands for, and the picture is true to it', async () => {
+    const { patchAt, patchTexture, PATCH_TILE } = await import('../src/terrain3d');
+    const n = PATCH_TILE.px, k = PATCH_TILE.units / n, d = patchTexture().image.data as Uint8Array;
+    expect(patchTexture()).toBe(patchTexture());
+    let worst = 0, sum = 0, sq = 0, lo = 1, hi = 0, N = 0;
+    for (let q = 0; q < 20000; q++) {
+      const x = ((q * 0.754877) % 1) * 800 - 400, z = ((q * 0.569840) % 1) * 800 - 400, v = patchAt(x, z);
+      expect(Math.abs(v - patchAt(x + PATCH_TILE.units, z - PATCH_TILE.units))).toBeLessThan(1e-9);
+      // As the chip samples it: between the four nearest pixels, wrapping.
+      const u = x / k - 0.5, w = z / k - 0.5, i = Math.floor(u), j = Math.floor(w), a = u - i, b = w - j;
+      const px = (p: number, r: number) => d[(((r % n) + n) % n) * n + ((p % n) + n) % n] / 255;
+      worst = Math.max(worst, Math.abs(v - ((px(i, j) * (1 - a) + px(i + 1, j) * a) * (1 - b) + (px(i, j + 1) * (1 - a) + px(i + 1, j + 1) * a) * b)));
+      sum += v; sq += v * v; lo = Math.min(lo, v); hi = Math.max(hi, v); N++;
+    }
+    const mean = sum / N;
+    expect(worst).toBeLessThan(0.02);
+    expect(Math.abs(mean - 0.5)).toBeLessThan(0.05);
+    expect(Math.sqrt(sq / N - mean * mean)).toBeGreaterThan(0.1);
+    expect(lo).toBeLessThan(0.15); expect(hi).toBeGreaterThan(0.85);
+  });
   test('a fake skin: its water settings; a look with none keeps today\'s', async () => {
     const { buildWater } = await import('../src/terrain3d');
     const pal = skinOf('candy').palette;

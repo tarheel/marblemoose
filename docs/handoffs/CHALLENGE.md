@@ -98,9 +98,45 @@ above about the guide in chapter 1, the "not quite" line, near-miss tips said un
   every goal about the run is met), Hint, Levels (the Challenges screen; Back to free play is there). Hidden in a race.
 - **Result card**: Next level, or Try again; Levels after the last level. A tap outside it stays in the level.
 - **Tutorial** (`src/core/tutorial.ts`, `Challenges.openTutorial`): Show me how builds Chute, Chute, Loop, Air lift, Finish
-  on a practice run, races, paints and undoes, then turns, slides, zooms and resets the view. Words follow the device
+  on a practice run, races, paints, swaps the loop for a Straight and takes it back with Undo (`SWAP_IN`, `swapsIn`;
+  those two steps are `hold`, so the guide does not go back while the loop is missing), then turns, slides, zooms and resets the view. Words follow the device
   (mouse, touch, "One finger pans"). `lesson: true` on its Level turns coins, goals and hints off, and only the asked-for
   piece goes on. Undoing a piece takes the guide back a step.
 - **Countdown**: `Gate.race(..., hold)` waits for `release`, which main.ts calls once `view.arrived` (at most 3 s).
 - **Smile**: `botFaceHtml(true)` (level and result cards) always smiles but still blinks, looks about and talks.
 - **Logo**: `public/bot/marblebot.webp`, the 3D robot itself (tools/dev/shots/bot_portrait.cjs).
+
+## Chapter 3, Tight spots, and seeing the circle (2026-12-24, owner: "let's try the suggested puzzle improvements")
+
+Project thread "Get game designer ideas to improve the game", branch `claude/project-thread-vlivl3`. Study behind it: the
+Claude Doc "Puzzle levels: can our pieces make real puzzles?".
+
+- **The idea.** The track pieces all do one job, but each leaves the marble somewhere different (a Slide shifts 2.2
+  sideways without turning, a Spiral drops 6.2 on the spot, a U-turn points back 4.5 over). A puzzle level blocks the
+  obvious way so only one or two shapes fit. Distance-and-coins levels do not work: a Long costs the same per meter as
+  a Straight, so they have thousands of answers.
+- **How levels were checked.** A throwaway search built every run each level allows (its strip, its coins, the run's
+  rules, keep-out trees) and counted the finished runs and the ones that meet the build goals. The script is in the
+  project files (`puzzles/tight_spots_count.test.ts`; vitest hides console output in passing tests, so it writes to
+  /tmp). Counts are in the comment above the levels in core/challenge.ts. Before adding a puzzle level, run it the same
+  way and read the solutions: they should come down to one or two ideas.
+- **Levels.** 3-1 Behind you (U-turn back past the pen, trees either side), 3-2 Squeeze (two trees, a gap only a
+  Slide or a Left, U-turn, Left weave fits), 3-3 Down the stairs (a low ring close by: Spiral then a turn, or a turn and
+  a Helix back), 3-4 Over the hedge (a row of five trees: Air lift first, then over), 3-5 Loop, then ring (speed, loop,
+  then straight into the low ring). The chapter prize was already set (Lava, `marbles.ts`); the planet's third land is Snow.
+- **Seeing the circle** (owner: from the usual camera it is hard to tell whether the finish is in the circle). The
+  circle now has a soft column of light (`ChallengeView`, 26 tall, fading upward; gold, green when met, red when the
+  finished run misses), and a dashed drop line runs from the finish, or from where a Finish added now would sit, down
+  to a spot on the ground, green when the spot is in the circle (`setDrop`, `Challenges.dropLine`). Reset and the first
+  view of a level frame the circle, rings and trees with the run (`View.frame` takes extra points, `Challenges.framePoints`).
+- Pictures: `tools/dev/shots/challenge_shot.cjs LEVEL piece,piece out.jpg [reset]` (stepped frames).
+- `tools/chaos/challenge.cjs --only` takes a comma list of level ids.
+
+## Beta test round 2 leftovers (2026-12-25)
+
+- **Ring sizes per level**: `RingSpec.r` (default `RING_R` 1.6); `ringHole(ring)` is the hole a track's middle must cross.
+  Chapter 1's rings are 2.4: 1-3 passes for 53 of its 936 short runs (34 before), 1-5 for 32 of 103,147 (16). 1-5 stays the
+  narrowest because it chains three exact targets; dropping ring 2 would give 99.
+- **Ring stands**: each ring has a thin pole to the ground, a glowing spot and a soft shade under it, colored with the ring
+  (`Places.rings[].ground`), and the ring casts a shadow, so its height can be judged.
+- Measured with the search tools in /mnt/project-files/beta-test-2/scripts (ring.beta.ts takes level variants).

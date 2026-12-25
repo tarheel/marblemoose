@@ -81,6 +81,12 @@ export interface RealGround {
   grassN?: string; rockN?: string;
   /** The gentle large-scale patchiness that hides repeats: the ground's color is multiplied by a mix of these two (RGB multipliers). `null`, or both the same, for even ground: the noise is then left out of the shader, which is cheaper on every pixel of ground. */
   patch: readonly [readonly [number, number, number], readonly [number, number, number]] | null;
+  /**
+   * Optional (2026-12-25): read the patchiness from a small picture made once in code (one sample a pixel) instead of
+   * working it out in the shader (eight sin-hashes a pixel). The same two sizes of patches in other places, repeating
+   * every 400 units. No file. Default false: worked out in the shader, as before. No effect when `patch` is null.
+   */
+  patchBaked?: boolean;
   /** The ground material's roughness (Meadow 0.97; icing about 0.6). */
   roughness: number;
   /** How dark the faint building grid is near the camera (Meadow 0.05; 0 for none, which leaves the grid out of the shader). */

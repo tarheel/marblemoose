@@ -15,14 +15,17 @@ import { Gate } from '../../src/core/machines';
 import { PIECES, pieceDef } from '../../src/core/pieces';
 import { WORLDS, G0 } from '../../src/core/constants';
 import { MAPS, makeTerrain, roll, MapId } from '../../src/core/terrain';
-import { noTunnels } from '../../src/core/tunnels';
-import { DISASTERS, startDisaster, Disaster, breakable } from '../../src/core/disasters';
+import { noTunnels, tunnelsOf } from '../../src/core/tunnels';
+import { SKINS } from '../../src/core/scenery';
+import { DISASTERS, startDisaster, Disaster, breakable, offered } from '../../src/core/disasters';
 
 const OUT = '/tmp/chaos';
 fs.mkdirSync(OUT, { recursive: true });
 const RUNS = Number(process.env.CHAOS_RUNS ?? 40);
 const SEED0 = Number(process.env.CHAOS_SEED ?? (Date.now() % 1e6));
-const G = WORLDS.jupiter.g;                                  // what the game plays at (main.ts PLAY)
+/** What the game plays at (main.ts gravityOf): each scenery's own world, all sped up alike. */
+const gravityOf = (skin: string) => (skin === 'moon' ? WORLDS.moon : skin === 'jupiter' ? WORLDS.jupiter : WORLDS.earth).g * WORLDS.jupiter.g / WORLDS.earth.g;
+const TUNNELS = process.env.CHAOS_TUNNELS !== '0';           // plain track and lines go through hills, as in the game
 
 function mulberry(seed: number) { let s = seed >>> 0 || 1; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
@@ -36,10 +39,10 @@ test.each(Array.from({ length: RUNS }, (_, k) => SEED0 + k))('chaos seed %i', as
   const rnd = mulberry(seed), pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)], chance = (p: number) => rnd() < p;
   const log: string[] = [], findings: Finding[] = [];
   const map = pick(MAPS).id as MapId;
-  // Random builds bore no tunnels yet (docs/handoffs/TUNNELS.md, step 4): the same ground with tunnels off.
-  const terrain = noTunnels(chance(0.3) && map !== 'flat' ? roll(map, -1, rnd) : makeTerrain(map));
+  const land = chance(0.3) && map !== 'flat' ? roll(map, -1, rnd) : makeTerrain(map), terrain = TUNNELS ? land : noTunnels(land);
+  const skin = (process.env.CHAOS_SKIN ?? pick(SKINS).id), G = gravityOf(skin);
   let run = new Run(['start'], undefined, [], terrain);
-  const where = () => `${terrain.id}/${terrain.seed}`;
+  const where = () => `${skin} ${terrain.id}/${terrain.seed}`;
   const find = (kind: string, detail: string) => findings.some(f => f.kind === kind && f.detail === detail) || findings.push({ kind, detail, ids: run.ids.slice(), terrain: where(), seed, log: log.slice(-15) });
   const same = (r: Run, what: string) => { const f = new Run(r.ids, r.startHeight, r.colors, r.terrain); if (snap(f) !== snap(r)) find('edit differs from fresh build', what); };
   const fits = () => IDS.filter(id => run.check(id).ok);
@@ -106,6 +109,7 @@ test.each(Array.from({ length: RUNS }, (_, k) => SEED0 + k))('chaos seed %i', as
   const sim = new Sim(RAPIER, terrain);
   sim.setGravity(G);
   sim.setTrack(run.swept, run.extras, run.finish, run.machines, true);
+  sim.setTunnels(tunnelsOf(run));
   const metered = run.machines.reduce((n, m) => n + (m.kind === 'toilet' || m.kind === 'gate' || m.kind === 'tornado' || m.kind === 'pegs' ? 0 : m.kind === 'train' || m.kind === 'coaster' || m.kind === 'claw' ? 3 : 1), 0);
   const scale = Math.sqrt(G0 / G);
 
@@ -131,7 +135,7 @@ test.each(Array.from({ length: RUNS }, (_, k) => SEED0 + k))('chaos seed %i', as
         if (!(p.x === p.x) || !(sp === sp)) bad = true;
         maxSpeed = Math.max(maxSpeed, sp);
         prog += Math.max(0, m.reach);
-        if (!disaster && !m.home && m.at < 0 && m.lost > 1 && p.y < sim.floor(p.x, p.z) + 0.4 && !sim.afloat(m)) strays.add(m);
+        if (!disaster && !m.home && !m.riding && !m.held && m.at < 0 && m.lost > 1 && p.y < sim.floor(p.x, p.z) + 0.4 && !sim.afloat(m)) strays.add(m);
       }
       if (prog > best + 1) { best = prog; since = t; }
       if (!disaster && t - since > 120 * scale) break;         // nobody has got further in 2 minutes (Earth time): stuck
@@ -163,7 +167,7 @@ test.each(Array.from({ length: RUNS }, (_, k) => SEED0 + k))('chaos seed %i', as
     if (extra.length) {
       const gate = sim.machines.find(m => m instanceof Gate) as Gate;
       // Race on the run without its finish, then add a piece and the finish while the marbles roll.
-      sim.setTrack(extended.swept, extended.extras, extended.finish, extended.machines, true);
+      sim.setTrack(extended.swept, extended.extras, extended.finish, extended.machines, true); sim.setTunnels(tunnelsOf(extended));
       const g2 = sim.machines.find(m => m instanceof Gate) as Gate;
       g2.race(sim, 5, Gate.randomSpots(g2.spec.spots.length, rnd));
       for (let i = 0; i < 240; i++) sim.step();
@@ -172,28 +176,28 @@ test.each(Array.from({ length: RUNS }, (_, k) => SEED0 + k))('chaos seed %i', as
       if (extended.check('finish').ok) {
         extended.append('finish', null);
         log.push(`mid-race: add ${id} then finish`);
-        try { sim.setTrack(extended.swept, extended.extras, extended.finish, extended.machines, false); for (let i = 0; i < 120 * 60; i++) sim.step(); }
+        try { sim.setTrack(extended.swept, extended.extras, extended.finish, extended.machines, false); sim.setTunnels(tunnelsOf(extended)); for (let i = 0; i < 120 * 60; i++) sim.step(); }
         catch (e) { find('exception', `adding on the end mid-race: ${(e as Error).message}`); }
         if (sim.marbles.some(m => { const p = m.body.translation(); return !(p.x === p.x); })) find('marble NaN', 'after adding mid-race');
       }
       void gate;
       sim.clearMarbles();
-      sim.setTrack(run.swept, run.extras, run.finish, run.machines, true);
+      sim.setTrack(run.swept, run.extras, run.finish, run.machines, true); sim.setTunnels(tunnelsOf(run));
     }
   }
 
   // A disaster part-way through a race, then Rebuild (lay the track again, as main.ts does) and race clean.
-  if (breakable(run).length) {
-    const options = DISASTERS.filter(d => d.id !== 'tsunami' || terrain.id === 'island').map(d => d.id);
+  for (let again = 0; again < 3 && breakable(run).length; again++) {
+    const options = DISASTERS.filter(d => offered(d.id, terrain.id, skin) && (!process.env.CHAOS_DISASTER || d.id === process.env.CHAOS_DISASTER)).map(d => d.id);
     const kind = pick(options);
     races.push(play(1 + Math.floor(rnd() * 10), `during ${kind}`, rnd() * 6, kind));
     sim.clearMarbles();
     if (sim.terrain !== terrain) sim.setTerrain(terrain);
-    sim.setTrack(run.swept, run.extras, run.finish, run.machines);
+    sim.setTrack(run.swept, run.extras, run.finish, run.machines); sim.setTunnels(tunnelsOf(run));
     races.push(play(1 + Math.floor(rnd() * 10), `after ${kind} and rebuild`));
     sim.clearMarbles();
   }
-  results.races = races;
+  results.skin = skin; results.races = races;
   write();
 
   function write() {
