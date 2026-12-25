@@ -995,7 +995,8 @@ export class Sound {
     else { n(880, 0.08, 0); n(1320, 0.1, 0.1); }
   }
   beep(go: boolean) {
-    if (this.rec(go ? 'beepGo' : 'beep', { exact: true })) return;
+    // vol: the owner found the countdown too quiet at the made-up beeps' level (2026-12-24).
+    if (this.rec(go ? 'beepGo' : 'beep', { exact: true, vol: 2.5 })) return;
     this.tone('square', go ? 1320 : 880, go ? 1320 : 880, 0.16, go ? 0.6 : 0.18);
   }
 
