@@ -117,6 +117,7 @@ async function boot() {
   view.scene.add(bot.group);
   const clearFor = (b: { x: number; z: number; r: number } | null) => { if (b) view.scenery.standAside(view.scenery.props().filter(p => Math.hypot(p.x - b.x, p.z - b.z) < b.r + p.r).map(p => p.id)); };
   const standBot = () => clearFor(bot.place(run, run.terrain));
+  bot.onMove = clearFor;                                            // it moved aside by itself (out of the Finish's view)
   view.water.onSplash = s => sound.splash(s);
   // Toys with secrets (secrets3d.ts): hidden things the pieces do now and then, quiet surprises (no list of finds; the log keeps
   // running counts, such as the duck's riders, and which have happened).

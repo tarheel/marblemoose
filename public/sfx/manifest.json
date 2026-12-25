@@ -737,10 +737,10 @@
  },
  "crossingBell": {
   "files": [
-   "crossingBell.wav"
+   "crossingBell.mp3"
   ],
   "gain": 0.0396,
-  "secs": 3.073,
+  "secs": 4.243,
   "source": [
    457125
   ]
@@ -1285,8 +1285,8 @@
   "files": [
    "secret-bugle.mp3"
   ],
-  "gain": 0.1575,
-  "secs": 3.0,
+  "gain": 0.125,
+  "secs": 5.13,
   "source": [
    438633
   ]
@@ -1295,10 +1295,10 @@
   "files": [
    "secret-honk.mp3"
   ],
-  "gain": 0.2821,
-  "secs": 0.693,
+  "gain": 0.188,
+  "secs": 0.4,
   "source": [
-   553150
+   434878
   ]
  },
  "secret-plunger": {
@@ -1385,8 +1385,8 @@
   "files": [
    "secret-steam.mp3"
   ],
-  "gain": 0.1681,
-  "secs": 1.66,
+  "gain": 0.1039,
+  "secs": 2.0,
   "source": [
    438641
   ]
