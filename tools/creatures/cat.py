@@ -80,7 +80,7 @@ def _model():
 FIRST = 'plume'      # the coat saved with the body
 
 # ---------------------------------------------------------------- Coats
-def coat(base, ground=None, stripe=0x000000, stripes=0.0, blotch=False, white=(), patches=(), nose=0xc4736c, ear=0xd6a398, liner=0x17110e, pale=0.0, fluff=1.0, snow=0xf1ece4, smoke=0.0, saddle=0.0, tight=1.12, tail=1.0, rings=1.0, ruff=1.0, bridge=0.3, crown=1.0):
+def coat(base, ground=None, stripe=0x000000, stripes=0.0, blotch=False, white=(), patches=(), nose=0xc4736c, ear=0xd6a398, liner=0x17110e, pale=0.0, fluff=1.0, snow=0xf1ece4, smoke=0.0, saddle=0.0, tight=1.12, tail=1.0, rings=1.0, ruff=1.0, bridge=0.3, crown=1.0, gold=None):
     """
     base, ground: the coat's two mixed hairs. stripe, stripes: a tabby's dark color and how strong (blotch: broad swirls, not thin stripes).
     white: markings in white, each (where, how far): bib, belly, socks (height), mitts (front only), boots (back only), muzzle, blaze (half width), tip.
@@ -88,6 +88,7 @@ def coat(base, ground=None, stripe=0x000000, stripes=0.0, blotch=False, white=()
     fluff: how long the fur is. smoke: darker face, ears, legs and tail (points).
     tight: how close together the stripes are. tail: how bushy the tail is (cat.ts lengthens the fur to match); rings: how strong its rings are.
     ruff: how much longer the fur is round the neck and cheeks. bridge: how brown the nose's bridge is. crown: how dark the top of the head is.
+    gold: the ruff's own color, if it has one.
     saddle: a tabby's back darkened, fading down the sides.
     """
     white = dict(white); tailfur = tail
@@ -110,6 +111,7 @@ def coat(base, ground=None, stripe=0x000000, stripes=0.0, blotch=False, white=()
             st = np.where(t == 2, np.maximum(np.maximum(mm * 0.8, cheek * 0.8), side * lines * 0.6), st); st = np.where(t == 5, 0.3 + 0.5 * (saddle > 0) + 0.5 * step(36.8, 38.0, y), st)
             if saddle: st = np.maximum(st, saddle * np.where(torso, step(22.2, 25.5, y + wob * 0.4 - 1.5 * (x > 15)) * (x < 20), np.where(tail, 0.15, (t == 2) * crown * step(33.5, 34.9, y + 0.15 * (28 - x) + 0.5 * fine))) * (0.65 + 0.6 * fine))
             col = mix(col, hexc(stripe), np.clip(st, 0, 1) * stripes)
+        if gold: col = mix(col, hexc(gold), np.where(body, step(13, 17, x) * step(27.5, 24, y) * (1 - 0.6 * np.clip(st, 0, 1)), (t == 2) * step(27, 25, x) * step(2.6, 3.8, az) * step(32.5, 30, y)) * 0.7)
         if smoke:
             far = np.where(tail, 1.0, np.where(legs, 1 - step(3, 13, y), np.where(t == 5, 1.0, np.where(head, step(26.5, 29.5, x), 0)))); col = mix(col, hexc(stripe), far * smoke)
         ring = bump(np.sqrt((y - EYE[1]) ** 2 + ((az - EYE[2] - 0.1) * 0.8) ** 2), 1.12, 0.26) * (x > 27.4) * (t == 2)
@@ -122,7 +124,7 @@ def coat(base, ground=None, stripe=0x000000, stripes=0.0, blotch=False, white=()
             if where == 'bib': k = body * soft((x - 15.2 + 0.25 * (19 - y)) + e) * soft(far + 20 - y + e) * (y > 12.5) * soft(3.5 - az + e) + (t == 2) * (y < 29.2) * soft(28.4 - y + e) * (x < 28)
             elif where == 'locket': k = body * (x > 15) * soft(far - np.sqrt(az ** 2 + ((y - 19.8) * 0.6) ** 2) + e * 1.2)
             elif where == 'chin': k = (y < 28.25) * ((t == 4) | (t == 2)) * soft(x - 28.8 + e) * soft(1.35 - az + e * 0.6)
-            elif where == 'belly': k = body * soft(14.5 + far - y + e) * (y > 12) * (n[:, 1] < 0.35) * (az < 4.2) * np.where(np.abs(x) < 11, 1, soft(2.6 - az + e))
+            elif where == 'belly': k = body * soft(14.5 + far - y + e) * (y > 12) * (n[:, 1] < 0.35) * soft(np.where(np.abs(x) < 8, 3.6, 2.0) - az + e)
             elif where in ('socks', 'mitts', 'boots'): k = body * soft(far - y + e * 0.8) * ((x > 0) if where == 'mitts' else (x < 0) if where == 'boots' else 1)
             elif where == 'muzzle': k = np.maximum((t == 4) * 1.0, (t == 2) * soft(28.2 + far - y + e * 0.5) * soft(x - 27.2 + e))
             elif where == 'blaze': k = (t == 2) * (x > 26) * soft(far * (1 - step(30, 34.6, y)) + 0.05 - az + e * 0.25) * (y > 29)
@@ -146,10 +148,10 @@ COATS = dict(
     plume=dict(base=0x6a6054, ground=0x9c8f7a, stripe=0x14110f, stripes=0.92, saddle=0.85, tight=1.5, tail=3.3, rings=0.12, pale=0.6, nose=0x7c4538, ear=0xd2b4a6, fluff=1.4, white=(('locket', 1.7), ('chin', 0))),
     # Black and sleek, a little rusty in the sun, with a small white patch on the chest.
     black=dict(base=0x100f10, ground=0x1c1a1a, nose=0x1a1515, ear=0x5e4640, liner=0x0a0808, fluff=0.6, patches=((0x211512, 0.32, 21),), white=(('locket', 2.3),)),
-    # A soft silver tabby with broad swirls, a white throat and chest.
-    silver=dict(base=0x5c5a5b, ground=0x85817e, stripe=0x2c2826, stripes=0.7, saddle=0.45, crown=0.3, blotch=True, pale=1.0, nose=0x8e564c, ear=0xe3cfc6, white=(('bib', 4), ('chin', 0))),
+    # A gray tabby with soft stripes and a darker back; white throat, belly and paws.
+    silver=dict(base=0x5c5a5b, ground=0x8d857c, stripe=0x2a2728, stripes=0.72, saddle=0.7, tight=1.3, rings=0.4, crown=0.35, pale=0.9, nose=0x8e564c, ear=0xe3cfc6, white=(('bib', 3), ('chin', 0), ('belly', 1.6), ('socks', 3.4))),
     # A big brown tabby: a lion's ruff, a black crown and ears, a brown nose, dark paws.
-    lion=dict(base=0x665849, ground=0x9c886c, stripe=0x120e0b, stripes=0.92, saddle=0.8, tight=1.4, tail=2.6, rings=0.5, ruff=1.9, fluff=1.7, bridge=0.6, crown=1.0, pale=0.7, nose=0x824a3a, ear=0xd8c6b8, white=(('chin', 0),)),
+    lion=dict(base=0x5a4c3e, ground=0x927d62, stripe=0x120e0b, stripes=0.92, saddle=0.95, tight=1.4, tail=2.6, rings=0.5, ruff=1.9, gold=0x9d7c52, fluff=1.7, bridge=0.6, crown=1.0, pale=0.7, nose=0x824a3a, ear=0xd8c6b8, white=(('chin', 0),)),
 )
 
 # ---------------------------------------------------------------- A stuffed tiger on the same bones
