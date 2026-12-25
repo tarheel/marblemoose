@@ -182,13 +182,13 @@ export class Voice {
     return p;
   }
 
-  /** The device's own voice, for a guide line with no recording: American and a little high, to be near Marblebot's. */
+  /** The device's own voice, for a guide line with no recording: British and a little high, to be near Marblebot's. */
   private fallback(text: string, g: number): Promise<void> {
     const synth = globalThis.speechSynthesis; if (!synth || typeof SpeechSynthesisUtterance === 'undefined') return Promise.resolve();
     synth.cancel();
     const u = new SpeechSynthesisUtterance(text);
     const voices = synth.getVoices().filter(v => /^en/i.test(v.lang));
-    u.voice = voices.find(v => /en.US/i.test(v.lang) && /female|samantha|allison|ava|susan|zoe/i.test(v.name)) ?? voices.find(v => /en.US/i.test(v.lang)) ?? voices[0] ?? null;
+    u.voice = voices.find(v => /en.GB/i.test(v.lang) && /female|kate|serena|stephanie|martha|alice/i.test(v.name)) ?? voices.find(v => /en.GB/i.test(v.lang)) ?? voices[0] ?? null;
     u.pitch = 1.3; u.rate = 0.95;
     const secs = Math.max(0.6, text.split(/\s+/).length * 0.4);
     this.out.duck(true); this.onTalk(secs);

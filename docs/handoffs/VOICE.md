@@ -16,7 +16,7 @@ challenge mode.
   challenge card's "Read it to me" (now Marblebot's voice, line by line); a capture click listener in main.ts names each
   button, tab or piece card (`controlNames`: `data-say`, `aria-label`, first span, then text). A message from the same tap
   (a refusal) cuts the name off.
-- A guide line with no recording is read by the device's own voice (American, pitched up) and kept in `Voice.missing`;
+- A guide line with no recording is read by the device's own voice (British, pitched up) and kept in `Voice.missing`;
   a control with no recording stays quiet.
 
 ## The voice (new on 2026-12-24)
@@ -35,7 +35,8 @@ Each check comes from something the owner heard:
 - `tidy`: no gap inside a phrase, no hissing sound held long, no long soft stretch between two words ("blows ... a
   bubble"), the same pause at every comma, and a longer one at a colon.
 - Pitch goes up by speaking slower and playing faster. A pitch filter blurred the words.
-- `SAY_AS` respells words the voice gets wrong (gondola, chute, trebuchet, undo). The recognizer cannot judge which
+- `SAY_AS` respells words the voice gets wrong (gondola, chute, trebuchet, undo, zebra, meteor). Marblebot speaks
+  with a British accent, and that is fine: respell only words an American child might not understand (owner, 2026-12-24). The recognizer cannot judge which
   syllable is stressed. Only a person can, so send the owner a few spellings to pick from.
 
 A line that is hard to say is often better reworded ("The next loop would be too slow", not "The loop after it would...").
