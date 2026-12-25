@@ -1816,7 +1816,7 @@ async function boot() {
   // show how to look around, once on this device.
   let buildingSince = 0;
   setInterval(() => {
-    if (seen('ghost-turn') || ch?.level || demo?.on || splash.shown || document.hidden) return;
+    if (seen('ghost-turn') || ch?.level || demo?.on || splash.shown || document.hidden || disaster || endCard.shown) return;
     const m = view.moved;
     if (m.around + m.zoom + m.slide > 0) { markSeen('ghost-turn'); return; }
     if (run.ids.length < 3) { buildingSince = 0; return; }
