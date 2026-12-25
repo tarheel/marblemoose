@@ -135,7 +135,7 @@ To try it locally: run the server (server/README.md), then `VITE_API_URL=http://
 - **Replay finish** (`src/replay.ts`): every race keeps the last 3.5 s before the winner got home and 1.5 s after; once the race is over a Replay finish button plays it back at 0.35 speed, the camera close on the winner (Stop ends it).
 - **Railway paint:** a painted rail piece colors the piers under it, a painted station its house walls, and the first station's paint goes on that line's engines (rails3d.ts). Unpainted pieces keep the traditional look.
 - **Race order** (top right, `src/raceBoard.ts`): a row per racer with its place, color and name. Rows follow how far along the run each marble is; one home keeps its place (1st, 2nd...), one that falls out goes to the bottom, faded. The final order stays until the next GO or Stop. **Pick yours** (the star on a marble in Select marbles, which opens after GO): the camera follows that marble, the race order stars it, and it gets its own cheer home. Trees and rocks between the camera and the marble it follows step aside while they are in the way.
-- Debug tools (Show frame rate, Test scenes, What costs what, Scenery parts) show in Settings only with `?debug` in the address.
+- Debug tools (Show frame rate, Test scenes, What costs what, Scenery parts, Reset to new player) show in Settings only with `?debug` in the address. Reset to new player erases everything the game has saved on the device, after asking, and opens it again as a new player sees it.
 
 ## Paint
 
