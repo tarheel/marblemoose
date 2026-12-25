@@ -7,7 +7,7 @@ import { R, WALL, MR, WorldName, RACERS, type Racer } from './core/constants';
 import { marbleTexture, hasPicture } from './marbleTexture';
 import type { Angles } from './core/vantage';
 import { Coaster, Trains, type Machine } from './core/machines';
-import { buildMachineView, MachineView } from './machines3d';
+import { buildMachineView, type Crash, MachineView } from './machines3d';
 import { fixedLook } from './fixed3d';
 import { WaterEffects } from './water3d';
 import { buildRails } from './rails3d';
@@ -828,6 +828,9 @@ export class View {
   }
   /** Told each time the mechanisms are drawn again (the toys' secrets decorate them). */
   onMachines: ((machines: Machine[], run: Run) => void) | null = null;
+
+  /** Trains and coaster cars that have hit the ground hard since last asked (for disasters). */
+  crashes(): Crash[] { return this.machineViews.flatMap(v => v.crashes?.() ?? []); }
 
   /** The mechanisms' drawings, in the order of the machines given to setMachines (the toys' secrets decorate them). */
   get machineViewList(): readonly MachineView[] { return this.machineViews; }

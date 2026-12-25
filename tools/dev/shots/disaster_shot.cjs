@@ -5,6 +5,7 @@
 // Usage: node disaster_shot.cjs '<json jobs>' [scale]
 // job: {tag, ids, start (height), map:{id,seed}, skin, quality, disaster, seed, aim (piece index), times:[s...], theta, phi, radius, useShot (the camera the game moves to), focus:[x,y,z]|'start'|'end'|'mid'|'disaster'|'beaver'|'tunnel' (the first tunnel's middle), w, h, outDir,
 //   race (seconds of a race with ten marbles before it starts), time ('day' unless given; 'night', 'sunset'...),
+//   crash (true: `times` count from the first explosion, a train's engine hitting the ground, and the camera looks there),
 //   settle (ms to wait after it starts, for a creature's body to load: 1500), rebuild (one more picture after Rebuild, as the game does it: ground back, the button pressed), port}
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -51,9 +52,10 @@ const jobs = JSON.parse(process.argv[2]), scale = +(process.argv[3] || 1);
       if (j.useShot) { const f = d.focus, s = d.shot; j.radius = s.radius; j.phi = s.phi; if (s.toward && f) j.theta = Math.atan2(f.x - s.toward.x, f.z - s.toward.z); }
       const P = i => [sw.P[3 * i], sw.P[3 * i + 1], sw.P[3 * i + 2]];
       v.goal = null; v.radiusGoal = null; v.cam.theta = j.theta ?? 0.65; v.cam.phi = j.phi ?? 1.05; v.cam.radius = j.radius ?? 34;
-      const shots = []; let t = 0, last = null;
-      for (const T of j.times) {
-        while (t < T) {
+      const shots = []; let t = 0, last = null, zero = 0;
+      for (const T of j.crash ? ['crash', ...j.times] : j.times) {
+        const boom = j.crash && T === 'crash';
+        while (boom ? !fx.explosions && t < 90 : t < T + zero) {
           sim.step(); if (!d.done) d.step(sim, STEP);
           let broke = false;
           for (const e of d.events) { fx.handle(e, run, d); if (e.type === 'break') broke = true; }
@@ -64,6 +66,7 @@ const jobs = JSON.parse(process.argv[2]), scale = +(process.argv[3] || 1);
           t += STEP;
           if (d.focus) { v.target.set(d.focus.x, d.focus.y, d.focus.z); }   // drawing that follows the camera follows the disaster
         }
+        if (boom) { zero = t; const p = fx.flash.position; j.focus = [p.x, p.y - 1, p.z]; continue; }
         let f = j.focus || 'disaster';
         if (f === 'beaver') { const bv = d.beavers.find(b => b.state === 'chew') || d.beavers.find(b => b.state !== 'gone' && b.state !== 'wait'); f = bv ? [bv.x, bv.y + 0.4, bv.z] : 'disaster'; }
         if (f === 'disaster') { const w = d.focus || last; last = w; f = w ? [w.x, w.y, w.z] : P(Math.floor(sw.n / 2)); }
@@ -72,7 +75,7 @@ const jobs = JSON.parse(process.argv[2]), scale = +(process.argv[3] || 1);
         v.focus.set(f[0], f[1], f[2]); v.target.copy(v.focus);
         roll(); v.render(0.001, 0); v.render(0.001, 0);
         const ri = v.renderer.info.render;
-        shots.push({ t: T, url: document.querySelector('canvas').toDataURL('image/jpeg', 0.9), calls: ri.calls, tris: ri.triangles });
+        shots.push({ t: T, url: document.querySelector('canvas').toDataURL('image/jpeg', 0.9), calls: ri.calls, tris: ri.triangles, bits: `${fx.wreck.parts.length} parts${fx.wreck.still.length ? ', still' : ''}` });
       }
       if (j.rebuild) {
         // As the game: the disaster dropped (its ground back, its drawing cleared), then Rebuild.
@@ -90,7 +93,7 @@ const jobs = JSON.parse(process.argv[2]), scale = +(process.argv[3] || 1);
     for (const s of info) {
       const out = `${dir}/${j.tag}-${String(s.t).replace('.', '_')}.jpg`;
       fs.writeFileSync(out, Buffer.from(s.url.split(',')[1], 'base64'));
-      console.log(out, s.calls, s.tris);
+      console.log(out, s.calls, s.tris, s.bits ?? '');
     }
     console.log(j.tag, `${((Date.now() - t0) / 1000).toFixed(1)}s`, errs.join(' | '));
     await pg.close();

@@ -101,6 +101,7 @@ export class Wreckage {
       r = Math.max(r, Math.hypot(hull[3 * k], hull[3 * k + 1], hull[3 * k + 2]));
     }
     const part: Part = { obj, hull, stuff: b.stuff, r, home: { p: mid.clone(), q: new THREE.Quaternion() }, body: null, crew: null, age: 0, from: null };
+    if (r < 0.3) for (const m of obj.children) m.castShadow = false;       // a draw each for a speck of shadow
     this.parts.push(part);
     return part;
   }

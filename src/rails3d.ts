@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { LINE_LOOK, type VehicleGhost } from './tunnels3d';
 import type { Run } from './core/run';
+import type { Crash } from './machines3d';
 import { RAIL, STATION, HOPPER, Track, layTracks } from './core/rails';
 import { Trains, TRAIN, SlideGate, VehiclePose } from './core/machines';
 import { plastic, paint, chrome, steel, wood, roundedBox, post, lathe, ball, merged, kept, part, type Piece } from './looks';
@@ -279,7 +280,7 @@ function wagon(tint: number): THREE.Group {
 }
 
 /** The trains on one line, and the loading gate, moved to where the physics has them. */
-export function trainsView(tr: Trains, livery = -1): { group: THREE.Group; update(clock?: number): void; vehicles: VehicleGhost[] } {
+export function trainsView(tr: Trains, livery = -1): { group: THREE.Group; update(clock?: number): void; vehicles: VehicleGhost[]; crashes(): Crash[] } {
   const group = new THREE.Group(), stand = new THREE.Group(), parts: { engine: THREE.Group; car: THREE.Group }[] = [];
   for (let k = 0; k < tr.count; k++) {
     const e = engine(livery >= 0 ? livery : LIVERY[k % LIVERY.length]), c = wagon(k % 2 ? 0x7d5a3c : 0x8b4a32);
@@ -315,7 +316,7 @@ export function trainsView(tr: Trains, livery = -1): { group: THREE.Group; updat
   const put = (o: THREE.Object3D, p: VehiclePose) => { o.position.set(p.x, p.y, p.z); o.quaternion.set(p.q.x, p.q.y, p.q.z, p.q.w); };
   const update = (clock = 0) => {
     const dt = Math.min(0.1, Math.max(0, clock - lastClock)); lastClock = clock;
-    tr.poses().forEach((p, k) => { put(parts[k].engine, p.engine); put(parts[k].car, p.car); });
+    tr.poses().forEach((p, k) => { put(parts[k].engine, p.engine); put(parts[k].car, p.car); parts[k].engine.visible = !tr.wreck.smashed.has(2 * k); parts[k].car.visible = !tr.wreck.smashed.has(2 * k + 1); });
     for (let k = 0; k < tr.count; k++) {
       const n = tr.puffs[k] ?? 0;
       if (seen[k] === undefined) seen[k] = n;
@@ -343,5 +344,6 @@ export function trainsView(tr: Trains, livery = -1): { group: THREE.Group; updat
     { obj: p.engine, x: 0, y: 0.55, len: TRAIN.engine, high: 1.1, wide: 0.8, color: ghostColor },
     { obj: p.car, x: 0, y: (H.floor + H.end) / 2, len: 2 * H.halfLen + 0.2, high: H.floor + H.end, wide: 2 * H.halfWide + 0.2, color: ghostColor },
   ]);
-  return { group, update, vehicles };
+  const crashes = (): Crash[] => tr.wreck.takeHits().map(h => ({ obj: h.k & 1 ? parts[h.k >> 1].car : parts[h.k >> 1].engine, kind: h.k & 1 ? 'wagon' : 'engine', at: h.at, v: h.v, home: () => tr.homeOf(h.k) }));
+  return { group, update, vehicles, crashes };
 }

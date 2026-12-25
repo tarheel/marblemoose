@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { VehicleGhost } from './tunnels3d';
+import type { Crash } from './machines3d';
 import type { LinePart } from './rails3d';
 import type { Run } from './core/run';
 import { COASTER, CHUTE, PLATFORM, FLAG_CHAIN, coasterTrack, CoasterTrack } from './core/coaster';
@@ -339,7 +340,7 @@ const CLEAR = () => new THREE.MeshStandardMaterial({ color: 0xcfeaff, transparen
  * the physics' pose, tipping included; its frame underneath stays with the rails and its wheel sets ride the rails
  * themselves, joined to the frame by links that stretch where the car rolls about its heartline.
  */
-export function coasterView(m: Coaster, color: number): { group: THREE.Group; update(clock?: number): void; vehicles: VehicleGhost[] } {
+export function coasterView(m: Coaster, color: number): { group: THREE.Group; update(clock?: number): void; vehicles: VehicleGhost[]; crashes(): Crash[] } {
   const group = new THREE.Group(), bodyMat = vertexMat({ roughness: 0.38, metalness: 0.15 }), steel = vertexMat({ roughness: 0.4, metalness: 0.45 }), people = vertexMat({ roughness: 0.75, metalness: 0 });
   const chassisGeo = chassis(), bogieGeo = bogie(shade(color, 0.55)), linkGeo = link(), clear = CLEAR(), screenGeo = carScreen(), screen = CLEAR();
   // Parts that repeat (both cars' frames, the four wheel sets and links, both screens, the four lap bars) are instanced
@@ -429,5 +430,6 @@ export function coasterView(m: Coaster, color: number): { group: THREE.Group; up
   // For their ghosts in a tunnel (tunnels3d.ts): each car, the box it fills with its riders.
   const C = COASTER.car, ghostColor = new THREE.Color(color);
   const vehicles: VehicleGhost[] = cars.map(c => ({ obj: c.body, x: (C.tub.x0 - C.thick + C.seat.x1) / 2, y: 0.65, len: C.seat.x1 - C.tub.x0 + C.thick, high: 1.3, wide: 2 * (C.tub.halfWide + C.thick), color: ghostColor }));
-  return { group, update, vehicles };
+  const crashes = (): Crash[] => m.wreck.takeHits().map(h => ({ obj: cars[h.k].body, kind: 'car', at: h.at, v: h.v, home: () => h.at }));
+  return { group, update, vehicles, crashes };
 }

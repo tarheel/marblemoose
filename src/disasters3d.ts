@@ -8,9 +8,10 @@ import * as THREE from 'three';
 import type { Run } from './core/run';
 import { AFTERSHOCK, BEAVERS, Beavers, ERUPTION, ERUPTION_MORE, Eruption, TSUNAMI, TSUNAMI_MORE, Tsunami, Wildfire, Disaster, DisasterEvent, Earthquake, Flood, HAIL, Hail, METEOR, Meteor, TORNADO_MORE, TORNADO_STORM, TornadoStorm, groundAt, middleOf, pointsOf } from './core/disasters';
 import type { View } from './view';
+import type { Crash } from './machines3d';
 import type { Terrain } from './core/terrain';
 import { plastic } from './looks';
-import { addWhole, bend, bit, breakApart, cut, empty, keepWhole, leavesOf, scorch, snapped, teeth, trackBits, type Bit, type Leaf } from './fracture3d';
+import { addWhole, bend, bit, breakApart, comeApart, cut, empty, keepWhole, leavesOf, scorch, snapped, solidsOf, teeth, trackBits, type Bit, type Leaf } from './fracture3d';
 import { MOST_PARTS, Wreckage, type Part } from './wreckage3d';
 import { towerGeometry } from './towers';
 import { CandyStormView } from './candyStorm3d';
@@ -728,6 +729,37 @@ export class DisasterView {
       this.wreck.own(o); drop(make(bits), firm && !lift && n > 1 && rnd() < 0.7, h);
     }
     this.piers = [];
+  }
+
+  /**
+   * A train or a coaster's car has run off a broken line and hit the ground (owner, 2026-12-25: a falling train crashes and
+   * explodes, for fun): an engine's boiler blows up and it comes apart into its boiler, cab, chimney and wheels; a wagon
+   * splinters into its planks. A coaster's car has riders, so it lands whole, in sparks and dust.
+   */
+  private crash(c: Crash) {
+    const at = new THREE.Vector3(c.at.x, c.at.y, c.at.z), rnd = Math.random, v = new THREE.Vector3(c.v.x, c.v.y, c.v.z);
+    this.wreck.knock = Math.max(this.wreck.knock, 10);
+    for (let i = 0; i < 14; i++) { const a = rnd() * 6.283; this.dust(at.x + Math.cos(a) * 0.6, at.y, at.z + Math.sin(a) * 0.6, 0x9a8a72, 0.9, 3 + rnd() * 1.5, new THREE.Vector3(Math.cos(a) * 3, 0.8 + rnd(), Math.sin(a) * 3), 1.4 + rnd(), 0.45); }
+    if (c.kind !== 'wagon') for (let i = 0; i < 24; i++) { const a = rnd() * 6.283, s = 3 + rnd() * 6; this.fire.emit({ p: at.clone(), v: new THREE.Vector3(Math.cos(a) * s, 2 + rnd() * 6, Math.sin(a) * s), size: 0.16, grow: 0, life: 0.5 + rnd() * 0.5, alpha: 1, color: 0xffe0a0, end: 0xff7010, rise: -16 }); }
+    if (c.kind === 'car' || !this.run) return;
+    this.wreck.setGround(this.run.terrain);
+    const o = c.obj; o.position.copy(at); o.quaternion.set(c.at.q.x, c.at.q.y, c.at.q.z, c.at.q.w); o.visible = true;
+    const back = new THREE.Matrix4().compose(at, o.quaternion, ONE).invert(), wagon = c.kind === 'wagon', dark = new THREE.Color(0.72, 0.68, 0.64);
+    // Wood's grain is a picture that darkens its color: without the picture, the color itself is darker.
+    const solids = leavesOf(o).flatMap(l => solidsOf((l.mesh.material as THREE.MeshStandardMaterial).map ? { ...l, tint: dark } : l)), planks = new Set(solids.filter(l => l.tint));
+    const bits = wagon ? comeApart(solids, 0.12, 0.8, rnd, l => (planks.has(l) ? 'wood' : 'metal')) : comeApart(solids, 0.13, 0.42, rnd, () => 'metal');
+    for (const l of solids) l.mesh.geometry.dispose();
+    o.visible = false;
+    if (!wagon) for (const b of bits) scorch(b, at.clone().add(new THREE.Vector3(0, 0.5, 0)), 0.9);
+    v.y = 0; if (v.length() > 6) v.setLength(6);
+    for (const b of bits) {
+      const p = this.wreck.make(b); if (!p) continue;
+      const m = back.clone().multiply(new THREE.Matrix4().makeTranslation(p.home.p));       // where it is on the vehicle
+      p.homeNow = () => { const h = c.home(), q = new THREE.Quaternion(h.q.x, h.q.y, h.q.z, h.q.w), w = new THREE.Matrix4().compose(new THREE.Vector3(h.x, h.y, h.z), q, ONE).multiply(m), out = { p: new THREE.Vector3(), q: new THREE.Quaternion() }; w.decompose(out.p, out.q, new THREE.Vector3()); return out; };
+      const out = p.home.p.clone().sub(at); out.y = Math.abs(out.y) + 0.3; out.setLength(wagon ? 3 + rnd() * 3 : 1.5 + rnd() * 2);
+      this.wreck.free(p, out.addScaledVector(v, 0.5 + rnd() * 0.3), new THREE.Vector3().randomDirection().multiplyScalar(3 + rnd() * 6));
+    }
+    if (!wagon) this.explode(at, 1);
   }
 
   /** Something with fuel or a boiler blows up at `at` (`k`: how big): a fireball, smoke, the parts round it thrown out. */
@@ -1454,6 +1486,7 @@ export class DisasterView {
   update(dt: number, d: Disaster | null) {
     this.blow = null;
     if (this.fresh && this.run) { this.fresh = false; this.wreck.setTrack(this.run.swept, this.view.brokenNow); }
+    if (!this.rew) for (const c of this.view.crashes()) this.crash(c);
     this.candy.update(dt, d);
     this.creatures.update(dt, d);
     this.world.update(dt, d);

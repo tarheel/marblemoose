@@ -179,7 +179,7 @@ function patch(g: TrackGrid, out: Bit, lo: number, hi: number, A: Crack, B: Crac
 /* ---- Everything else ---- */
 
 /** A drawn mesh (or one copy of an instanced one), where it stands. */
-export interface Leaf { mesh: THREE.Mesh; at: THREE.Matrix4; middle: THREE.Vector3; r: number; tris: number; tint: THREE.Color | null; copies: number }
+export interface Leaf { mesh: THREE.Mesh; at: THREE.Matrix4; middle: THREE.Vector3; r: number; tris: number; tint: THREE.Color | null; copies: number; /** Always handed on as plain triangles. */ plain?: boolean }
 
 const triangles = (g: THREE.BufferGeometry) => (g.index ? g.index.count : g.getAttribute('position').count) / 3;
 const material = (m: THREE.Mesh) => (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.MeshStandardMaterial;
@@ -235,7 +235,7 @@ const fancy = (l: Leaf) => { const m = material(l.mesh); return !!m.map || (m.me
 
 /** Puts a leaf whole into a bit: small plain ones as triangles (they draw as one with the rest), others as a mesh sharing the leaf's shape. */
 export function addWhole(b: Bit, l: Leaf) {
-  if (l.tris > 700 || (fancy(l) && l.copies <= 2)) {
+  if (!l.plain && (l.tris > 700 || (fancy(l) && l.copies <= 2))) {
     let mt: THREE.Material = material(l.mesh);
     if (l.tint) { mt = mt.clone(); mt.userData = { cloned: true }; (mt as THREE.MeshStandardMaterial).color.multiply(l.tint); }
     const m = new THREE.Mesh(l.mesh.geometry, mt); m.castShadow = l.mesh.castShadow; m.receiveShadow = l.mesh.receiveShadow; m.renderOrder = l.mesh.renderOrder;
@@ -363,6 +363,40 @@ export function breakApart(leaves: Leaf[], count: number, random: () => number, 
   }
   return out.filter(b => !empty(b));
 }
+
+/** The separate solids a merged shape is made of (an engine's boiler, cab, each wheel): each a leaf of its own, in plain color. */
+export function solidsOf(l: Leaf): Leaf[] {
+  const g = l.mesh.geometry, pos = g.getAttribute('position'), idx = g.index, n = idx ? idx.count : pos.count, up = Array.from({ length: pos.count }, (_, i) => i), at = new Map<string, number>();
+  const root = (i: number): number => { while (up[i] !== i) { up[i] = up[up[i]]; i = up[i]; } return i; };
+  for (let i = 0; i < pos.count; i++) {
+    const key = `${Math.round(pos.getX(i) * 2000)},${Math.round(pos.getY(i) * 2000)},${Math.round(pos.getZ(i) * 2000)}`, o = at.get(key);
+    if (o === undefined) at.set(key, i); else up[root(i)] = root(o);
+  }
+  const v = (i: number) => (idx ? idx.getX(i) : i), sets = new Map<number, number[]>();
+  for (let i = 0; i + 2 < n; i += 3) { up[root(v(i))] = root(v(i + 1)); up[root(v(i + 1))] = root(v(i + 2)); }
+  for (let i = 0; i + 2 < n; i += 3) { const r = root(v(i)); let s = sets.get(r); if (!s) sets.set(r, s = []); s.push(v(i), v(i + 1), v(i + 2)); }
+  return [...sets.values()].map(s => {
+    const own = new THREE.BufferGeometry(), box = new THREE.Box3(), p = new THREE.Vector3();
+    for (const k of ['position', 'normal', 'color']) { const a = g.getAttribute(k); if (a) own.setAttribute(k, a); }
+    own.setIndex(s);
+    for (const i of s) box.expandByPoint(p.fromBufferAttribute(pos, i));
+    return { ...l, mesh: new THREE.Mesh(own, l.mesh.material), middle: box.getCenter(new THREE.Vector3()).applyMatrix4(l.at), r: box.getSize(p).length() / 2 * l.at.getMaxScaleOnAxis(), tris: s.length / 3, plain: true };
+  });
+}
+
+/** Something put together from solids comes apart into them: those under `small` stay on what they are nearest to, those over `snap` break in two. */
+export function comeApart(solids: Leaf[], small: number, snap: number, random: () => number, stuff: (l: Leaf) => Stuff): Bit[] {
+  const main = solids.filter(l => l.r >= small), out: Bit[] = [];
+  const own = main.map(l => {
+    if (l.r < snap) { const b = bit(stuff(l)); addWhole(b, l); out.push(b); return [{ b, at: l.middle }]; }
+    const pts = solidDots(l), a = pts.reduce((x, p) => (p.distanceToSquared(l.middle) > x.distanceToSquared(l.middle) ? p : x)), z = pts.reduce((x, p) => (p.distanceToSquared(a) > x.distanceToSquared(a) ? p : x));
+    const t = 0.25 + random() * 0.15, seeds = [a.clone().lerp(z, t), z.clone().lerp(a, t * 0.8)], bits = seeds.map(() => bit(stuff(l)));
+    cut(l, seeds, bits, 0.05); out.push(...bits); return bits.map((b, k) => ({ b, at: seeds[k] }));
+  }).flat();
+  for (const l of solids) if (l.r < small && own.length) addWhole(own.reduce((x, o) => (o.at.distanceToSquared(l.middle) < x.at.distanceToSquared(l.middle) ? o : x)).b, l);
+  return out.filter(b => !empty(b));
+}
+const solidDots = (l: Leaf) => { const i = l.mesh.geometry.index!, p = l.mesh.geometry.getAttribute('position'); return Array.from({ length: i.count }, (_, k) => new THREE.Vector3().fromBufferAttribute(p, i.getX(k)).applyMatrix4(l.at)); };
 
 /** One bit of all of these, unbroken. */
 export function keepWhole(leaves: Leaf[], stuff: Stuff): Bit { const b = bit(stuff); for (const l of leaves) addWhole(b, l); return b; }

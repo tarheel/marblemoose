@@ -9,6 +9,7 @@ import { ROCKET, CLAW } from './core/pieces';
 import { trainsView } from './rails3d';
 import { coasterView } from './coaster3d';
 import type { VehicleGhost } from './tunnels3d';
+import type { Placed } from './core/machines';
 import { holeView } from './hole3d';
 import { trampolineView } from './trampoline3d';
 import { Trampoline } from './core/trampoline';
@@ -23,7 +24,9 @@ import { chrome, paint, paint as kitPaint, plastic, rubber, steel, wood, clear, 
 /** `vehicles`: a line's trains or cars, for their ghosts in a tunnel (tunnels3d.ts). */
 /** A group marked `userData.unit` comes off whole when a disaster breaks the piece: 'soft' (rubber or fur, it bounces) or 'fuel' (it explodes where it lands). */
 /** `parts`: moving parts other code may decorate (the toys' secrets swap the jack-in-the-box's head). */
-export interface MachineView { group: THREE.Group; update(clock: number): void; vehicles?: VehicleGhost[]; parts?: Record<string, THREE.Object3D> }
+export interface MachineView { group: THREE.Group; update(clock: number): void; vehicles?: VehicleGhost[]; parts?: Record<string, THREE.Object3D>; crashes?(): Crash[] }
+/** A train's engine or wagon, or a coaster's car, has just hit the ground hard after running off a broken line: its drawing, where and how fast, and where on the line it belongs. */
+export interface Crash { obj: THREE.Object3D; kind: 'engine' | 'wagon' | 'car'; at: Placed; v: { x: number; y: number; z: number }; home(): Placed }
 
 const INK = 0x1b2238;
 const UP = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
