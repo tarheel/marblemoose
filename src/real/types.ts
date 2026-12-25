@@ -89,6 +89,13 @@ export interface RealGround {
   patchBaked?: boolean;
   /** The ground material's roughness (Meadow 0.97; icing about 0.6). */
   roughness: number;
+  /**
+   * At Nice, light the ground with plain diffuse light (a Lambert material) and not the standard material's: for matte
+   * ground, which looks the same either way (about 0.3 of 255 different on Meadow) and costs a slow graphics chip much
+   * less (2026-12-25, the owner's iPad at Nice: ten machines on the Mountain 43 frames a second, 55 with this). Best
+   * keeps the standard light. Leave it off for ground with a sheen (roughness well under 0.9).
+   */
+  plainLight?: boolean;
   /** How dark the faint building grid is near the camera (Meadow 0.05; 0 for none, which leaves the grid out of the shader). */
   grid: number;
 }

@@ -138,6 +138,7 @@ async function boot() {
   // Disasters (core/disasters.ts): the one happening now, if any, and its drawing. Rebuild shows while anything is broken.
   const fx = new DisasterView(view);
   let heardSlaps = 0;
+  let nextKnock = 0;
   let disaster: Disaster | null = null;
   /** Whether the camera is following a marble or watching a disaster this frame (then zooming keeps that in the middle). */
   let tracking = false;
@@ -879,7 +880,7 @@ async function boot() {
     // Move the camera to a good view of it: its own distance and height, and for some, looking toward where it comes from.
     const f = disaster.focus, shot = disaster.shot;
     // The world reacts, a little: birds burst out of the trees near it, and walkers stop to look, then hurry on.
-    { const at = f ?? view.focus; fx.flush(at.x, at.z); view.life.scare(at.x, at.z); }
+    { const at = f ?? view.focus; fx.flush(at.x, at.z); fx.prepare(run); view.life.scare(at.x, at.z); }
     // Wide enough to take in most of the run, so the action round it is not missed (owner, 2026-12-25: too zoomed in).
     // A giant creature keeps its own, nearer shot: it is the show.
     const span = view.span(run), creature = !!creatureAt(id) || !!(shot as { near?: boolean }).near;
@@ -1509,10 +1510,13 @@ async function boot() {
         else if (e.type === 'break') broke = true;
       }
       disaster.events.length = 0;
-      if (broke) { sound.crumble(); view.setBroken(sim.broken); view.setMachines(sim.machines, run); }
+      if (broke) { sound.crumble(); view.setBroken(sim.broken); view.setMachines(sim.machines, run, true); }
     }
     const wasRewinding = fx.rewinding;
     fx.update(paused ? 0 : dt, disaster);
+    fx.pull = sim.g / G0;
+    for (; fx.explosions > 0; fx.explosions--) sound.boom();
+    { const k = fx.takeKnock(); if (k > 2.5 && clock > nextKnock) { nextKnock = clock + 0.12; sound.domino(Math.min(1, k / 12)); } }     // wreckage clattering down
     if (fx.slaps > heardSlaps) { heardSlaps = fx.slaps; sound.slap(); }
     // Trains and coaster cars that ran off a gap fly back to the line with the rest.
     if (fx.rewinding) for (const m of sim.machines) if (m instanceof Trains || m instanceof Coaster) m.wreck.gather(fx.rewound);

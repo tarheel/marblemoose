@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { VehicleGhost } from './tunnels3d';
+import type { Crash } from './machines3d';
 import type { LinePart } from './rails3d';
 import type { Run } from './core/run';
 import { COASTER, CHUTE, PLATFORM, FLAG_CHAIN, coasterTrack, CoasterTrack } from './core/coaster';
@@ -294,8 +295,10 @@ function stations(b: Beams, group: THREE.Group, tr: CoasterTrack, postBlocked: (
   return made;
 }
 
-/** The Coaster station's sign: a board on the roof, readable from both sides. */
-function sign(x: number, y: number, z: number, fx: number, fz: number): THREE.Mesh {
+let signLook: THREE.MeshStandardMaterial | null = null;
+/** The sign's picture. Painted once and kept: the station is drawn again at every edit and every break. */
+function signPaint(): THREE.MeshStandardMaterial {
+  if (signLook) return signLook;
   const c = document.createElement('canvas'); c.width = 512; c.height = 128;
   const g = c.getContext('2d')!;
   g.fillStyle = '#1d3a8a'; g.fillRect(0, 0, 512, 128);
@@ -306,6 +309,12 @@ function sign(x: number, y: number, z: number, fx: number, fz: number): THREE.Me
   let px = 256 - w / 2;
   for (let k = 0; k < word.length; k++) { const cw = g.measureText(word[k]).width; g.fillStyle = colors[k]; g.fillText(word[k], px + cw / 2, 68); px += cw + 4; }
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const m = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 });
+  if (document.fonts?.check('84px "Lilita One"')) { m.userData.keep = true; signLook = m; }   // (until its lettering has loaded, one that will not be kept)
+  return m;
+}
+/** The Coaster station's sign: a board on the roof, readable from both sides. */
+function sign(x: number, y: number, z: number, fx: number, fz: number): THREE.Mesh {
   const front = new THREE.PlaneGeometry(PLATFORM.sign.wide, PLATFORM.sign.high), backFace = new THREE.PlaneGeometry(PLATFORM.sign.wide, PLATFORM.sign.high); backFace.rotateY(Math.PI);
   const geo = new THREE.BufferGeometry();
   for (const name of ['position', 'normal', 'uv'] as const) {
@@ -315,7 +324,7 @@ function sign(x: number, y: number, z: number, fx: number, fz: number): THREE.Me
   }
   const fi = front.index!.array, bi = backFace.index!.array, nv = front.getAttribute('position').count;
   geo.setIndex([...fi, ...Array.from(bi, v => v + nv)]);
-  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 }));
+  const m = new THREE.Mesh(geo, signPaint());
   m.position.set(x, y, z); m.lookAt(x + fz, y, z - fx);          // facing out over the platform, across the track
   m.castShadow = true;
   return m;
@@ -339,7 +348,7 @@ const CLEAR = () => new THREE.MeshStandardMaterial({ color: 0xcfeaff, transparen
  * the physics' pose, tipping included; its frame underneath stays with the rails and its wheel sets ride the rails
  * themselves, joined to the frame by links that stretch where the car rolls about its heartline.
  */
-export function coasterView(m: Coaster, color: number): { group: THREE.Group; update(clock?: number): void; vehicles: VehicleGhost[] } {
+export function coasterView(m: Coaster, color: number): { group: THREE.Group; update(clock?: number): void; vehicles: VehicleGhost[]; crashes(): Crash[] } {
   const group = new THREE.Group(), bodyMat = vertexMat({ roughness: 0.38, metalness: 0.15 }), steel = vertexMat({ roughness: 0.4, metalness: 0.45 }), people = vertexMat({ roughness: 0.75, metalness: 0 });
   const chassisGeo = chassis(), bogieGeo = bogie(shade(color, 0.55)), linkGeo = link(), clear = CLEAR(), screenGeo = carScreen(), screen = CLEAR();
   // Parts that repeat (both cars' frames, the four wheel sets and links, both screens, the four lap bars) are instanced
@@ -429,5 +438,6 @@ export function coasterView(m: Coaster, color: number): { group: THREE.Group; up
   // For their ghosts in a tunnel (tunnels3d.ts): each car, the box it fills with its riders.
   const C = COASTER.car, ghostColor = new THREE.Color(color);
   const vehicles: VehicleGhost[] = cars.map(c => ({ obj: c.body, x: (C.tub.x0 - C.thick + C.seat.x1) / 2, y: 0.65, len: C.seat.x1 - C.tub.x0 + C.thick, high: 1.3, wide: 2 * (C.tub.halfWide + C.thick), color: ghostColor }));
-  return { group, update, vehicles };
+  const crashes = (): Crash[] => m.wreck.takeHits().map(h => ({ obj: cars[h.k].body, kind: 'car', at: h.at, v: h.v, home: () => h.at }));
+  return { group, update, vehicles, crashes };
 }

@@ -1977,7 +1977,7 @@ const qlerp = (a: Q, b: Q, u: number): Q => {
   const q = { w: a.w + (s * b.w - a.w) * u, x: a.x + (s * b.x - a.x) * u, y: a.y + (s * b.y - a.y) * u, z: a.z + (s * b.z - a.z) * u }, l = Math.hypot(q.w, q.x, q.y, q.z) || 1;
   return { w: q.w / l, x: q.x / l, y: q.y / l, z: q.z / l };
 };
-type Placed = { x: number; y: number; z: number; q: Q };
+export type Placed = { x: number; y: number; z: number; q: Q };
 
 /**
  * Engines, wagons and coaster cars that have run off a gap in their line (owner, 2026-12-25: a disaster breaks only the
@@ -1989,8 +1989,27 @@ export class Wreck {
   private off = new Map<number, RAPIER_NS.RigidBody>();
   private from: Map<number, Placed> | null = null;
   private back = 0;
+  /** How fast each vehicle off the line was going a step ago, until it has hit the ground hard. */
+  private speed = new Map<number, Vec>();
+  /** The vehicles that have hit the ground hard, since the drawing last took them: `at` full speed `v`. */
+  private hits: { k: number; at: Placed; v: Vec }[] = [];
+  /** The vehicles smashed by it: out of the race, no longer solid; the drawing shows their parts instead. */
+  readonly smashed = new Set<number>();
   get size() { return this.off.size; }
   has(k: number) { return this.off.has(k); }
+  /** A step: notes who has just hit the ground (not water) hard. `smash`: what does is smashed. */
+  watch(sim: Sim, smash: boolean) {
+    for (const [k, was] of this.speed) {
+      const b = this.off.get(k)!, v = b.linvel(), p = b.translation(), jolt = Math.hypot(v.x - was.x, v.y - was.y, v.z - was.z);
+      const g = (sim.tunnels?.ground(sim.terrain) ?? sim.terrain).height(p.x, p.z);
+      if (jolt > 4 * sim.scale && p.y < g + 1.6 && g > sim.terrain.water) {
+        const q = b.rotation();
+        this.speed.delete(k); this.hits.push({ k, at: { x: p.x, y: p.y, z: p.z, q: { x: q.x, y: q.y, z: q.z, w: q.w } }, v: was });
+        if (smash) { this.smashed.add(k); b.setEnabled(false); }
+      } else this.speed.set(k, { x: v.x, y: v.y, z: v.z });
+    }
+  }
+  takeHits() { const h = this.hits; if (h.length) this.hits = []; return h; }
   /** Lets vehicle `k` go: it was at `was` a step (`dt` seconds) ago and is at `now`. */
   drop(sim: Sim, k: number, body: RAPIER_NS.RigidBody, was: Placed, now: Placed, dt: number) {
     if (this.off.has(k)) return;
@@ -2003,6 +2022,7 @@ export class Wreck {
     body.setAngvel(cap({ x: d.x * s, y: d.y * s, z: d.z * s }, most), true);
     body.setLinearDamping(0.05); body.setAngularDamping(0.4 * sim.scale);
     body.enableCcd(true);
+    const v = body.linvel(); this.speed.set(k, { x: v.x, y: v.y, z: v.z });
   }
   /** Where vehicle `k` lies now; on its way back to `home` during a Rebuild. */
   at(k: number, home: Placed): Placed {
@@ -2318,6 +2338,8 @@ export class Trains implements Machine {
     });
     return out;
   }
+  /** Where vehicle `id` (2k: train k's engine, 2k + 1: its wagon) belongs on the line now. */
+  homeOf(id: number): Placed { const p = this.laidPoses()[id >> 1]; return id & 1 ? p.car : p.engine; }
   /** Where the timetable has them. A car at the far station tips toward its right, which there is the outside of the loop. */
   private laidPoses(): { engine: VehiclePose; car: VehiclePose }[] {
     const T = TRAIN, H = T.hold, out: { engine: VehiclePose; car: VehiclePose }[] = [];
@@ -2386,7 +2408,7 @@ export class Trains implements Machine {
   step(sim: Sim, dt: number) {
     const was = this.gone ? this.laidPoses() : null;
     this.tau += dt * Math.sqrt(sim.g / G0);
-    if (was) this.derail(sim, was, dt);
+    if (was) { this.wreck.watch(sim, true); this.derail(sim, was, dt); }
     this.place(false);
     // With no wagon left, or no station, nobody waits for one: the station's gate and door stand open and marbles run on out.
     const wrecked = this.wrecked, serving = this.station && !wrecked;
@@ -2887,7 +2909,7 @@ export class Coaster implements Machine {
   step(sim: Sim, dt: number) {
     const rate = Math.sqrt(sim.g / G0), L = COASTER_LOAD, was = this.gone ? this.laidPoses() : null;
     if (!this.wrecked) this.advance(dt * rate, sim);
-    if (was) this.derail(sim, was, dt);
+    if (was) { this.wreck.watch(sim, false); this.derail(sim, was, dt); }       // its cars carry riders: they land whole
     this.moveBars(sim, dt * rate);
     const flareWant = (this.phase === 'stop' && this.barsSettled && !this.barWant[0]) || (this.phase === 'tip' && this.t < Coaster.tipTime);
     this.flare = Math.max(0, Math.min(1, this.flare + (flareWant ? 1 : -1) * 1.2 * dt * rate));

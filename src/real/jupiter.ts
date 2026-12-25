@@ -36,6 +36,7 @@ export const JUPITER: RealSkin = {
     grassN: 'zoneN',
     patch: [[0.9, 0.88, 0.86], [1.08, 1.07, 1.06]],
     roughness: 0.97,
+    plainLight: true,
     grid: 0.05,
   },
   sky: null,

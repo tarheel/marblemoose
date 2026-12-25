@@ -230,7 +230,8 @@ export function patchTexture(): THREE.DataTexture {
 export function realGround(maps: { [K in keyof GroundMaps]: { value: THREE.Texture | null } }, flat: boolean, best: boolean, G: RealGround, key: string, bare = false, m = new THREE.MeshStandardMaterial(), trial: { lambert?: boolean; rockOne?: boolean } = {}): THREE.MeshStandardMaterial {
   // `trial`: cheaper versions being measured on devices (View.probe 'ground-lambert', 'ground-rock1'; 2026-12-25), not used in play:
   // the plain diffuse light of a Lambert material in place of the standard one's, and rock laid on from one side (the one the slope faces most), not two blended.
-  if (trial.lambert) m = new THREE.MeshLambertMaterial() as unknown as THREE.MeshStandardMaterial;
+  // (Plain light has been the Nice ground of the looks that ask for it, RealGround.plainLight, since the owner's iPad gained 12 frames a second from it on the Mountain; `m` is then a Lambert material made earlier.)
+  if (trial.lambert && !(m as unknown as THREE.MeshLambertMaterial).isMeshLambertMaterial) m = new THREE.MeshLambertMaterial() as unknown as THREE.MeshStandardMaterial;
   m.roughness = G.roughness; m.metalness = 0;
   m.userData.keep = true;
   const vec = (c: readonly number[]) => `vec3(${c.map(x => x.toFixed(3)).join(', ')})`;

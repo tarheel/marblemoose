@@ -38,6 +38,7 @@ export const SNOW: RealSkin = {
     // Snow look's biggest cost at Nice (Louis's Snow parts run, 2026-12-18). The faint building grid stays: it helps judge distances.
     patch: null,
     roughness: 0.9,
+    plainLight: true,
     grid: 0.05,
   },
   // Poly Haven's "Snow Field (Pure Sky)": a low winter sun through thin cloud, a patch of blue.
