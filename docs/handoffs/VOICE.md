@@ -14,7 +14,7 @@ challenge mode.
   and messages), Off. Saved as `settings.talk`.
 - Hooks: every `say()` message in main.ts; every guide line (`voice` in src/guide.ts, used by challenge mode); the
   challenge card's "Read it to me" (now Marblebot's voice, line by line); a capture click listener in main.ts names each
-  button, tab or piece card (`controlNames`: `data-say`, `aria-label`, first span, then text). A message from the same tap
+  piece, piece tab, paint color, terrain, scenery, disaster and marble picker choice, and no other button (`NAMED`; owner, 2026-12-24) (`controlNames`: `data-say`, `aria-label`, first span, then text). A message from the same tap
   (a refusal) cuts the name off.
 - A guide line with no recording is read by the device's own voice (British, pitched up) and kept in `Voice.missing`;
   a control with no recording stays quiet.
@@ -45,7 +45,7 @@ When the owner says a line sounds wrong, ask what is heard before fixing it. Sen
 ## Adding lines (any stream that adds text the player sees)
 
 1. `npx vitest run --config tools/voice/vitest.config.ts` writes `tools/voice/lines.json`: quoted sentences and labels
-   from src/ and index.html, plus lines built the way the game builds them (piece refusals, "Red wins!", challenge goals
+   from src/, plus lines built the way the game builds them (piece refusals, "Red wins!", challenge goals
    and guide lines), plus `tools/voice/extra.txt`. A new template string in the game needs a matching line in
    `tools/voice/lines.test.ts`.
 2. `pip install sherpa-onnx kokoro-onnx scipy soundfile pyworld` (and ffmpeg), then `python3 tools/voice/build.py`. It records only

@@ -2,7 +2,7 @@
  * Collects every line Marblebot may say and writes them to tools/voice/lines.json for build.py to record.
  * Run: npx vitest run --config tools/voice/vitest.config.ts
  *
- * Three sources: (1) quoted sentences and labels in src/ and index.html (buttons, messages, guide lines); (2) lines
+ * Three sources: (1) quoted sentences and labels in src/ (names of things to choose, messages, guide lines; index.html's buttons are quiet); (2) lines
  * built from pieces, racers, disasters and challenge levels the way the game builds them (refusals, "Red wins!", goals);
  * (3) tools/voice/extra.txt, one line per row, for anything else. A line with no clip is still spoken in game by the
  * device's own voice (guide lines and messages only), and Settings' test page lists them.
@@ -42,10 +42,6 @@ test('collect lines', () => {
   const add = (s: string | undefined) => { if (s && voiceKey(s) && !/&|[a-z]\.[a-z]|\{|^[A-Z]\w+\/[A-Z]/i.test(s)) lines.add(s.trim()); };
   const files = ['src', 'src/core'].flatMap(d => fs.readdirSync(path.join(root, d)).filter(f => f.endsWith('.ts')).map(f => path.join(d, f)));
   for (const f of files) if (!SKIP.test(f)) for (const s of quoted(fs.readFileSync(path.join(root, f), 'utf8'))) if (wordy(s)) add(s);
-  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-  for (const m of html.matchAll(/(?:aria-label|title)="([^"]+)"/g)) add(m[1]);
-  for (const m of html.matchAll(/<button[^>]*>([^<]{2,60})<\/button>/g)) add(m[1]);
-
   const name = (id: string) => (PIECES.find(p => p.id === id)?.name ?? id).toLowerCase();
   for (const p of PIECES) {
     add(p.name); add(`Surprise! ${p.name}!`);

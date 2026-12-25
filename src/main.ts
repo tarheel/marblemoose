@@ -261,17 +261,14 @@ async function boot() {
     else if (type === 'flush' && botReacts('flush')) { bot.play('chest'); botSays('toilet', 'wow'); }
     else if ((type === 'erupt' || type === 'launch' || type === 'jackpot') && at && botReacts('loud', 4)) { view.life.gawk(at.x, at.z); bot.look(at.x, at.y, at.z, 3); }
   }
-  // Controls whose name is not worth saying (owner, 2026-12-20: "turning music on and off feels unnecessary to announce",
-  // then all of the suggested list): on/off switches and the rest of Settings (but not the terrain and scenery names), the
-  // pan arrows (held, so they repeat), GO, Pause and Stop, closing buttons, and Read it to me. Also Menu and
-  // everything in it (owner, 2026-12-24).
-  const QUIET = '#menu-open, #menu button, #sound-toggle, #settings button:not(.land button, .scenery button), #move-pad button, #go, #demo-pause, #reset, .mp-start';
-  const QUIET_NAMES = new Set(['Close', 'Done', 'Cancel', 'OK', 'Back', '🔊 Read it to me', 'Read it to me']);
+  // What says its name when tapped: things to choose between, so a child who can't read yet can hear them (pieces and their
+  // tabs, paint, terrain and scenery, disasters, and the marble picker's designs, colors and materials). Every other button
+  // is quiet (owner, 2026-12-24: "a lot of short button names that Marblebot probably shouldn't be saying").
+  const NAMED = '#tabs .tab, #palette .piece:not(.helper), #paints .pot, .choices.land button, .choices.scenery button, #disaster-list button, .mp-tab, .mp-cell, .mp-color, .mp-mat';
   document.addEventListener('click', e => {
     const b = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('button, [role="button"], [role="tab"]');
-    if (!b || !talker.wants('ui') || b.matches(QUIET)) return;
+    if (!b || !talker.wants('ui') || !b.matches(NAMED)) return;
     const names = controlNames(b);
-    if (names.some(t => QUIET_NAMES.has(t))) return;
     const name = names.find(t => talker.has(t)) ?? names[0];
     if (name) talker.speak(name, 'ui');
   }, true);
