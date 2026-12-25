@@ -126,7 +126,7 @@ export class SecretSounds {
   slurp() { this.r('warp', { rate: 1.4, vol: 0.7 }) || this.fx?.tone('sine', 900, 80, 0.12, 0.6); }
   shimmer() { const fx = this.fx; if (!fx) return; [1319, 1568, 1976, 2637].forEach((f, i) => fx.tone('sine', f, f * 1.01, 0.025, 0.8, i * 0.12)); }
   dinnerBell() { this.r('secret-bell') || [0, 0.25, 0.5].forEach(d => this.fx?.tone('sine', 1760, 1750, 0.12, 0.4, d)); }
-  honk(times = 2) { for (let k = 0; k < times; k++) this.r('secret-honk', { at: this.later(k * 0.4), rate: k % 2 ? 0.92 : 1 }) || this.fx?.tone('square', 420, 410, 0.06, 0.25, k * 0.4); }
+  honk(times = 2) { for (let k = 0; k < times; k++) this.r('secret-honk', { at: this.later(k * 0.4) }) || this.fx?.tone('square', 420, 410, 0.06, 0.25, k * 0.4); }
   /** A crossing guard's whistle: two short blasts. */
   guardWhistle() { const fx = this.fx; if (!fx) return; [0, 0.3].forEach(d => { fx.tone('square', 2900, 2950, 0.04, 0.18, d); fx.tone('sine', 2800, 2850, 0.05, 0.18, d); }); }
   /** Pinball TILT: a flat buzzer. */
