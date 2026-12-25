@@ -282,7 +282,7 @@ export class Wreckage {
     this.unmerge();
     for (const p of this.parts) {
       p.obj.removeFromParent();
-      for (const m of p.obj.children as THREE.Mesh[]) { if (m.userData.own) m.geometry.dispose(); const mt = m.material as THREE.Material; if (mt.userData.cloned) mt.dispose(); }
+      for (const m of p.obj.children as THREE.Mesh[]) { if (m.userData.own || m.geometry.userData.torn) m.geometry.dispose(); const mt = m.material as THREE.Material; if (mt.userData.cloned) mt.dispose(); }
     }
     this.parts.length = 0; this.crews = []; this.late = 0; this.knock = 0;
     this.world?.free(); this.world = null; this.fixed = null; this.track = null; this.terrain = null; this.standing = null;

@@ -52,13 +52,13 @@ const jobs = JSON.parse(process.argv[2]), scale = +(process.argv[3] || 1);
       if (j.useShot) { const f = d.focus, s = d.shot; j.radius = s.radius; j.phi = s.phi; if (s.toward && f) j.theta = Math.atan2(f.x - s.toward.x, f.z - s.toward.z); }
       const P = i => [sw.P[3 * i], sw.P[3 * i + 1], sw.P[3 * i + 2]];
       v.goal = null; v.radiusGoal = null; v.cam.theta = j.theta ?? 0.65; v.cam.phi = j.phi ?? 1.05; v.cam.radius = j.radius ?? 34;
-      const shots = []; let t = 0, last = null, zero = 0;
+      const shots = []; let t = 0, last = null, zero = 0, slow = 0;
       for (const T of j.crash ? ['crash', ...j.times] : j.times) {
         const boom = j.crash && T === 'crash';
         while (boom ? !fx.explosions && t < 90 : t < T + zero) {
           sim.step(); if (!d.done) d.step(sim, STEP);
           let broke = false;
-          for (const e of d.events) { fx.handle(e, run, d); if (e.type === 'break') broke = true; }
+          for (const e of d.events) { const n = performance.now(); fx.handle(e, run, d); if (e.type === 'break') slow = Math.max(slow, performance.now() - n); if (e.type === 'break') broke = true; }
           d.events.length = 0;
           if (broke) { v.setBroken(sim.broken); v.setMachines(sim.machines, run); }
           fx.update(STEP, d);
@@ -75,7 +75,7 @@ const jobs = JSON.parse(process.argv[2]), scale = +(process.argv[3] || 1);
         v.focus.set(f[0], f[1], f[2]); v.target.copy(v.focus);
         roll(); v.render(0.001, 0); v.render(0.001, 0);
         const ri = v.renderer.info.render;
-        shots.push({ t: T, url: document.querySelector('canvas').toDataURL('image/jpeg', 0.9), calls: ri.calls, tris: ri.triangles, bits: `${fx.wreck.parts.length} parts${fx.wreck.still.length ? ', still' : ''}` });
+        shots.push({ t: T, url: document.querySelector('canvas').toDataURL('image/jpeg', 0.9), calls: ri.calls, tris: ri.triangles, bits: `${fx.wreck.parts.length} parts${fx.wreck.still.length ? ', still' : ''}, slowest break ${slow.toFixed(0)} ms` });
       }
       if (j.rebuild) {
         // As the game: the disaster dropped (its ground back, its drawing cleared), then Rebuild.

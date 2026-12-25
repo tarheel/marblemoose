@@ -570,7 +570,7 @@ export class View {
       g.setIndex(e.idx); g.computeVertexNormals();
       if (e.water) {                                  // the wishing well's water: a rippling surface, with splashes
         const c = e.verts, r = Math.hypot(c[3] - c[0], c[5] - c[2]);
-        this.track.add(this.water.surface(g, { x: c[0], y: c[1], z: c[2], r }));
+        const w = this.water.surface(g, { x: c[0], y: c[1], z: c[2], r }); w.userData.pool = e.piece; this.track.add(w);
         continue;
       }
       // The start's pen, the finish's tub and the toilet are drawn as toys (fixed3d.ts); the rest as tinted sheets.
@@ -761,6 +761,7 @@ export class View {
     this.brokenNow = new Set(broken);
     if (!run || !sw) return;
     for (const g of this.glass) g.mesh.visible = !broken.has(g.piece);
+    for (const o of this.track.children) if (o.userData.pool !== undefined) o.visible = !broken.has(o.userData.pool);     // the well's water runs out
     const zero = new THREE.Matrix4().makeScale(0, 0, 0);
     for (const p of this.props) { p.mats.forEach((m, i) => p.mesh.setMatrixAt(i, broken.has(p.piece[i]) ? zero : m)); p.mesh.instanceMatrix.needsUpdate = true; }
     if (this.cover) {

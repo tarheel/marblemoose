@@ -11,7 +11,7 @@ import type { View } from './view';
 import type { Crash } from './machines3d';
 import type { Terrain } from './core/terrain';
 import { plastic } from './looks';
-import { addWhole, bend, bit, breakApart, comeApart, cut, empty, keepWhole, leavesOf, scorch, snapped, solidsOf, teeth, trackBits, type Bit, type Leaf } from './fracture3d';
+import { addWhole, bend, bit, breakApart, comeApart, cut, empty, keepWhole, leavesOf, scorch, snapped, solidsOf, spill, teeth, trackBits, type Bit, type Leaf } from './fracture3d';
 import { MOST_PARTS, Wreckage, type Part } from './wreckage3d';
 import { towerGeometry } from './towers';
 import { CandyStormView } from './candyStorm3d';
@@ -621,7 +621,18 @@ export class DisasterView {
     // A toy: its soft parts whole, its fuel together, the rest by what it is made of.
     const units: THREE.Object3D[] = [];
     for (const m of w.machines) m.traverse(o => { if (o.userData.unit) units.push(o); });
-    const leaves = [...w.extras, ...w.machines].flatMap(o => leavesOf(o, c => units.includes(c)));
+    let leaves = [...w.extras, ...w.machines].flatMap(o => leavesOf(o, c => units.includes(c)));
+    // What was loose inside it tumbles out one by one (the claw machine's prizes); water pours out, and a storm cloud blows away.
+    for (const m of w.machines) m.traverse(o => {
+      const list = o.userData.prizes as { x: number; y: number; z: number; r: number }[] | undefined;
+      if (list) {
+        const things = list.map(p => ({ at: o.localToWorld(new THREE.Vector3(p.x, p.y, p.z)), r: p.r })), own = things.map(() => bit('soft')), of = new Set<THREE.Object3D>(); o.traverse(c => { of.add(c); });
+        leaves = leaves.flatMap(l => (of.has(l.mesh) && l.tris > 300 ? spill(l, things, own) ?? [] : [l]));
+        bits.push(...own.filter(b => !empty(b)));
+      }
+      if (o.visible && o.userData.air && o.userData.air !== 'dust') this.burstAir(o as THREE.Mesh, o.userData.air);
+    });
+    for (const e of run.extras) if (e.water && e.piece === piece) this.pour(new THREE.Vector3(e.verts[0], e.verts[1], e.verts[2]), Math.hypot(e.verts[3] - e.verts[0], e.verts[5] - e.verts[2]), 40);
     for (const u of units) {
       const own = leavesOf(u); if (!own.length || !u.visible) continue;
       if (u.userData.unit === 'fuel') fuel.push(...breakApart(own, Math.max(2, Math.round(6 * fine)), rnd)); else bits.push(keepWhole(own, 'soft'));
@@ -664,6 +675,21 @@ export class DisasterView {
   /** Something broke since the last frame: the wreckage's own copy of the standing track is out of date. */
   private fresh = false;
   private piers: { o: THREE.Object3D; piece: number }[] = [];
+
+  /** Water spilling out of a broken bowl, bath or well, over a circle `r` about `at`: drops and spray falling, and a splash where they land. */
+  private pour(at: THREE.Vector3, r: number, n: number) {
+    const g = this.run ? groundAt(this.run, at.x, at.z) : 0, rnd = Math.random;
+    for (let i = 0; i < n; i++) {
+      const a = rnd() * 6.283, d = Math.sqrt(rnd()) * r, x = at.x + Math.cos(a) * d, z = at.z + Math.sin(a) * d;
+      this.dust(x, at.y - rnd() * 0.3, z, i % 3 ? 0x8fd0f2 : 0xe8f7ff, 0.28, 0.35 + rnd() * 0.3, new THREE.Vector3(Math.cos(a) * (0.5 + rnd() * 1.6), 0.6 + rnd() * 1.4, Math.sin(a) * (0.5 + rnd() * 1.6)), Math.max(0.5, Math.sqrt(Math.max(0.3, at.y - g) / 7)), 0.75, 0, { rise: -14 });
+    }
+    this.later.push({ t: Math.sqrt(Math.max(0.3, at.y - g) / 8), f: () => { for (let i = 0; i < n / 3; i++) { const a = rnd() * 6.283; this.dust(at.x + Math.cos(a) * r, g + 0.15, at.z + Math.sin(a) * r, 0xdff2fb, 0.4, 1.3, new THREE.Vector3(Math.cos(a) * 1.6, 1.6, Math.sin(a) * 1.6), 0.8, 0.45, 0, { rise: -3 }); } } });
+  }
+  private burstAir(o: THREE.Mesh, kind: string) {
+    const box = new THREE.Box3().setFromObject(o), c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3()), rnd = Math.random;
+    if (kind === 'water') { this.pour(c, Math.min(s.x, s.z) / 2, 18 + Math.round(6 * Math.max(s.x, s.z))); return; }
+    for (let i = 0; i < 34; i++) this.dust(c.x + (rnd() - 0.5) * s.x * 0.8, c.y + (rnd() - 0.5) * s.y * 0.6, c.z + (rnd() - 0.5) * s.z * 0.8, i % 2 ? 0x5d6470 : 0x7a818c, 2.2, 3.5 + rnd() * 2, new THREE.Vector3((rnd() - 0.5) * 2.5, (rnd() - 0.3) * 0.8, (rnd() - 0.5) * 2.5), 2 + rnd() * 2, 0.6);
+  }
 
   /** Broken parts that something carries, or a tornado whirls up, as one. */
   private carry(parts: Part[], dir: THREE.Vector3, lift: TornadoStorm | null): Faller | null {
