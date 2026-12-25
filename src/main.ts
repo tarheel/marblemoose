@@ -18,7 +18,7 @@ import { unlock } from './unlocks';
 import { MarblePicker } from './marblePicker';
 import { blocked, pickVantage, followVantage, eyeAt, FOLLOW } from './core/vantage';
 import { Hole, beamSolid } from './core/hole';
-import { loadCurrent, saveCurrent, listSlots, addSlot, removeSlot } from './save';
+import { loadCurrent, saveCurrent, listSlots, isSaved, addSlot, removeSlot } from './save';
 import { Sound } from './audio';
 import { SONGS } from './music';
 import { STUDIO_SONGS, LAND_SONG } from './studio/songs';
@@ -1215,6 +1215,9 @@ async function boot() {
 
   /* Saved runs */
   const sheet = $('saves'), slotList = $('slots');
+  /** Opening another run replaces this one: asks first if it is not in My runs (Undo cannot bring it back from another land). */
+  const mayReplace = async () => run.ids.length < 2 || isSaved({ ids: run.ids, colors: run.colors, world, count, map: mapOf(terrain), start: run.startHeight })
+    || ask("Open this run? The one you're building isn't saved, so it will go away.", 'Open');
   function drawSlots() {
     const slots = listSlots();
     $('slots-empty').hidden = slots.length > 0;
@@ -1226,7 +1229,7 @@ async function boot() {
       const small = document.createElement('small'); small.textContent = `${s.ids.length - 1} pieces` + (s.map ? `, ${MAPS.find(m => m.id === s.map!.id)?.name ?? 'Flat'}` : '');
       name.appendChild(small);
       const open = document.createElement('button'); open.className = 'toy'; open.textContent = 'Open';
-      open.addEventListener('click', () => { remember(run.ids.slice(), run.colors.slice()); load(s.ids, s.world, s.count, s.colors, terrainOf(s.map), s.start); sheet.hidden = true; });
+      open.addEventListener('click', async () => { if (!(await mayReplace())) return; remember(run.ids.slice(), run.colors.slice()); load(s.ids, s.world, s.count, s.colors, terrainOf(s.map), s.start); sheet.hidden = true; });
       const del = document.createElement('button'); del.className = 'toy'; del.textContent = 'Delete';
       del.addEventListener('click', async () => { if (!(await ask('Delete this saved run?', 'Delete'))) return; removeSlot(s.savedAt); cloud?.removed(s); drawSlots(); });
       li.append(name, open, ...(cloud?.slotButtons(s) ?? []), del); slotList.appendChild(li);
@@ -1246,7 +1249,7 @@ async function boot() {
   const cloud: Cloud | null = startCloud({
     load: r => { load(r.ids, r.world, r.count, r.colors, terrainOf(r.map), r.start); },
     current: () => ({ ids: [...run.ids], colors: [...run.colors], world, count, map: mapOf(terrain), start: run.startHeight }),
-    say, panel, redrawSaves: () => { if (!sheet.hidden) drawSlots(); },
+    mayReplace, say, panel, redrawSaves: () => { if (!sheet.hidden) drawSlots(); },
   });
   // The parent corner (src/parent): the last section of Settings, behind the grown-ups question.
   parentCorner({ panel, cloud, racing: () => sim.marbles.length > 0 });
