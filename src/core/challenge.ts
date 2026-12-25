@@ -99,6 +99,7 @@ export interface Chapter { n: number; name: string; blurb: string }
 export const CHAPTERS: Chapter[] = [
   { n: 1, name: 'First runs', blurb: 'Short runs, turns and gold rings.' },
   { n: 2, name: 'Need for speed', blurb: 'Loops, drops and fast races.' },
+  { n: 3, name: 'Tight spots', blurb: 'Puzzles: find the one piece that fits.' },
 ];
 
 const TRACK = ['straight', 'long', 'curve-l', 'curve-r', 'finish'];
@@ -188,6 +189,47 @@ export const LEVELS: Level[] = [
     bonus: [{ kind: 'fast', secs: 15.5 }, { kind: 'coins', max: 21 }],
     solution: ['start', 'chute', 'chute', 'loop', 'lift', 'lift', 'drop', 'corkscrew', 'finish'],
     style: [{ kind: 'use', id: 'wave' }], styleRun: ['start', 'chute', 'chute', 'loop', 'lift', 'wave', 'lift', 'drop', 'corkscrew', 'finish'],
+  },
+  // Chapter 3, Tight spots (owner, 2026-12-24: puzzle levels from the game designer study). Each level is built round one
+  // idea, found by counting every run the level allows: a tight spot leaves only one or two kinds of answer. Counts as
+  // built (finished runs, runs that meet the build goals): 3-1 8,445 / 17, all a turn back past the pen; 3-2 278 / 4, a
+  // Slide or a Left, U-turn, Left weave; 3-3 734 / 5, a Spiral then a turn, or a turn and a Helix back; 3-4 about 11 in a
+  // sample of 50,000, all an Air lift before the hedge; 3-5 about 8 in a sample of 74,000, all speed first, then the loop
+  // straight into the ring.
+  {
+    id: '3-1', chapter: 3, name: 'Behind you', blurb: 'The circle is behind the start. Turn around!',
+    pieces: [...TRACK, 'uturn-l', 'uturn-r', 's-l', 's-r'], coins: 6, circle: 2.0,
+    zones: [{ x: 5, z: -9, r: 3, look: 'tree' }, { x: 5, z: 9, r: 3, look: 'tree' }, { x: -11, z: 1.5, r: 2.2, look: 'tree' }, { x: -11, z: -10.5, r: 2.2, look: 'tree' }],
+    goals: [{ kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 4 }],
+    solution: ['start', 'uturn-l', 'long', 'long', 'finish'],
+  },
+  {
+    id: '3-2', chapter: 3, name: 'Squeeze', blurb: 'Two trees, one narrow gap. Which piece fits through?',
+    pieces: [...TRACK, 's-l', 's-r', 'uturn-l', 'uturn-r'], coins: 4, circle: 2.5,
+    zones: [{ x: 13, z: 3.2, r: 2.2, look: 'tree' }, { x: 14, z: -6.5, r: 2.2, look: 'tree' }],
+    goals: [{ kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 3 }],
+    solution: ['start', 'straight', 's-l', 'finish'],
+  },
+  {
+    id: '3-3', chapter: 3, name: 'Down the stairs', blurb: 'The ring is close, but way down low.',
+    pieces: [...TRACK, 'spiral-l', 'spiral-r', 'helix-l', 'helix-r', 'chute'], coins: 6,
+    rings: [{ piece: 2 }],
+    goals: [{ kind: 'ring', ring: 0 }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 3 }],
+    solution: ['start', 'spiral-r', 'curve-l', 'finish'],
+  },
+  {
+    id: '3-4', chapter: 3, name: 'Over the hedge', blurb: 'A row of trees blocks the way. Find a way past.',
+    pieces: [...TRACK, 'uturn-l', 'uturn-r', 'chute', 'lift'], coins: 8, circle: 2.5,
+    zones: [-14, -7, 0, 7, 14].map(z => ({ x: 20, z, r: 3.5, look: 'tree' as const })),
+    goals: [{ kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 4 }],
+    solution: ['start', 'lift', 'long', 'long', 'finish'],
+  },
+  {
+    id: '3-5', chapter: 3, name: 'Loop, then ring', blurb: 'Loop the loop, then straight through the low ring.',
+    pieces: [...TRACK, 'chute', 'loop', 'lift', 'drop'], coins: 12,
+    rings: [{ piece: 5 }],
+    goals: [{ kind: 'use', id: 'loop' }, { kind: 'ring', ring: 0 }, { kind: 'home', n: 8 }], bonus: [],
+    solution: ['start', 'lift', 'chute', 'chute', 'loop', 'straight', 'finish'],
   },
 ];
 
