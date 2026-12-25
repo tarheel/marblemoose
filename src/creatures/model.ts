@@ -23,28 +23,46 @@ export function body(name: string): Promise<Body> {
   return b;
 }
 
+/** The same body in another coat (<name>-<coat>.bin: only its colors and free channel). */
+export function inCoat(name: string, coat: string): Promise<Body> {
+  const key = `${name}-${coat}`; let b = bodies.get(key);
+  if (!b) {
+    b = Promise.all([body(name), fetch(`${base()}${key}.bin`).then(r => { if (!r.ok) throw new Error(`${key}: ${r.status}`); return r.arrayBuffer(); })]).then(([o, a]) => {
+      const c = colors(new Uint8Array(a)), dress = (g: THREE.BufferGeometry) => { const n = new THREE.BufferGeometry(); for (const [k, v] of Object.entries(g.attributes)) n.setAttribute(k, v); n.setIndex(g.index); n.setAttribute('color', c.rgb); n.setAttribute('aFree', c.free); return n; };
+      return { ...o, geo: dress(o.geo), fur: dress(o.fur) };
+    });
+    b.catch(() => bodies.delete(key)); bodies.set(key, b);
+  }
+  return b;
+}
+/** sRGB bytes with a free fourth channel, as the two attributes the materials read. */
+function colors(srgb: Uint8Array) {
+  const n = srgb.length / 4, rgb = new Float32Array(n * 3), free = new Float32Array(n), lin = (b: number) => { const c = b / 255; return c < 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  for (let i = 0; i < n; i++) { for (let j = 0; j < 3; j++) rgb[3 * i + j] = lin(srgb[4 * i + j]); free[i] = srgb[4 * i + 3] / 255; }
+  return { rgb: new THREE.BufferAttribute(rgb, 3), free: new THREE.BufferAttribute(free, 1) };
+}
+
 /** Reads the file: a header (sizes, bones, marks), then packed positions, normals, colors, bone numbers and weights, triangles. */
 export function read(name: string, buf: ArrayBuffer): Body {
   const v = new DataView(buf);
   if (v.getUint32(0, false) !== 0x43525431) throw new Error(`${name}: not a creature`);
-  const len = v.getUint32(4, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, len))) as { verts: number; tris: number; wide: boolean; lo: number[]; hi: number[]; bones: Body['bones']; marks: Body['marks'] };
+  const len = v.getUint32(4, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, len))) as { verts: number; tris: number; wide: boolean; flow?: boolean; lo: number[]; hi: number[]; bones: Body['bones']; marks: Body['marks'] };
   let o = 8 + len; const n = h.verts, q = new Uint16Array(buf, o, n * 3), pos = new Float32Array(n * 3);
   for (let i = 0; i < n * 3; i++) pos[i] = h.lo[i % 3] + (q[i] / 65535) * (h.hi[i % 3] - h.lo[i % 3]);
   o += Math.ceil(n * 6 / 4) * 4;
   const nor = new Int8Array(buf, o, n * 4); o += n * 4;
-  const srgb = new Uint8Array(buf, o, n * 4), col = new Float32Array(n * 4); o += n * 4;
-  for (let i = 0; i < n * 4; i++) { const c = srgb[i] / 255; col[i] = i % 4 === 3 ? c : c < 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }
+  const col = colors(new Uint8Array(buf, o, n * 4)), free = col.free.array; o += n * 4;
   const ix = new Uint8Array(buf, o, n * 4); o += n * 4;
   const w = new Uint8Array(buf, o, n * 4); o += n * 4;
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('normal', new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(nor, 4), 3, 0, true));
   // The color's fourth channel is not opacity but the body's own (fur length, clearness, glow): kept apart as `aFree`.
-  const rgb = new Float32Array(n * 3), free = new Float32Array(n);
-  for (let i = 0; i < n; i++) { rgb[3 * i] = col[4 * i]; rgb[3 * i + 1] = col[4 * i + 1]; rgb[3 * i + 2] = col[4 * i + 2]; free[i] = col[4 * i + 3]; }
-  geo.setAttribute('color', new THREE.BufferAttribute(rgb, 3)); geo.setAttribute('aFree', new THREE.BufferAttribute(free, 1));
+  geo.setAttribute('color', col.rgb); geo.setAttribute('aFree', col.free);
   geo.setAttribute('skinIndex', new THREE.BufferAttribute(ix, 4)); geo.setAttribute('skinWeight', new THREE.BufferAttribute(w, 4, true));
   geo.setIndex(new THREE.BufferAttribute(h.wide ? new Uint32Array(buf, o, h.tris * 3) : new Uint16Array(buf, o, h.tris * 3), 1));
+  // Which way the fur lies (a cat's).
+  if (h.flow) { const at = o + Math.ceil(h.tris * 3 * (h.wide ? 4 : 2) / 4) * 4; geo.setAttribute('aFlow', new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(new Int8Array(buf, at, n * 4), 4), 3, 0, true)); }
   // Fur shells draw only the triangles that grow any.
   const all = geo.index!.array, furry: number[] = []; for (let i = 0; i < all.length; i += 3) if (Math.max(free[all[i]], free[all[i + 1]], free[all[i + 2]]) > 0.04) furry.push(all[i], all[i + 1], all[i + 2]);
   const fur = new THREE.BufferGeometry(); for (const [n, a] of Object.entries(geo.attributes)) fur.setAttribute(n, a); fur.setIndex(h.wide ? new THREE.Uint32BufferAttribute(furry, 1) : new THREE.Uint16BufferAttribute(furry, 1));
@@ -150,7 +168,7 @@ export const shells = (q: Quality, len: number, density: number, droop: number) 
 
 /* ---------- Eyes ---------- */
 
-export interface EyeLook { iris: number; rim: number; white: number; pupil: 'round' | 'slit' | 'bar'; size: number; glow?: number; iris2?: number }
+export interface EyeLook { iris: number; rim: number; white: number; pupil: 'round' | 'oval' | 'slit' | 'bar'; size: number; glow?: number; iris2?: number }
 const eyeTex = new Map<string, THREE.Texture>();
 function eyeTexture(e: EyeLook): THREE.Texture {
   const key = JSON.stringify(e); let t = eyeTex.get(key);
@@ -168,7 +186,7 @@ function eyeTexture(e: EyeLook): THREE.Texture {
     g.beginPath(); g.moveTo(mid + Math.cos(a) * r0, mid + Math.sin(a) * r0); g.lineTo(mid + Math.cos(a) * r1, mid + Math.sin(a) * r1); g.stroke();
   }
   g.fillStyle = '#060505'; g.beginPath();
-  if (e.pupil === 'round') g.arc(mid, mid, r * 0.42, 0, 7); else if (e.pupil === 'slit') g.ellipse(mid, mid, r * 0.2, r * 0.82, 0, 0, 7); else g.ellipse(mid, mid, r * 0.7, r * 0.24, 0, 0, 7);
+  if (e.pupil === 'round') g.arc(mid, mid, r * 0.42, 0, 7); else if (e.pupil === 'oval') g.ellipse(mid, mid, r * 0.3, r * 0.48, 0, 0, 7); else if (e.pupil === 'slit') g.ellipse(mid, mid, r * 0.2, r * 0.82, 0, 0, 7); else g.ellipse(mid, mid, r * 0.7, r * 0.24, 0, 0, 7);
   g.fill();
   t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; eyeTex.set(key, t); return t;
 }

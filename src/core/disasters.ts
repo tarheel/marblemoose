@@ -220,6 +220,16 @@ export function supportsOf(run: Run): { posts: number; high: number; rests: bool
   }
   return out;
 }
+/** A piece's posts (by the same rule): where each stands, from its foot up to the track. */
+export function postsUnder(run: Run, piece: number): { x: number; z: number; foot: number; top: number }[] {
+  const sw = run.swept, p = run.placements[piece], out: { x: number; z: number; foot: number; top: number }[] = [];
+  for (let i = Math.max(4, p.from); i < Math.min(p.to, sw.n); i++) {
+    const c = 3 * i; if (sw.tube[i] || i % 12 !== 4 || Math.abs(sw.T[c + 1]) > 0.5 || sw.roll[i]) continue;
+    const x = sw.P[c], z = sw.P[c + 2], foot = groundAt(run, x, z), top = sw.P[c + 1] - (R + WALL);
+    if (top - foot >= 0.3 && !run.postBlocked(x, z, top, i)) out.push({ x, z, foot, top });
+  }
+  return out;
+}
 
 /**
  * Which pieces stand. A piece stands by itself if it is the start or the finish, a mechanism (its own tower or base),

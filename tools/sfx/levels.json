@@ -45,7 +45,7 @@
  "cr-slurp": 0.09,
  "cr-snip": 0.11,
  "cr-squelch": 0.07,
- "cr-step": 0.11,
+ "cr-step": 0.24,
  "cr-swing": 0.07,
  "cr-thump": 0.12,
  "cr-toss": 0.07,
@@ -114,5 +114,10 @@
  "night-crickets": 0.029201,
  "night-snow": 0.029201,
  "night-island": 0.029201,
- "owl": 0.15875
+ "owl": 0.15875,
+ "cr-tread": 0.17,
+ "cr-far-beast": 0.2,
+ "cr-far-cat": 0.2,
+ "cr-far-robot": 0.17,
+ "cr-growl": 0.18
 }
