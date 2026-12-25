@@ -5,15 +5,17 @@
 import * as THREE from 'three';
 import type { Quality } from '../perf';
 import type { CraterBeast, Serpent } from '../core/creatures/kinds';
-import type { Creature, P3 } from '../core/creatures/creature';
+import type { Creature } from '../core/creatures/creature';
 import { cat } from './cat';
+import { Jelly } from './jelly';
 import { looks, type BodyName } from './looks';
 import type { Rig } from './model';
+import { Robot } from './robot';
 import { Sculpted, Soft, type Puppet } from './sculpted';
 export type { Puppet };
 import { Poser, Q, V, clamp, facing, frame, rotX, rotY, rotZ } from './pose';
 
-const { sin, cos, PI, hypot, atan2, min, max, exp, sqrt } = Math;
+const { sin, cos, PI, hypot, atan2, min, max, sqrt } = Math;
 
 /** Mossback: heavy, bent, its weight going from foot to foot. */
 class Giant extends Sculpted {
@@ -139,10 +141,10 @@ class HeadOnly extends Sculpted {
 }
 
 /** Fetches what a kind is made of and puts it together. */
-export async function puppet(kind: string, q: Quality, of?: Creature): Promise<Puppet> {
-  if (kind === 'jelly') return new (await import('./jelly')).Jelly();
-  if (kind === 'robot') return new (await import('./robot')).Robot();
-  if (kind === 'cat') return cat(q, of?.luck);
+export async function puppet(kind: string, q: Quality, c: Creature): Promise<Puppet> {
+  if (kind === 'jelly') return new Jelly();
+  if (kind === 'robot') return new Robot();
+  if (kind === 'cat') return cat(q, c.luck);
   if (kind === 'crater') { const [h, ...arms] = await Promise.all([looks('crater', q), ...Array.from({ length: 6 }, () => looks('tentacle', q))]); return new Beast(h, arms); }
   const rig = await looks(kind as BodyName, q);
   return kind === 'mossback' ? new Giant(rig) : kind === 'icecrab' ? new Crab(rig) : kind === 'serpent' ? new Snake(rig) : new Gummy(rig);

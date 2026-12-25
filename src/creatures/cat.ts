@@ -44,8 +44,8 @@ class Cat extends Sculpted {
   }
   update(c0: Creature, dt: number, eyeAt: THREE.Vector3) {
     const c = c0 as GiantCat; this.place(c);
-    const p = this.p, t = c.t, feet = c.feet.map(f => this.local(f)), sit = this.sat.to(c.sit, dt, 12), more = c as { gallop?: number; phase?: number };
-    const run = this.run.to(clamp(more.gallop ?? 0), dt, 8), ph = (more.phase ?? 0) * 2 * PI, walk = clamp(c.speed / 8) * (1 - run), beat = t * 5.2;
+    const p = this.p, t = c.t, feet = c.feet.map(f => this.local(f)), sit = this.sat.to(c.sit, dt, 12);
+    const run = this.run.to(clamp(c.gallop), dt, 8), ph = c.phase * 2 * PI, walk = clamp(c.speed / 8) * (1 - run), beat = t * 5.2;
     // Running, the back folds as the hind feet come forward under it and stretches as they push off; the front end rises and dips.
     const fold = run * cos(ph - 0.85 * 2 * PI), tip = run * 0.13 * cos(ph - 0.2 * 2 * PI);
     // Sitting, its hind feet come in under it.

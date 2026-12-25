@@ -6,7 +6,7 @@ import { Duck, Claw, Tornado, Jack, Dominoes, Frog, Trains } from './core/machin
 import { Trampoline } from './core/trampoline';
 import { Pinball } from './core/pinball';
 import { DOMINO, PINBALL, TRAMP } from './core/pieces';
-import { SecretLog, oneIn, isMidnight, dominoWord, judgeScores } from './core/secrets';
+import { SecretLog, rare, isMidnight, dominoWord, judgeScores } from './core/secrets';
 import type { MachineView } from './machines3d';
 import type { SecretSounds } from './secretSounds';
 import type { PhotoSpot } from './coasterRide';
@@ -209,11 +209,11 @@ export class SecretsView {
       if (!m) continue;
       this.toys.hear(e, m, sim);
       this.track.hear(e, m, sim);
-      if (m instanceof Duck && e.type === 'quack' && m.phase === 'out' && m.riders >= Duck.LOAD) this.duckSong(m);
+      if (m instanceof Duck && e.type === 'quack' && m.phase === 'out' && m.riders >= Duck.LOAD && rare(this.rnd)) this.duckSong(m);
       else if (m instanceof Claw) this.claw(m, e.type);
-      else if (m instanceof Jack && e.type === 'pop' && oneIn(15, this.rnd)) this.jackHead(m);
+      else if (m instanceof Jack && e.type === 'pop' && rare(this.rnd)) this.jackHead(m);
       else if (m instanceof Jack && e.type === 'lid') this.jackBack(m);
-      else if (m instanceof Trampoline && e.type === 'boing' && e.which === TRAMP.bounces && oneIn(5, this.rnd)) this.judges(m);
+      else if (m instanceof Trampoline && e.type === 'boing' && e.which === TRAMP.bounces && rare(this.rnd)) this.judges(m);
       else if (m instanceof Pinball && e.type === 'bumper') this.bumper(m, e.which ?? 0);
       else if (m instanceof Dominoes && e.type === 'release' && m.phase === 'open') this.dominoesDone(m);
     }
@@ -250,7 +250,7 @@ export class SecretsView {
   // ---- The claw's lucky grab: about one grab in 20, a toy from the pit comes up hooked on a finger too.
   private claw(c: Claw, type: string) {
     const s = this.of(c);
-    if (type === 'grab' && !s.toy && oneIn(20, this.rnd)) {
+    if (type === 'grab' && !s.toy && rare(this.rnd)) {
       s.toy = plushToy(Math.floor(this.rnd() * 5)); s.toy.scale.setScalar(1.1); this.group.add(s.toy);
     } else if (type === 'prize' && s.toy) {
       const toy = s.toy; s.toy = null; this.group.remove(toy);
@@ -270,10 +270,10 @@ export class SecretsView {
     toy.rotation.z = 0.25 * Math.sin(this.clock * 3);
   }
 
-  // ---- The Twister's cow: when the wind gets up, now and then (1 in 10) a cow goes round and up, mooing, and is set down.
+  // ---- The Twister's cow: when the wind gets up, rarely (1 in 100) a cow goes round and up, mooing, and is set down.
   private twister(t: Tornado) {
     const s = this.of(t), was = s.wind ?? 0; s.wind = t.wind;
-    if (!(was < 0.6 && t.wind >= 0.6) || s.busy || !oneIn(10, this.rnd)) return;
+    if (!(was < 0.6 && t.wind >= 0.6) || s.busy || !rare(this.rnd)) return;
     s.busy = true;
     const c = t.spec.c, high = t.spec.high, cw = cow(), spin = new THREE.Group(); spin.add(cw); cw.scale.setScalar(1.1);
     spin.position.set(c.x, c.y, c.z);
@@ -299,7 +299,7 @@ export class SecretsView {
     }, spin);
   }
 
-  // ---- The jack-in-the-box's surprise head (1 in 15 pops): Marblebot, a weasel, or the land's rare creature.
+  // ---- The jack-in-the-box's surprise head (1 pop in 100): Marblebot, a weasel, or the land's rare creature.
   private jackHead(j: Jack) {
     const head = this.viewOf(j)?.parts?.head; if (!head || !head.parent) return;
     const s = this.of(j); if (s.head) return;
@@ -340,7 +340,7 @@ export class SecretsView {
   private bumper(p: Pinball, k: number) {
     const s = this.of(p), now = this.clock;
     s.bumps = (s.bumps ?? []).filter(b => now - b.t < 2.5 && b.k !== k); s.bumps.push({ k, t: now });
-    if (s.bumps.length >= PINBALL.at.length && now > (s.extraUntil ?? -1) + 1) {
+    if (s.bumps.length >= PINBALL.at.length && now > (s.extraUntil ?? -1) + 1 && rare(this.rnd)) {
       s.extraUntil = now + 2.5; s.bumps = [];
       this.host.sound.extraBall(); this.host.found('pinball-extra');
     }
@@ -384,7 +384,7 @@ export class SecretsView {
   private dominoWord(d: Dominoes) {
     const s = this.of(d), n = d.tiles.length;
     if (!s.word) {
-      const round = this.host.log.bump('domino-falls') - 1, text = dominoWord(round, n), from = Math.floor((n - text.length) / 2);
+      const round = this.host.log.bump('domino-falls') - 1, text = rare(this.rnd) ? dominoWord(round, n) : '', from = Math.floor((n - text.length) / 2);
       s.word = { text, round, shown: false, decals: Array.from({ length: n }, (_, k) => { const ch = text[k - from]; if (!ch || ch === ' ') return null; const m = letterDecal(ch); this.group.add(m); return m; }) };
     }
     const w = s.word, q = new THREE.Quaternion(), up = new THREE.Vector3(), nx = new THREE.Vector3(), right = new THREE.Vector3(), upL = new THREE.Vector3(), basis = new THREE.Matrix4();
@@ -419,7 +419,9 @@ export class SecretsView {
     if (s.fly === undefined) s.fly = 15 + this.rnd() * 30;
     if (f.phase !== 'wait' || s.busy) return;
     s.fly -= dt; if (s.fly > 0) return;
-    s.fly = 25 + this.rnd() * 40; s.busy = true;
+    s.fly = 25 + this.rnd() * 40;
+    if (!rare(this.rnd)) return;
+    s.busy = true;
     const c = f.spec.c, yaw = -f.spec.yaw + f.turn, g = new THREE.Group(); g.position.set(c.x, c.y + f.lift, c.z); g.rotation.y = yaw;
     const fly = new THREE.Group(), wingM = new THREE.MeshStandardMaterial({ color: 0xdfefff, transparent: true, opacity: 0.6, side: THREE.DoubleSide });
     fly.add(sphere(0.06, mat(0x15151a, { roughness: 0.3 }), 0, 0, 0, 1.4, 1, 1));

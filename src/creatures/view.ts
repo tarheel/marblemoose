@@ -40,6 +40,8 @@ interface Shaken { id: number; pivot: THREE.Group; mesh: THREE.Mesh; axis: THREE
 export class CreatureView {
   private now: { d: CreatureAttack; puppet: Puppet | null } | null = null;
   private waiting = 0;
+  /** Holds the puppet, and shrinks it toward its feet when it is far off (Creature.faint). */
+  private wrap = new THREE.Group();
   private shaken: Shaken[] = []; private gone = new Set<number>();
   private prints: THREE.InstancedMesh; private printN = 0;
   private ring: THREE.Mesh; private ringT = -1; private ringMat: THREE.ShaderMaterial;
@@ -47,7 +49,7 @@ export class CreatureView {
   private trailT = 0; private m = new THREE.Matrix4(); private was = new Map<string, number>();
   constructor(private s: Stage) {
     this.prints = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 20).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, alphaMap: softDisc(0.35), depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }), MAX_PRINTS);
-    this.prints.count = 0; this.prints.frustumCulled = false; s.group.add(this.prints);
+    this.prints.count = 0; this.prints.frustumCulled = false; s.group.add(this.prints, this.wrap);
     // The roar: a faint rippling shell racing outward, brightest at its edge.
     this.ringMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { k: { value: 0 } },
       vertexShader: 'varying vec3 n; varying vec3 e; void main() { vec4 p = modelViewMatrix * vec4(position, 1.0); n = normalize(normalMatrix * normal); e = normalize(-p.xyz); gl_Position = projectionMatrix * p; }',
@@ -63,10 +65,10 @@ export class CreatureView {
     this.drop(); const now = { d, puppet: null as Puppet | null }, n = ++this.waiting; this.now = now; this.was.clear();
     puppet(d.kind, this.s.view.graphics, d.creature).then(p => {
       if (this.now !== now || n !== this.waiting) { p.dispose(); return; }
-      p.group.visible = false; this.s.group.add(p.group); now.puppet = p; this.s.view.prepare();
+      p.group.visible = false; this.wrap.add(p.group); now.puppet = p; this.s.view.prepare();
     }).catch(e => console.warn('A creature could not be drawn', e));
   }
-  private drop() { const p = this.now?.puppet; if (p) { this.s.group.remove(p.group); p.dispose(); } this.now = null; }
+  private drop() { const p = this.now?.puppet; if (p) { this.wrap.remove(p.group); p.dispose(); } this.now = null; }
 
   handle(e: DisasterEvent, d: Disaster | null) {
     if (e.type === 'dent') { this.crumble(e.x, e.z, e.r); return; }
@@ -77,7 +79,7 @@ export class CreatureView {
   private did(what: CreatureDid, x: number, y: number, z: number, k: number, c: Creature) {
     const s = this.s, soil = this.soil, V = (a = 0, b = 0, d = 0) => new THREE.Vector3(a, b, d), kind = c.kind;
     const puffs = (n: number, r: number, speed: number, size: number, alpha: number, life = 2, up = 0.25) => { for (let i = 0; i < n; i++) { const a = random() * 2 * PI, q = r * (0.6 + 0.4 * random()); s.dust(x + cos(a) * q, s.ground(x, z) + 0.4, z + sin(a) * q, soil.dust, size * 0.5, size * (1 + random()), V(cos(a) * speed, speed * up * (0.5 + random()), sin(a) * speed), life * (0.7 + random() * 0.6), alpha); } };
-    if (what === 'thump') { const soft = kind === 'cat' ? 0.25 : kind === 'jelly' ? 0 : 0.55; s.shake(soft * k); this.rattle(x, z, 34, 0.5 * k * (soft + 0.2)); if (kind !== 'jelly' && kind !== 'cat') puffs(5 * k, 4, 1.5, 3, 0.35 * k); }
+    if (what === 'thump') { const soft = kind === 'cat' ? 0.4 : kind === 'jelly' ? 0 : 0.55; s.shake(soft * k); this.rattle(x, z, 34, 0.5 * k * (soft + 0.2)); if (kind !== 'jelly' && kind !== 'cat') puffs(5 * k, 4, 1.5, 3, 0.35 * k); }
     else if (what === 'step') { if (k < 0.12) return; s.shake(0.32 * k); this.print(c, x, z); puffs(3 + 7 * k, c.build.footR, 2.2, 1.2 + 2.6 * k, 0.5 * min(1, 0.4 + k)); this.rattle(x, z, 14, 0.22 * k); }
     else if (what === 'burst' || what === 'dive' || what === 'sink') {
       const big = what === 'burst' ? 1 : 0.55, r = c.build.girth; s.shake(0.9 * big); puffs(34 * big, r, 7, 7, 0.8, 3.4, 0.9); for (let i = 0; i < 46 * big; i++) { const a = random() * 2 * PI, q = r * (0.5 + 0.6 * random()); s.clod(x + cos(a) * q, s.ground(x, z), z + sin(a) * q, soil.clod[i % 3], 0.9 + random() * 1.1); } this.rattle(x, z, 26, 0.5 * big);
@@ -124,7 +126,7 @@ export class CreatureView {
     for (const t of this.shaken) { if (t.down) continue; const dx = t.pivot.position.x - x, dz = t.pivot.position.z - z, d = hypot(dx, dz) || 1; if (d > r) continue; const a = out ? 0 : random() * 6.28, f = (1 - d / r) * k * (out ? 1.6 : 1); if (out || Math.abs(t.v) < 0.2) t.axis.set((dz * cos(a) - dx * sin(a)) / d, 0, -(dx * cos(a) + dz * sin(a)) / d); t.v += f; }
   }
   private fell(id: number, pr: { id: number; x: number; y: number; z: number; h: number }, x: number, z: number) {
-    let t = this.shaken.find(q => q.id === id) ?? null; if (!t && this.shaken.length < MAX_SHAKEN + 6) t = this.take(pr); if (!t) { this.gone.add(id); this.s.view.scenery.hide(id); return; }
+    let t = this.shaken.find(q => q.id === id) ?? null; if (!t && this.shaken.length < MAX_SHAKEN + 20) t = this.take(pr); if (!t) { this.gone.add(id); this.s.view.scenery.hide(id); return; }
     if (t.down) return; const dx = pr.x - x, dz = pr.z - z, d = hypot(dx, dz) || 1; t.axis.set(dz / d, 0, -dx / d); t.a = Math.abs(t.a); t.v = 0.6; t.down = true;
   }
 
@@ -137,7 +139,7 @@ export class CreatureView {
   update(dt: number, d: Disaster | null) {
     const on = d instanceof CreatureAttack && !d.done ? d : null, s = this.s; if (on && this.now?.d !== on) this.start(on); else if (!on && this.now) this.drop();
     const p = this.now?.puppet;
-    if (on && p) { const c = on.creature; p.group.visible = c.visible; if (c.visible) { p.update(c, dt, s.view.camera.position); this.through(on, dt); } else if (c.kind === 'serpent' && c.act === 'warning') this.furrow(c, dt); }
+    if (on && p) { const c = on.creature; p.group.visible = c.visible; if (c.visible) { this.scale(c, 1); p.update(c, dt, s.view.camera.position); this.scale(c, c.faint); this.through(on, dt); } else if (c.kind === 'serpent' && c.act === 'warning') this.furrow(c, dt); }
     for (const t of this.shaken) {
       if (t.from !== undefined) { /* the rewind sets it */ }
       else if (t.down) { if (t.a < 1.45) { t.v += (sin(max(0.12, t.a)) * 9 / max(1, t.h * 0.35)) * dt * 2; t.a = min(1.45, t.a + t.v * dt); if (t.a >= 1.45) { const e = new THREE.Vector3().crossVectors(t.axis, new THREE.Vector3(0, 1, 0)).multiplyScalar(t.h * 0.6).add(t.pivot.position); for (let i = 0; i < 6; i++) s.dust(e.x + (random() - 0.5) * 3, e.y + 0.3, e.z + (random() - 0.5) * 3, this.soil.dust, 1, 3.5, new THREE.Vector3((random() - 0.5) * 3, 0.8, (random() - 0.5) * 3), 1.6, 0.5); } } }
@@ -148,10 +150,12 @@ export class CreatureView {
     this.bolts = this.bolts.filter(b => { b.t += dt; b.mesh.visible = b.t < 0.05 || (b.t > 0.08 && b.t < 0.2); if (b.t < 0.25) return true; this.unbolt(b.mesh); return false; });
   }
 
+  private scale(c: Creature, k: number) { const y = c.y - c.sunk; this.wrap.scale.setScalar(k); this.wrap.position.set(c.x * (1 - k), y * (1 - k), c.z * (1 - k)); this.wrap.updateMatrixWorld(true); }
+
   /** What it walks through: trees go over, small things are trodden flat; and the dust round whatever is coming out of the ground. */
   private through(d: CreatureAttack, dt: number) {
     const c = d.creature, s = this.s; this.trailT += dt; if (this.trailT < 0.05) return; this.trailT = 0;
-    if (c.kind === 'jelly') return; const spots: { x: number; z: number; r: number }[] = [];
+    if (c.kind === 'jelly' || c.faint < 0.85) return; const spots: { x: number; z: number; r: number }[] = [];
     if (c.kind === 'serpent') { const a = (c as unknown as { along(k: number): { x: number; y: number; z: number } }); let up = false; for (let i = 0; i < 46; i += 1.5) { const q = a.along(i), g = s.ground(q.x, q.z), out = q.y > g; if (q.y > g - 1 && q.y < g + 4) spots.push({ x: q.x, z: q.z, r: 2.4 }); if (i && out !== up) { for (let k = 0; k < 2; k++) { const t = random() * 6.28; s.dust(q.x + cos(t) * 1.8, g + 0.3, q.z + sin(t) * 1.8, this.soil.dust, 1.2, 3.6, new THREE.Vector3(cos(t) * 2.5, 1 + random(), sin(t) * 2.5), 1.4, 0.45); } if (random() < 0.5) s.clod(q.x, g, q.z, this.soil.clod[0], 0.7); } up = out; } }
     else { spots.push({ x: c.x, z: c.z, r: c.kind === 'cat' ? 2.4 : c.build.girth * 0.75 }); if (c.sunk > 0.5 && c.act !== 'warning') { const g = s.ground(c.x, c.z); for (let k = 0; k < 4; k++) { const a = random() * 6.28, r = c.build.girth * (0.8 + 0.3 * random()); s.dust(c.x + cos(a) * r, g + 0.4, c.z + sin(a) * r, this.soil.dust, 2, 5.5, new THREE.Vector3(cos(a) * 3, 1.5, sin(a) * 3), 2, 0.55); s.clod(c.x + cos(a) * r, g, c.z + sin(a) * r, this.soil.clod[k % 3], 0.7); } } if (c.kind === 'robot' && c.speed > 1) s.dust(c.x - cos(c.heading) * 4, s.ground(c.x, c.z) + 0.4, c.z - sin(c.heading) * 4 + (random() - 0.5) * 6, this.soil.dust, 0.8, 2.6, new THREE.Vector3(0, 0.6, 0), 1.3, 0.35); }
     for (const pr of s.view.scenery.props()) for (const q of spots) if (hypot(pr.x - q.x, pr.z - q.z) < q.r + pr.r * 0.4) { if (this.gone.has(pr.id)) break; if (pr.group === 'tree') this.fell(pr.id, pr, q.x - cos(c.heading) * 0.8, q.z - sin(c.heading) * 0.8); else if (pr.group !== 'rock' || pr.h < 2) { this.gone.add(pr.id); s.view.scenery.hide(pr.id); } break; }
