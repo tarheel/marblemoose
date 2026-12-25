@@ -1111,6 +1111,8 @@ async function boot() {
   /** Whether a race can start now; if not, says why. */
   function canStart(): boolean {
     if (run.ids.length < 2) { say('Add a piece first.'); return false; }
+    // A train or coaster with no end station never leaves: the marbles would sit in it for good, with nothing said.
+    if (run.onLine) { say(WHY[run.onLine === 'coaster' ? 'coaster' : 'rails'], 4000); menu.point(run.onLine === 'coaster' ? 'cst-end' : 'station-end'); return false; }
     const gate = sim.machines.find(m => m instanceof Gate) as Gate | undefined;
     if (!gate) return false;
     if (!gate.ready(sim)) { say('Wait for this race to start.'); return false; }
@@ -1836,7 +1838,7 @@ async function boot() {
     if (m.around + m.zoom + m.slide > 0) { markSeen('ghost-turn'); return; }
     if (run.ids.length < 3) { buildingSince = 0; return; }
     if (!buildingSince) buildingSince = performance.now();
-    if (performance.now() - buildingSince > 30_000 && !ch?.guide.active && !(sim.marbles.length > 0)) { markSeen('ghost-turn'); ghostHand.show('turn'); }
+    if (performance.now() - buildingSince > 30_000 && !ch?.guide.active && !(sim.marbles.length > 0) && !disaster) { markSeen('ghost-turn'); ghostHand.show('turn'); }
   }, 2000);
   // "Show me how" opens the tutorial: Marblebot has the player build, race and look round a practice run.
   splash.ready({ play: () => { if (newcomer) hello(); }, tutorial: openTutorial, watch, gestures: () => onboard.card.open() });
