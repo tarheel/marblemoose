@@ -101,6 +101,7 @@ export const CHAPTERS: Chapter[] = [
   { n: 2, name: 'Need for speed', blurb: 'Loops, drops, and fast races.' },
   { n: 3, name: 'Tight spots', blurb: 'Puzzles: find the one piece that fits.' },
   { n: 4, name: 'Going up', blurb: 'Lifts take your run up high.' },
+  { n: 5, name: 'Toy box', blurb: 'Toys in your run, and long races.' },
 ];
 
 const TRACK = ['straight', 'long', 'curve-l', 'curve-r', 'finish'];
@@ -285,6 +286,43 @@ export const LEVELS: Level[] = [
     pieces: [...TRACK, 'lift', 'chute', 'drop', 'uturn-l', 'uturn-r', 'spiral-l', 'spiral-r'], coins: 18, circle: 2.5, rings: [{ piece: 3 }, { piece: 6 }],
     goals: [{ kind: 'ring', ring: 0 }, { kind: 'ring', ring: 1 }, { kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'coins', max: 15 }],
     solution: ['start', 'lift', 'lift', 'long', 'drop', 'curve-r', 'long', 'finish'],
+  },
+  // Chapter 5, Toy box (the challenge plan's chapter of toys and long races). Lead changes stay out of the goals: with
+  // these toys a race has 0 to 3 of them whatever is built (measured 2026-12-24), so that goal would be luck.
+  {
+    id: '5-1', chapter: 5, name: 'Toy time', blurb: 'Put a trampoline and a plinko in your run. Toys drop low, so a lift helps.',
+    pieces: [...TRACK, 'trampoline', 'plinko', 'drums', 'lift'], coins: 12,
+    goals: [{ kind: 'use', id: 'trampoline' }, { kind: 'use', id: 'plinko' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 4 }],
+    solution: ['start', 'trampoline', 'lift', 'plinko', 'finish'],
+  },
+  {
+    id: '5-2', chapter: 5, name: 'Black hole', blurb: 'Into the black hole, out the white hole, then on to the circle.',
+    pieces: [...TRACK, 'hole', 'chute'], coins: 9, circle: 2.5,
+    goals: [{ kind: 'use', id: 'hole' }, { kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 4 }],
+    solution: ['start', 'hole', 'curve-r', 'long', 'finish'],
+  },
+  {
+    id: '5-3', chapter: 5, name: 'Splash!', blurb: 'The duck, the bullfrog, and the wishing well.',
+    pieces: [...TRACK, 'duck', 'frog', 'well', 'lanes', 'lift'], coins: 17,
+    goals: [{ kind: 'use', id: 'duck' }, { kind: 'use', id: 'frog' }, { kind: 'use', id: 'well' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'pieces', max: 5 }],
+    solution: ['start', 'duck', 'lift', 'frog', 'well', 'finish'],
+  },
+  {
+    // Winner's times (6 races each): four slow toys 35.9 to 41.2 s, three and two Longs 30.5 to 35.7; lighter runs pass too.
+    id: '5-4', chapter: 5, name: 'Long race', blurb: 'Make the race last 25 seconds. Toys help!',
+    pieces: [...TRACK, 'gondola', 'wheel', 'pileup', 'plinko', 'lanes'], coins: 17,
+    goals: [{ kind: 'slow', secs: 25 }, { kind: 'home', n: 8 }], bonus: [{ kind: 'slow', secs: 33 }],
+    solution: ['start', 'gondola', 'gondola', 'gondola', 'gondola', 'finish'],
+    ways: [
+      'start gondola gondola gondola gondola finish', 'start gondola gondola wheel wheel finish', 'start wheel gondola wheel gondola finish',
+      'start gondola wheel wheel wheel finish', 'start gondola gondola gondola long long finish', 'start gondola gondola wheel long long finish',
+    ].map(w => w.split(' ')),
+  },
+  {
+    id: '5-5', chapter: 5, name: 'Big build: fair ride', blurb: 'Ride the Ferris wheel, go through the ring, and land in the circle.',
+    pieces: [...TRACK, 'wheel', 'gondola', 'trampoline', 'plinko', 'uturn-l', 'uturn-r'], coins: 12, circle: 2.5, rings: [{ piece: 3 }],
+    goals: [{ kind: 'use', id: 'wheel' }, { kind: 'ring', ring: 0 }, { kind: 'circle' }, { kind: 'home', n: 8 }], bonus: [{ kind: 'coins', max: 10 }],
+    solution: ['start', 'straight', 'wheel', 'curve-r', 'long', 'finish'],
   },
 ];
 
