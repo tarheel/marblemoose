@@ -14,6 +14,9 @@ export const TUTORIAL: Level = {
   solution: ['start', 'chute', 'chute', 'loop', 'lift', 'finish'],
 };
 
+/** The piece the tutorial has the player swap in for the loop, and then take back with Undo. */
+export const SWAP_IN = 'straight';
+
 /** How the view is moved on this device: by mouse, by touch, or by touch with Settings "One finger pans". */
 export type Hands = 'mouse' | 'touch' | 'touch-pan';
 const TURN: Record<Hands, string> = { mouse: 'Drag to look around your run.', touch: 'Drag one finger to look around your run.', 'touch-pan': 'Drag two fingers to look around your run.' };
@@ -30,13 +33,20 @@ export const tutorialSteps = (hands: Hands): GuideStep[] => [
   { say: 'Press GO to start.', point: { el: '#go' }, until: { race: true } },
   { say: 'Watch them race! The camera follows the leader.', until: { over: true }, cheer: 'They made it home!' },
   { say: 'You can change any piece. Tap the loop to choose it.', point: { piece: 3 }, until: { selected: true }, whole: true },
-  { say: 'Now a piece from below would replace it, and a + puts one beside it. Tap a color to paint it.', point: { el: '#paints' }, until: { painted: true }, cheer: 'Pretty!' },
-  { say: 'Changed your mind? Undo takes back the last thing you did.', point: { el: '#back' }, until: { tapped: 'back' }, cheer: 'Just like that!' },
+  { say: 'Tap a color to paint it.', point: { el: '#paints' }, until: { painted: true }, cheer: 'Pretty!' },
+  // Fixing a mistake (beta test 2): swap the chosen piece for another, then take it back with Undo.
+  { say: 'A piece from below swaps in for the chosen one. Tap Straight to try it.', point: { card: SWAP_IN }, until: { has: SWAP_IN }, cheer: 'Swapped!', hold: true },
+  { say: 'Oh no, the loop is gone! Tap Undo to take back the last thing you did.', point: { el: '#back' }, until: { tapped: 'back' }, cheer: 'The loop is back!', hold: true },
   { say: TURN[hands], until: { look: 'around' }, cheer: 'You can look from any side!' },
   { say: SLIDE[hands], until: { look: 'slide' }, cheer: 'Smooth!' },
   { say: ZOOM[hands], until: { look: 'zoom' }, cheer: 'Good zooming!' },
   { say: 'Lost? Tap Reset to see the whole run again.', point: { el: '#view-all' }, until: { tapped: 'view-all' }, cheer: 'There it is!' },
 ];
+
+/** True when `next` is the built tutorial run with one piece swapped for SWAP_IN (the swap step allows it). */
+export const swapsIn = (before: readonly string[], next: readonly string[]) =>
+  before.length === TUTORIAL.solution.length && next.length === before.length &&
+  next.filter((id, k) => id !== before[k]).length === 1 && next.some((id, k) => id !== before[k] && id === SWAP_IN);
 
 /** The piece the tutorial wants next on a run this long, or undefined once it is built. */
 export const wanted = (built: number): string | undefined => TUTORIAL.solution[built];

@@ -3,7 +3,7 @@ import { Run } from './core/run';
 import { pieceDef, type Cat } from './core/pieces';
 import { CHAPTERS, LEVELS, LeadCount, buildDone, levelTitle, styled, goalText, isRaceGoal, met, places, price, refuse, spent, stars, unlocked, type Goal, type Level, type Progress, type RaceResult, type Look } from './core/challenge';
 import { hintFor } from './core/hints';
-import { TUTORIAL, tutorialSteps, wanted, type Hands } from './core/tutorial';
+import { TUTORIAL, tutorialSteps, wanted, swapsIn, type Hands } from './core/tutorial';
 import { ChallengeView } from './challenge3d';
 import { Guide, botFace, voice, readAloud } from './guide';
 import { LANDS, planetSvg } from './planetMap';
@@ -265,6 +265,7 @@ export class Challenges {
       this.view.setGhost(lines); this.ghostKey = key;
       for (const line of lines) for (let k = 0; k + 2 < line.length; k += 9) pts.push(new THREE.Vector3(line[k], line[k + 1], line[k + 2]));
       if (pts.length) this.g.frame(pts);
+      document.querySelectorAll('.piece.hinted').forEach(p => p.classList.remove('hinted'));     // the hint before this one
       const c = this.g.card(h.ghost.id); c?.classList.add('hinted'); setTimeout(() => c?.classList.remove('hinted'), 8000);
     } else this.view.setGhost(null);
     this.g.say(h.parts.join(' '), 8000);
@@ -331,7 +332,7 @@ export class Challenges {
     if (!this.level) return null;
     if (this.level.lesson) {
       // The tutorial's run is built one asked-for piece at a time.
-      const want = wanted(before.length), ok = next.ids.length === before.length + 1 && next.ids[before.length] === want;
+      const want = wanted(before.length), ok = (next.ids.length === before.length + 1 && next.ids[before.length] === want) || swapsIn(before, next.ids);
       return ok ? null : { tag: 'later', say: want ? `Not yet! Tap ${pieceDef(want)?.name ?? want} first.` : 'Not now. You can change everything in your own run.' };
     }
     const r = refuse(this.level, next, before);

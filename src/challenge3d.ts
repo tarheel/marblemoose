@@ -11,6 +11,8 @@ const GOLD = 0xffc21a, GREEN = 0x3ccf5a, RED = 0xff4a3d;
 export class ChallengeView {
   readonly group = new THREE.Group();
   private rings: THREE.Mesh[] = [];
+  /** Each ring's pole and the spot on the ground under it, colored with the ring. */
+  private stands: THREE.Mesh[][] = [];
   private circle: { disk: THREE.Mesh; edge: THREE.Mesh; arrow: THREE.Mesh; pillar: THREE.Mesh; y: number } | null = null;
   /** The drop line: from where the finish is (or would go) straight down to a spot on the ground. */
   private drop: { line: THREE.LineSegments; spot: THREE.Mesh } | null = null;
@@ -29,14 +31,29 @@ export class ChallengeView {
       this.group.remove(c);
       c.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } });
     }
-    this.rings = []; this.circle = null; this.ghost = null; this.drop = null;
+    this.rings = []; this.stands = []; this.circle = null; this.ghost = null; this.drop = null;
     if (!p) return;
     for (const r of p.rings) {
       const ring = new THREE.Mesh(new THREE.TorusGeometry(r.r, 0.14, 12, 48), glow(GOLD));
       const d = new THREE.Vector3(Math.cos(r.pitch) * Math.cos(r.yaw), Math.sin(r.pitch), Math.cos(r.pitch) * Math.sin(r.yaw));
       ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), d.normalize());
       ring.position.set(r.x, r.y, r.z);
+      ring.castShadow = true;
       this.group.add(ring); this.rings.push(ring);
+      // A ring floating in the air is hard to judge (beta test 2): a thin pole down to the ground and a glowing spot
+      // there show where it stands and how high it is.
+      const bottom = r.y - r.r * Math.cos(r.pitch), tall = bottom - r.ground;
+      const stand: THREE.Mesh[] = [];
+      if (tall > 0.3) {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, tall, 8), glow(GOLD, 0.7));
+        pole.position.set(r.x, r.ground + tall / 2, r.z);
+        this.group.add(pole); stand.push(pole);
+      }
+      const spot = new THREE.Mesh(new THREE.RingGeometry(r.r * 0.55, r.r * 0.75, 40), glow(GOLD, 0.6));
+      const shade = new THREE.Mesh(new THREE.CircleGeometry(r.r * 0.75, 40), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false }));
+      for (const m of [shade, spot]) { m.rotation.x = -Math.PI / 2; m.position.set(r.x, r.ground + (m === spot ? 0.07 : 0.06), r.z); m.renderOrder = 2; this.group.add(m); }
+      stand.push(spot);
+      this.stands.push(stand);
     }
     if (p.circle) {
       const c = p.circle, y = c.y + 0.06;
@@ -69,7 +86,7 @@ export class ChallengeView {
    * finish is not in the circle, so the circle turns red (from the usual camera a finish just beside it can look like a hit).
    */
   setMet(rings: boolean[], circle: boolean, missed = false) {
-    this.rings.forEach((m, k) => paint(m, rings[k] ? GREEN : GOLD));
+    this.rings.forEach((m, k) => { for (const x of [m, ...(this.stands[k] ?? [])]) paint(x, rings[k] ? GREEN : GOLD); });
     if (this.circle) {
       const col = circle ? GREEN : missed ? RED : GOLD;
       for (const m of [this.circle.disk, this.circle.edge, this.circle.arrow]) paint(m, col);

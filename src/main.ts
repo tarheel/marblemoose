@@ -183,10 +183,10 @@ async function boot() {
     endFor = d;
     const wasReplay = !!replaying;
     stopGhosts();
-    if (testing || demo?.on || ch?.level) return;
+    if (testing || demo?.on || ch?.level || aiming) return;            // (aiming the next one already: the card would cover the question)
     endCard.show(DISASTERS.find(k => k.id === d.kind)?.name ?? 'disaster', destroyedWords(run.ids, [...d.hit, ...d.fell]), !!began && (wasReplay || tape.length > 0), !!creatureAt(d.kind));
   }
-  function endDisaster() { endCard.hide(); stopGhosts(); endFor = null; if (disaster) sound.stopSiren(); disaster?.dispose(sim); disaster = null; fx.clear(); $('rebuild').hidden = true; if (sim.terrain !== run.terrain) { sim.setTerrain(run.terrain); view.setGround(run.terrain); } }
+  function endDisaster() { stopAiming(); endCard.hide(); stopGhosts(); endFor = null; if (disaster) sound.stopSiren(); disaster?.dispose(sim); disaster = null; fx.clear(); $('rebuild').hidden = true; if (sim.terrain !== run.terrain) { sim.setTerrain(run.terrain); view.setGround(run.terrain); } }
   /** How long the swap strip's verdicts took last time (for checking on a slow device). */
   const stats = { verdictMs: 0, verdicts: 0, slices: 0 };
   if (import.meta.env.DEV) (window as unknown as { marblemoose: unknown }).marblemoose = { view, sim, sound, stats, bot, go: () => startRace(), get run() { return run; }, select: (i: number) => select(i), get fx() { return fx; }, startDisaster, get tests() { return tests; }, get drama() { return drama; }, get photo() { return photo; }, get board() { return board; }, get secrets() { return secrets; }, get secretLog() { return secretLog; } };      // for poking at it while developing; not in the built site
@@ -198,6 +198,8 @@ async function boot() {
   const sharpCap = () => Math.min(window.devicePixelRatio || 1, 2);
   const sharp = new Sharpness(sharpCap(), view.sharpest);
   let sharpNext: number | null = null;
+  /** Auto has just dropped to Simple: applied just before the next picture too, as changing the canvas empties it (a flash of plain blue in the race). */
+  let qualityNext = false;
   /** For timing the graphics chip: reading one pixel back makes the page wait until the chip has finished the picture. */
   const onePixel = new Uint8Array(4);
   const quality = (): Quality => (settings.graphics === 'auto' ? auto.level : settings.graphics);
@@ -334,6 +336,8 @@ async function boot() {
   function dramaReset() { drama.reset(); photo.hide(); photo.drop(); snapOf = null; }
   /** Challenge mode (challengePanel.ts): null until it is set up near the end of boot. While a level is played, its run is kept with the level's progress, not saved as the player's own. */
   let ch: Challenges | null = null;
+  /** The marbles were just taken off (Stop, another run opened): the race did not end by itself, so nothing is said about how it went. */
+  let cleared = false;
   /** Settings "One finger pans" swaps what one and two fingers do; the gesture pictures follow it (onboard.ts). */
   const oneFingerMoves = () => settings.oneFinger === 'move';
   const ghostHand = new GhostHand(oneFingerMoves);
@@ -750,7 +754,7 @@ async function boot() {
   }
   function dropAllMarbles() {
     for (const [, l] of looks) view.removeMarble(l.mesh);
-    looks.clear(); sim.clearMarbles(); queue.length = 0; total = 0; board.clear(); forgetReplay(); dramaReset();
+    looks.clear(); sim.clearMarbles(); queue.length = 0; total = 0; board.clear(); forgetReplay(); dramaReset(); cleared = true;
   }
   function load(ids: string[], w: WorldName, n: number, colors: (number | null)[] = [], ground = terrain, start = START_HEIGHT) {
     dropAllMarbles();
@@ -842,7 +846,7 @@ async function boot() {
     b.addEventListener('click', () => {
       if (b.getAttribute('aria-disabled') === 'true') { say(breakable(run).length ? 'Nothing left standing. Press Rebuild.' : 'Build some track first.'); return; }
       pick.hidden = true;
-      if (d.aims) { select(-1); aiming = d.id; $('aim-text').textContent = d.id === 'ufo' ? 'Tap a piece for the UFO to beam up' : `Tap a piece for the ${d.name.toLowerCase()} to hit`; $('aim-bar').hidden = false; }
+      if (d.aims) { select(-1); endCard.hide(); aiming = d.id; $('aim-text').textContent = d.id === 'ufo' ? 'Tap a piece for the UFO to beam up' : `Tap a piece for the ${d.name.toLowerCase()} to hit`; $('aim-bar').hidden = false; }
       else launchDisaster(d.id);
     });
     pickList.appendChild(b);
@@ -850,8 +854,10 @@ async function boot() {
   });
   /** Aiming: the disaster chosen waits for a tap on a piece (or Anywhere, for its own random choice). */
   let aiming: DisasterKind | null = null;
+  /** The question goes away when it is answered, and when the run, the land or the scenery changes under it. */
+  function stopAiming() { aiming = null; $('aim-bar').hidden = true; }
   function launchDisaster(id: DisasterKind, aim = -1, seed?: number) {
-    aiming = null; $('aim-bar').hidden = true;
+    stopAiming();
     clearParked();                                                  // a disaster may throw the Finish about
     seed ??= (Math.random() * 2 ** 32) >>> 0;
     endCard.hide(); endFor = null; overFor = 0; tapeT = 0;
@@ -873,7 +879,7 @@ async function boot() {
     } else if (shot.phi >= SKY_PHI) view.goal = { theta: view.cam.theta, phi: Math.max(view.cam.phi, shot.phi) };   // hail: wherever the player looks, the sky shows
   }
   $('aim-random').addEventListener('click', () => { if (aiming) launchDisaster(aiming); });
-  $('aim-cancel').addEventListener('click', () => { aiming = null; $('aim-bar').hidden = true; });
+  $('aim-cancel').addEventListener('click', stopAiming);
   $('disasters').addEventListener('click', () => {
     if (disaster && !disaster.done) { say('Wait for this one to finish.'); return; }
     const nothing = breakable(run, sim.broken).length === 0;
@@ -936,7 +942,7 @@ async function boot() {
   // Scenery: a look for the world (sky, ground colors, props), kept on the device. It never touches the run.
   view.setSkin(settings.skin);
   scenerySection(panel, settings.skin, id => {
-    settings.skin = id; view.setSkin(id); applyGravity(id); keep();
+    stopAiming(); settings.skin = id; view.setSkin(id); applyGravity(id); keep();
     if (SKIN_WORLD[id] === 'moon') say('Moon gravity: everything moves slowly.');
     else if (SKIN_WORLD[id] === 'jupiter') say('Jupiter gravity: everything moves fast!');
   });
@@ -1122,6 +1128,8 @@ async function boot() {
   /** Whether a race can start now; if not, says why. */
   function canStart(): boolean {
     if (run.ids.length < 2) { say('Add a piece first.'); return false; }
+    // A train or coaster with no end station never leaves: the marbles would sit in it for good, with nothing said.
+    if (run.onLine) { say(WHY[run.onLine === 'coaster' ? 'coaster' : 'rails'], 4000); menu.point(run.onLine === 'coaster' ? 'cst-end' : 'station-end'); return false; }
     const gate = sim.machines.find(m => m instanceof Gate) as Gate | undefined;
     if (!gate) return false;
     if (!gate.ready(sim)) { say('Wait for this race to start.'); return false; }
@@ -1175,9 +1183,9 @@ async function boot() {
     b.className = 'pot' + (color === null ? ' rainbow' : ''); b.type = 'button';
     b.setAttribute('aria-label', label); b.setAttribute('aria-pressed', String(color === paint));
     if (color !== null) b.style.background = hex(color);
+    b.dataset.color = String(color);
     b.addEventListener('click', () => {
-      paint = color;
-      pots.querySelectorAll('.pot').forEach(o => o.setAttribute('aria-pressed', String(o === b)));
+      choosePot(color);
       // With a piece chosen, a pot paints it straight away; so it does the piece just added.
       if (sel >= 0) paintPiece(sel, color);
       else if (fresh >= 0 && fresh < run.ids.length) {
@@ -1188,6 +1196,11 @@ async function boot() {
       } else drawBar();
     });
     pots.appendChild(b);
+  }
+  /** Makes a pot (null: the rainbow) the one new pieces are painted from. */
+  function choosePot(color: number | null) {
+    paint = color; showPots();
+    pots.querySelectorAll<HTMLElement>('.pot').forEach(o => o.setAttribute('aria-pressed', String(o.dataset.color === String(color))));
   }
   function showPots() {
     const open = sel >= 0 || potsOpen || fresh >= 0;
@@ -1409,8 +1422,12 @@ async function boot() {
     if (playing) playReplay(dt);
     // A race that ends with nobody home: say why, if it is the missing finish.
     if (wasGoing && !going) ridePhotos.show();
-    if (wasGoing && !going && !paused && !testing && !ch?.level && sim.home === 0 && !run.ids.includes('finish')) say('No one got home. Add a Finish at the end so the marbles can get home!', 4500);
-    wasGoing = going;
+    if (wasGoing && !going && !cleared && !paused && !testing && !demo?.on && sim.home === 0) {
+      if (!ch?.level && !run.ids.includes('finish')) say('No one got home. Add a Finish at the end so the marbles can get home!', 4500);
+      // The camera followed the last marble out over the ground: bring the run back into view, or a child is left looking at grass.
+      if (follow && !disaster) view.frame(run, true);
+    }
+    wasGoing = going; cleared = false;
     board.draw(real);
     // No slow motion during the race (owner, 2026-12-21: it looked like the marbles got stuck); a close finish is seen
     // again slowly with Replay finish afterwards.
@@ -1659,6 +1676,7 @@ async function boot() {
     tests.before();
     const tDraw = performance.now(), ri = view.renderer.info, progs = ri.programs?.length ?? 0, texs = ri.memory.textures, geos = ri.memory.geometries;
     // A new sharpness clears the picture, so it is set here, just before drawing, never after (the page would flash).
+    if (qualityNext) { qualityNext = false; applyQuality(); }
     if (sharpNext !== null) { view.setSharpness(sharpNext); sharpNext = null; }
     // A device that had to give up sharpness also draws its shadows every other picture (the first thing given up
     // costs the least to look at). Never under a measurement at a fixed level or one that leaves things out.
@@ -1703,7 +1721,7 @@ async function boot() {
       // show the sharpness at work, but never change the level under a measurement.
       const r = sharp.feed(real);
       if (r !== null) sharpNext = r;                       // applied just before the next picture is drawn
-      if (!tests.active && sharp.floored && auto.feed(real, sim.marbles.length > 0 && !paused) === 'simple') applyQuality();
+      if (!tests.active && sharp.floored && auto.feed(real, sim.marbles.length > 0 && !paused) === 'simple') qualityNext = true;
     }
   }
   /*
@@ -1727,9 +1745,12 @@ async function boot() {
 
   /* Challenge mode: levels play on their own land and run; the player's own run is put aside and comes back after. */
   let mine: { ids: string[]; colors: (number | null)[]; world: WorldName; count: number; terrain: Terrain; start: number; past: typeof past } | null = null;
+  /** The paint chosen before the level or the tutorial. */
+  let minePaint: number | null = null;
   ch = new Challenges({
     enter(l, start) {
       inLevel = true;
+      if (!mine) minePaint = paint;
       if (!mine) mine = { ids: run.ids.slice(), colors: run.colors.slice(), world, count, terrain, start: run.startHeight, past: past.splice(0) };
       past.length = 0;
       resetRace(); hint.hidden = true;
@@ -1741,6 +1762,7 @@ async function boot() {
       const b = mine; mine = null; inLevel = false;
       resetRace(); menu.limit(null); view.scenery.restore();
       if (b) { load(b.ids, b.world, b.count, b.colors, b.terrain, b.start); past.length = 0; past.push(...b.past); showUndo(); }
+      choosePot(minePaint);                              // a color picked in there (the tutorial asks for one) would paint every piece after
       say('Back to your own run.');
     },
     run: () => run, racing: () => sim.marbles.length > 0 || queue.length > 0, home: () => sim.home, looked: () => ({ ...view.moved }), resetRace,
@@ -1838,7 +1860,7 @@ async function boot() {
     if (m.around + m.zoom + m.slide > 0) { markSeen('ghost-turn'); return; }
     if (run.ids.length < 3) { buildingSince = 0; return; }
     if (!buildingSince) buildingSince = performance.now();
-    if (performance.now() - buildingSince > 30_000 && !ch?.guide.active && !(sim.marbles.length > 0)) { markSeen('ghost-turn'); ghostHand.show('turn'); }
+    if (performance.now() - buildingSince > 30_000 && !ch?.guide.active && !(sim.marbles.length > 0) && !disaster) { markSeen('ghost-turn'); ghostHand.show('turn'); }
   }, 2000);
   // "Show me how" opens the tutorial: Marblebot has the player build, race and look round a practice run.
   splash.ready({ play: () => { if (newcomer) hello(); }, tutorial: openTutorial, watch, gestures: () => onboard.card.open() });

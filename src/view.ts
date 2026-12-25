@@ -472,7 +472,8 @@ export class View {
     for (const o of [...this.track.children]) {
       this.track.remove(o);
       const m = o as THREE.Mesh;
-      if (!m.geometry?.userData.keep) m.geometry?.dispose();
+      // With everything hung on it (props, line groups): left behind, their shapes would pile up on the graphics chip with every edit.
+      o.traverse(c => { const g = (c as THREE.Mesh).geometry; if (g && !g.userData.keep) g.dispose(); if ((c as THREE.InstancedMesh).isInstancedMesh) (c as THREE.InstancedMesh).dispose(); });
       (Array.isArray(m.material) ? m.material : [m.material]).forEach(mat => { if (!mat?.userData.keep) mat?.dispose(); });   // the looks kit's shared ones stay
     }
     const sw = run.swept;
