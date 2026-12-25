@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import type { Quality } from '../perf';
 
 export interface Mark { bone: string; at: [number, number, number]; r: number }
-export interface Body { name: string; geo: THREE.BufferGeometry; fur: THREE.BufferGeometry; bones: [string, string | null, [number, number, number]][]; marks: Record<string, Mark> }
+export interface Body { name: string; geo: THREE.BufferGeometry; fur: THREE.BufferGeometry; bones: [string, string | null, [number, number, number]][]; marks: Record<string, Mark>; /** How much each bone's part is scaled from the body as sculpted, and where the marks were on that. */ from?: { by: Record<string, number[]>; marks: Record<string, Mark> } }
 
 const base = () => ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/') + 'creatures/';
 const bodies = new Map<string, Promise<Body>>();
@@ -34,6 +34,10 @@ export function inCoat(name: string, coat: string): Promise<Body> {
     b.catch(() => bodies.delete(key)); bodies.set(key, b);
   }
   return b;
+}
+/** Fetches a picture a coat wears (public/creatures/<file>). */
+export async function picture(file: string): Promise<THREE.Texture> {
+  const t = await new THREE.TextureLoader().loadAsync(base() + file); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
 /** sRGB bytes with a free fourth channel, as the two attributes the materials read. */
 function colors(srgb: Uint8Array) {
@@ -90,6 +94,10 @@ export class Rig {
       s.castShadow = i === 0; s.receiveShadow = true; if (i) s.renderOrder = i;
       this.group.add(s); this.skins.push(s);
     });
+  }
+  /** Another mesh on the same bones, over the rest. */
+  wear(geo: THREE.BufferGeometry, m: THREE.Material) {
+    const s = new THREE.SkinnedMesh(geo, m); s.bind(this.skeleton, new THREE.Matrix4()); s.frustumCulled = false; s.receiveShadow = true; this.group.add(s); this.skins.push(s);
   }
   /** Hangs something on a bone at a mark (an eye, a light). */
   hang(mark: string, o: THREE.Object3D): THREE.Object3D {
@@ -186,7 +194,7 @@ function eyeTexture(e: EyeLook): THREE.Texture {
     g.beginPath(); g.moveTo(mid + Math.cos(a) * r0, mid + Math.sin(a) * r0); g.lineTo(mid + Math.cos(a) * r1, mid + Math.sin(a) * r1); g.stroke();
   }
   g.fillStyle = '#060505'; g.beginPath();
-  if (e.pupil === 'round') g.arc(mid, mid, r * 0.42, 0, 7); else if (e.pupil === 'cat') { const w = r * 0.42 * (e.wide ?? 1), h = r * 0.62; g.moveTo(mid, mid - h); g.bezierCurveTo(mid + w, mid - h * 0.45, mid + w, mid + h * 0.45, mid, mid + h); g.bezierCurveTo(mid - w, mid + h * 0.45, mid - w, mid - h * 0.45, mid, mid - h); } else if (e.pupil === 'slit') g.ellipse(mid, mid, r * 0.2, r * 0.82, 0, 0, 7); else g.ellipse(mid, mid, r * 0.7, r * 0.24, 0, 0, 7);
+  if (e.pupil === 'round') g.arc(mid, mid, r * 0.42, 0, 7); else if (e.pupil === 'cat') { const w = r * 0.34 * (e.wide ?? 1), h = r * 0.5; g.moveTo(mid, mid - h); g.bezierCurveTo(mid + w, mid - h * 0.45, mid + w, mid + h * 0.45, mid, mid + h); g.bezierCurveTo(mid - w, mid + h * 0.45, mid - w, mid - h * 0.45, mid, mid - h); } else if (e.pupil === 'slit') g.ellipse(mid, mid, r * 0.2, r * 0.82, 0, 0, 7); else g.ellipse(mid, mid, r * 0.7, r * 0.24, 0, 0, 7);
   g.fill();
   if (e.wet) {
     const shade = g.createLinearGradient(0, mid - r, 0, mid + r * 0.1); shade.addColorStop(0, 'rgba(8,6,4,0.85)'); shade.addColorStop(0.45, 'rgba(8,6,4,0.35)'); shade.addColorStop(1, 'rgba(8,6,4,0)'); g.fillStyle = shade; g.fillRect(0, 0, S, S);
