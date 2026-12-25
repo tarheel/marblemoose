@@ -332,6 +332,8 @@ async function boot() {
   function dramaReset() { drama.reset(); photo.hide(); photo.drop(); snapOf = null; }
   /** Challenge mode (challengePanel.ts): null until it is set up near the end of boot. While a level is played, its run is kept with the level's progress, not saved as the player's own. */
   let ch: Challenges | null = null;
+  /** The marbles were just taken off (Stop, another run opened): the race did not end by itself, so nothing is said about how it went. */
+  let cleared = false;
   /** Settings "One finger pans" swaps what one and two fingers do; the gesture pictures follow it (onboard.ts). */
   const oneFingerMoves = () => settings.oneFinger === 'move';
   const ghostHand = new GhostHand(oneFingerMoves);
@@ -748,7 +750,7 @@ async function boot() {
   }
   function dropAllMarbles() {
     for (const [, l] of looks) view.removeMarble(l.mesh);
-    looks.clear(); sim.clearMarbles(); queue.length = 0; total = 0; board.clear(); forgetReplay(); dramaReset();
+    looks.clear(); sim.clearMarbles(); queue.length = 0; total = 0; board.clear(); forgetReplay(); dramaReset(); cleared = true;
   }
   function load(ids: string[], w: WorldName, n: number, colors: (number | null)[] = [], ground = terrain, start = START_HEIGHT) {
     dropAllMarbles();
@@ -1162,9 +1164,9 @@ async function boot() {
     b.className = 'pot' + (color === null ? ' rainbow' : ''); b.type = 'button';
     b.setAttribute('aria-label', label); b.setAttribute('aria-pressed', String(color === paint));
     if (color !== null) b.style.background = hex(color);
+    b.dataset.color = String(color);
     b.addEventListener('click', () => {
-      paint = color;
-      pots.querySelectorAll('.pot').forEach(o => o.setAttribute('aria-pressed', String(o === b)));
+      choosePot(color);
       // With a piece chosen, a pot paints it straight away; so it does the piece just added.
       if (sel >= 0) paintPiece(sel, color);
       else if (fresh >= 0 && fresh < run.ids.length) {
@@ -1175,6 +1177,11 @@ async function boot() {
       } else drawBar();
     });
     pots.appendChild(b);
+  }
+  /** Makes a pot (null: the rainbow) the one new pieces are painted from. */
+  function choosePot(color: number | null) {
+    paint = color; showPots();
+    pots.querySelectorAll<HTMLElement>('.pot').forEach(o => o.setAttribute('aria-pressed', String(o.dataset.color === String(color))));
   }
   function showPots() {
     const open = sel >= 0 || potsOpen || fresh >= 0;
@@ -1396,8 +1403,12 @@ async function boot() {
     if (playing) playReplay(dt);
     // A race that ends with nobody home: say why, if it is the missing finish.
     if (wasGoing && !going) ridePhotos.show();
-    if (wasGoing && !going && !paused && !testing && !ch?.level && sim.home === 0 && !run.ids.includes('finish')) say('No one got home. Add a Finish at the end so the marbles can get home!', 4500);
-    wasGoing = going;
+    if (wasGoing && !going && !cleared && !paused && !testing && !demo?.on && sim.home === 0) {
+      if (!ch?.level && !run.ids.includes('finish')) say('No one got home. Add a Finish at the end so the marbles can get home!', 4500);
+      // The camera followed the last marble out over the ground: bring the run back into view, or a child is left looking at grass.
+      if (follow && !disaster) view.frame(run, true);
+    }
+    wasGoing = going; cleared = false;
     board.draw(real);
     // No slow motion during the race (owner, 2026-12-21: it looked like the marbles got stuck); a close finish is seen
     // again slowly with Replay finish afterwards.
@@ -1710,9 +1721,12 @@ async function boot() {
 
   /* Challenge mode: levels play on their own land and run; the player's own run is put aside and comes back after. */
   let mine: { ids: string[]; colors: (number | null)[]; world: WorldName; count: number; terrain: Terrain; start: number; past: typeof past } | null = null;
+  /** The paint chosen before the level or the tutorial. */
+  let minePaint: number | null = null;
   ch = new Challenges({
     enter(l, start) {
       inLevel = true;
+      if (!mine) minePaint = paint;
       if (!mine) mine = { ids: run.ids.slice(), colors: run.colors.slice(), world, count, terrain, start: run.startHeight, past: past.splice(0) };
       past.length = 0;
       resetRace(); hint.hidden = true;
@@ -1724,6 +1738,7 @@ async function boot() {
       const b = mine; mine = null; inLevel = false;
       resetRace(); menu.limit(null); view.scenery.restore();
       if (b) { load(b.ids, b.world, b.count, b.colors, b.terrain, b.start); past.length = 0; past.push(...b.past); showUndo(); }
+      choosePot(minePaint);                              // a color picked in there (the tutorial asks for one) would paint every piece after
       say('Back to your own run.');
     },
     run: () => run, racing: () => sim.marbles.length > 0 || queue.length > 0, home: () => sim.home, looked: () => ({ ...view.moved }), resetRace,

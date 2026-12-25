@@ -184,7 +184,7 @@ button.toy[aria-pressed="true"]{background:var(--sun)}
 .tab .count:not([hidden]){order:-1;margin:0 4px 0 2px}
 .tabs.choosing .tab:has(.count:not([hidden])) svg{display:none}
 
-.sheet{position:fixed;inset:0;background:rgba(27,34,56,.55);display:grid;place-items:center;padding:16px}
+.sheet{position:fixed;inset:0;background:rgba(27,34,56,.55);display:grid;place-items:center;padding:16px;z-index:30}   /* over Undo and Paint, and the buttons on a piece */
 .sheet[hidden]{display:none}
 #menu,#disaster-pick{z-index:32}   /* over Marblebot's speech bubble */
 .panel{width:min(460px,100%);max-height:86%;overflow:auto;padding:16px 18px 20px}
