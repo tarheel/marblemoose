@@ -6,6 +6,9 @@ Every recording is CC0 (public domain) from freesound.org. Each name's loudness 
 would have had), in the same units as tools/sfx/levels.json.
 
 Run from the repository root: python3 tools/sfx/secrets.py
+With names after it (python3 tools/sfx/secrets.py secret-bugle) it builds only those.
+
+Listen to a new recording from its very start: some open with a person announcing the take.
 """
 import json, os, subprocess, sys
 import numpy as np
@@ -23,7 +26,7 @@ SOUNDS = {
     'secret-yodel':    ('whole', 3.0, [484841], 0.04),    # the gondola's top station
     'secret-giggle':   ('one', 1.5, [203230], 0.04),      # the ticklish plinko pegs
     'secret-howl':     ('whole', 4.0, [500646], 0.03),    # a wolf far off on a full moon
-    'secret-bugle':    ('whole', 3.0, [438633], 0.04),    # a bugle before the race
+    'secret-bugle':    ('span', (3.27, 8.4), [438633], 0.04),   # a bugle before the race (a voice says "number six, take two, charge" first)
     'secret-honk':     ('one', 0.8, [434878], 0.05),      # cars at the crossing, the pile-up jam (was 553150: distant, street noise)
     'secret-plunger':  ('one', 0.8, [342815], 0.06),      # the toilet's plunger
     'secret-hiccup':   ('one', 0.8, [508900], 0.05),      # the air lift's hiccup
@@ -33,7 +36,7 @@ SOUNDS = {
     'secret-musicbox': ('whole', 5.0, [195355], 0.03),    # the jack's crank, turned by hand
     'secret-icecream': ('whole', 4.0, [152362], 0.03),    # the ice cream truck
     'secret-chirp':    ('one', 1.0, [693113], 0.03),      # the bird on the signal
-    'secret-steam':    ('one', 2.0, [438641], 0.03),      # the water tank's steam
+    'secret-steam':    ('span', (3.6, 5.6), [438641], 0.03),    # the water tank's steam (a voice says "number twenty-four" first)
     'secret-slide':    ('one', 2.0, [432546], 0.04),      # the falling whistle
     'secret-bell':     ('whole', 1.5, [173932], 0.05),    # the Lazy Susan's dinner bell
 }
@@ -42,8 +45,11 @@ SOUNDS = {
 def main():
     path = os.path.join(OUT, 'manifest.json')
     manifest = json.load(open(path))
+    only = sys.argv[1:]
     for name, (kind, secs, ids, level) in SOUNDS.items():
-        clips = cut(kind, int(secs * SR), [preview(i) for i in ids])
+        if only and name not in only: continue
+        span = secs if kind == 'span' else None
+        clips = cut(kind, 0 if span else int(secs * SR), [preview(i) for i in ids], span)
         g = 0.9 / max(np.abs(c).max() for c in clips)
         gain = level / (max(loudness(c) for c in clips) * g)
         files = []
