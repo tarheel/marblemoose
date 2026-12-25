@@ -124,3 +124,8 @@ Drawing only: core/disasters.ts, the physics and the sounds are unchanged. No ne
 - Tsunami (`TSUNAMI_MORE`): the sea draws back 2.5 for 4 s first (baring the bed) while the wave is a white line far out; the water over land is muddy and frothy. `Tsunami.w` is the wave's own clock.
 - Eruption (`ERUPTION_MORE`): lava runs downhill from each bomb, sets alight low pieces in its way, and cools to black rock over 18 s; ash falls over the run; lightning in the ash cloud.
 - Not done: marbles sliding on hail ice (marbles rarely roll on the open ground).
+
+### Round 7 (2026-12-25, owner's play test)
+- Railways and coasters break only where they are hit (was: one hit wrecked the whole line). `hits` in disasters.ts replaces `withLines`; pieces on a line stand by themselves (their own piers). A mechanism with `struck` (Trains, Coaster) is kept by `Sim.breakPieces`: each engine, wagon and coaster car runs on to its timetable until its middle is over a missing stretch, then turns into a free solid with the speed it had (`Wreck`, machines.ts) and spills its marbles. With no car left, or the first station gone, nobody is `held`: the station's gate and door stand open and marbles run on out, so the race ends.
+- Drawing: `buildRails` and `buildCoaster` take the pieces to draw (`LinePart`); `View.linePart(piece)` gives a copy of one piece's stretch and its piers apart, which topple whole. Only the meteor's direct hit still smashes, in wood, gravel and steel colors.
+- Rebuild flies engines and cars back to the line (`Wreck.gather`); See replay starts trains from where they were (`mark`).

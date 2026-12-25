@@ -4,7 +4,7 @@ import { Run } from '../src/core/run';
 import { Sim, STEP } from '../src/core/sim';
 import { Gate } from '../src/core/machines';
 import { WORLDS } from '../src/core/constants';
-import { DISASTERS, DisasterKind, Flood, Hail, HAIL_END, breakable, startDisaster, withLines, pointsOf, standing, fallsAfter, Earthquake, FAULT, cracksIn, rng } from '../src/core/disasters';
+import { DISASTERS, DisasterKind, Flood, Hail, HAIL_END, breakable, startDisaster, hits, pointsOf, standing, fallsAfter, Earthquake, FAULT, cracksIn, rng } from '../src/core/disasters';
 
 const G = WORLDS.jupiter.g;
 // Runs with a bit of everything: plain track, loops and lifts, mechanisms, a railway and a coaster. After Rebuild a race
@@ -51,11 +51,12 @@ function play(sim: Sim, kind: DisasterKind, run: Run, seed: number) {
 const KINDS: DisasterKind[] = ['meteor', 'lightning', 'earthquake', 'tornado', 'eruption', 'beavers', 'wildfire', 'tsunami'];
 
 describe('disasters', () => {
-  it('a hit on one piece of a line breaks the whole line, and never the start or finish', () => {
+  it('a hit on one piece of a line breaks that piece alone, and never the start or finish', () => {
     const run = new Run(RUNS[4], 16);
     const line = run.lines.find(l => l.kind === 'coaster')!;
-    expect(withLines(run, [line.from + 2])).toEqual(Array.from({ length: line.to - line.from + 1 }, (_, k) => line.from + k));
-    expect(withLines(run, [0, run.ids.length - 1])).toEqual([]);
+    expect(hits(run, [line.from + 2, line.from + 2])).toEqual([line.from + 2]);
+    expect(fallsAfter(run, new Set(), [line.from + 2]), 'the rest of the line stands on its own piers').toEqual([]);
+    expect(hits(run, [0, run.ids.length - 1])).toEqual([]);
   });
 
   it('a meteor or candy storm on the last piece of an unfinished run breaks it', async () => {
@@ -165,7 +166,7 @@ describe('disasters', () => {
     expect(d.finale.length).toBeGreaterThan(0);
     const aimed = new Set(d.finale.map(f => f.piece));
     // The first hit of each large stone takes its own piece (and what only it held up comes down by the toppling rule).
-    const lines = new Set(withLines(run, [...aimed]));
+    const lines = new Set(hits(run, [...aimed]));
     for (const p of d.hit) expect(lines.has(p), `piece ${p} broken but not under a large stone`).toBe(true);
     expect(d.hit.length).toBeGreaterThan(0);
     expect(d.events.filter(e => e.type === 'hailstone' && e.big).length).toBeGreaterThan(0);
@@ -180,7 +181,7 @@ describe('disasters', () => {
       const d = play(sim, 'flood', run, 11 + r) as Flood;
       const low = (i: number) => Math.min(...pointsOf(run, i).map(q => q.y));
       for (const i of breakable(run)) if (!d.hit.includes(i) && low(i) < d.line) throw new Error(`piece ${i} (${ids[i]}) is under the line but stood`);
-      const lines = withLines(run, breakable(run).filter(i => low(i) < d.line));
+      const lines = hits(run, breakable(run).filter(i => low(i) < d.line));
       expect(d.hit.sort((a, b) => a - b)).toEqual(lines);
     }
   }, 120000);

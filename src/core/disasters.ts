@@ -5,8 +5,8 @@
  * mends everything (`Sim.rebuild`, or any change to the run). Design and the owner's answers: docs/handoffs/DISASTERS-DESIGN.md.
  *
  * Every piece-breaking disaster first picks one target piece, then builds its effect around it, so something is always
- * hit. The start and the finish never break. A hit on any piece of a railway or coaster line breaks the whole line (one
- * machine runs the whole line).
+ * hit. The start and the finish never break. A hit on a railway or a coaster breaks the pieces hit; its
+ * trains run off at the gap (`Wreck`, machines.ts).
  */
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import type { Run } from './run';
@@ -188,19 +188,17 @@ export function openMiddleOf(run: Run, piece: number): P3 {
 /** Is this marble inside a tunnel (out of reach of a blast, a jolt or the wind)? */
 export function sheltered(run: Run, p: P3): boolean { return inTunnel(run, p.x, p.y, p.z); }
 
-/** The pieces hit, grown to whole railway and coaster lines, without the start and the finish. */
-export function withLines(run: Run, hit: Iterable<number>): number[] {
-  const ok = new Set(breakable(run)), out = new Set<number>();
-  for (const i of hit) {
-    if (!ok.has(i)) continue;
-    out.add(i);
-    for (const line of run.lines) {
-      const last = line.to >= 0 ? line.to : run.placements.length - 1;
-      if (i >= line.from && i <= last) for (let k = line.from; k <= last; k++) if (ok.has(k)) out.add(k);
-    }
-  }
-  return [...out].sort((a, b) => a - b);
+/**
+ * The pieces hit that can break, each once: all but the start and the finish. Of a railway or a coaster only the pieces hit
+ * (owner, 2026-12-25; until then one hit wrecked the whole line): its trains run on until they come to the gap.
+ */
+export function hits(run: Run, hit: Iterable<number>): number[] {
+  const ok = new Set(breakable(run));
+  return [...new Set(hit)].filter(i => ok.has(i)).sort((a, b) => a - b);
 }
+
+/** Which pieces are part of a railway or a coaster (their stations too). */
+export function onLines(run: Run): Set<number> { return new Set(run.lines.flatMap(l => l.piece)); }
 
 /**
  * What holds each piece up, by the rule the drawn posts use (view.ts): one post every 12 samples under open, level-ish
@@ -222,14 +220,14 @@ export function supportsOf(run: Run): { posts: number; high: number; rests: bool
 }
 
 /**
- * Which pieces stand. A piece stands by itself if it is the start or the finish, a mechanism (its own tower or base),
+ * Which pieces stand. A piece stands by itself if it is the start or the finish, a mechanism (its own tower or base), part of a railway or coaster (its own piers),
  * lies on the ground, or has two posts (or one, under 4 high). A stretch of pieces that cannot stand by themselves is
  * held up by standing pieces at its ends: one piece hanging off a standing one, or two between two standing ones.
  * Longer stretches, and broken pieces, do not stand.
  */
 export function standing(run: Run, broken: ReadonlySet<number>, sup = supportsOf(run)): boolean[] {
-  const n = run.placements.length;
-  const alone = run.placements.map((p, i) => !broken.has(i) && (p.geom.def.role === 'start' || p.geom.def.role === 'finish' || !!p.geom.def.machine
+  const n = run.placements.length, lines = onLines(run);
+  const alone = run.placements.map((p, i) => !broken.has(i) && (lines.has(i) || p.geom.def.role === 'start' || p.geom.def.role === 'finish' || !!p.geom.def.machine
     || sup[i].rests || sup[i].posts >= 2 || (sup[i].posts === 1 && sup[i].high < 4)));
   const out = alone.slice();
   for (let i = 0; i < n;) {
@@ -290,9 +288,9 @@ export abstract class Disaster {
    */
   get shot(): { radius: number; phi: number; toward?: { x: number; z: number } } { return { radius: 32, phi: 1.05 }; }
   protected breakNow(sim: Sim, pieces: number[]) {
-    const fresh = withLines(this.run, pieces).filter(p => !sim.broken.has(p));
+    const fresh = hits(this.run, pieces).filter(p => !sim.broken.has(p));
     if (!fresh.length) return;
-    const falls = fallsAfter(this.run, sim.broken, fresh), fell = withLines(this.run, falls.map(f => f.piece)).filter(p => !fresh.includes(p));
+    const falls = fallsAfter(this.run, sim.broken, fresh), fell = hits(this.run, falls.map(f => f.piece)).filter(p => !fresh.includes(p));
     sim.breakPieces([...fresh, ...fell]);
     for (const p of fresh) { this.hit.push(p); this.events.push({ type: 'break', piece: p, wave: 0 }); }
     // What fell with them comes down too, a beat or a few later (the drawing waits; the physics does not).
