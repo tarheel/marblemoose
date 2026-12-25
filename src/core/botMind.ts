@@ -1,4 +1,4 @@
-import { LINES, REACTIONS, CHATTER, BITS, TAPS, RARE_TAP, SEVENTH_TAP, DIZZY_TAP, type Moment, type TapId } from '../botLines';
+import { LINES, UNFINISHED_ONLY, REACTIONS, CHATTER, BITS, TAPS, RARE_TAP, SEVENTH_TAP, DIZZY_TAP, type Moment, type TapId } from '../botLines';
 
 /**
  * When Marblebot speaks, and what (the character bible's section on staying fun, not annoying, 2026-12-21). Most of its
@@ -36,15 +36,15 @@ export class BotMind {
 
   /**
    * Moment `m` happened at `now`. The line to say, or null to only act. `quiet`: something else is going on (a race,
-   * a line already playing, the guide): say nothing.
+   * a line already playing, the guide): say nothing. `ended`: the run has its finish, so nothing about what goes next.
    */
-  line(m: Moment, now: number, quiet = false): string | null {
+  line(m: Moment, now: number, quiet = false, ended = false): string | null {
     if (quiet || now - this.lastLine < GAP || this.busy(now)) return null;
     const bit = BITS.includes(m), chatter = CHATTER.includes(m) || bit;
     if (bit && this.bits.has(m)) return null;
     if (chatter && now - this.lastChatter < CHATTER_GAP) return null;
     if (REACTIONS.includes(m) && this.rnd() >= SPEAK_ODDS) return null;
-    const card = this.draw(m);
+    const card = this.draw(m, ended);
     if (!card) return null;
     this.said.add(card); this.lastLine = now;
     if (chatter) this.lastChatter = now;
@@ -52,15 +52,21 @@ export class BotMind {
     return card;
   }
 
-  /** The next card of a moment's deck that has not been said this visit (null: a silent card, or none left). */
-  private draw(m: Moment): string | null {
+  /**
+   * The next card of a moment's deck that has not been said this visit (null: a silent card, or none left). Lines that
+   * do not suit a finished run (`ended`) stay in the deck for later.
+   */
+  private draw(m: Moment, ended: boolean): string | null {
     let deck = this.decks.get(m);
     if (!deck || !deck.length) {
       deck = this.shuffle(LINES[m].filter(l => l === null || !this.said.has(l)));
       if (!deck.some(l => l)) { this.decks.set(m, []); return null; }
       this.decks.set(m, deck);
     }
-    const card = deck.pop() ?? null;
+    let i = deck.length - 1;
+    while (ended && i >= 0 && UNFINISHED_ONLY.has(deck[i] ?? '')) i--;
+    if (i < 0) return null;
+    const [card] = deck.splice(i, 1);
     return card && this.said.has(card) ? null : card;
   }
 
