@@ -109,10 +109,16 @@ export const COSTS: { name: string; probe: Probe }[] = [
   { name: 'Softer picture (1x)', probe: 'soft-pixels' },
 ];
 /** What only the Tunnels scene has: played on it after the others, the same way (2026-12-25). */
-export const TUNNEL_COSTS: { name: string; probe: Probe }[] = [
+export const TUNNEL_COSTS: { name: string; probe: Probe; scene?: TestScene }[] = [
   { name: 'No tunnel ghosts', probe: 'no-ghosts' },
   { name: 'No towers', probe: 'no-towers' },
   { name: 'No passers-by', probe: 'no-passers' },
+  // Added 2026-12-25: the owner's iPad played the Tunnels scene at 38 to 40 with each of the three above costing
+  // nothing, so these two say whether it is the tunnels and the Mountain (the same run on flat land has neither) or
+  // the Mountain alone (the ten-machine scene on it has no tunnel). On flat land the run must start at 40 to fit, so
+  // its supports are taller than on the Mountain.
+  { name: 'Same run on flat land', probe: 'none', scene: { ...TEST_SCENES[3], about: 'the Tunnels run on flat land', map: 'flat', start: 40 } },
+  { name: 'Ten machines, Mountain', probe: 'none', scene: { ...TEST_SCENES[1], about: 'ten machines on the Mountain', map: 'summit' } },
 ];
 /** The name of the cost test's plain plays (everything on), one before and one after every play with a thing left out; and of those on the Tunnels scene. */
 export const COST_BASE = 'Everything on';
@@ -204,7 +210,7 @@ export function formatCosts(rows: SceneResult[], info: ReportInfo, cancelled = f
     if (plain.length) lines.push(`${base}, each time it was played: ${plain.join(' ')}`);
   }
   lines.push(
-    ...wrap('How to read it: the ten-machine scene (and for tunnel ghosts, towers and passers-by the Tunnels scene) is played with one thing left out, and with everything on just before and just after (plain: those two frame rates). Gain is the frame rate won by leaving the thing out, against the middle of its two plain plays, so the biggest gain is the most expensive thing on this device. If the plain numbers differ a lot from each other, the device itself was speeding up and slowing down (heat, other apps) and gains smaller than that difference mean nothing. A screen that tops out at 60 hides gains above it.', 66),
+    ...wrap('How to read it: the ten-machine scene (and for tunnel ghosts, towers and passers-by the Tunnels scene) is played with one thing left out, and with everything on just before and just after (plain: those two frame rates). The last two rows are other scenes played between plays of the Tunnels scene: its run on flat land (no tunnels, no Mountain) and the ten machines on the Mountain (no tunnels); their gain is how much faster they are than the Tunnels scene. Gain is the frame rate won by leaving the thing out, against the middle of its two plain plays, so the biggest gain is the most expensive thing on this device. If the plain numbers differ a lot from each other, the device itself was speeding up and slowing down (heat, other apps) and gains smaller than that difference mean nothing. A screen that tops out at 60 hides gains above it.', 66),
     '',
     ...(info.sound ? [`Sound ${info.sound}`] : []),
     `Graphics: ${info.graphics}`,
@@ -487,7 +493,7 @@ export class TestScenes {
     const M = TEST_SCENES[1], T = TEST_SCENES[3], plain: Step = { scene: M, name: COST_BASE, about: 'everything on', secs: COST_SECS, probe: 'none' }, plainT: Step = { ...plain, scene: T, name: TUNNEL_BASE, about: 'tunnels, everything on' };
     this.steps = costs
       ? [plain, ...COSTS.flatMap(c => [{ scene: M, name: c.name, about: c.name.toLowerCase(), secs: COST_SECS, probe: c.probe }, plain]),
-        plainT, ...TUNNEL_COSTS.flatMap(c => [{ scene: T, name: c.name, about: `tunnels, ${c.name.toLowerCase()}`, secs: COST_SECS, probe: c.probe }, plainT])]
+        plainT, ...TUNNEL_COSTS.flatMap(c => [{ scene: c.scene ?? T, name: c.name, about: c.scene ? c.scene.about : `tunnels, ${c.name.toLowerCase()}`, secs: COST_SECS, probe: c.probe }, plainT])]
       : TEST_SCENES.map(sc => ({ scene: sc, name: sc.name, about: sc.about, secs: SCENE_SECS, probe: 'none' as Probe }));
     this.begin0();
     this.next();

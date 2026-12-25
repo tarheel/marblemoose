@@ -21,6 +21,14 @@ describe('test scenes', () => {
     }
   });
 
+  test('the cost test\'s other scenes build in full too', () => {
+    for (const c of TUNNEL_COSTS) if (c.scene) {
+      const sc = c.scene, run = new Run(sc.ids, sc.start, [], makeTerrain(sc.map));
+      expect(run.ids, c.name).toEqual(sc.ids);
+      expect(run.ended, c.name).toBe(true);
+    }
+  });
+
   test('they are small, medium and large: plain track, about ten machines, a long run on the Mountain', () => {
     const [small, medium, large] = TEST_SCENES;
     // Everything that is not plain track, a lift, the start or the finish counts as a mechanism here.
