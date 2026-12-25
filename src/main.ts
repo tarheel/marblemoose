@@ -223,7 +223,7 @@ async function boot() {
   window.addEventListener('pointerdown', () => { mind.touched(secs()); lastTouch = secs(); if (botIdle) { botIdle = false; bot.setIdle(false); } }, { capture: true, passive: true });
   /** Moment `m` happened: maybe a line (with the bubble), else maybe a beep. */
   function botSays(m: Moment, beep?: 'boop' | 'laugh' | 'uhoh' | 'wow') {
-    const line = mind.line(m, secs(), talker.speaking || document.body.classList.contains('guided'), run.ended);
+    const line = mind.line(m, secs(), talker.speaking || document.body.classList.contains('guided'));
     if (line) { bubble.show(line); talker.speak(line, 'chat'); } else if (beep) sound.botBeep(beep);
   }
   /** A reaction to something in the run, at most every `gap` seconds of its kind (a stream of marbles flushing is one moment). */
@@ -262,16 +262,14 @@ async function boot() {
     else if (type === 'flush' && botReacts('flush')) { bot.play('chest'); botSays('toilet', 'wow'); }
     else if ((type === 'erupt' || type === 'launch' || type === 'jackpot') && at && botReacts('loud', 4)) { view.life.gawk(at.x, at.z); bot.look(at.x, at.y, at.z, 3); }
   }
-  // Controls whose name is not worth saying (owner, 2026-12-20: "turning music on and off feels unnecessary to announce",
-  // then all of the suggested list): on/off switches and the rest of Settings (but not the terrain and scenery names), the
-  // pan arrows (held, so they repeat), GO, Pause and Stop, closing buttons, and Read it to me.
-  const QUIET = '#sound-toggle, #settings button:not(.land button, .scenery button), #move-pad button, #go, #demo-pause, #reset, .mp-start';
-  const QUIET_NAMES = new Set(['Close', 'Done', 'Cancel', 'OK', 'Back', '🔊 Read it to me', 'Read it to me']);
+  // What says its name when tapped: things to choose between, so a child who can't read yet can hear them (pieces and their
+  // tabs, paint, terrain and scenery, disasters, and the marble picker's designs, colors and materials). Every other button
+  // is quiet (owner, 2026-12-24: "a lot of short button names that Marblebot probably shouldn't be saying").
+  const NAMED = '#tabs .tab, #palette .piece:not(.helper), #paints .pot, .choices.land button, .choices.scenery button, #disaster-list button, .mp-tab, .mp-cell, .mp-color, .mp-mat';
   document.addEventListener('click', e => {
     const b = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('button, [role="button"], [role="tab"]');
-    if (!b || !talker.wants('ui') || b.matches(QUIET)) return;
+    if (!b || !talker.wants('ui') || !b.matches(NAMED)) return;
     const names = controlNames(b);
-    if (names.some(t => QUIET_NAMES.has(t))) return;
     const name = names.find(t => talker.has(t)) ?? names[0];
     if (name) talker.speak(name, 'ui');
   }, true);
@@ -299,10 +297,11 @@ async function boot() {
   const underground = () => { const tn = tunnelsOf(run); return !!tn && tn.kind[run.onLine && tn.total > tn.n ? tn.total - 1 : tn.n - 1] !== 0; };
   const nothingFits = () => (underground() ? NOTHING_FITS_UNDER : NOTHING_FITS);
 
-  function say(text: string, hold = 2400) {
+  /** Shows a message, and says it aloud unless `quiet` (tapping Moon says only "Moon": owner, 2026-12-24). */
+  function say(text: string, hold = 2400, quiet = false) {
     hint.textContent = text; hint.hidden = false;
     // Spoken; and if the player has asked for read-aloud, spoken even with Marblebot's talking off or the sound off.
-    if (text) { if (guideVoice.readAloud && !talker.wants('guide')) readAloud([text]); else talker.speak(text); }
+    if (text && !quiet) { if (guideVoice.readAloud && !talker.wants('guide')) readAloud([text]); else talker.speak(text); }
     clearTimeout(hintTimer);
     if (hold) hintTimer = window.setTimeout(() => { hint.hidden = true; }, hold);
   }
@@ -360,7 +359,7 @@ async function boot() {
     const slid = beforeFinish(id);
     if (slid) {
       const at = run.ids.length - 1, no = slid.ok ? ch?.refusal(slid.run, run.ids) : null;
-      if (!slid.ok) { say(slid.at === at ? WHY[slid.why] : `The ${nameOf(slid.id)} after it ${WOULD[slid.why]}.`, 3200); shake(b); return; }
+      if (!slid.ok) { say(slid.at === at ? WHY[slid.why] : `The next ${nameOf(slid.id)} ${WOULD[slid.why]}.`, 3200); shake(b); return; }
       if (no) { say(no.say); shake(b); return; }
       hint.hidden = true;
       commit(slid.run); paintable(at);
@@ -425,7 +424,7 @@ async function boot() {
     const was = run, len = run.ids.length;
     if (run.ended) { say('Your run is finished. Press GO!'); return; }
     const ids = finishPieces(run);
-    if (!ids) { say('I could not find a way to finish from here. Try Undo.'); bot.play('ask'); return; }
+    if (!ids) { say('I couldn\'t find a way to finish from here. Try Undo.'); bot.play('ask'); return; }
     // It may add several pieces, so it asks first (owner, 2026-12-21).
     if (!(await ask('Shall Marblebot finish the run for you? Undo takes it back.', 'Finish it for me'))) return;
     if (run !== was || run.ids.length !== len) return;               // changed while asking
@@ -555,7 +554,7 @@ async function boot() {
     if ((r.why as string) === 'later') return 'Not now. You can change everything in your own run.';
     if ((r.why as string) === 'tree') return 'The tree is in the way.';
     if (r.at < t.i + t.add) return `That ${nameOf(r.id)} ${WOULD[r.why]} here.`;
-    return `The ${nameOf(r.id)} after it ${WOULD[r.why]}.`;
+    return `The next ${nameOf(r.id)} ${WOULD[r.why]}.`;
   }
   /** Says why an edit was refused, and makes the piece that would not fit blink red. */
   function refuse(r: EditResult, t: Tried, b?: HTMLElement) {
@@ -646,7 +645,7 @@ async function boot() {
   /** Moves the start (and so the whole run) up or down, if every piece still fits there. */
   function moveStart(by: number) {
     const h = run.startHeight + by;
-    if (h < START_MIN || h > START_MAX) { say(by > 0 ? 'That is as high as the start goes.' : 'That is as low as the start goes.'); return; }
+    if (h < START_MIN || h > START_MAX) { say(by > 0 ? 'That\'s as high as the start goes.' : 'That\'s as low as the start goes.'); return; }
     const next = new Run(run.ids, h, run.colors, terrain);
     if (next.ids.length < run.ids.length) {
       const k = next.ids.length;
@@ -911,9 +910,11 @@ async function boot() {
   const talkBox = document.createElement('p'); talkBox.className = 'set-label'; talkBox.textContent = 'Marblebot talks'; sounds.appendChild(talkBox);
   panel.choices(sounds, 'Marblebot talks', [{ id: 'all', label: 'Everything' }, { id: 'guide', label: 'Guide only' }, { id: 'off', label: 'Off' }], settings.talk, id => {
     settings.talk = id as Talk; talker.talk = settings.talk; keep();
-    if (id === 'off') talker.stop(); else talker.speak(id === 'all' ? 'I will say what you tap, and help you build.' : 'I will help you build.');
+    if (id === 'off') talker.stop(); else talker.speak(id === 'all' ? 'I\'ll say what you tap, and help you build.' : 'I\'ll help you build.');
   }, true);
   const talkChoices = sounds.querySelector<HTMLElement>('.choices.even')!;
+  // The voice model's license asks for this to be said (docs/handoffs/VOICE.md).
+  const voiceNote = document.createElement('p'); voiceNote.className = 'set-note'; voiceNote.textContent = 'Marblebot\'s voice is made by a computer.'; sounds.appendChild(voiceNote);
   const tunes = panel.section('music', 'Music');
   // The music follows rules (the scenery's songs while building, the race theme while racing), so there is no
   // tune to choose: only music on or off.
@@ -943,8 +944,8 @@ async function boot() {
   view.setSkin(settings.skin);
   scenerySection(panel, settings.skin, id => {
     stopAiming(); settings.skin = id; view.setSkin(id); applyGravity(id); keep();
-    if (SKIN_WORLD[id] === 'moon') say('Moon gravity: everything moves slowly.');
-    else if (SKIN_WORLD[id] === 'jupiter') say('Jupiter gravity: everything moves fast!');
+    if (SKIN_WORLD[id] === 'moon') say('Moon gravity: everything moves slowly.', 2400, true);
+    else if (SKIN_WORLD[id] === 'jupiter') say('Jupiter gravity: everything moves fast!', 2400, true);
   });
   // Time of day (daylight.ts): the sky follows the real clock where the player is, or holds a chosen time of today.
   view.clock.mode = settings.timeOfDay;
@@ -953,7 +954,7 @@ async function boot() {
     settings.timeOfDay = id as TimeOfDay; view.clock.mode = settings.timeOfDay; view.clock.setFast(0); keep();
   }, true);
   const timeNote = document.createElement('p'); timeNote.className = 'set-note';
-  timeNote.textContent = 'Real follows the sun and moon where you are: sunrise, day, sunset and a moonlit night. The others keep the sky at that time.';
+  timeNote.textContent = 'Real follows the sun and moon where you are: sunrise, day, sunset, and a moonlit night. The others keep the sky at that time.';
   timeSet.appendChild(timeNote);
   // Graphics: for a grown-up. The level, a frame rate readout, and test scenes that measure how well this device draws.
   /** Draws at the level now wanted, and redraws the mechanisms so their toy looks (looks.ts) match it. */
@@ -1312,7 +1313,7 @@ async function boot() {
       // Aiming a disaster: a tap on a piece it can hit starts it there.
       const ix = view.pick(e.clientX, e.clientY);
       if (ix >= 0 && breakable(run, sim.broken).includes(ix)) launchDisaster(aiming, ix);
-      else say(ix >= 0 ? 'That one cannot break. Tap another piece.' : 'Tap a piece of the track.');
+      else say(ix >= 0 ? 'That one can\'t break. Tap another piece.' : 'Tap a piece of the track.');
     } else if (tap && tap.moved < 10 && performance.now() - tap.t < 450 && !demo?.on) {
       const ix = view.pick(e.clientX, e.clientY);
       if (ix >= 0) secrets.tap(ix, sim);
@@ -1701,7 +1702,7 @@ async function boot() {
       if (lead !== botLead) { if (botLead && secs() - botLeadAt > 5) { bot.play('surprise'); botLeadAt = secs(); } botLead = lead; }
     } else botLead = null;
     const away = secs() - lastTouch > 60 && !sim.marbles.length && !demo?.on;
-    if (away && !botIdle) { botIdle = true; bot.setIdle(true); botSays((['idle', 'idle', 'joke', 'chip'] as const)[Math.floor(Math.random() * 4)]); }
+    if (away && !botIdle) { botIdle = true; bot.setIdle(true); }
     bot.update(paused ? 0 : dt, view.camera.position);
     bubble.update(view.camera, botTop.copy(bot.group.position).setY(bot.group.position.y + 5.2));
     secrets.update(paused ? 0 : dt, sim);
@@ -1881,6 +1882,6 @@ async function boot() {
 
 boot().catch(err => {
   const hint = document.getElementById('hint');
-  if (hint) { hint.textContent = 'The game could not start on this device.'; hint.hidden = false; }
+  if (hint) { hint.textContent = 'The game couldn\'t start on this device.'; hint.hidden = false; }
   console.error(err);
 });

@@ -3,7 +3,7 @@
  * https://claude.ai/artifact/XG9MnuZcixL2srX8bGNyPF).
  *
  * On top, the racers in this race, each with a star (yours) and a remove button, then one Add square. Below, the
- * selected racer: a big preview and three rows, Design, Color and Made of. Each row shows only the current pick; tapping
+ * selected racer: a big preview and three rows, Design, Color, and Material (no Color for a design with its own colors). Each row shows only the current pick; tapping
  * it opens all the options, and picking one closes it again. One row is open at a time. Locked prizes show as dark
  * shapes; tapping one says how to win it. Every change is kept at once (no Save button).
  *
@@ -66,7 +66,7 @@ export class MarblePicker {
   open(i = this.host.mine()) {
     this.specs = lineup();
     this.sel = Math.max(0, Math.min(i, this.host.count() - 1));
-    this.row = null; this.msg = 'Tap Design, Color or Made of to change it.';
+    this.row = null; this.msg = 'Tap any row to change it.';
     this.sheet.hidden = false;
     this.draw();
   }
@@ -84,7 +84,7 @@ export class MarblePicker {
   private change(patch: Partial<Spec>, said?: string) {
     const next = { ...this.specs[this.sel], ...patch }, name = racerName(next);
     const clash = this.specs.findIndex((s, j) => j !== this.sel && j < this.host.count() && racerName(s) === name);
-    if (clash >= 0) { this.msg = `${name} is already racing. Pick another color or design.`; this.draw(); return; }
+    if (clash >= 0) { this.msg = `${name} is already racing. ${DESIGNS.find(d => d.id === next.design)?.own === undefined ? 'Pick another color or design.' : 'Pick another design.'}`; this.draw(); return; }
     // A racer further down the lineup (not in this race) with that look swaps places with this one.
     const later = this.specs.findIndex((s, j) => j !== this.sel && racerName(s) === name);
     if (later >= 0) this.specs[later] = { ...this.specs[this.sel] };
@@ -171,16 +171,15 @@ export class MarblePicker {
     if (this.sel === mine) prev.append(el('div', 'mp-yours', 'Yours. The camera follows it.'));
     const rows = el('div', 'mp-rows');
 
-    const rowB = (which: Exclude<Row, null>, label: string, pic: HTMLElement, value: string, sub = '', off = false) => {
+    const rowB = (which: Exclude<Row, null>, label: string, pic: HTMLElement, value: string, sub = '') => {
       const open = this.row === which;
-      const b = btn('mp-row' + (open ? ' open' : '') + (off ? ' off' : ''), `${label}: ${value}`, () => {
-        if (off) { this.msg = `${curD.name} only comes in its own colors.`; this.draw(); return; }
+      const b = btn('mp-row' + (open ? ' open' : ''), `${label}: ${value}`, () => {
         this.row = open ? null : which; this.draw();
       });
       b.setAttribute('aria-expanded', String(open));
       const v = el('span', 'mp-val', value); if (sub) v.append(el('small', '', ' · ' + sub));
-      const act = el('span', 'mp-act', off ? '' : open ? 'Close' : 'Change');
-      const ch = el('span', 'mp-chev'); ch.innerHTML = off ? '' : CHEV;
+      const act = el('span', 'mp-act', open ? 'Close' : 'Change');
+      const ch = el('span', 'mp-chev'); ch.innerHTML = CHEV;
       b.append(el('span', 'mp-label', label), pic, v, act, ch);
       return b;
     };
@@ -209,11 +208,11 @@ export class MarblePicker {
       box.append(tabs, grid); rows.append(box);
     }
 
-    // Color
+    // Color: left out for a design with its own colors (owner, 2026-12-25)
     const sw = el('span', 'mp-swatch');
-    sw.style.background = own ? 'conic-gradient(#8a5a2b,#ffc93c,#ff4b5c,#2f9e44,#1e90ff,#8a5a2b)' : '#' + (COLORS.find(c => c.id === cur.color)?.hex ?? 0xffffff).toString(16).padStart(6, '0');
-    rows.append(rowB('color', 'Color', sw, own ? 'Its own colors' : (COLORS.find(c => c.id === cur.color)?.name ?? ''), '', own));
-    if (this.row === 'color') {
+    sw.style.background = '#' + (COLORS.find(c => c.id === cur.color)?.hex ?? 0xffffff).toString(16).padStart(6, '0');
+    if (!own) rows.append(rowB('color', 'Color', sw, COLORS.find(c => c.id === cur.color)?.name ?? ''));
+    if (!own && this.row === 'color') {
       const box = el('div', 'mp-options mp-colors');
       for (const c of COLORS.filter(shown)) {
         const locked = !isOpen(c.id, c.prize), h = '#' + c.hex.toString(16).padStart(6, '0');
@@ -227,9 +226,9 @@ export class MarblePicker {
       rows.append(box);
     }
 
-    // Made of
+    // Material
     const hint = (h: string) => h === 'Squishy' ? h.toLowerCase() : h.toLowerCase() + ' weight';
-    rows.append(rowB('material', 'Made of', ballFor({ design: 'solid', color: 'white', material: cur.material }), curM.name, hint(curM.hint)));
+    rows.append(rowB('material', 'Material', ballFor({ design: 'solid', color: 'white', material: cur.material }), curM.name, hint(curM.hint)));
     if (this.row === 'material') {
       const box = el('div', 'mp-options mp-mats');
       for (const m of MATERIALS.filter(shown)) {

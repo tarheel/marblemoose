@@ -55,7 +55,7 @@ export class PlayTimer {
     const c = el('div', 'break-cover');
     c.setAttribute('role', 'dialog'); c.setAttribute('aria-label', 'Time for a break');
     const card = el('div', 'toy break-card');
-    card.append(el('div', 'break-moon', '🌙'), el('h2', '', 'Time for a break!'), el('p', '', 'Your runs are saved. Ask a grown-up when it is time to play again.'));
+    card.append(el('div', 'break-moon', '🌙'), el('h2', '', 'Time for a break!'), el('p', '', 'Your runs are saved. Ask a grown-up when it\'s time to play again.'));
     const row = el('div', 'row');
     row.append(button('Grown-ups', async () => {
       if (!(await grownUpGate())) return;

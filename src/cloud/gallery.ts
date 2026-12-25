@@ -44,7 +44,7 @@ export class Gallery {
     if (fresh) { this.grid.textContent = ''; this.grid.append(el('p', 'note', 'Loading…')); }
     const d = await gql<{ gallery: { next: string | null; items: Shared[] } }>(LIST, { s: this.sort, a: fresh ? null : this.next, v: player()?.id ?? null });
     if (fresh) this.grid.textContent = '';
-    if (!d) { this.grid.append(el('p', 'note', 'Could not reach the internet. Try again later.')); this.more.hidden = true; return; }
+    if (!d) { this.grid.append(el('p', 'note', 'Couldn\'t reach the internet. Try again later.')); this.more.hidden = true; return; }
     if (fresh && !d.gallery.items.length) this.grid.append(el('p', 'note', 'Nothing shared yet. Save a run and share it!'));
     for (const b of d.gallery.items) this.grid.append(card(b, () => { this.close(); this.visit(b); }));
     this.next = d.gallery.next;

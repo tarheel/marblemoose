@@ -25,7 +25,7 @@ commentary is gone. See docs/handoffs/RACE-FIXES.md.
   magnifying glass), which pieces count as loops and big toys. Edit freely; re-record (docs/handoffs/VOICE.md).
 - `src/core/botMind.ts`: when it speaks (tested in test/botMind.test.ts): reactions about one in three, chatter once in
   three minutes, never within 45 s of its last line, quiet while the player is busy (two touches in 5 s), never the same
-  line twice a visit, running bits once a visit; a tap always gets a move, a line at most every 8 s.
+  line twice a visit, nothing just because the player is idle (owner, 2026-12-25); a tap always gets a move, a line at most every 8 s.
 - `src/botBubble.ts`: a small bubble over its head with what it said; tap it to hear it again.
 - Hooks: `main.ts` (botFollows in `rebuilt`, botHears on machine events, botTapped in the canvas tap, the frame loop's race
   and idle block, `shake` plays `ask`, disasters); `voice.ts` kind `'chat'` (said only when nothing else is, never queued);
