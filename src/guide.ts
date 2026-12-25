@@ -152,8 +152,8 @@ export class Guide {
     const s = this.steps[this.at];
     if (this.cheering) { if (performance.now() > this.cheering) this.go(this.at + 1); return; }
     // In the tutorial, a piece taken away again (Undo, Remove) or a race stopped takes it back to that step.
-    if (this.lesson) {
-      const back = this.steps.findIndex((x, k) => k < this.at && !!x.until && ('has' in x.until || 'ended' in x.until || ('race' in x.until && k === this.at - 1)) && !this.done(x.until));
+    if (this.lesson && !s.hold) {
+      const back = this.steps.findIndex((x, k) => k < this.at && !x.hold && !!x.until && ('has' in x.until || 'ended' in x.until || ('race' in x.until && k === this.at - 1)) && !this.done(x.until));
       if (back >= 0) { this.go(back); return; }
     }
     // The player may be ahead of the guide (built on without pressing OK): skip steps already done.
