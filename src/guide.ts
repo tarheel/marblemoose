@@ -76,7 +76,7 @@ export class Guide {
 
   get active() { return this.at >= 0; }
 
-  /** The tutorial: what to do once the last step is done. It has no Hide button (its bar has Skip tutorial), and steps back if the player undoes what a step built. */
+  /** The tutorial: what to do once the last step is done. It has no OK button (its bar has Skip tutorial), and steps back if the player undoes what a step built. */
   private lesson: (() => void) | null = null;
 
   start(steps: GuideStep[], lesson: (() => void) | null = null) {
@@ -110,7 +110,7 @@ export class Guide {
       b.addEventListener('click', f); return b;
     };
     if (s.until && 'next' in s.until) items.push(btn(s.until.next, 'next', () => this.go(this.at + 1)));
-    if (!this.lesson) items.push(btn(i === this.steps.length - 1 && !(s.until && 'next' in s.until) ? 'OK' : 'Hide', 'skip', () => this.stop()));
+    if (!this.lesson) items.push(btn('OK', 'skip', () => this.stop()));
     // A camera step may not suit the device or the hands: it can be passed over.
     else if (s.until && 'look' in s.until) items.push(btn('Next', 'skip', () => this.go(this.at + 1)));
     this.buttons.replaceChildren(...items);
