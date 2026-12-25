@@ -53,7 +53,7 @@ const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 
 /** Everything drawn: the ground, the track, marbles, and a camera that orbits a point it glides toward. */
 /** One thing left out of the picture, for the cost test (see View.probe). */
-export type Probe = 'none' | 'no-shadows' | 'no-scenery-shadows' | 'no-scenery' | 'no-sky' | 'no-pieces' | 'old-meadow' | 'soft-pixels' | 'small-shadow-map' | 'no-env' | 'no-tone' | 'half-shadows' | 'no-ghosts' | 'no-towers' | 'no-passers' | 'ground-plain' | 'ground-grass' | 'ground-depth';
+export type Probe = 'none' | 'no-shadows' | 'no-scenery-shadows' | 'no-scenery' | 'no-sky' | 'no-pieces' | 'old-meadow' | 'soft-pixels' | 'small-shadow-map' | 'no-env' | 'no-tone' | 'half-shadows' | 'no-ghosts' | 'no-towers' | 'no-passers' | 'ground-plain' | 'ground-grass' | 'ground-depth' | 'ground-lambert' | 'ground-rock1' | 'ground-aniso1';
 
 export class View {
   readonly renderer: THREE.WebGLRenderer;
@@ -411,6 +411,18 @@ export class View {
       for (const o of list) o.layers.mask = 0;
       this.unprobe = () => list.forEach((o, i) => { o.layers.mask = was[i]; });
     }
+    else if (p === 'ground-aniso1') {
+      // The ground's photos read plainly (no extra samples where the ground is seen at a slant).
+      const ts = this.real.groundPhotos(), was = ts.map(t => t.anisotropy);
+      for (const t of ts) { t.anisotropy = 1; t.needsUpdate = true; }
+      this.unprobe = () => ts.forEach((t, i) => { t.anisotropy = was[i]; t.needsUpdate = true; });
+    }
+    else if ((p === 'ground-lambert' || p === 'ground-rock1') && this.shaped) {
+      // Cheaper versions of the shaped ground's material (terrain3d.ts realGround's `trial`).
+      const trial = this.real.groundTrial(p === 'ground-lambert' ? 'lambert' : 'rockOne'), undo: (() => void)[] = [], shaped = this.shaped;
+      if (trial) shaped.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && m.geometry.getAttribute('splat')) { const was = m.material; m.material = trial; undo.push(() => { m.material = was; }); } });
+      this.unprobe = () => { if (this.shaped === shaped) for (const f of undo) f(); };
+    }
     else if ((p === 'ground-plain' || p === 'ground-grass' || p === 'ground-depth') && this.shaped) {
       // The shaped ground's cost on a device, three ways (2026-12-25: the Mountain cost the owner's iPad 10 frames a
       // second): one plain lit color in place of its photos; grass alone (no rock, sand or snow weights, so the shader
@@ -671,7 +683,7 @@ export class View {
     for (const line of run.lines) for (let k = 0; k < line.piece.length; k += 2) this.railHits.push({ at: new THREE.Vector3(line.center[3 * k], line.center[3 * k + 1], line.center[3 * k + 2]), piece: line.piece[k] });
 
     // Railways.
-    this.drawLines(run, run.lines, ground);
+    this.drawLines(run, ground);
 
     // (The top end of the track opens into the race start's pen, drawn with the pieces' fixed parts.)
 
@@ -682,13 +694,26 @@ export class View {
     this.marker.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(Math.cos(e.yaw), -0.15, Math.sin(e.yaw)).normalize());
   }
 
-  /** Railways and coasters, all of them or (after a disaster) only `lines`. */
-  private drawLines(run: Run, lines = run.lines, ground = (x: number, z: number) => run.terrain.height(x, z)) {
+  /** Railways and coasters: all of them, or (after a disaster) all but the `broken` pieces' stretches. */
+  private drawLines(run: Run, ground: (x: number, z: number) => number, broken?: ReadonlySet<number>) {
     for (const o of this.lineGroups) { this.track.remove(o); o.traverse(c => { const m = c as THREE.Mesh; if (!m.geometry?.userData.keep) m.geometry?.dispose(); }); }   // the looks kit's shapes stay
-    // The drawing code reads the run's lines; hand it the same run with only some of them.
-    const only = lines === run.lines ? run : (Object.create(run, { lines: { value: lines } }) as Run);
-    this.lineGroups = [buildRails(only, (x, z, below) => run.postBlocked(x, z, below, -100), ground).group, buildCoaster(only, (x, z, below) => run.postBlocked(x, z, below, -100), ground)];
+    const clear = (x: number, z: number, below: number) => run.postBlocked(x, z, below, -100), part = broken?.size ? { has: (p: number) => !broken.has(p) } : undefined;
+    this.lineGroups = [buildRails(run, clear, ground, part).group, buildCoaster(run, clear, ground, part)];
     for (const o of this.lineGroups) this.track.add(o);
+  }
+
+  /**
+   * For disasters: a copy of one piece's stretch of its railway or coaster (null if it is on none), and of each of its
+   * piers or supports, to topple. All drawn where they stand.
+   */
+  linePart(piece: number): { deck: THREE.Object3D; piers: THREE.Object3D[] } | null {
+    const run = this.run, line = run?.lines.find(l => l.piece.includes(piece));
+    if (!run || !line) return null;
+    // The drawing code reads the run's lines; hand it the same run with only this one.
+    const only = Object.create(run, { lines: { value: [line] } }) as Run, land = this.tunnels ? this.tunnels.drawn(run.terrain) : run.terrain;
+    const part = { has: (p: number) => p === piece, piers: [] as THREE.Object3D[] }, clear = (x: number, z: number, below: number) => run.postBlocked(x, z, below, -100), ground = (x: number, z: number) => land.height(x, z);
+    const deck = line.kind === 'rail' ? buildRails(only, clear, ground, part).group : buildCoaster(only, clear, ground, part);
+    return { deck, piers: part.piers };
   }
 
   /** For disasters: the drawn meshes of a piece (its track and its extras), to copy and topple. */
@@ -701,7 +726,7 @@ export class View {
     return out;
   }
 
-  /** Hides what a disaster broke (see disasters.ts): the pieces' track, covers, extras, posts and rings, and whole lines. Call after setRun. */
+  /** Hides what a disaster broke (see disasters.ts): the pieces' track, covers, extras, posts and rings, and their stretch of a railway or coaster. Call after setRun. */
   setBroken(broken: Set<number>) {
     const run = this.run, sw = this.sw;
     if (!run || !sw) return;
@@ -715,8 +740,8 @@ export class View {
       this.cover.geometry.setIndex(new THREE.BufferAttribute(cv.indices, 1));
     }
     // With tunnels, the lines' posts stand on the ground drawn (cuttings cut), as setRun has them; the ghost shows the gaps.
-    const land = this.tunnels ? this.tunnels.drawn(run.terrain) : null;
-    this.drawLines(run, run.lines.filter(l => !broken.has(l.from)), land ? (x, z) => land.height(x, z) : undefined);
+    const land = this.tunnels ? this.tunnels.drawn(run.terrain) : run.terrain;
+    this.drawLines(run, (x, z) => land.height(x, z), broken);
     if (this.tunnelGhost) ghostBroken(this.tunnelGhost as THREE.Mesh, broken);
   }
 
@@ -806,6 +831,26 @@ export class View {
       if (d < bd) { bd = d; best = i; }
     }
     return best < 0 ? -1 : this.sw.piece[best];
+  }
+
+  /**
+   * A forgiving pick for aiming (owner, 2026-12-25: taps on a chute kept missing): the piece under the point if it is one
+   * of `allowed`, else the allowed piece whose track passes nearest the point on the screen, within `px` pixels.
+   */
+  pickNear(clientX: number, clientY: number, allowed: ReadonlySet<number>, px = 48): number {
+    const exact = this.pick(clientX, clientY);
+    if (allowed.has(exact) || !this.sw) return exact;
+    const r = this.canvas.getBoundingClientRect(), v = new THREE.Vector3();
+    let best = -1, bd = px * px;
+    for (let i = 0; i < this.sw.n; i++) {
+      const piece = this.sw.piece[i];
+      if (!allowed.has(piece)) continue;
+      v.set(this.sw.P[3 * i], this.sw.P[3 * i + 1], this.sw.P[3 * i + 2]).project(this.camera);
+      if (v.z > 1) continue;                                          // behind the camera
+      const sx = r.left + (v.x + 1) / 2 * r.width, sy = r.top + (1 - v.y) / 2 * r.height, d = (sx - clientX) ** 2 + (sy - clientY) ** 2;
+      if (d < bd) { bd = d; best = piece; }
+    }
+    return best >= 0 ? best : exact;
   }
 
   /** The nearest mechanism drawing the pick ray meets (visible solid meshes only), and its piece. */
@@ -949,6 +994,15 @@ export class View {
    * level's circle, rings and trees, so the goal is on screen with the run).
    */
   frame(run: Run, smooth = false, extra: number[] = []) {
+    const { centre, radius } = this.span(run, extra);
+    this.focus.copy(centre);
+    // Low enough to show the sky over the run, not only the ground under it (owner, 2026-12-21).
+    if (smooth) { this.zoomTo(radius); this.goal = { theta: this.cam.theta, phi: 1.32 }; }
+    else { this.target.copy(this.focus); this.cam.radius = radius; }
+  }
+
+  /** Where to look and how far back to stand to see the whole run (and `extra` points), without moving the camera. */
+  span(run: Run, extra: number[] = []): { centre: THREE.Vector3; radius: number } {
     const P = extra.length ? [...run.swept.P, ...extra] : run.swept.P;
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (let i = 0; i < P.length; i += 3) {
@@ -960,10 +1014,7 @@ export class View {
     const ground = Math.min(y0, run.terrain.height((x0 + x1) / 2, (z0 + z1) / 2));
     const cy = (Math.max(ground, y0 - 4) + y1) / 2, wide = Math.hypot(x1 - x0, z1 - z0), tall = y1 - Math.max(ground, y0 - 4);
     const radius = clamp(Math.max(wide, tall * 1.5) * 1.25 + 8, 16, 150);
-    this.focus.set((x0 + x1) / 2, cy, (z0 + z1) / 2);
-    // Low enough to show the sky over the run, not only the ground under it (owner, 2026-12-21).
-    if (smooth) { this.zoomTo(radius); this.goal = { theta: this.cam.theta, phi: 1.32 }; }
-    else { this.target.copy(this.focus); this.cam.radius = radius; }
+    return { centre: new THREE.Vector3((x0 + x1) / 2, cy, (z0 + z1) / 2), radius };
   }
 
   /** The room the chosen piece takes in the world, or null. */

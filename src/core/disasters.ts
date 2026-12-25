@@ -5,8 +5,8 @@
  * mends everything (`Sim.rebuild`, or any change to the run). Design and the owner's answers: docs/handoffs/DISASTERS-DESIGN.md.
  *
  * Every piece-breaking disaster first picks one target piece, then builds its effect around it, so something is always
- * hit. The start and the finish never break. A hit on any piece of a railway or coaster line breaks the whole line (one
- * machine runs the whole line).
+ * hit. The start and the finish never break. A hit on a railway or a coaster breaks the pieces hit; its
+ * trains run off at the gap (`Wreck`, machines.ts).
  */
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import type { Run } from './run';
@@ -92,6 +92,7 @@ export type DisasterEvent =
   | { type: 'crack'; points: { x: number; z: number }[] }             // a fault line races across the ground
   | { type: 'rise'; x: number; y: number; z: number; base: number; foot: number; secs: number }  // a volcano pushes up out of the ground (or sea) here: its top at y, its foot at height base, `foot` wide (radius)
   | { type: 'erupt'; x: number; y: number; z: number; secs: number }  // and blows: ash and fire from its top for `secs`
+  | { type: 'fireball'; x: number; y: number; z: number }             // the volcano's top blows off (its top, as it was)
   | { type: 'bomb'; x: number; y: number; z: number; r: number }     // a lava bomb lands here (r: its blast's reach)
   | { type: 'creature'; what: CreatureDid; x: number; y: number; z: number; k: number }  // a giant creature did something (creatures/creature.ts); k: how big, 0 to 1
   | { type: 'dent'; x: number; z: number; r: number }                  // it left a dent here (a 'ground' event brings the ground)
@@ -188,19 +189,17 @@ export function openMiddleOf(run: Run, piece: number): P3 {
 /** Is this marble inside a tunnel (out of reach of a blast, a jolt or the wind)? */
 export function sheltered(run: Run, p: P3): boolean { return inTunnel(run, p.x, p.y, p.z); }
 
-/** The pieces hit, grown to whole railway and coaster lines, without the start and the finish. */
-export function withLines(run: Run, hit: Iterable<number>): number[] {
-  const ok = new Set(breakable(run)), out = new Set<number>();
-  for (const i of hit) {
-    if (!ok.has(i)) continue;
-    out.add(i);
-    for (const line of run.lines) {
-      const last = line.to >= 0 ? line.to : run.placements.length - 1;
-      if (i >= line.from && i <= last) for (let k = line.from; k <= last; k++) if (ok.has(k)) out.add(k);
-    }
-  }
-  return [...out].sort((a, b) => a - b);
+/**
+ * The pieces hit that can break, each once: all but the start and the finish. Of a railway or a coaster only the pieces hit
+ * (owner, 2026-12-25; until then one hit wrecked the whole line): its trains run on until they come to the gap.
+ */
+export function hits(run: Run, hit: Iterable<number>): number[] {
+  const ok = new Set(breakable(run));
+  return [...new Set(hit)].filter(i => ok.has(i)).sort((a, b) => a - b);
 }
+
+/** Which pieces are part of a railway or a coaster (their stations too). */
+export function onLines(run: Run): Set<number> { return new Set(run.lines.flatMap(l => l.piece)); }
 
 /**
  * What holds each piece up, by the rule the drawn posts use (view.ts): one post every 12 samples under open, level-ish
@@ -232,14 +231,14 @@ export function postsUnder(run: Run, piece: number): { x: number; z: number; foo
 }
 
 /**
- * Which pieces stand. A piece stands by itself if it is the start or the finish, a mechanism (its own tower or base),
+ * Which pieces stand. A piece stands by itself if it is the start or the finish, a mechanism (its own tower or base), part of a railway or coaster (its own piers),
  * lies on the ground, or has two posts (or one, under 4 high). A stretch of pieces that cannot stand by themselves is
  * held up by standing pieces at its ends: one piece hanging off a standing one, or two between two standing ones.
  * Longer stretches, and broken pieces, do not stand.
  */
 export function standing(run: Run, broken: ReadonlySet<number>, sup = supportsOf(run)): boolean[] {
-  const n = run.placements.length;
-  const alone = run.placements.map((p, i) => !broken.has(i) && (p.geom.def.role === 'start' || p.geom.def.role === 'finish' || !!p.geom.def.machine
+  const n = run.placements.length, lines = onLines(run);
+  const alone = run.placements.map((p, i) => !broken.has(i) && (lines.has(i) || p.geom.def.role === 'start' || p.geom.def.role === 'finish' || !!p.geom.def.machine
     || sup[i].rests || sup[i].posts >= 2 || (sup[i].posts === 1 && sup[i].high < 4)));
   const out = alone.slice();
   for (let i = 0; i < n;) {
@@ -298,11 +297,12 @@ export abstract class Disaster {
    * A good view of it, for the camera when it starts: how far away, how high (the view's phi: 0 straight down, about
    * 1.5 level), and optionally a place on the ground the camera should look toward (so what is coming is in view).
    */
-  get shot(): { radius: number; phi: number; toward?: { x: number; z: number } } { return { radius: 32, phi: 1.05 }; }
+  /** The camera for it: how far back, how high (phi), what to look toward; `near`: keep this distance (small things to watch), not the wide view of the whole run. */
+  get shot(): { radius: number; phi: number; toward?: { x: number; z: number }; near?: boolean } { return { radius: 32, phi: 1.05 }; }
   protected breakNow(sim: Sim, pieces: number[]) {
-    const fresh = withLines(this.run, pieces).filter(p => !sim.broken.has(p));
+    const fresh = hits(this.run, pieces).filter(p => !sim.broken.has(p));
     if (!fresh.length) return;
-    const falls = fallsAfter(this.run, sim.broken, fresh), fell = withLines(this.run, falls.map(f => f.piece)).filter(p => !fresh.includes(p));
+    const falls = fallsAfter(this.run, sim.broken, fresh), fell = hits(this.run, falls.map(f => f.piece)).filter(p => !fresh.includes(p));
     sim.breakPieces([...fresh, ...fell]);
     for (const p of fresh) { this.hit.push(p); this.events.push({ type: 'break', piece: p, wave: 0 }); }
     // What fell with them comes down too, a beat or a few later (the drawing waits; the physics does not).
@@ -962,13 +962,18 @@ export class Beavers extends Disaster {
   /** Halfway between where they are heading and where they are, so the beavers walking in are in the picture too. */
   get focus(): P3 | null {
     if (this.done) return null;
-    const n = this.beavers.length, m = this.middle;
-    const bx = n ? this.beavers.reduce((a, b) => a + b.x, 0) / n : m.x, bz = n ? this.beavers.reduce((a, b) => a + b.z, 0) / n : m.z;
-    const x = (m.x + bx) / 2, z = (m.z + bz) / 2;
+    // On the beaver gnawing hardest (owner, 2026-12-25: the camera missed them bringing down a railway); else on those
+    // walking in (not ones still waiting off in the woods, nor any leaving); else between them and the run.
+    const grown = this.beavers.filter(b => !b.baby), chew = grown.filter(b => b.state === 'chew').sort((a, b) => b.bites - a.bites || b.t - a.t)[0];
+    const walk = grown.filter(b => b.state === 'walk'), m = this.middle;
+    let x: number, z: number;
+    if (chew) { x = chew.to.x; z = chew.to.z; }
+    else if (walk.length) { const bx = walk.reduce((a, b) => a + b.x, 0) / walk.length, bz = walk.reduce((a, b) => a + b.z, 0) / walk.length; x = bx * 0.7 + m.x * 0.3; z = bz * 0.7 + m.z * 0.3; }
+    else { x = m.x; z = m.z; }
     return { x, y: groundAt(this.run, x, z), z };
   }
   /** From high up: they come out of the woods, and a low camera ends up behind the trees. */
-  get shot() { return { radius: 38, phi: 0.72 }; }
+  get shot() { return { radius: 44, phi: 0.72, near: true }; }
   /** Sends a beaver on to the next piece still standing, or away when enough is eaten. */
   private next(b: Beaver, sim: Sim) {
     while (this.jobs.length && sim.broken.has(this.jobs[0].piece)) this.jobs.shift();
@@ -1054,7 +1059,10 @@ export class Beavers extends Disaster {
  * the first onto the target (or the aimed piece), the rest onto other pieces or the ground near them. Each breaks what
  * has a point within `blast` of where it lands and shoves nearby marbles, like a small meteor. Ash darkens the sky.
  */
-export const ERUPTION = { rise: 3, blow: 3.6, first: 4.6, bombs: 7, every: 0.9, flight: 2.4, blast: 2.4, push: 5, shove: 7.5, away: 62, tall: 30, after: 4, ash: 12 };
+export const ERUPTION = { rise: 8, blow: 8.6, first: 9.8, bombs: 7, every: 0.9, flight: 2.4, blast: 2.4, push: 5, shove: 7.5, away: 62, tall: 30, after: 4, ash: 13,
+  // The end (owner, 2026-12-25: it appeared out of nowhere and then disappeared): it rises slowly, and `pause` after the last
+  // bomb lands the whole top blows off in a huge fireball, throwing `volley` more bombs at once. What is left smokes on until Rebuild.
+  pause: 0.8, volley: 3 };
 
 /**
  * Round 6 (owner, 2026-12-22). Where a bomb lands, lava runs downhill from it at `speed` m/s for up to `flow`, following
@@ -1077,6 +1085,9 @@ export class Eruption extends Disaster {
   readonly bombs: LavaBomb[] = [];
   readonly flows: LavaFlow[] = [];
   private blown = false;
+  /** When its top blows off in the fireball, and whether it has. */
+  readonly end: number = 0;
+  private ended = false;
   /** Pieces the lava has set alight, and when each comes down. */
   private burning: { piece: number; at: number }[] = [];
   private bolted = 0;
@@ -1108,19 +1119,21 @@ export class Eruption extends Disaster {
     this.vent = { x: vx, y: Math.max(this.base + E.tall, top + 8), z: vz };
     if (this.target < 0) { this.done = true; return; }
     const spots = [openMiddleOf(run, this.target)];
-    for (let i = 1; i < E.bombs; i++) {
+    for (let i = 1; i < E.bombs + E.volley; i++) {
       const p = openMiddleOf(run, pool[Math.floor(random() * pool.length)]);
       if (i % 2 === 0) { const r = 3 + random() * 8, b = random() * 2 * Math.PI; p.x += Math.cos(b) * r; p.z += Math.sin(b) * r; p.y = groundAt(run, p.x, p.z); }
       spots.push(p);
     }
-    this.look = { x: (this.vent.x + 2 * spots[0].x) / 3, y: spots[0].y + 4, z: (this.vent.z + 2 * spots[0].z) / 3 };
-    spots.forEach((to, i) => this.bombs.push({ from: this.vent, to, launch: E.first + i * E.every - E.flight + random() * 0.3, landed: false, size: 0.5 + random() * 0.4 }));
+    this.look = { x: (this.vent.x + 2 * spots[0].x) / 3, y: spots[0].y + 9, z: (this.vent.z + 2 * spots[0].z) / 3 };
+    // One after another; then the last few all together, out of the fireball.
+    this.end = E.first + (E.bombs - 1) * E.every + 0.3 + E.pause;
+    spots.forEach((to, i) => { const late = random() * 0.3; this.bombs.push({ from: this.vent, to, launch: i < E.bombs ? E.first + i * E.every - E.flight + late : this.end + late, landed: false, size: 0.5 + random() * 0.4 + (i < E.bombs ? 0 : 0.3) }); });
     this.events.push({ type: 'rise', ...this.vent, base: this.base, foot: Math.min((this.vent.y - this.base) * 1.5, d * 0.55), secs: E.rise }, { type: 'quake', secs: E.rise + 0.5 });
   }
   /** The camera looks between the volcano and the run (two thirds of the way to the first bomb's target), toward the volcano. */
   private look: P3 = { x: 0, y: 0, z: 0 };
   get focus(): P3 | null { return this.done ? null : this.look; }
-  get shot() { return { radius: 70, phi: 1.3, toward: this.vent }; }
+  get shot() { return { radius: 92, phi: 1.33, toward: this.vent }; }
   /** Where a bomb is now: flying in a high arc from the vent, or null before its launch. */
   bombAt(b: LavaBomb): P3 | null {
     const k = (this.t - b.launch) / ERUPTION.flight;
@@ -1129,11 +1142,12 @@ export class Eruption extends Disaster {
     return { x: b.from.x + (b.to.x - b.from.x) * k, y: b.from.y + (b.to.y - b.from.y) * k + 4 * h * k * (1 - k), z: b.from.z + (b.to.z - b.from.z) * k };
   }
   /** How hard the ground shakes while the volcano rises, 0 to 1. */
-  get level() { return this.t < ERUPTION.blow + 0.6 ? Math.min(1, this.t / 0.6) * 0.6 : 0; }
+  get level() { return this.t < ERUPTION.blow + 0.6 ? 0.12 + 0.48 * Math.min(1, this.t / ERUPTION.blow) ** 2 : 0; }
   step(sim: Sim, dt: number) {
     this.t += dt;
     const E = ERUPTION;
     if (!this.blown && this.t >= E.blow) { this.blown = true; this.events.push({ type: 'erupt', ...this.vent, secs: E.ash }); }
+    if (!this.ended && this.t >= this.end) { this.ended = true; this.events.push({ type: 'fireball', ...this.vent }); }
     const k = Math.sqrt(sim.g / G0);
     for (const b of this.bombs) {
       if (b.landed || this.t < b.launch + E.flight) continue;

@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import { REAL_SKINS, FETCH_AFTER_FRAMES, filesFor, wantsReal, ALL_PARTS, PARTS_FALLBACK } from './real/index';
 import type { RealSkin, RealParts, RealFile, RealFiles } from './real/types';
+// Every look's code ships in the game's main file, though real/index.ts asks for it with import(): as files of their own
+// they were gone after the next version went live, and a page opened before that lost its scenery (vite.config.ts checks).
+import './real/meadow';
+import './real/desert';
+import './real/snow';
+import './real/moon';
+import './real/jupiter';
+import './real/candy';
 import { realGround, patchTexture, type GroundMaps } from './terrain3d';
 import { photoSkyMaterial, SKY_LOOKS, type RealSky } from './sky3d';
 import type { RealLife } from './life3d';
@@ -88,6 +96,7 @@ export class RealLook implements RealProps {
 
   /** Says what is shown now; returns whether the realistic look is on (wanted, and everything for it in and prepared). */
   want(skin: SkinId, quality: Quality): boolean {
+    if (skin !== this.skin && this.looks.get(skin)?.failed) this.looks.delete(skin);      // a download that failed gets another try when the scenery is chosen again
     this.skin = skin; this.quality = quality;
     this.wanted = wantsReal(skin, quality) && this.partsOn.real ? quality : null;
     if (this.wanted && !this.looks.has(skin)) this.load(skin);
@@ -252,6 +261,24 @@ export class RealLook implements RealProps {
     if (!this.partsOn.ground || !this.on) return null;
     const best = this.best, M = this.cur!.groundMats!;
     return flat ? (best ? M.bestFlat : M.niceFlat) : (best ? M.best : M.nice);
+  }
+
+  /**
+   * A cheaper version of the shaped ground's Nice material, to measure on a device (View.probe, 2026-12-25): made when
+   * first asked for and kept. Null with today's ground.
+   */
+  groundTrial(kind: 'lambert' | 'rockOne'): THREE.Material | null {
+    if (!this.partsOn.ground || !this.on) return null;
+    const L = this.cur!, id = `${L.skin}:${kind}`;
+    let m = this.trials.get(id);
+    if (!m) { m = realGround(L.maps, false, false, L.spec!.ground, `${L.skin}:${kind}`, false, undefined, { [kind]: true }); this.trials.set(id, m); }
+    return m;
+  }
+  private trials = new Map<string, THREE.Material>();
+  /** The ground's photos (grass, rock, sand, snow) of the look shown, as loaded so far. */
+  groundPhotos(): THREE.Texture[] {
+    const M = this.cur?.maps;
+    return M ? [M.grass.value, M.rock.value, M.sand.value, M.snow.value].filter((t): t is THREE.Texture => !!t) : [];
   }
 
   /** The water's settings with the photo ground (null: today's). */

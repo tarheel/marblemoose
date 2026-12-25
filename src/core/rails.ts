@@ -138,6 +138,14 @@ export class Loop {
     }
     this.length = this.cum[n];
   }
+  /** The last of its points at or before `s` along the loop (any s; it wraps round). */
+  index(s: number): number {
+    const L = this.length;
+    s = ((s % L) + L) % L;
+    let lo = 0, hi = this.pts.length / 3;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (this.cum[m] <= s) lo = m; else hi = m; }
+    return lo;
+  }
   /** The point `s` along the loop (any s; it wraps round). */
   at(s: number): P3 {
     const L = this.length, n = this.pts.length / 3;

@@ -7,7 +7,7 @@ import './style.css';
 import './challenge.css';
 import { Run, WHY, WHY_COASTER_SLOW, WOULD, EditResult } from './core/run';
 import { Sim, Marble, STEP, along, offTrack } from './core/sim';
-import { Wheel, Trains, Gumball, Tornado, Gate, Volcano, Coaster, Trebuchet } from './core/machines';
+import { Wheel, Trains, Gumball, Tornado, Gate, Volcano, Coaster, Trebuchet, type Machine } from './core/machines';
 import { pieceGeom, pieceDef, PIECES } from './core/pieces';
 import { PieceMenu } from './pieceMenu';
 import { PieceHandles } from './pieceHandles';
@@ -36,7 +36,7 @@ import { CREATURES, creatureAt } from './core/creatures';
 import { CreatureView } from './creatures/view';
 import { WORLD_ICONS } from './core/world/list';
 import { worldSound } from './world3d/sounds';
-import { DisasterEnd, DisasterTape, destroyedWords } from './disasterEnd';
+import { DisasterEnd, DisasterTape } from './disasterEnd';
 import { startCloud, Cloud } from './cloud';
 import { parentCorner } from './parent/corner';
 import { Terrain, terrainOf, mapOf, MAPS } from './core/terrain';
@@ -149,7 +149,7 @@ async function boot() {
   const tape = new DisasterTape();
   /** How long Rebuild's backward play takes (seconds). */
   const REWIND_SECS = 1.8;
-  let began: { kind: DisasterKind; seed: number; aim: number; before: number[]; ground: Terrain } | null = null;
+  let began: { kind: DisasterKind; seed: number; aim: number; before: number[]; ground: Terrain; trains: { piece: number; put: (m: Machine) => void }[] } | null = null;
   let replaying: { meshes: Map<number, THREE.Mesh> } | null = null;
   let endFor: Disaster | null = null, overFor = 0, tapeT = 0;
   const endCard = new DisasterEnd({ replay: () => replayDisaster(), rebuild: () => $('rebuild').click() });
@@ -160,6 +160,8 @@ async function boot() {
     rebuilt(false);
     if (b.before.length) { sim.breakPieces(b.before); view.setBroken(sim.broken); view.setMachines(sim.machines, run); }
     if (b.ground !== run.terrain) { sim.setTerrain(b.ground); view.setGround(b.ground); }
+    // The trains start from where they were then.
+    for (const { piece, put } of b.trains) { const m = sim.machines.find(q => q.piece === piece); if (m) put(m); }
     replaying = { meshes: new Map() };
     launchDisaster(b.kind, b.aim, b.seed);
     // From another side than the first time.
@@ -180,13 +182,15 @@ async function boot() {
       for (const [id, mesh] of replaying.meshes) if (!seen.has(id)) mesh.visible = false;
     } else if (endFor !== d) tape.record(tapeT, sim.marbles);
     if (!d.done || endFor === d) return;
+    // Once the damage is done, the camera pulls back to show the whole run again (owner, 2026-12-25).
+    if (overFor === 0 && !testing) view.frame(run, true);
     overFor += dt;
     if (overFor < 1.5 || (replaying && tapeT < tape.end)) return;
     endFor = d;
     const wasReplay = !!replaying;
     stopGhosts();
     if (testing || demo?.on || ch?.level || aiming) return;            // (aiming the next one already: the card would cover the question)
-    endCard.show(DISASTERS.find(k => k.id === d.kind)?.name ?? 'disaster', destroyedWords(run.ids, [...d.hit, ...d.fell]), !!began && (wasReplay || tape.length > 0), !!creatureAt(d.kind));
+    endCard.show(DISASTERS.find(k => k.id === d.kind)?.name ?? 'disaster', !!began && (wasReplay || tape.length > 0), !!creatureAt(d.kind));
   }
   function endDisaster() { stopAiming(); endCard.hide(); stopGhosts(); endFor = null; if (disaster) sound.stopSiren(); disaster?.dispose(sim); disaster = null; fx.clear(); $('rebuild').hidden = true; if (sim.terrain !== run.terrain) { sim.setTerrain(run.terrain); view.setGround(run.terrain); } }
   /** How long the swap strip's verdicts took last time (for checking on a slow device). */
@@ -854,6 +858,8 @@ async function boot() {
   });
   /** Aiming: the disaster chosen waits for a tap on a piece (or Anywhere, for its own random choice). */
   let aiming: DisasterKind | null = null;
+  /** The run's middle while a disaster plays wide (null for a giant creature, which has its own nearer shot). */
+  let wideOn: THREE.Vector3 | null = null;
   /** The question goes away when it is answered, and when the run, the land or the scenery changes under it. */
   function stopAiming() { aiming = null; $('aim-bar').hidden = true; }
   function launchDisaster(id: DisasterKind, aim = -1, seed?: number) {
@@ -861,7 +867,7 @@ async function boot() {
     clearParked();                                                  // a disaster may throw the Finish about
     seed ??= (Math.random() * 2 ** 32) >>> 0;
     endCard.hide(); endFor = null; overFor = 0; tapeT = 0;
-    if (!replaying) { tape.clear(); began = { kind: id, seed, aim, before: [...sim.broken], ground: sim.terrain }; }
+    if (!replaying) { tape.clear(); began = { kind: id, seed, aim, before: [...sim.broken], ground: sim.terrain, trains: sim.machines.flatMap(m => (m instanceof Trains || m instanceof Coaster ? [{ piece: m.piece, put: m.mark() }] : [])) }; }
     disaster = startDisaster(id, run, seed, sim.broken, aim);
     { const d0: Disaster = disaster; if (d0 instanceof Beavers) d0.setTrees(view.scenery.props().filter(p => p.group === 'tree').map(p => ({ id: p.id, x: p.x, z: p.z, h: p.h }))); }
     const siren = SIRENS[id]; if (siren) sound.siren(siren);
@@ -871,11 +877,15 @@ async function boot() {
     const f = disaster.focus, shot = disaster.shot;
     // The world reacts, a little: birds burst out of the trees near it, and walkers stop to look, then hurry on.
     { const at = f ?? view.focus; fx.flush(at.x, at.z); view.life.scare(at.x, at.z); }
+    // Wide enough to take in most of the run, so the action round it is not missed (owner, 2026-12-25: too zoomed in).
+    // A giant creature keeps its own, nearer shot: it is the show.
+    const span = view.span(run), creature = !!creatureAt(id) || !!(shot as { near?: boolean }).near;
+    wideOn = creature ? null : span.centre;
     if (f) {
       view.focus.set(f.x, f.y, f.z);
       if (shot.toward) view.goal = { theta: Math.atan2(f.x - shot.toward.x, f.z - shot.toward.z), phi: shot.phi };
       else view.goal = { theta: view.cam.theta, phi: shot.phi };
-      view.zoomTo(shot.radius);
+      view.zoomTo(creature ? shot.radius : Math.min(150, Math.max(shot.radius * 1.3, span.radius * 0.7)));
     } else if (shot.phi >= SKY_PHI) view.goal = { theta: view.cam.theta, phi: Math.max(view.cam.phi, shot.phi) };   // hail: wherever the player looks, the sky shows
   }
   $('aim-random').addEventListener('click', () => { if (aiming) launchDisaster(aiming); });
@@ -1310,10 +1320,10 @@ async function boot() {
     // A quick touch on Marblebot makes it react (it is not a piece).
     if (tap && tap.moved < 10 && performance.now() - tap.t < 450 && !aiming && botTapped(e.clientX, e.clientY)) { tap = null; return; }
     // A quick touch that did not drag chooses the piece under it; on empty ground it lets go of the chosen one.
-    if (tap && tap.moved < 10 && performance.now() - tap.t < 450 && aiming) {
-      // Aiming a disaster: a tap on a piece it can hit starts it there.
-      const ix = view.pick(e.clientX, e.clientY);
-      if (ix >= 0 && breakable(run, sim.broken).includes(ix)) launchDisaster(aiming, ix);
+    if (tap && tap.moved < 24 && performance.now() - tap.t < 700 && aiming) {
+      // Aiming a disaster: a tap on (or near) a piece it can hit starts it there. A finger wobbles more than a mouse.
+      const can = breakable(run, sim.broken), ix = view.pickNear(e.clientX, e.clientY, new Set(can));
+      if (ix >= 0 && can.includes(ix)) launchDisaster(aiming, ix);
       else say(ix >= 0 ? 'That one can\'t break. Tap another piece.' : 'Tap a piece of the track.');
     } else if (tap && tap.moved < 10 && performance.now() - tap.t < 450 && !demo?.on) {
       const ix = view.pick(e.clientX, e.clientY);
@@ -1484,6 +1494,7 @@ async function boot() {
         else if (e.type === 'flood') sound.flood(e.secs);
         else if (e.type === 'rise') sound.rumble(e.secs, 0.5, 2);
         else if (e.type === 'erupt') { sound.erupt(); sound.boom(); }
+        else if (e.type === 'fireball') { sound.boom(); sound.erupt(); sound.rumble(5, 0.05, 2.5); }
         else if (e.type === 'bomb') sound.boom();
         else if (e.type === 'ashbolt') sound.thunderFar(Math.hypot(e.x - view.camera.position.x, e.y - view.camera.position.y, e.z - view.camera.position.z) / 343);
         else if (e.type === 'lava') sound.hiss(0.4);
@@ -1498,6 +1509,8 @@ async function boot() {
     const wasRewinding = fx.rewinding;
     fx.update(paused ? 0 : dt, disaster);
     if (fx.slaps > heardSlaps) { heardSlaps = fx.slaps; sound.slap(); }
+    // Trains and coaster cars that ran off a gap fly back to the line with the rest.
+    if (fx.rewinding) for (const m of sim.machines) if (m instanceof Trains || m instanceof Coaster) m.wreck.gather(fx.rewound);
     if (wasRewinding && !fx.rewinding) rebuilt(false);
     if (disaster && !paused) disasterTape(dt);
     const capped = steps === 8;
@@ -1568,6 +1581,7 @@ async function boot() {
       else if (e.type === 'feed') sound.tick();
       else if (e.type === 'chuff') { if (e.which === nearestTrain(e.piece)) sound.chuff(e.strength ?? 1); }   // one engine heard at a time, not a clatter
       else if (e.type === 'whistle') sound.whistle(e.which);
+      else if (e.type === 'derail') sound.crumble();
       else sound.ding();
     }
     secrets.hear(sim.events, sim);
@@ -1637,7 +1651,10 @@ async function boot() {
       view.zoomTo(FOLLOW.radius);
     }
     const watch = disaster?.focus;                                  // while a disaster is happening, watch it
-    if (watch) view.focus.set(watch.x, watch.y, watch.z);
+    if (watch) {
+      view.focus.set(watch.x, watch.y, watch.z);
+      if (wideOn) view.focus.lerp(wideOn, 0.3);                     // leaning toward the run's middle, so more of it shows
+    }
     tracking = !!(watch || (follow && lead));
     // The ride view, if the followed marble is riding a coaster or a train; otherwise (or if anything is odd) the usual camera.
     const riding = riddenCoaster(lead);

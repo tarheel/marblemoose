@@ -13,7 +13,6 @@ import { tunnelsOf, BORE, BORES, type Tunnels } from '../src/core/tunnels';
 import { tunnelEye, portalPatches, portalDims, mouthPoint } from '../src/tunnels3d';
 import { RidePlace } from '../src/ridePlace';
 import { rideEye, rideEyeBuf } from '../src/coasterRide';
-import { withLines } from '../src/core/disasters';
 import { along, trainAt, trainEye } from '../src/trainRide';
 import { buildGround } from '../src/terrain3d';
 import { SKINS } from '../src/core/scenery';
@@ -188,7 +187,10 @@ describe('the ride view on a train', () => {
       }
     }
     expect(rode).toBeGreaterThan(100);
-    sim.breakPieces(withLines(run, [run.ids.indexOf('rail-long')]));       // as a disaster does
-    expect(sim.machines.some(m => m instanceof Trains)).toBe(false);
+    // A disaster breaks part of the line: the trains run off at the gap, and nobody rides after that.
+    sim.breakPieces([run.ids.indexOf('rail-long')]);
+    for (let t = 0; t < tr.period * 1.2; t += STEP) { sim.step(); sim.events.length = 0; }
+    expect(tr.wrecked).toBe(true);
+    for (const m of sim.marbles) { expect(m.riding).toBe(false); expect(trainAt(tr, m.body.translation())).toBe(-1); }
   }, 60_000);
 });

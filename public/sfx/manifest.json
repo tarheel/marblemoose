@@ -1167,7 +1167,7 @@
   "files": [
    "sirenTornado.mp3"
   ],
-  "gain": 0.0764,
+  "gain": 0.2547,
   "secs": 7.0,
   "source": [
    72831
@@ -1177,7 +1177,7 @@
   "files": [
    "sirenTsunami.mp3"
   ],
-  "gain": 0.0808,
+  "gain": 0.2693,
   "secs": 8.0,
   "source": [
    22370
@@ -1187,7 +1187,7 @@
   "files": [
    "sirenVolcano.mp3"
   ],
-  "gain": 0.0832,
+  "gain": 0.2773,
   "secs": 8.0,
   "source": [
    54084
@@ -1197,7 +1197,7 @@
   "files": [
    "sirenFire.mp3"
   ],
-  "gain": 0.0895,
+  "gain": 0.358,
   "secs": 8.5,
   "source": [
    337099
@@ -1207,7 +1207,7 @@
   "files": [
    "alertQuake.mp3"
   ],
-  "gain": 0.0598,
+  "gain": 0.2718,
   "secs": 6.0,
   "source": [
    188012
@@ -1217,7 +1217,7 @@
   "files": [
    "alertStorm.mp3"
   ],
-  "gain": 0.0504,
+  "gain": 0.2291,
   "secs": 5.0,
   "source": [
    370184
@@ -1227,7 +1227,7 @@
   "files": [
    "alertHail.mp3"
   ],
-  "gain": 0.0696,
+  "gain": 0.3164,
   "secs": 6.0,
   "source": [
    372251
@@ -1237,7 +1237,7 @@
   "files": [
    "klaxon.mp3"
   ],
-  "gain": 0.09,
+  "gain": 0.3214,
   "secs": 6.0,
   "source": [
    32089

@@ -33,6 +33,7 @@ export function along(loop: Loop, s: number, o: P): P {
 export function trainAt(tr: Trains, p: P): number {
   let best = -1, bd = 1.5;                  // half a wagon and its height; the other track is 1.6 away
   for (let k = 0; k < tr.count; k++) {
+    if (tr.wreck.has(2 * k + 1)) continue;         // off the line
     along(tr.loop, tr.carAt(k).s, A);
     const d = Math.hypot(A.x - p.x, A.y + 0.6 - p.y, A.z - p.z);
     if (d < bd) { bd = d; best = k; }
