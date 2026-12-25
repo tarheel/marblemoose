@@ -284,6 +284,11 @@ export function trainsView(tr: Trains, livery = -1): { group: THREE.Group; updat
   const puffGeo = new THREE.SphereGeometry(0.22, 10, 8);
   for (let i = 0; i < 48; i++) {
     const mesh = new THREE.Mesh(puffGeo, new THREE.MeshStandardMaterial({ color: 0xf4f6fa, roughness: 1, transparent: true, opacity: 0, depthWrite: false }));
+    // Close to the eye (the ride view goes through its own train's steam) it thins out, so it never hides the way ahead.
+    mesh.onBeforeRender = (_r, _s, cam) => {
+      const e = cam.matrixWorld.elements, p = mesh.position, u = Math.min(1, Math.max(0, (Math.hypot(e[12] - p.x, e[13] - p.y, e[14] - p.z) - 1.5) / 4));
+      mesh.material.opacity = (mesh.userData.steam as number) * u * u * (3 - 2 * u);
+    };
     mesh.visible = false; group.add(mesh); puffs.push({ mesh, age: PUFF, drift: new THREE.Vector3() });
   }
   let next = 0, lastClock = 0;
@@ -310,7 +315,7 @@ export function trainsView(tr: Trains, livery = -1): { group: THREE.Group; updat
       const u = p.age / PUFF;
       p.mesh.position.addScaledVector(p.drift, dt);
       p.mesh.scale.multiplyScalar(1 + dt * 1.6);
-      (p.mesh.material as THREE.MeshStandardMaterial).opacity = 0.85 * (1 - u) * Math.min(1, u * 8);
+      p.mesh.userData.steam = 0.85 * (1 - u) * Math.min(1, u * 8);
     }
     // The line's crossings, signals and the like, from where each train is: the back of its car to the front of its engine.
     animateSights(tr.piece, Array.from({ length: tr.count }, (_, k) => { const s = tr.carAt(k).s; return { tail: s - TRAIN.car / 2, head: s + TRAIN.car / 2 + TRAIN.gap + TRAIN.engine }; }), tr.loop.length, clock);

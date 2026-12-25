@@ -999,13 +999,13 @@ export class View {
     const R = this.ride, S = this.scratch;
     if (R) {
       const dir = S.v.subVectors(R.look, R.eye).normalize();
-      if (this.rideBlend <= 0) { this.rideDir.copy(dir); this.rideUp.copy(R.up); }
+      if (this.rideBlend <= 0 || this.rideEye.distanceToSquared(R.eye) > 16) { this.rideDir.copy(dir); this.rideUp.copy(R.up); }
       else { this.rideDir.lerp(dir, 1 - Math.exp(-dt * 9)).normalize(); this.rideUp.lerp(R.up, 1 - Math.exp(-dt * 4)).normalize(); }
       this.rideEye.copy(R.eye);
     }
-    // Starting or ending in the middle of a tunnel (the marble followed changes, or is taken off): straight there, not
-    // gliding through the hill.
-    if (R && this.rideBlend <= 0 && (R.deep ?? 0) > 0) this.rideBlend = 1;
+    // Starting or ending in the middle of a tunnel (the marble followed changes, or is taken off), or starting far off
+    // (the one followed got home): straight there, not gliding through the hill.
+    if (R && this.rideBlend <= 0 && ((R.deep ?? 0) > 0 || this.camera.position.distanceToSquared(R.eye) > 900)) this.rideBlend = 1;
     if (!R && this.rideDeep > 0) this.rideBlend = 0;
     this.rideDeep = R?.deep ?? 0;
     this.rideBlend = clamp(this.rideBlend + (R ? dt : -dt) / 0.7, 0, 1);

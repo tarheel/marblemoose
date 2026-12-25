@@ -6,13 +6,15 @@ import * as THREE from 'three';
 import { rapier } from './helpers';
 import { Run } from '../src/core/run';
 import { Sim, STEP } from '../src/core/sim';
-import { Coaster, Gate } from '../src/core/machines';
+import { Coaster, Gate, Trains } from '../src/core/machines';
 import { WORLDS } from '../src/core/constants';
 import { makeTerrain, type Terrain } from '../src/core/terrain';
 import { tunnelsOf, BORE, BORES, type Tunnels } from '../src/core/tunnels';
 import { tunnelEye, portalPatches, mouthPoint } from '../src/tunnels3d';
 import { RidePlace } from '../src/ridePlace';
 import { rideEye, rideEyeBuf } from '../src/coasterRide';
+import { withLines } from '../src/core/disasters';
+import { along, trainAt, trainEye } from '../src/trainRide';
 import { buildGround } from '../src/terrain3d';
 import { SKINS } from '../src/core/scenery';
 
@@ -125,4 +127,52 @@ describe('the ground at a portal', () => {
     expect(border).toBeGreaterThan(100);
     expect(bad).toEqual([]);
   });
+});
+
+describe('the ride view on a train', () => {
+  test('through both stations, hills and a tunnel the eye stays in the lining, over the wagon, and glides; it ends when the line is broken', async () => {
+    const { run, sim, tn } = await lay(RAIL, 10, makeTerrain('summit', 3), 6);
+    const tr = sim.machines.find((m): m is Trains => m instanceof Trains)!, o = rideEyeBuf(), a = { x: 0, y: 0, z: 0 };
+    // The same places as the loop's own.
+    for (let s = -3; s < tr.loop.length + 3; s += 0.37) { const p = tr.loop.at(s); along(tr.loop, s, a); expect(Math.hypot(a.x - p.x, a.y - p.y, a.z - p.z)).toBeLessThan(1e-9); }
+    // Once round, on each train: the timetable alone moves it.
+    let inBore = 0, worst = 0, jerk = 0, turn = 0, clear = Infinity;
+    const prev = new THREE.Vector3(), step = new THREE.Vector3(), was = new THREE.Vector3(), dir = new THREE.Vector3(), old = new THREE.Vector3(), eye = new THREE.Vector3();
+    let on = 0;
+    for (tr.tau = 0; tr.tau < tr.period; tr.tau += 1 / 60) {
+      const c = tr.carAt(0), ok = trainEye(tr, 0, o);
+      if (c.station === 0) expect(ok).toBe(false);            // watched from outside while it is loaded under the chute
+      if (!ok) { on = 0; continue; }
+      eye.fromArray(o.eye);
+      const n = axis(tn, tn.n, tn.total, eye.x, eye.y, eye.z);
+      if (n.d < BORES.rail.ring + 2 && tn.kind[n.at - 1] === BORE && tn.kind[n.at + 1] === BORE && tn.same(n.at, n.at + 1) && tn.same(n.at, n.at - 1)) { inBore++; worst = Math.max(worst, n.d); }   // between the portals
+      step.subVectors(eye, prev); dir.fromArray(o.look).sub(eye).normalize();
+      if (on > 0) turn = Math.max(turn, dir.angleTo(old) * 60);
+      if (on > 1) jerk = Math.max(jerk, step.distanceTo(was));
+      old.copy(dir); was.copy(step); prev.copy(eye); on++;
+      // The wagon's corners, tipping or not, stay clear of the eye.
+      const car = tr.poses()[0].car, q = new THREE.Quaternion(car.q.x, car.q.y, car.q.z, car.q.w);
+      for (const x of [-1, -0.5, 0, 0.5, 1]) for (const z of [-0.5, 0, 0.5]) for (const y of [0.3, 1.02]) clear = Math.min(clear, new THREE.Vector3(x, y, z).applyQuaternion(q).add(new THREE.Vector3(car.x, car.y, car.z)).distanceTo(eye));
+    }
+    expect(inBore).toBeGreaterThan(200);
+    expect(worst).toBeLessThan(BORES.rail.ring - 0.3);
+    expect(jerk).toBeLessThan(0.02);
+    expect(turn).toBeLessThan(100 * Math.PI / 180);
+    expect(clear).toBeGreaterThan(0.4);
+    // A real race: a riding marble is found in its own train; a broken line has no train to ride.
+    tr.tau = 0;
+    let rode = 0;
+    for (let t = 0; t < 60 && rode < 300; t += STEP) {
+      sim.step(); sim.events.length = 0;
+      for (const m of sim.marbles) if (m.riding) {
+        const p = m.body.translation(), k = trainAt(tr, p);
+        if (k < 0) continue;
+        const c = tr.poses()[k].car; rode++;
+        expect(Math.hypot(c.x - p.x, c.z - p.z)).toBeLessThan(1.2);
+      }
+    }
+    expect(rode).toBeGreaterThan(100);
+    sim.breakPieces(withLines(run, [run.ids.indexOf('rail-long')]));       // as a disaster does
+    expect(sim.machines.some(m => m instanceof Trains)).toBe(false);
+  }, 60_000);
 });

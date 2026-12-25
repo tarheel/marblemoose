@@ -27,6 +27,7 @@ import { TIMES_OF_DAY, type TimeOfDay } from './daylight';
 import { SettingsPanel } from './settingsPanel';
 import { CoasterSounds, rideEye, rideEyeBuf, type PhotoSpot } from './coasterRide';
 import { tunnelsOf } from './core/tunnels';
+import { trainAt, trainEye } from './trainRide';
 import { tunnelEye, lineDeep } from './tunnels3d';
 import { Beavers, DISASTERS, Disaster, DisasterKind, METEOR, SIRENS, SKY_PHI, TornadoStorm, breakable, offered, startDisaster } from './core/disasters';
 import { DisasterView } from './disasters3d';
@@ -802,11 +803,11 @@ async function boot() {
   let toVantage = false;
   function setFollow(on: boolean) { follow = toVantage = on; $('follow').setAttribute('aria-pressed', String(on)); }
   $('follow').addEventListener('click', () => setFollow(!follow));
-  // Ride along: while the camera follows, it rides behind the front car of a coaster and through a tunnel. `ride` (Watch
+  // Ride along: while the camera follows, it rides in the front car of a coaster, on a train and through a tunnel. `ride` (Watch
   // mode) and Settings "Follow from behind" also ride behind the marble itself everywhere else.
   let ride = false;
   // (Owner, 2026-12-21: a Ride button beside Follow confused. Follow now rides along by itself where watching from
-  // outside shows little, on a coaster and through a tunnel; Settings "Follow from behind" rides behind the marble everywhere.)
+  // outside shows little, on a coaster, on a train and through a tunnel; Settings "Follow from behind" rides behind the marble everywhere.)
   const behind = () => ride || settings.followCam === 'behind';
   const eye = rideEyeBuf(), rideAt = { eye: new THREE.Vector3(), look: new THREE.Vector3(), up: new THREE.Vector3(), deep: 0 };
   /** The followed marble's place on the track, smoothed for the ride views. */
@@ -821,6 +822,15 @@ async function boot() {
       for (const c of m.poses()) { const d = Math.hypot(c.x - p.x, c.y - p.y, c.z - p.z); if (d < bd) { bd = d; best = m; } }
     }
     return best;
+  }
+  /** The marble whose train the ride view was on last frame. */
+  let aboard: Marble | null = null;
+  /** On a railway: puts the ride view on the train the followed marble rides (trainRide.ts) into `eye`. False if it rides none, or the line is broken. */
+  function trainRide(lead: Marble | null): boolean {
+    if (!follow || !lead || !lead.riding) return false;
+    const p = lead.body.translation();
+    for (const m of sim.machines) if (m instanceof Trains) { const k = trainAt(m, p); if (k >= 0) { if (!trainEye(m, k, eye)) return false; aboard = lead; return true; } }
+    return false;
   }
 
   /* Disasters (in the Menu; not in a challenge level): the picker; Rebuild lays the track again and takes the marbles off, ready for GO. */
@@ -1584,6 +1594,8 @@ async function boot() {
     lead ??= inside;                                                // with nothing left on the track, watch the mechanisms finish
     // The picked marble, if it is racing and not home yet, is the one the camera follows.
     if (myMarble >= 0) { const m = sim.marbles.find(x => x.racer === myMarble && !x.home); if (m) lead = m; }
+    // Riders all rank alike (see along): stay on the train we ride, not hop to one being loaded, until a marble is really ahead.
+    else if (aboard && lead !== aboard && aboard.riding && lead && lead.at < 0 && Math.abs(lead.reach - aboard.reach) < 10 && sim.marbles.includes(aboard)) lead = aboard;
     if (follow && lead) { const p = lead.beam ?? lead.body.translation(); view.focus.set(p.x, p.y, p.z); }
     // Follow has just been turned on (or a race has begun): go to its one best place (vantage.ts), wherever the camera was.
     if (follow && lead && toVantage) {
@@ -1596,11 +1608,12 @@ async function boot() {
     const watch = disaster?.focus;                                  // while a disaster is happening, watch it
     if (watch) view.focus.set(watch.x, watch.y, watch.z);
     tracking = !!(watch || (follow && lead));
-    // The ride view, if it is on and the followed marble is riding a coaster; otherwise (or if anything is odd) the usual camera.
+    // The ride view, if the followed marble is riding a coaster or a train; otherwise (or if anything is odd) the usual camera.
     const riding = riddenCoaster(lead);
+    aboard = null;
     const placed = follow && lead ? place.update(run.swept, lead.at, lead.body.translation(), lead.body.linvel(), paused ? 0 : dt) : -1;
     const bores = tunnelsOf(run);
-    if (riding && rideEye(riding, eye)) { rideAt.eye.fromArray(eye.eye); rideAt.look.fromArray(eye.look); rideAt.up.fromArray(eye.up); rideAt.deep = bores ? lineDeep(bores, eye.eye[0], eye.eye[1], eye.eye[2]) : 0; view.ride = rideAt; }
+    if (riding ? rideEye(riding, eye) : trainRide(lead)) { rideAt.eye.fromArray(eye.eye); rideAt.look.fromArray(eye.look); rideAt.up.fromArray(eye.up); rideAt.deep = bores ? lineDeep(bores, eye.eye[0], eye.eye[1], eye.eye[2]) : 0; view.ride = rideAt; }
     else if (follow && lead && bores && tunnelEye(bores, run.swept, placed, place.v, rideAt, behind())) view.ride = rideAt;   // through a tunnel
     else if (behind() && follow && lead && !lead.home && marbleEye(run.swept, lead.at >= 0 ? placed : -1, lead.body.translation(), lead.body.linvel(), rideAt)) view.ride = rideAt;   // behind the marble itself
     else view.ride = null;
