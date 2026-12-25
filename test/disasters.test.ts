@@ -58,6 +58,16 @@ describe('disasters', () => {
     expect(withLines(run, [0, run.ids.length - 1])).toEqual([]);
   });
 
+  it('a meteor or candy storm on the last piece of an unfinished run breaks it', async () => {
+    for (const kind of ['meteor', 'candy'] as DisasterKind[]) {
+      const { run, sim } = await laid(['start', 'long', 'curve-l']);
+      const d = startDisaster(kind, run, 1, sim.broken, 2);
+      for (let t = 0; t < 60 && !d.done; t += STEP) { sim.step(); d.step(sim, STEP); }
+      expect(d.done, kind).toBe(true);
+      expect(sim.broken.has(2), kind).toBe(true);
+    }
+  });
+
   it('an earthquake opens a crack through a piece, and breaks what stands over it', async () => {
     const ids = ['start', 'straight', 'curve-l', 'chute', 'uturn-r', 'lift', 'spiral-l', 'straight', 'frog', 'straight', 'finish'];
     for (const seed of [1, 2, 3]) {
