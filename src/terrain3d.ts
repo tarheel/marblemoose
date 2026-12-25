@@ -227,7 +227,10 @@ export function patchTexture(): THREE.DataTexture {
  * its own. `bare`: for a prop that blends into the ground (RealFiles.groundMaterial): grass only and no grid, placed by
  * each instance's world position. `m`: a material made earlier to set up (see RealLook's constructor), else a new one.
  */
-export function realGround(maps: { [K in keyof GroundMaps]: { value: THREE.Texture | null } }, flat: boolean, best: boolean, G: RealGround, key: string, bare = false, m = new THREE.MeshStandardMaterial()): THREE.MeshStandardMaterial {
+export function realGround(maps: { [K in keyof GroundMaps]: { value: THREE.Texture | null } }, flat: boolean, best: boolean, G: RealGround, key: string, bare = false, m = new THREE.MeshStandardMaterial(), trial: { lambert?: boolean; rockOne?: boolean } = {}): THREE.MeshStandardMaterial {
+  // `trial`: cheaper versions being measured on devices (View.probe 'ground-lambert', 'ground-rock1'; 2026-12-25), not used in play:
+  // the plain diffuse light of a Lambert material in place of the standard one's, and rock laid on from one side (the one the slope faces most), not two blended.
+  if (trial.lambert) m = new THREE.MeshLambertMaterial() as unknown as THREE.MeshStandardMaterial;
   m.roughness = G.roughness; m.metalness = 0;
   m.userData.keep = true;
   const vec = (c: readonly number[]) => `vec3(${c.map(x => x.toFixed(3)).join(', ')})`;
@@ -238,7 +241,7 @@ export function realGround(maps: { [K in keyof GroundMaps]: { value: THREE.Textu
   m.onBeforeCompile = shader => {
     if (baked) shader.uniforms.patchMap = { value: patchTexture() };
     Object.assign(shader.uniforms, { grassMap: maps.grass, rockMap: maps.rock, sandMap: maps.sand, snowMap: maps.snow, grassNMap: maps.grassN, rockNMap: maps.rockN });
-    const defs = `#define RG_GRASS ${(1 / G.grass.size).toFixed(5)}\n#define RG_ROCK ${(1 / G.rock.size).toFixed(5)}\n#define RG_SAND ${(1 / G.sand.size).toFixed(5)}\n#define RG_SNOW ${(1 / G.snow.size).toFixed(5)}\n#define RG_GRID ${(bare ? 0 : G.grid).toFixed(3)}\n${gain('GRASS', G.grass.gain)}${gain('ROCK', G.rock.gain)}${gain('SAND', G.sand.gain)}${gain('SNOW', G.snow.gain)}${patchy ? `#define RG_PATCH_LO ${vec(G.patch![0])}\n#define RG_PATCH_HI ${vec(G.patch![1])}\n` : ''}${baked ? `#define RG_PATCH_MAP ${(1 / PATCH_TILE.units).toFixed(5)}\n` : ''}${!bare && G.grid > 0 ? '#define RG_GRID_ON\n' : ''}${flat ? '#define RG_FLAT\n' : ''}${best ? '#define RG_BEST\n' : ''}${bare ? '#define RG_BARE\n' : ''}`;
+    const defs = `#define RG_GRASS ${(1 / G.grass.size).toFixed(5)}\n#define RG_ROCK ${(1 / G.rock.size).toFixed(5)}\n#define RG_SAND ${(1 / G.sand.size).toFixed(5)}\n#define RG_SNOW ${(1 / G.snow.size).toFixed(5)}\n#define RG_GRID ${(bare ? 0 : G.grid).toFixed(3)}\n${gain('GRASS', G.grass.gain)}${gain('ROCK', G.rock.gain)}${gain('SAND', G.sand.gain)}${gain('SNOW', G.snow.gain)}${patchy ? `#define RG_PATCH_LO ${vec(G.patch![0])}\n#define RG_PATCH_HI ${vec(G.patch![1])}\n` : ''}${baked ? `#define RG_PATCH_MAP ${(1 / PATCH_TILE.units).toFixed(5)}\n` : ''}${!bare && G.grid > 0 ? '#define RG_GRID_ON\n' : ''}${flat ? '#define RG_FLAT\n' : ''}${best ? '#define RG_BEST\n' : ''}${bare ? '#define RG_BARE\n' : ''}${trial.rockOne ? '#define RG_ROCK_ONE\n' : ''}`;
     shader.vertexShader = defs + `
       varying vec3 vRgPos; varying vec3 vRgNorm; varying vec4 vRgSplat; varying vec3 vRgTint;
       #ifndef RG_FLAT
@@ -289,8 +292,13 @@ export function realGround(maps: { [K in keyof GroundMaps]: { value: THREE.Textu
       rgCol *= mix(RG_PATCH_LO, RG_PATCH_HI, rgM);
       #endif
       if (vRgSplat.x > 0.003) {
+        #ifdef RG_ROCK_ONE
+        bool rgSide = rgW.x > 0.5;
+        vec3 r = textureGrad(rockMap, (rgSide ? rgP.zy : rgP.xy) * RG_ROCK, (rgSide ? rgDx.zy : rgDx.xy) * RG_ROCK, (rgSide ? rgDy.zy : rgDy.xy) * RG_ROCK).rgb;
+        #else
         vec3 r = rgW.x * textureGrad(rockMap, rgP.zy * RG_ROCK, rgDx.zy * RG_ROCK, rgDy.zy * RG_ROCK).rgb
                + rgW.y * textureGrad(rockMap, rgP.xy * RG_ROCK, rgDx.xy * RG_ROCK, rgDy.xy * RG_ROCK).rgb;
+        #endif
         #ifdef RG_ROCK_GAIN
         r *= RG_ROCK_GAIN;
         #endif
@@ -331,6 +339,6 @@ export function realGround(maps: { [K in keyof GroundMaps]: { value: THREE.Textu
       }
       #endif`);
   };
-  m.customProgramCacheKey = () => `realGround:${key}:${flat ? 1 : 0}:${best ? 1 : 0}:${bare ? 1 : 0}`;
+  m.customProgramCacheKey = () => `realGround:${key}:${flat ? 1 : 0}:${best ? 1 : 0}:${bare ? 1 : 0}:${trial.lambert ? 1 : 0}:${trial.rockOne ? 1 : 0}`;
   return m;
 }
