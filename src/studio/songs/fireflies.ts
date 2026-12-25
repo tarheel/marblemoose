@@ -4,7 +4,7 @@
  * real recording of crickets at dusk (CC0, Freesound).
  */
 import type { Ev, StudioSong } from '../engine';
-import { feel, form, mel, midi, prog, rubato, voicing, type Span } from '../compose';
+import { feel, form, mel, midi, prog, rubato, spells, voicing, type Span } from '../compose';
 
 const A = 'G:12 D/F#:12 Em:12 C:12 G:12 Am7:12 D7:24';
 const B = 'C:12 D:12 Bm7:12 Em:12 Am7:12 D:12 G:24';
@@ -31,7 +31,7 @@ export const FIREFLIES: StudioSong = {
   id: 'fireflies', name: 'Fireflies', style: 'Chamber waltz, real players', bpm: 66, steps: total,
   reverb: { secs: 2.2, bright: 0.5 }, level: 1.17,
   tracks: [
-    { name: 'crickets', inst: 'rec:crickets', vol: 0.3, att: 4, notes: [{ t: 0, d: total - 1, m: 60, v: 0.6 }] },
+    { name: 'crickets', inst: 'rec:crickets', vol: 0.14, att: 4, notes: spells(total, 80, 130, 0.6) },
     { name: 'harp', inst: 'rec:vharp', vol: 0.75, pan: -0.3, rev: 0.35, notes: played(part({ intro: harp, a1: harp, a2: harp, b1: harp, a3: harp, brk: harp, b2: harp, a4: harp, a5: harp, out: harp }), 1, 0.06) },
     { name: 'cellos', inst: 'rec:vcellos', vol: 0.6, pan: 0.2, rev: 0.4, att: 0.4, notes: played(part({ a2: cello, b1: cello, a3: cello, b2: cello, a4: cello, a5: cello, out: cello }), 2, 0.05) },
     { name: 'violin', inst: 'rec:vsolovln', vol: 0.32, pan: 0.1, rev: 0.4, att: 0.05, notes: played(part({ a1: () => mel(TA, 0, 0.55), b1: () => mel(TB, 0, 0.6), a3: () => mel(TA, 0, 0.6), b2: () => mel(TB, 0, 0.6), a5: () => mel(TA, 0, 0.55) }), 3) },

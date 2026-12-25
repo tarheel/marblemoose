@@ -104,6 +104,7 @@ If a stream needs a change in a file another stream owns, keep it small and addi
 - `package.json` and the lockfile: say in the commit message when you add a dependency.
 
 ## Status
+- 2026-12-24 calmer nights (branch `claude/project-thread-wag8hv`, merged): crickets sing in 10-22 s spells with 25-60 s rests (`src/nightSounds.ts`), on Meadow and Island too in place of their non-stop frog and insect loops; owl, frogs and island animals call once every 3-7 minutes; all of them, the full-moon wolf and the crickets in Campfire and Fireflies are much quieter.
 - 2026-12-24 ready for play: Select marbles leaves out prizes for chapters not made yet (`winnable` in src/core/marbles.ts; they show once the chapter has levels), the challenge planet counts only lands with levels, and every sheet sits over Marblebot's speech bubble (`:where(.sheet)` in style.css).
 - 2026-12-24 online side: off for now (owner); players, sign-in, cloud saves and the gallery show only with `?online` (or `?grownups`, `?debug`, a `?build=` link). Device saves unchanged.
 - 2026-12-24 parent corner: off for now (owner); shows only with `?grownups` or `?debug`. Sign-in is back under Settings, Players.
