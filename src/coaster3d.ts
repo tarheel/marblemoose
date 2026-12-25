@@ -102,8 +102,6 @@ class Beams {
   private pos: number[] = []; private nor: number[] = []; private col: number[] = [];
   private c = new THREE.Color();
   count = 0;
-  /** While set, nothing asked for is made. */
-  mute = false;
   /** Corners so far. */
   get corners() { return this.pos.length / 3; }
   /** A beam `size` across from a to b; `side` (any direction across it) turns its faces. */
@@ -149,7 +147,6 @@ class Beams {
     this.count++;
   }
   private quad(a: number[], b: number[], c: number[], d: number[], nx: number, ny: number, nz: number) {
-    if (this.mute) return;
     // Wound so that the face looks along n.
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
     const flip = (uy * vz - uz * vy) * nx + (uz * vx - ux * vz) * ny + (ux * vy - uy * vx) * nz < 0;
