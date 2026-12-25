@@ -97,14 +97,9 @@ export interface Level {
 
 export interface Chapter { n: number; name: string; blurb: string }
 export const CHAPTERS: Chapter[] = [
-<<<<<<< HEAD
   { n: 1, name: 'First runs', blurb: 'Short runs, turns, and gold rings.' },
   { n: 2, name: 'Need for speed', blurb: 'Loops, drops, and fast races.' },
-=======
-  { n: 1, name: 'First runs', blurb: 'Short runs, turns and gold rings.' },
-  { n: 2, name: 'Need for speed', blurb: 'Loops, drops and fast races.' },
   { n: 3, name: 'Tight spots', blurb: 'Puzzles: find the one piece that fits.' },
->>>>>>> origin/main
 ];
 
 const TRACK = ['straight', 'long', 'curve-l', 'curve-r', 'finish'];

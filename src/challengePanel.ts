@@ -170,11 +170,7 @@ export class Challenges {
       });
       sec.appendChild(row); p.appendChild(sec);
     }
-<<<<<<< HEAD
-    p.appendChild(el('p', 'ch-soon', 'More chapters are coming: toys, trains, coasters, space, and disasters.'));
-=======
-    p.appendChild(el('p', 'ch-soon', 'More lands are coming: toys, trains, coasters, space and disasters.'));
->>>>>>> origin/main
+    p.appendChild(el('p', 'ch-soon', 'More lands are coming: toys, trains, coasters, space, and disasters.'));
     const row = el('div', 'row end');
     if (this.level) row.appendChild(button('Back to free play', '', () => { this.map.box.hidden = true; this.exit(); }));
     row.appendChild(button(this.level ? 'Back to the level' : 'Close', 'done', () => { this.map.box.hidden = true; }));
