@@ -154,3 +154,8 @@ Claude Doc "Puzzle levels: can our pieces make real puzzles?".
   sceneries). main.ts shows it on enter and gives the player's own back on leave or on going on to a level without one;
   settings.skin never changes, so a reload is back in the player's own scenery. The Rocket is left out on the Moon: its
   race took about two minutes. Planet lands 7 and 8 are Fairground and Far side.
+- Chapter 9, Disaster zone (2 levels so far): `Level.disaster` launches a disaster `at` seconds after the gate opens, aimed
+  at the last piece before the Finish, seed `STRIKE_SEED` (main.ts via `Challenges.due`; test/helpers.ts raceLevel does
+  the same). GO after a strike mends the track first. Each level's `ways` are the runs to the circle that got 9 or 10 home
+  in each of 3 races (search scripts in the project files, puzzles/zz_d2.test.ts). More levels: same method, one
+  disaster each; mind that disasters change often in other threads, so re-race the ways after a disaster change.
