@@ -85,6 +85,11 @@ body:has(#aim-bar:not([hidden])) .guide-bubble,body:has(.disaster-end:not([hidde
 /* So do words about a race, or about a piece of the run to tap (guide.ts). */
 body.piece-chosen .guide-bubble,body.guide-high .guide-bubble{top:84px;bottom:auto}
 body.piece-chosen.guided .hint,body.guide-high .hint{top:210px}
+/* On a narrow screen (an iPad held upright) the race order is beside them: at the right, or in a level's race at the left. */
+@media (max-width:1000px) and (min-width:641px){
+  body.guide-high .guide-bubble{left:12px;transform:none;width:calc(100% - 210px)}
+  body.guide-high.challenge.racing .guide-bubble{left:auto;right:12px}
+}
 .guide-bubble .face{width:64px;height:64px;flex:none}
 .guide-bubble .words{flex:1}
 .guide-bubble p{margin:0 0 6px;font-size:19px;line-height:1.3}
