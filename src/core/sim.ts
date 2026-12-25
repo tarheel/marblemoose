@@ -50,6 +50,9 @@ export interface Marble {
   tag: number;       // free for the renderer
 }
 
+/** Has it left the track on its own: in the air, rolling on the ground or afloat, not home nor carried by a mechanism? */
+export const offTrack = (m: Pick<Marble, 'at' | 'home' | 'held' | 'riding' | 'beam'>) => m.at < 0 && !m.home && !m.held && !m.riding && !m.beam;
+
 /**
  * How far along the run a marble is, for the camera to follow the leader: its place on the track,
  * or, off the track in a mechanism (riding a train, in a bucket, in the air), just past the furthest
