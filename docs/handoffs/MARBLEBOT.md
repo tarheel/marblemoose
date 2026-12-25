@@ -45,3 +45,14 @@ marbles falling off). It may call `bot.cheer(color)`, `bot.play('surprise')`, `b
 
 Pointing at the fixing piece's card when a piece is refused; a podium to roll to at the finish; the yeti waving at the
 winner (rare creatures' stream); the hint message is not tappable (it lets touches through to the scene).
+
+## Standing clear (2026-12-24)
+
+Owner's photo: its head and antenna came up through a see-through piece beside the Finish; the young-player test: after a
+race it sometimes stood in front of the Finish and hid the marbles. Now `src/core/botSpot.ts` (tested in
+test/botSpot.test.ts) picks its spot: rings of spots round the piece, nearest first, and only spots where nothing built
+(any track point, at any height, and every piece's room blobs, `Run.room`) is within the robot-and-lift column's radius
+plus the track's half width; not nearer the camera than the piece; not between the camera and the Finish. If its straight
+path there crosses anything, it pops over instead of rolling through. Out of a race, if it stands in the camera's view of
+the Finish for over half a second, it rolls (or pops) to a spot beside the Finish out of the view (`bot.onMove` clears
+the scenery there).
