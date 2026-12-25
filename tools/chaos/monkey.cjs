@@ -69,7 +69,7 @@ async function boot(fresh) {
   page.on('pageerror', e => consoleErrs.push('pageerror: ' + (e.stack || e)));
   page.on('requestfailed', r => { if (!/fonts\.g|googleapis|cloud|marblemoose-server|\/api\//.test(r.url())) consoleErrs.push('request failed: ' + r.url()); });
   page.on('response', r => { if (r.status() >= 400 && !/fonts\.g|googleapis|\/api\//.test(r.url())) consoleErrs.push(`HTTP ${r.status()}: ${r.url()}`); });
-  if (fresh) await page.addInitScript(() => { if (!sessionStorage.getItem('chaos-kept')) { localStorage.clear(); sessionStorage.setItem('chaos-kept', '1'); localStorage.setItem('marblemoose.settings', JSON.stringify({ v: 1, sound: false, music: 'off', musicVol: 0.5, sfxVol: 1, skin: 'meadow', graphics: 'simple' })); } });
+  if (fresh) await page.addInitScript(sound => { if (!sessionStorage.getItem('chaos-kept')) { localStorage.clear(); sessionStorage.setItem('chaos-kept', '1'); localStorage.setItem('marblemoose.settings', JSON.stringify({ v: 1, sound, music: sound ? undefined : 'off', musicVol: 0.5, sfxVol: 1, skin: 'meadow', graphics: 'simple' })); } }, process.argv.includes('--sound'));
   await page.addInitScript(INIT, RENDER);
   await page.goto(URL, { waitUntil: 'load' });
   // The game reloads itself after half a second of failing frames (main.ts, frame): that is a finding, with its error.

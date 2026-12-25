@@ -356,7 +356,6 @@ body.racing .menu-list button:not(#disasters,#settings-open){display:none!import
 .move-pad button{border:3px solid var(--ink);border-radius:14px;background:var(--paper);font-size:24px;line-height:1;box-shadow:0 3px 0 var(--ink);touch-action:none}
 .move-pad button:active{transform:translateY(2px);box-shadow:0 1px 0 var(--ink);background:var(--sun)}
 .move-pad .up{grid-area:1/2}.move-pad .left{grid-area:2/1}.move-pad .right{grid-area:2/3}.move-pad .down{grid-area:3/2}
-body.racing .move-pad{bottom:calc(120px + env(safe-area-inset-bottom))}
 /* Watch mode (demo.ts): only the race order and the Watching bar; nothing to build with. */
 body.watching .hud.top .group,body.watching .paints-wrap,body.watching .piece-tools,body.watching .tabs,body.watching .palette,body.watching .hud.launch,body.watching .hud.editbar,body.watching .on-piece,body.watching .move-pad{display:none}
 .demo-bar{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:10px 12px 10px 20px;z-index:5;font-weight:700;max-width:calc(100% - 24px)}
