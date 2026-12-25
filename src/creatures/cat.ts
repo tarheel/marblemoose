@@ -19,8 +19,8 @@ const { sin, cos, PI, max, min, exp, sqrt, atan2 } = Math;
 export const COATS: Record<string, { iris: number; iris2: number; rim: number; lid: number; fur?: number; gloss?: number; slit?: boolean; scowl?: number; plush?: boolean; fat?: number; shape?: Shape }> = {
   plume: { iris: 0x8f8546, iris2: 0xbcb074, rim: 0x3a3c18, lid: 0x6f6252, fur: 3.3, fat: 0.85,
     shape: { size: 0.93, deep: 1.07, wide: 1.14, legs: 0.93, limbs: 0.04, head: 0.98, ears: 0.95 } },
-  black: { iris: 0xa89a48, iris2: 0xd2c680, rim: 0x4a4a18, lid: 0x121011, gloss: 0.55,
-    shape: { long: 1.03, deep: 0.86, wide: 0.78, legs: 1.24, limbs: -0.15, neck: 1.08, throat: -0.32, head: 0.94, face: 0.94, ears: 1.16, tail: 1.1, brush: -0.12 } },
+  black: { iris: 0xa89a48, iris2: 0xd2c680, rim: 0x4a4a18, lid: 0x121011, gloss: 0.6, fur: 1.5,
+    shape: { deep: 1.03, wide: 1.04, legs: 1.15, neck: 1.02, head: 0.98, ears: 1.1, tail: 1.06, belly: 0.5 } },
   silver: { iris: 0x7fa06a, iris2: 0xb4cc98, rim: 0x2c4028, lid: 0x6a6664, slit: true,
     shape: { size: 0.99, deep: 1.13, wide: 1.32, legs: 0.93, limbs: 0.05, face: 1.03, ears: 1.05, belly: 1.6 } },
   lion: { iris: 0x8d9a48, iris2: 0xbcc47c, rim: 0x3c3a14, lid: 0x54452f, slit: true, fur: 3.41, scowl: 0.58, fat: 1,
