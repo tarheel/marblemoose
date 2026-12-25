@@ -222,7 +222,7 @@ async function boot() {
   window.addEventListener('pointerdown', () => { mind.touched(secs()); lastTouch = secs(); if (botIdle) { botIdle = false; bot.setIdle(false); } }, { capture: true, passive: true });
   /** Moment `m` happened: maybe a line (with the bubble), else maybe a beep. */
   function botSays(m: Moment, beep?: 'boop' | 'laugh' | 'uhoh' | 'wow') {
-    const line = mind.line(m, secs(), talker.speaking || document.body.classList.contains('guided'), run.ended);
+    const line = mind.line(m, secs(), talker.speaking || document.body.classList.contains('guided'));
     if (line) { bubble.show(line); talker.speak(line, 'chat'); } else if (beep) sound.botBeep(beep);
   }
   /** A reaction to something in the run, at most every `gap` seconds of its kind (a stream of marbles flushing is one moment). */
@@ -1696,7 +1696,7 @@ async function boot() {
       if (lead !== botLead) { if (botLead && secs() - botLeadAt > 5) { bot.play('surprise'); botLeadAt = secs(); } botLead = lead; }
     } else botLead = null;
     const away = secs() - lastTouch > 60 && !sim.marbles.length && !demo?.on;
-    if (away && !botIdle) { botIdle = true; bot.setIdle(true); botSays((['idle', 'idle', 'joke', 'chip'] as const)[Math.floor(Math.random() * 4)]); }
+    if (away && !botIdle) { botIdle = true; bot.setIdle(true); }
     bot.update(paused ? 0 : dt, view.camera.position);
     bubble.update(view.camera, botTop.copy(bot.group.position).setY(bot.group.position.y + 5.2));
     secrets.update(paused ? 0 : dt, sim);
