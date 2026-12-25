@@ -150,3 +150,7 @@ Claude Doc "Puzzle levels: can our pieces make real puzzles?".
 - Chapters 5 Toy box, 6 All aboard, 7 Coaster park (lessons). Toys drop the marbles low from a level's start height, so toy
   levels carry an Air lift. A rail or coaster line must end at its far station before the Finish (chaos's wrong runs skip
   one that would drop it). Coaster loops and camel hills need the lift hill and drop first ("too slow").
+- Chapter 8, Space: `Level.skin` sets a level's scenery and gravity (`levelGravity`: the Moon's, sped up like the free-play
+  sceneries). main.ts shows it on enter and gives the player's own back on leave or on going on to a level without one;
+  settings.skin never changes, so a reload is back in the player's own scenery. The Rocket is left out on the Moon: its
+  race took about two minutes. Planet lands 7 and 8 are Fairground and Far side.
