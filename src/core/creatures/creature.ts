@@ -79,6 +79,8 @@ export abstract class Creature {
   /** Marbles in its belly. */
   belly: Marble[] = [];
   protected dents = 0;
+  /** A number of its own from the disaster's seed, 0 to 1 (which coat the cat wears). */
+  readonly luck: number;
   private script: Beat | null = null;
   private eyeAt: P3 | null = null;
   protected stood = false;
@@ -88,6 +90,7 @@ export abstract class Creature {
     this.at = this.target >= 0 ? openMiddleOf(host.run, this.target) : { ...host.run.end };
     if (this.target < 0) this.done = true;
     this.grip = build.hands.map(() => 0);
+    this.luck = host.random();
   }
   protected abstract play(): Beat;
   protected get run() { return this.host.run; }

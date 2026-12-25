@@ -61,7 +61,7 @@ export class CreatureView {
 
   private start(d: CreatureAttack) {
     this.drop(); const now = { d, puppet: null as Puppet | null }, n = ++this.waiting; this.now = now; this.was.clear();
-    puppet(d.kind, this.s.view.graphics).then(p => {
+    puppet(d.kind, this.s.view.graphics, d.creature).then(p => {
       if (this.now !== now || n !== this.waiting) { p.dispose(); return; }
       p.group.visible = false; this.s.group.add(p.group); now.puppet = p; this.s.view.prepare();
     }).catch(e => console.warn('A creature could not be drawn', e));

@@ -71,6 +71,10 @@ class Model:
         self.bones, self.prims, self.cuts, self.marks = [], [], [], {}
         self.displace = None      # f(p, d) -> added to the distance
         self.paint = None         # f(info) -> (n, 4): sRGB 0..1 and the free channel
+        self.flow = None          # f(p, bone weights) -> (n, 3): which way its fur lies
+        self.dim = 0.65           # how much the baked shade darkens it
+        self.coats = {}           # name -> paint: other colors for the same body, each saved as <name of file>-<coat>.bin
+        self.fine = None          # (middle, radius, how many times finer): a place the thinning goes easy on (a face)
 
     def bone(self, name, parent, at):
         self.bones.append((name, parent, tuple(map(float, at))))
@@ -153,8 +157,13 @@ class Model:
         from scipy.sparse.csgraph import connected_components
         nc, lab = connected_components(coo_matrix((np.ones(len(f)), (f[:, 0], f[:, 1])), shape=(len(v),) * 2) + coo_matrix((np.ones(len(f)), (f[:, 1], f[:, 2])), shape=(len(v),) * 2), directed=False)
         size = np.bincount(lab, minlength=nc); f = f[(size[lab] > 0.004 * size.max())[f[:, 0]]]
+        if self.fine:                                                 # swollen round its middle while it is thinned, then put back
+            c, R, k = np.asarray(self.fine[0], F), *self.fine[1:]; r0 = np.linspace(0, 200, 4000); r1 = np.concatenate([[0], np.cumsum(1 + (k - 1) * (1 - step(R, R * 1.7, r0[1:])))]) * (r0[1] - r0[0])
+            def warp(q, a, b): r = np.linalg.norm(q - c, axis=-1, keepdims=True); return (c + (q - c) * (np.interp(r, a, b) / np.maximum(r, 1e-6))).astype(F)
+            v = warp(v, r0, r1)
         for agg in (3, 6, 9):                                         # gently first; harder only if it stops short
             if len(f) > tris * 1.05: v, f = fast_simplification.simplify(v, f.astype(np.int32), target_reduction=1 - tris / len(f), agg=agg)
+        if self.fine: v = warp(np.asarray(v, F), r1, r0)
         used = np.unique(f); re = np.full(len(v), -1); re[used] = np.arange(len(used)); return v[used].astype(F), re[f]
 
     def normals(self, p, h=0.04):
@@ -181,17 +190,23 @@ class Model:
         tag = np.array([pr['tag'] for pr in self.prims])[self._ds.argmin(1)]
         cutd = np.stack([np.abs(c['f'](v)) for c in self.cuts], -1) if self.cuts else np.full((len(v), 1), 9)
         ctag = np.where(cutd.min(1) < cell * 0.9, np.array([c['tag'] for c in self.cuts] or [0])[cutd.argmin(1)], 0)
-        col = self.paint(dict(p=v, n=n, ao=ao, tag=tag, cut=ctag, ds=self._ds, m=self)); col = np.clip(col, 0, 1)
-        col[:, :3] *= (0.35 + 0.65 * ao)[:, None]
+        info = dict(p=v, n=n, ao=ao, tag=tag, cut=ctag, ds=self._ds, m=self)
+        def painted(f): c = np.clip(f(info), 0, 1); c[:, :3] *= (1 - self.dim * (1 - ao))[:, None]; return c
+        col = painted(self.paint); coats = {k: painted(f) for k, f in self.coats.items()}; flow = None
+        if self.flow is not None:
+            W = np.zeros((len(v), len(self.bones)), F); np.put_along_axis(W, ji, jw, 1); g = self.flow(v, W); g = g - n * (g * n).sum(-1, keepdims=True); flow = g / np.maximum(np.linalg.norm(g, axis=-1, keepdims=True), 1e-4)
         v = v * scale; lo, hi = v.min(0), v.max(0); q = np.round((v - lo) / (hi - lo) * 65535).astype('<u2')
         wide = len(v) > 65535
         jq = np.round(jw * 255).astype(int); jq[:, 0] += 255 - jq.sum(1)
         parts = [q.tobytes() + b'\0' * (-(len(q) * 6) % 4), np.c_[np.round(n * 127), np.zeros(len(n))].astype('i1').tobytes(), np.round(col * 255).astype('u1').tobytes(),
                  ji.astype('u1').tobytes(), jq.astype('u1').tobytes(), f.astype('<u4' if wide else '<u2').tobytes()]
-        head = json.dumps(dict(verts=len(v), tris=len(f), wide=bool(wide), lo=lo.tolist(), hi=hi.tolist(),
+        if flow is not None: parts[-1] += b'\0' * (-len(parts[-1]) % 4); parts.append(np.c_[np.round(flow * 127), np.zeros(len(n))].astype('i1').tobytes())
+        head = json.dumps(dict(verts=len(v), tris=len(f), wide=bool(wide), **(dict(flow=True) if flow is not None else {}), lo=lo.tolist(), hi=hi.tolist(),
             bones=[[b, p, [round(c * scale, 4) for c in a]] for b, p, a in self.bones],
             marks={k: dict(bone=m['bone'], at=[round(c * scale, 4) for c in m['at']], r=round(m['r'] * scale, 4)) for k, m in self.marks.items()}), separators=(',', ':')).encode()
         head += b' ' * (-len(head) % 4)
         with open(path, 'wb') as o: o.write(struct.pack('<4sI', b'CRT1', len(head)) + head + b''.join(parts))
+        for k, c in coats.items():
+            with open(path[:-4] + '-' + k + '.bin', 'wb') as o: o.write(np.round(c * 255).astype('u1').tobytes())
         if verbose: print(self.name, len(v), 'verts', len(f), 'tris', sum(map(len, parts)) // 1024, 'KB')
         return v, f, n, col
