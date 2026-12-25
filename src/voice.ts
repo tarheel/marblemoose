@@ -2,8 +2,8 @@ import { voiceKey, voiceHash } from './voiceKey';
 import { allRacerNames } from './core/marbles';
 
 /**
- * Marblebot's voice. Lines are recorded ahead of time (tools/voice: the Kokoro voice "Alice" with a light "little robot"
- * effect, the owner's pick, 2026-12-18) as small MP3s in public/voice, named by a hash of the line's words
+ * Marblebot's voice. Lines are recorded ahead of time (tools/voice: a Supertonic voice pitched up, with a
+ * "doubled" robot effect, the owner's picks, 2026-12-23) as small MP3s in public/voice, named by a hash of the line's words
  * (src/voiceKey.ts). A clip is fetched the first time its line is said and kept.
  *
  * Two kinds of line: 'guide' (Marblebot's own words, the game's messages and refusals) and 'ui' (the name of a button,
@@ -182,13 +182,13 @@ export class Voice {
     return p;
   }
 
-  /** The device's own voice, for a guide line with no recording: British and a little high, to be near Alice. */
+  /** The device's own voice, for a guide line with no recording: American and a little high, to be near Marblebot's. */
   private fallback(text: string, g: number): Promise<void> {
     const synth = globalThis.speechSynthesis; if (!synth || typeof SpeechSynthesisUtterance === 'undefined') return Promise.resolve();
     synth.cancel();
     const u = new SpeechSynthesisUtterance(text);
     const voices = synth.getVoices().filter(v => /^en/i.test(v.lang));
-    u.voice = voices.find(v => /en.GB/i.test(v.lang) && /female|kate|serena|stephanie|martha|alice/i.test(v.name)) ?? voices.find(v => /en.GB/i.test(v.lang)) ?? voices[0] ?? null;
+    u.voice = voices.find(v => /en.US/i.test(v.lang) && /female|samantha|allison|ava|susan|zoe/i.test(v.name)) ?? voices.find(v => /en.US/i.test(v.lang)) ?? voices[0] ?? null;
     u.pitch = 1.3; u.rate = 0.95;
     const secs = Math.max(0.6, text.split(/\s+/).length * 0.4);
     this.out.duck(true); this.onTalk(secs);

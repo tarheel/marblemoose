@@ -878,6 +878,8 @@ async function boot() {
     if (id === 'off') talker.stop(); else talker.speak(id === 'all' ? 'I\'ll say what you tap, and help you build.' : 'I\'ll help you build.');
   }, true);
   const talkChoices = sounds.querySelector<HTMLElement>('.choices.even')!;
+  // The voice model's license asks for this to be said (docs/handoffs/VOICE.md).
+  const voiceNote = document.createElement('p'); voiceNote.className = 'set-note'; voiceNote.textContent = 'Marblebot\'s voice is made by a computer.'; sounds.appendChild(voiceNote);
   const tunes = panel.section('music', 'Music');
   // The music follows rules (the scenery's songs while building, the race theme while racing), so there is no
   // tune to choose: only music on or off.
