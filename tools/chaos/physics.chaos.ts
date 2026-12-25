@@ -135,7 +135,7 @@ test.each(Array.from({ length: RUNS }, (_, k) => SEED0 + k))('chaos seed %i', as
         if (!(p.x === p.x) || !(sp === sp)) bad = true;
         maxSpeed = Math.max(maxSpeed, sp);
         prog += Math.max(0, m.reach);
-        if (!disaster && !m.home && m.at < 0 && m.lost > 1 && p.y < sim.floor(p.x, p.z) + 0.4 && !sim.afloat(m)) strays.add(m);
+        if (!disaster && !m.home && !m.riding && !m.held && m.at < 0 && m.lost > 1 && p.y < sim.floor(p.x, p.z) + 0.4 && !sim.afloat(m)) strays.add(m);
       }
       if (prog > best + 1) { best = prog; since = t; }
       if (!disaster && t - since > 120 * scale) break;         // nobody has got further in 2 minutes (Earth time): stuck
