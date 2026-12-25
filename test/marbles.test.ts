@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { rapier } from './helpers';
 import { Sim } from '../src/core/sim';
+import { LEVELS } from '../src/core/challenge';
 import { RACERS, MARBLE_KINDS } from '../src/core/constants';
-import { COLORS, DESIGNS, MATERIALS, DEFAULT_LINEUP, racerName, fullLineup, earnedPrizes, withPrize, prizeSpec, setLineup, lineup, saveLineup, loadLineup, type Spec } from '../src/core/marbles';
+import { COLORS, DESIGNS, MATERIALS, DEFAULT_LINEUP, racerName, fullLineup, earnedPrizes, winnable, prizes, withPrize, prizeSpec, setLineup, lineup, saveLineup, loadLineup, type Spec } from '../src/core/marbles';
 
 const TODAY = ['Red', 'Blue', 'Yellow', 'Green', 'Pink', 'Silver', 'Purple', 'Orange', 'Black', 'Teal'];
 
@@ -83,6 +84,15 @@ describe('marble catalog and lineup', () => {
     expect(earnedPrizes({ '1-1': 3, '1-2': 3, '2-1': 3 }, levels).sort()).toEqual(['comet', 'diamond', 'earth', 'glow', 'marblebot']);
     // A chapter with no levels yet earns nothing.
     expect(earnedPrizes({ '1-1': 3 }, [{ id: '1-1', chapter: 1 }])).not.toContain('lava');
+  });
+
+  test('only prizes that can be won with the levels there are are offered', () => {
+    const shown = prizes().filter(p => winnable(p.prize, LEVELS)).map(p => p.id), chapters = new Set(LEVELS.map(l => l.chapter));
+    for (const p of prizes()) if ('chapter' in p.prize) expect(shown.includes(p.id), p.id).toBe(chapters.has(p.prize.chapter));
+    // Three stars everywhere earns every prize offered, but for the secrets won in free play.
+    const best = Object.fromEntries(LEVELS.map(l => [l.id, 3]));
+    const secrets = prizes().filter(p => 'secret' in p.prize).map(p => p.id);
+    expect(earnedPrizes(best, LEVELS).filter(id => !secrets.includes(id)).sort()).toEqual(shown.filter(id => !secrets.includes(id)).sort());
   });
 
   test('a prize goes on a racer', () => {

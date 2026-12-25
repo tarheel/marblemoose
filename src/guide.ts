@@ -102,6 +102,8 @@ export class Guide {
     this.at = i; this.cheering = 0; this.began = performance.now(); this.ghosted = false; this.tapped.length = 0; this.builtAt = this.g.state().run.ids.length; this.lookedAt = this.g.state().looked;
     const s = this.steps[i];
     if (s.whole) this.g.whole?.();
+    // A step pointing at a piece of the run puts the bubble at the top, clear of the run (it covered the loop).
+    this.bubble.classList.toggle('up', !!s.point && 'piece' in s.point);
     this.text.classList.remove('done');
     this.showing = ''; this.show(s.say);
     const items: HTMLElement[] = [];

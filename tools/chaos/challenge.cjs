@@ -111,7 +111,7 @@ async function main() {
   }
 
   for (const l of LEVELS) {
-    if (ONLY && l.id !== ONLY) continue;
+    if (ONLY && !ONLY.split(',').includes(l.id)) continue;
     await open(l.id);
     // Right: the reference solution.
     if (await build(l.id, l.solution)) {

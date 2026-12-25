@@ -145,9 +145,10 @@ export class Challenges {
     const head = el('div', 'ch-planet');
     head.innerHTML = planetSvg(alive, fresh);
     const words = el('div');
-    const lands = alive.filter(t => t >= 1).length;
+    // Only lands with levels are counted; the rest stay gray on the planet, for chapters still to come.
+    const lands = alive.filter(t => t >= 1).length, made = LANDS.filter((_, k) => LEVELS.some(l => l.chapter === k + 1)).length;
     words.append(el('h2', '', 'Challenges'), el('p', 'ch-blurb', "This is Marblebot's home planet. Pass levels to bring each land back to life!"),
-      el('p', 'ch-total', `${lands} of ${LANDS.length} lands alive · ${total} of ${LEVELS.length * 3} stars`));
+      el('p', 'ch-total', `${lands} of ${made} lands alive · ${total} of ${LEVELS.length * 3} stars`));
     if (fresh >= 0) { const msg = `${LANDS[fresh].name} is alive again!`; words.appendChild(el('p', 'ch-fresh', '🎉 ' + msg)); voice.speak(msg); }
     head.appendChild(words); p.appendChild(head);
     for (const c of CHAPTERS) {
@@ -169,7 +170,7 @@ export class Challenges {
       });
       sec.appendChild(row); p.appendChild(sec);
     }
-    p.appendChild(el('p', 'ch-soon', 'More chapters are coming: toys, trains, coasters, space and disasters.'));
+    p.appendChild(el('p', 'ch-soon', 'More lands are coming: toys, trains, coasters, space and disasters.'));
     const row = el('div', 'row end');
     if (this.level) row.appendChild(button('Back to free play', '', () => { this.map.box.hidden = true; this.exit(); }));
     row.appendChild(button(this.level ? 'Back to the level' : 'Close', 'done', () => { this.map.box.hidden = true; }));
@@ -297,8 +298,32 @@ export class Challenges {
     const rings = p.rings.map((_, k) => met(l, { kind: 'ring', ring: k }, run, null));
     const inCircle = met(l, { kind: 'circle' }, run, null);
     this.view.setMet(rings, inCircle, run.ended && !!p.circle && !inCircle);
+    this.dropLine(run, p);
     this.progress.runs[l.id] = { ids: run.ids.slice(), colors: run.colors.slice() };
     this.save();
+  }
+
+  /**
+   * The drop line under the finish, so a slanted camera cannot fool the eye about the circle: from the Finish, or from
+   * where a Finish added now would sit (if one fits), straight down to the ground.
+   */
+  private dropLine(run: Run, p: ReturnType<typeof places>) {
+    const c = p.circle;
+    if (!c) { this.view.setDrop(null, 0, false); return; }
+    let f = run.finish;
+    if (!f && run.check('finish').ok) f = new Run([...run.ids, 'finish'], run.startHeight, [], run.terrain).finish;
+    if (!f) { this.view.setDrop(null, 0, false); return; }
+    this.view.setDrop({ x: f.x, y: f.y, z: f.z }, run.terrain.height(f.x, f.z), Math.hypot(f.x - c.x, f.z - c.z) <= c.r);
+  }
+
+  /** The level's circle (its edge), rings and trees as points (x, y, z in a row), for the camera's whole view. */
+  framePoints(): number[] {
+    const l = this.level; if (!l || l.lesson) return [];
+    const p = places(l), out: number[] = [];
+    if (p.circle) { const c = p.circle; out.push(c.x - c.r, c.y, c.z - c.r, c.x + c.r, c.y, c.z + c.r); }
+    for (const r of p.rings) out.push(r.x, r.y, r.z);
+    for (const z of p.zones) out.push(z.x - z.r, z.y, z.z - z.r, z.x + z.r, z.y, z.z + z.r);
+    return out;
   }
 
   /** Why a run with a piece added (or swapped) is not allowed in this level, as a strip tag and a sentence. */

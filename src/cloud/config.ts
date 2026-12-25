@@ -14,3 +14,14 @@ declare const __GAME_VERSION__: string;
 export const GAME_VERSION: string = typeof __GAME_VERSION__ === 'string' ? __GAME_VERSION__ : 'dev';
 /** The save format number (src/save.ts stores `v: 2`). */
 export const SAVE_FORMAT = 2;
+
+/**
+ * The online side (players, sign-in, cloud saves, sharing, the gallery) is switched off for now (owner,
+ * 2026-12-24) and shows only with `?online` in the page address (or `?grownups` / `?debug`). A link to one
+ * shared run (`?build=<id>`) still opens it. Without these, the game and its saves on the device are unchanged.
+ */
+export function onlineOn(): boolean {
+  if (typeof location === 'undefined') return false;
+  const q = new URLSearchParams(location.search);
+  return ['online', 'grownups', 'debug', 'build'].some(k => q.has(k));
+}

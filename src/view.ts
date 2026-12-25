@@ -908,9 +908,12 @@ export class View {
     this.sky.screen(h * this.renderer.getPixelRatio(), this.camera.fov);
   }
 
-  /** Pulls back far enough to see the whole run. */
-  frame(run: Run, smooth = false) {
-    const P = run.swept.P;
+  /**
+   * Pulls back far enough to see the whole run. `extra`: more points to keep in view, x, y, z in a row (a challenge
+   * level's circle, rings and trees, so the goal is on screen with the run).
+   */
+  frame(run: Run, smooth = false, extra: number[] = []) {
+    const P = extra.length ? [...run.swept.P, ...extra] : run.swept.P;
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (let i = 0; i < P.length; i += 3) {
       x0 = Math.min(x0, P[i]); x1 = Math.max(x1, P[i]); y0 = Math.min(y0, P[i + 1]); y1 = Math.max(y1, P[i + 1]);

@@ -13,7 +13,9 @@ export class ChallengeView {
   private rings: THREE.Mesh[] = [];
   /** Each ring's pole and the spot on the ground under it, colored with the ring. */
   private stands: THREE.Mesh[][] = [];
-  private circle: { disk: THREE.Mesh; edge: THREE.Mesh; arrow: THREE.Mesh; y: number } | null = null;
+  private circle: { disk: THREE.Mesh; edge: THREE.Mesh; arrow: THREE.Mesh; pillar: THREE.Mesh; y: number } | null = null;
+  /** The drop line: from where the finish is (or would go) straight down to a spot on the ground. */
+  private drop: { line: THREE.LineSegments; spot: THREE.Mesh } | null = null;
   private t = 0;
   /** The ghost-piece hint: a glowing see-through track where the next piece of the solution goes. */
   private ghost: THREE.Group | null = null;
@@ -29,7 +31,7 @@ export class ChallengeView {
       this.group.remove(c);
       c.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } });
     }
-    this.rings = []; this.stands = []; this.circle = null; this.ghost = null;
+    this.rings = []; this.stands = []; this.circle = null; this.ghost = null; this.drop = null;
     if (!p) return;
     for (const r of p.rings) {
       const ring = new THREE.Mesh(new THREE.TorusGeometry(r.r, 0.14, 12, 48), glow(GOLD));
@@ -62,7 +64,19 @@ export class ChallengeView {
       arrow.rotation.x = Math.PI;                                    // pointing down at the circle
       arrow.position.set(c.x, y + 6, c.z);
       this.group.add(arrow);
-      this.circle = { disk, edge, arrow, y };
+      // A soft column of light standing on the circle, so from a low or slanted camera it is still plain whether the
+      // finish is over it: the finish sits inside the light or outside it.
+      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(c.r, c.r, PILLAR_H, 40, 1, true), pillarMaterial(GOLD));
+      pillar.position.set(c.x, y + PILLAR_H / 2, c.z); pillar.renderOrder = 1;
+      this.group.add(pillar);
+      this.circle = { disk, edge, arrow, pillar, y };
+      // The drop line and its spot on the ground (placed by setDrop).
+      const line = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: 0.45, gapSize: 0.3, transparent: true, opacity: 0.95, depthTest: false }));
+      const spot = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.7, 32), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthTest: false, side: THREE.DoubleSide }));
+      spot.rotation.x = -Math.PI / 2;
+      line.renderOrder = spot.renderOrder = 4; line.visible = spot.visible = false;
+      this.group.add(line, spot);
+      this.drop = { line, spot };
     }
     for (const z of p.zones) this.group.add(tree(z.x, z.z, z.r, z.y));
   }
@@ -73,7 +87,29 @@ export class ChallengeView {
    */
   setMet(rings: boolean[], circle: boolean, missed = false) {
     this.rings.forEach((m, k) => { for (const x of [m, ...(this.stands[k] ?? [])]) paint(x, rings[k] ? GREEN : GOLD); });
-    if (this.circle) for (const m of [this.circle.disk, this.circle.edge, this.circle.arrow]) paint(m, circle ? GREEN : missed ? RED : GOLD);
+    if (this.circle) {
+      const col = circle ? GREEN : missed ? RED : GOLD;
+      for (const m of [this.circle.disk, this.circle.edge, this.circle.arrow]) paint(m, col);
+      (this.circle.pillar.material as THREE.ShaderMaterial).uniforms.color.value.setHex(col);
+    }
+  }
+
+  /**
+   * The drop line: a dashed line from `at` (the finish, or where a Finish added now would sit) straight down to the
+   * ground at `ground`, with a spot there. Green when the spot is in the circle. Null hides it.
+   */
+  setDrop(at: { x: number; y: number; z: number } | null, ground: number, inside: boolean) {
+    const d = this.drop; if (!d) return;
+    d.line.visible = d.spot.visible = !!at;
+    if (!at) return;
+    const top = at.y, bottom = ground + 0.08;
+    d.line.geometry.setAttribute('position', new THREE.Float32BufferAttribute([at.x, top, at.z, at.x, bottom, at.z], 3));
+    d.line.geometry.computeBoundingSphere();
+    d.line.computeLineDistances();
+    d.spot.position.set(at.x, bottom, at.z);
+    const col = inside ? GREEN : 0xffffff;
+    (d.line.material as THREE.LineDashedMaterial).color.setHex(col);
+    (d.spot.material as THREE.MeshBasicMaterial).color.setHex(col);
   }
 
   /**
@@ -107,6 +143,18 @@ export class ChallengeView {
     if (this.circle) this.circle.arrow.position.y = this.circle.y + 5.5 + Math.sin(this.t * 3) * 0.5;
     for (const r of this.rings) (r.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.55 + Math.sin(this.t * 4) * 0.2;
   }
+}
+
+/** How tall the circle's column of light stands. */
+const PILLAR_H = 26;
+/** See-through light that fades out going up; drawn from both sides, never hiding what is behind it. */
+function pillarMaterial(color: number): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { color: { value: new THREE.Color(color) } },
+    vertexShader: 'varying float vUp; void main() { vUp = uv.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform vec3 color; varying float vUp; void main() { gl_FragColor = vec4(color, 0.32 * pow(1.0 - vUp, 1.6)); }',
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+  });
 }
 
 function glow(color: number, opacity = 1): THREE.MeshStandardMaterial {
