@@ -105,6 +105,8 @@ If a stream needs a change in a file another stream owns, keep it small and addi
 - `package.json` and the lockfile: say in the commit message when you add a dependency.
 
 ## Status
+
+- 2026-12-24 Marblebot idle line and Watch camera (branches `claude/project-thread-krivjm` and `claude/project-thread-8gclu4`, merged): "What goes next, I wonder?" is left out once the run has its Finish (`UNFINISHED_ONLY` in src/botLines.ts, `ended` in src/core/botMind.ts); Watch races use the same Follow as any race.
 - 2026-12-24 calmer nights (branch `claude/project-thread-wag8hv`, merged): crickets sing in 10-22 s spells with 25-60 s rests (`src/nightSounds.ts`), on Meadow and Island too in place of their non-stop frog and insect loops; owl, frogs and island animals call once every 3-7 minutes; all of them, the full-moon wolf and the crickets in Campfire and Fireflies are much quieter.
 - 2026-12-24 race controls (branch `claude/project-thread-efa0bp`, merged): Stop is the same size as GO and Pause; during a race the camera buttons, Stop and Pause sit at the bottom of the screen (`body.racing` sets `--strip` to 0 in style.css); the returning piece menu takes no taps for 0.4 s, so a double tap on Stop adds no piece.
 - 2026-12-24 no text boxes in the game (owner: iPad kept offering "Undo Typing", its Shake to Undo): the grown-ups question has number buttons (`grownUpGate` in src/cloud/ui.ts). Avoid text fields; a web page can't block that popup once something was typed.
