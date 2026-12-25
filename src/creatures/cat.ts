@@ -18,13 +18,13 @@ const { sin, cos, PI, max, min, exp, sqrt, atan2 } = Math;
 /** The coats (their markings are in tools/creatures/cat.py) and what goes with each: eyes, lids, how long the longest fur is, and how rough (0.88) or sleek it looks; `scowl`: how far its lids hang; `shape`: its own build and face; `ear`: how far its ears lean out; `frown`: how much its lids slant in; `whisker`: their color; `plush`: a stuffed toy with a body of its own and button eyes. */
 export const COATS: Record<string, { iris: number; iris2: number; rim: number; lid: number; fur?: number; gloss?: number; wide?: number; scowl?: number; plush?: boolean; shape?: Shape; ear?: number; whisker?: number; frown?: number }> = {
   plume: { iris: 0xa4863e, iris2: 0xcab06a, rim: 0x3a3c18, lid: 0x6f6252, fur: 3.3, scowl: 0.22, wide: 1,
-    shape: { size: 0.93, fluff: 0.85, deep: 1.07, wide: 1.14, legs: 0.93, limbs: 0.04, head: 0.98, ears: 0.92, eyes: 1.12, apart: 0.1, muzzle: [0.84, 0.86, 0.9], nose: 0.85, face: 0.96, cheeks: -0.05, jaw: [0.9, 0.78] }, ear: 0.1 },
+    shape: { size: 0.93, fluff: 0.85, deep: 1.07, wide: 1.14, legs: 0.93, limbs: 0.04, head: 0.98, ears: 0.92, eyes: 0.82, apart: 0, muzzle: [0.84, 0.86, 0.9], nose: 0.85, face: 0.96, cheeks: -0.05, jaw: [0.9, 0.78] }, ear: 0.1 },
   black: { iris: 0xae9a4c, iris2: 0xd8c98a, rim: 0x4a4a18, lid: 0x121011, gloss: 0.6, fur: 1.5, wide: 0.6,
-    shape: { deep: 1.09, wide: 1.14, legs: 1.12, limbs: 0.05, neck: 1.02, throat: 0.08, head: 0.98, ears: 1.2, tail: 1.06, belly: 0.7, eyes: 1.1, apart: 0.08, slant: -0.1, muzzle: [0.9, 0.86, 0.9], cheeks: -0.05, jaw: [0.86, 0.88] }, ear: 0.22, frown: 0.02, whisker: 0x8d8884 },
+    shape: { deep: 1.09, wide: 1.14, legs: 1.12, limbs: 0.05, neck: 1.02, throat: 0.08, head: 0.98, ears: 1.2, tail: 1.06, belly: 0.7, eyes: 0.84, apart: 0.06, slant: -0.1, muzzle: [0.9, 0.86, 0.9], cheeks: -0.05, jaw: [0.86, 0.88] }, ear: 0.22, frown: 0.02, whisker: 0x8d8884 },
   silver: { iris: 0x7f9b78, iris2: 0xb4c49c, rim: 0x2c4028, lid: 0x6a6664, wide: 0.55, scowl: 0.32,
-    shape: { size: 0.99, deep: 1.13, wide: 1.32, legs: 0.93, limbs: 0.05, face: 1.06, ears: 1.1, belly: 1.2, eyes: 1.16, apart: 0.04, slant: 0.06, muzzle: [0.95, 1.04, 1], nose: 1.05, cheeks: 0.3, jaw: [1.1, 0.96], pouch: 1.0 }, ear: 0.12 },
+    shape: { size: 0.99, deep: 1.13, wide: 1.32, legs: 0.93, limbs: 0.05, face: 1.06, ears: 1.1, belly: 1.2, eyes: 0.9, apart: 0.04, slant: 0.06, muzzle: [0.95, 1.04, 1], nose: 1.05, cheeks: 0.3, jaw: [1.1, 0.96], pouch: 1.0 }, ear: 0.12 },
   lion: { iris: 0x7d8a45, iris2: 0xaba65e, rim: 0x3c3a14, lid: 0x54452f, wide: 0.62, fur: 3.41, scowl: 0.4,
-    shape: { size: 1.07, fluff: 1, deep: 1.12, wide: 1.26, legs: 0.94, paws: 1.08, limbs: 0.14, head: 1.05, face: 0.95, ears: 0.96, eyes: 0.98, apart: 0.14, slant: 0.16, muzzle: [1.08, 1.05, 1.05], nose: 1.02, cheeks: -0.15, jaw: [0.98, 0.9] }, ear: 0.14, frown: 0.2 },
+    shape: { size: 1.07, fluff: 1, deep: 1.12, wide: 1.26, legs: 0.94, paws: 1.08, limbs: 0.14, head: 1.05, face: 0.95, ears: 0.96, eyes: 0.83, apart: 0.07, slant: 0.16, muzzle: [1.08, 1.05, 1.05], nose: 1.02, cheeks: -0.15, jaw: [0.98, 0.9] }, ear: 0.14, frown: 0.2 },
   tiger: { iris: 0x0b0a0c, iris2: 0x0b0a0c, rim: 0x050506, lid: 0xc8452a, plush: true },
 };
 

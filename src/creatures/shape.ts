@@ -93,6 +93,6 @@ export function shaped(b: Body, s: Shape): Body {
   }
   const a = new THREE.BufferAttribute(pos, 3), c = new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(nor, 4), 3, 0, true);
   const dress = (g: THREE.BufferGeometry) => { const o = new THREE.BufferGeometry(); for (const [name, v] of Object.entries(g.attributes)) o.setAttribute(name, v); o.setIndex(g.index); o.setAttribute('position', a); o.setAttribute('normal', c); for (const [name, v] of Object.entries(extra)) o.setAttribute(name, v); return o; };
-  const marks = Object.fromEntries(Object.entries(b.marks).map(([name, m]) => { const o = by[num[m.bone]], q = [...m.at]; if (heads.has(num[m.bone])) mold(q, s); return [name, { bone: m.bone, at: q.map((v, j) => at[m.bone][j] + o[j] * (v - old[m.bone][j])) as V3, r: m.r * o[1] * (name.startsWith('eye') ? s.eyes ?? 1 : 1) }]; }));
+  const marks = Object.fromEntries(Object.entries(b.marks).map(([name, m]) => { const o = by[num[m.bone]], q = [...m.at]; if (heads.has(num[m.bone])) mold(q, s); if (name.startsWith('eye')) q[0] += (1 - (s.eyes ?? 1)) * m.r * 0.75; /* a small eye still fills its lids */ return [name, { bone: m.bone, at: q.map((v, j) => at[m.bone][j] + o[j] * (v - old[m.bone][j])) as V3, r: m.r * o[1] * (name.startsWith('eye') ? s.eyes ?? 1 : 1) }]; }));
   return { ...b, geo: dress(b.geo), fur: dress(b.fur), bones, marks };
 }
