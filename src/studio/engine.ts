@@ -400,6 +400,13 @@ function noiseBuf(ctx: BaseAudioContext) {
  * little ahead. Before the first note, the song's buffers are made a few at a time over several frames.
  */
 export class StudioPlayer {
+  /**
+   * Notes are handed to the audio clock this many seconds ahead, so a slow frame (a heavy scene, a page busy building)
+   * does not leave a hole in the tune; it was 0.25 s, which a frame stall of a quarter second dropped notes through
+   * (heard as hiccups on Jupiter, 2026-12-24). A note found up to LATE seconds late still plays, just late.
+   */
+  static LEAD = 0.8;
+  static LATE = 0.12;
   readonly gain: GainNode;
   quiet = 0;
   /** Play the song once through instead of round and round (for a playlist); `ended` then says when it is over. */
@@ -428,13 +435,13 @@ export class StudioPlayer {
     if (!this.on) return;
     const next = () => this.start + this.loop * L + this.due[this.i].at * sp;
     if (this.once && this.loop >= 1) return;                      // played through once: let it ring out
-    if (next() < now - 0.3) this.seek(now, this.posAt(now));       // the page was asleep: pick up from now
+    if (next() < now - 1) this.seek(now, this.posAt(now));         // the page was asleep: pick up from now
     for (;;) {
       if (this.once && this.loop >= 1) break;
       const t = next();
-      if (t > now + 0.25) break;
+      if (t > now + StudioPlayer.LEAD) break;
       const d = this.due[this.i];
-      if (t >= now - 0.02) play(this.rig, d.ti, this.song.tracks[d.ti], d.e, Math.max(t, now), sp);
+      if (t >= now - StudioPlayer.LATE) play(this.rig, d.ti, this.song.tracks[d.ti], d.e, Math.max(t, now), sp);
       if (++this.i >= this.due.length) { this.i = 0; this.loop++; }
     }
   }
