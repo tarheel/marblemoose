@@ -28,7 +28,7 @@ const root = path.resolve(__dirname, '../..');
 /** Files whose words are never shown to players (test pages, reports, music data; the toys' secrets have had no book since 2026-12-22; scenery props). */
 const SKIP = /(secrets|dances|scenery|testScenes|perf|studio|songs|music|loudness|sfx|audio)\b/;
 /** A quoted string looks like words for people: starts with a capital or digit, has a lower-case word, no code characters. */
-const wordy = (s: string) => !s.includes('&') && /^[A-Z0-9"“].*[a-z]{2}/.test(s) && !/[a-z]\/[A-Z]|[<>{}=_\\$|]|\.(ts|css|json|mp3|png|jpg|webp)\b|^[A-Z][a-z]+[A-Z]|^[A-G][#b]?\d|\/\d/.test(s) && !/\bcursive\b|\bsans-serif\b/.test(s) && s.length < 240;     // not font lists
+const wordy = (s: string) => !s.includes('&') && /^[A-Z0-9"“].*[a-z]{2}/.test(s) && !/[a-z]\/[A-Z]|[<>{}=_\\$|]|\.(ts|css|json|mp3|png|jpg|webp)\b|^[A-Z][a-z]+[A-Z]|^[A-G][#b]?\d|\/\d/.test(s) && !/\bcursive\b|\bsans-serif\b|\b\d+px\b/.test(s) && s.length < 240;     // not fonts
 
 function quoted(src: string): string[] {
   const out: string[] = [];
