@@ -153,10 +153,42 @@ export function buildWater(level: number, palette: Palette, real: RealWater | nu
 /** The textures the realistic ground blends, by slot, filled in when they arrive (src/real3d.ts). */
 export interface GroundMaps { grass: THREE.Texture | null; rock: THREE.Texture | null; sand: THREE.Texture | null; snow: THREE.Texture | null; grassN: THREE.Texture | null; rockN: THREE.Texture | null }
 
+/** The baked patchiness (RealGround.patchBaked): units of ground across one repeat, and pixels across the picture. */
+export const PATCH_TILE = { units: 400, px: 512 };
+/**
+ * The ground shader's two-size patchiness (rgNoise at 0.045 and 0.19 a unit, 0.65 and 0.35 of each) at the point
+ * (x, z), repeating every PATCH_TILE.units: 18 and 76 cells across, which are those very sizes. 0 to 1.
+ */
+export function patchAt(x: number, z: number): number {
+  const noise = (cells: number, seed: number) => {
+    const u = (x / PATCH_TILE.units) * cells, v = (z / PATCH_TILE.units) * cells, i = Math.floor(u), j = Math.floor(v);
+    const h = (a: number, b: number) => {
+      let n = Math.imul((((a % cells) + cells) % cells) + seed, 374761393) ^ Math.imul((((b % cells) + cells) % cells) + seed, 668265263);
+      n = Math.imul(n ^ (n >>> 13), 1274126177); n = Math.imul(n ^ (n >>> 15), 1103515245); return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+    };
+    let f = u - i, g = v - j; f = f * f * (3 - 2 * f); g = g * g * (3 - 2 * g);
+    const a = h(i, j) + (h(i + 1, j) - h(i, j)) * f, b = h(i, j + 1) + (h(i + 1, j + 1) - h(i, j + 1)) * f;
+    return a + (b - a) * g;
+  };
+  return noise(18, 1) * 0.65 + noise(76, 101) * 0.35;
+}
+let patchTex: THREE.DataTexture | null = null;
+/** patchAt as a repeating one-channel picture, made once and shared by every look that asks for it. */
+export function patchTexture(): THREE.DataTexture {
+  if (patchTex) return patchTex;
+  const n = PATCH_TILE.px, d = new Uint8Array(n * n), k = PATCH_TILE.units / n;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) d[j * n + i] = Math.round(255 * patchAt((i + 0.5) * k, (j + 0.5) * k));
+  patchTex = new THREE.DataTexture(d, n, n, THREE.RedFormat);
+  patchTex.wrapS = patchTex.wrapT = THREE.RepeatWrapping; patchTex.magFilter = THREE.LinearFilter;
+  patchTex.minFilter = THREE.LinearMipmapLinearFilter; patchTex.generateMipmaps = true; patchTex.needsUpdate = true;
+  return patchTex;
+}
+
 /**
  * A realistic look's ground material: a standard (lit, shadowed, fogged) material whose color is the grass photo,
  * with the rock photo blended in by the `splat` attribute's first weight and the sand or snow photo by its second, times
- * the `tint` attribute's shade and a gentle large-scale patchiness (worked out in the shader, no texture) that hides the
+ * the `tint` attribute's shade and a gentle large-scale patchiness (worked out in the shader, or with `patchBaked` read
+ * from one small picture, one more sample) that hides the
  * grass photo's repeats. Grass, sand and snow are laid on from above; rock from the two sides (blended by which way the
  * slope faces), so canyon walls do not stretch it. Samples per pixel: grass always, rock (two) only where there is rock,
  * sand or snow (one) only where there is some: at most four. `flat`: for the flat ground plane, which has neither
@@ -172,9 +204,11 @@ export function realGround(maps: { [K in keyof GroundMaps]: { value: THREE.Textu
   const gain = (name: string, g?: readonly number[]) => (g && g.some(x => x !== 1) ? `#define RG_${name}_GAIN ${vec(g)}\n` : '');
   // No patchiness (null, or both ends the same) and no grid (0) are compiled out, not multiplied by one: the noise is eight sin-hashes a pixel.
   const patchy = !!G.patch && G.patch[0].some((x, i) => x !== G.patch![1][i]);
+  const baked = patchy && !!G.patchBaked;
   m.onBeforeCompile = shader => {
+    if (baked) shader.uniforms.patchMap = { value: patchTexture() };
     Object.assign(shader.uniforms, { grassMap: maps.grass, rockMap: maps.rock, sandMap: maps.sand, snowMap: maps.snow, grassNMap: maps.grassN, rockNMap: maps.rockN });
-    const defs = `#define RG_GRASS ${(1 / G.grass.size).toFixed(5)}\n#define RG_ROCK ${(1 / G.rock.size).toFixed(5)}\n#define RG_SAND ${(1 / G.sand.size).toFixed(5)}\n#define RG_SNOW ${(1 / G.snow.size).toFixed(5)}\n#define RG_GRID ${(bare ? 0 : G.grid).toFixed(3)}\n${gain('GRASS', G.grass.gain)}${gain('ROCK', G.rock.gain)}${gain('SAND', G.sand.gain)}${gain('SNOW', G.snow.gain)}${patchy ? `#define RG_PATCH_LO ${vec(G.patch![0])}\n#define RG_PATCH_HI ${vec(G.patch![1])}\n` : ''}${!bare && G.grid > 0 ? '#define RG_GRID_ON\n' : ''}${flat ? '#define RG_FLAT\n' : ''}${best ? '#define RG_BEST\n' : ''}${bare ? '#define RG_BARE\n' : ''}`;
+    const defs = `#define RG_GRASS ${(1 / G.grass.size).toFixed(5)}\n#define RG_ROCK ${(1 / G.rock.size).toFixed(5)}\n#define RG_SAND ${(1 / G.sand.size).toFixed(5)}\n#define RG_SNOW ${(1 / G.snow.size).toFixed(5)}\n#define RG_GRID ${(bare ? 0 : G.grid).toFixed(3)}\n${gain('GRASS', G.grass.gain)}${gain('ROCK', G.rock.gain)}${gain('SAND', G.sand.gain)}${gain('SNOW', G.snow.gain)}${patchy ? `#define RG_PATCH_LO ${vec(G.patch![0])}\n#define RG_PATCH_HI ${vec(G.patch![1])}\n` : ''}${baked ? `#define RG_PATCH_MAP ${(1 / PATCH_TILE.units).toFixed(5)}\n` : ''}${!bare && G.grid > 0 ? '#define RG_GRID_ON\n' : ''}${flat ? '#define RG_FLAT\n' : ''}${best ? '#define RG_BEST\n' : ''}${bare ? '#define RG_BARE\n' : ''}`;
     shader.vertexShader = defs + `
       varying vec3 vRgPos; varying vec3 vRgNorm; varying vec4 vRgSplat; varying vec3 vRgTint;
       #ifndef RG_FLAT
@@ -200,7 +234,9 @@ export function realGround(maps: { [K in keyof GroundMaps]: { value: THREE.Textu
       uniform sampler2D grassNMap; uniform sampler2D rockNMap;
       #endif
       varying vec3 vRgPos; varying vec3 vRgNorm; varying vec4 vRgSplat; varying vec3 vRgTint;
-      #ifdef RG_PATCH_LO
+      #ifdef RG_PATCH_MAP
+      uniform sampler2D patchMap;
+      #elif defined(RG_PATCH_LO)
       float rgHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float rgNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(rgHash(i), rgHash(i + vec2(1.0, 0.0)), f.x), mix(rgHash(i + vec2(0.0, 1.0)), rgHash(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -215,7 +251,11 @@ export function realGround(maps: { [K in keyof GroundMaps]: { value: THREE.Textu
       #endif
       // Patchiness over tens of units: some ground drier and lighter, some lusher and darker.
       #ifdef RG_PATCH_LO
+      #ifdef RG_PATCH_MAP
+      float rgM = texture2D(patchMap, rgP.xz * RG_PATCH_MAP).r;
+      #else
       float rgM = rgNoise(rgP.xz * 0.045) * 0.65 + rgNoise(rgP.xz * 0.19 + 17.0) * 0.35;
+      #endif
       rgCol *= mix(RG_PATCH_LO, RG_PATCH_HI, rgM);
       #endif
       if (vRgSplat.x > 0.003) {

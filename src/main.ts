@@ -27,6 +27,7 @@ import { TIMES_OF_DAY, type TimeOfDay } from './daylight';
 import { SettingsPanel } from './settingsPanel';
 import { CoasterSounds, rideEye, rideEyeBuf, type PhotoSpot } from './coasterRide';
 import { tunnelsOf } from './core/tunnels';
+import { trainAt, trainEye } from './trainRide';
 import { tunnelEye, lineDeep } from './tunnels3d';
 import { Beavers, DISASTERS, Disaster, DisasterKind, METEOR, SIRENS, SKY_PHI, TornadoStorm, breakable, offered, startDisaster } from './core/disasters';
 import { DisasterView } from './disasters3d';
@@ -49,6 +50,7 @@ import { RaceDrama, trackLeft, type Runner, type DramaEvent } from './core/drama
 import { PhotoFinish } from './photoFinish';
 import { inTheWay } from './sightline';
 import { marbleEye } from './marbleEye';
+import { RidePlace } from './ridePlace';
 import { FinishReplay, REPLAY } from './replay';
 import { ask } from './ask';
 import { wheelZoomFactor } from './wheelZoom';
@@ -805,13 +807,15 @@ async function boot() {
   let toVantage = false;
   function setFollow(on: boolean) { follow = toVantage = on; $('follow').setAttribute('aria-pressed', String(on)); }
   $('follow').addEventListener('click', () => setFollow(!follow));
-  // Ride along: while the camera follows, it rides behind the front car of a coaster and through a tunnel. `ride` (Watch
+  // Ride along: while the camera follows, it rides in the front car of a coaster, on a train and through a tunnel. `ride` (Watch
   // mode) and Settings "Follow from behind" also ride behind the marble itself everywhere else.
   let ride = false;
   // (Owner, 2026-12-21: a Ride button beside Follow confused. Follow now rides along by itself where watching from
-  // outside shows little, on a coaster and through a tunnel; Settings "Follow from behind" rides behind the marble everywhere.)
+  // outside shows little, on a coaster, on a train and through a tunnel; Settings "Follow from behind" rides behind the marble everywhere.)
   const behind = () => ride || settings.followCam === 'behind';
   const eye = rideEyeBuf(), rideAt = { eye: new THREE.Vector3(), look: new THREE.Vector3(), up: new THREE.Vector3(), deep: 0 };
+  /** The followed marble's place on the track, smoothed for the ride views. */
+  const place = new RidePlace();
   /** The coaster the followed marble is riding, if the ride view can be used now. */
   function riddenCoaster(lead: Marble | null): Coaster | null {
     if (!follow || !lead || !lead.riding) return null;
@@ -822,6 +826,15 @@ async function boot() {
       for (const c of m.poses()) { const d = Math.hypot(c.x - p.x, c.y - p.y, c.z - p.z); if (d < bd) { bd = d; best = m; } }
     }
     return best;
+  }
+  /** The marble whose train the ride view was on last frame. */
+  let aboard: Marble | null = null;
+  /** On a railway: puts the ride view on the train the followed marble rides (trainRide.ts) into `eye`. False if it rides none, or the line is broken. */
+  function trainRide(lead: Marble | null): boolean {
+    if (!follow || !lead || !lead.riding) return false;
+    const p = lead.body.translation();
+    for (const m of sim.machines) if (m instanceof Trains) { const k = trainAt(m, p); if (k >= 0) { if (!trainEye(m, k, eye)) return false; aboard = lead; return true; } }
+    return false;
   }
 
   /* Disasters (in the Menu; not in a challenge level): the picker; Rebuild lays the track again and takes the marbles off, ready for GO. */
@@ -1000,10 +1013,10 @@ async function boot() {
   const verNote = document.createElement('p'); verNote.className = 'set-note'; verNote.id = 'game-version'; verNote.textContent = `Version ${GAME_VERSION}`;
   gfx.insertBefore(verNote, gfxRow);
   if (!new URLSearchParams(location.search).has('debug')) { gfxRow.hidden = true; testNote.hidden = true; verNote.hidden = true; }
-  testNote.textContent = 'Test scenes plays three races for 20 seconds each and shows how smoothly they ran, ready to copy or screenshot. What costs what plays one short race fifteen times, two minutes in all, leaving one thing out of the picture every other time, to show what slows this device down. Scenery parts does the same with the first race at Nice, changing one part of the realistic scenery every other time, about three minutes (on the scenery shown, or Meadow if it has no realistic look). Steady test holds one still picture for 45 seconds at each of three sharpness levels, to show whether this device slows down by itself. Chip timing draws two still pictures in short bursts with rests between, about a minute, and shows how long the graphics chip takes over each part of them. Disaster test starts every disaster this scenery has during a race, 18 seconds each, about three minutes, and shows how smoothly each ran. Every test plays on the scenery shown. Your own run comes back afterward.';
+  testNote.textContent = 'Test scenes plays four races for 20 seconds each and shows how smoothly they ran, ready to copy or screenshot. What costs what plays short races 22 times, about three minutes in all, leaving one thing out of the picture every other time, to show what slows this device down. Scenery parts does the same with the first race at Nice, changing one part of the realistic scenery every other time, about three minutes (on the scenery shown, or Meadow if it has no realistic look). Steady test holds one still picture for 45 seconds at each of three sharpness levels, to show whether this device slows down by itself. Chip timing draws two still pictures in short bursts with rests between, about a minute, and shows how long the graphics chip takes over each part of them. Disaster test starts every disaster this scenery has during a race, 18 seconds each, about three minutes, and shows how smoothly each ran. Every test plays on the scenery shown. Your own run comes back afterward.';
   gfx.appendChild(testNote);
   /** What was showing before the test scenes, to put back afterward. */
-  let before: { ids: string[]; colors: (number | null)[]; terrain: Terrain; cam: typeof view.cam; focus: THREE.Vector3; target: THREE.Vector3; follow: boolean } | null = null;
+  let before: { ids: string[]; start: number; colors: (number | null)[]; terrain: Terrain; cam: typeof view.cam; focus: THREE.Vector3; target: THREE.Vector3; follow: boolean } | null = null;
   /** Page open to the first picture drawn, ms (performance.now counts from the page starting to load). */
   let loadMs = 0;
   /** The scenery the tests play on. */
@@ -1017,10 +1030,10 @@ async function boot() {
   }
   const tests = new TestScenes({
     view,
-    show(ids, ground) {
+    show(ids, ground, start) {
       dropAllMarbles();
       if (ground !== terrain) { terrain = ground; sim.setTerrain(ground); }
-      run = new Run(ids, undefined, [], terrain);
+      run = new Run(ids, start, [], terrain);
       rebuilt(false, true); select(-1);
       return run;
     },
@@ -1035,7 +1048,7 @@ async function boot() {
       const b = before!;
       dropAllMarbles(); sim.home = 0; sim.finished = []; results.length = 0; showResults();
       if (b.terrain !== terrain) { terrain = b.terrain; sim.setTerrain(terrain); }
-      run = new Run(b.ids, undefined, b.colors, terrain);
+      run = new Run(b.ids, b.start, b.colors, terrain);
       rebuilt(false, true); select(-1); refreshLand();
       view.setSkin(settings.skin); applyGravity(settings.skin);
       Object.assign(view.cam, b.cam); view.focus.copy(b.focus); view.target.copy(b.target); view.goal = null; view.radiusGoal = null;
@@ -1056,7 +1069,7 @@ async function boot() {
     skin() { return testSkin; },
   });
   const startTests = (costs: boolean, parts = false, steady = false, chip = false, disasters = false) => {
-    before = { ids: run.ids.slice(), colors: run.colors.slice(), terrain, cam: { ...view.cam }, focus: view.focus.clone(), target: view.target.clone(), follow };
+    before = { ids: run.ids.slice(), start: run.startHeight, colors: run.colors.slice(), terrain, cam: { ...view.cam }, focus: view.focus.clone(), target: view.target.clone(), follow };
     // Every test plays on the scenery shown (Louis, 2026-12-18: each skin's frame rate is measured on that skin). Scenery parts needs a
     // realistic look, so it falls back to Meadow on a skin without one.
     const skin = !parts || REAL_SKINS[settings.skin] ? settings.skin : DEFAULT_SKIN;
@@ -1603,6 +1616,8 @@ async function boot() {
     lead ??= inside;                                                // with nothing left on the track, watch the mechanisms finish
     // The picked marble, if it is racing and not home yet, is the one the camera follows.
     if (myMarble >= 0) { const m = sim.marbles.find(x => x.racer === myMarble && !x.home); if (m) lead = m; }
+    // Riders all rank alike (see along): stay on the train we ride, not hop to one being loaded, until a marble is really ahead.
+    else if (aboard && lead !== aboard && aboard.riding && lead && lead.at < 0 && Math.abs(lead.reach - aboard.reach) < 10 && sim.marbles.includes(aboard)) lead = aboard;
     if (follow && lead) { const p = lead.beam ?? lead.body.translation(); view.focus.set(p.x, p.y, p.z); }
     // Follow has just been turned on (or a race has begun): go to its one best place (vantage.ts), wherever the camera was.
     if (follow && lead && toVantage) {
@@ -1615,12 +1630,14 @@ async function boot() {
     const watch = disaster?.focus;                                  // while a disaster is happening, watch it
     if (watch) view.focus.set(watch.x, watch.y, watch.z);
     tracking = !!(watch || (follow && lead));
-    // The ride view, if it is on and the followed marble is riding a coaster; otherwise (or if anything is odd) the usual camera.
+    // The ride view, if the followed marble is riding a coaster or a train; otherwise (or if anything is odd) the usual camera.
     const riding = riddenCoaster(lead);
+    aboard = null;
+    const placed = follow && lead ? place.update(run.swept, lead.at, lead.body.translation(), lead.body.linvel(), paused ? 0 : dt) : -1;
     const bores = tunnelsOf(run);
-    if (riding && rideEye(riding, eye)) { rideAt.eye.fromArray(eye.eye); rideAt.look.fromArray(eye.look); rideAt.up.fromArray(eye.up); rideAt.deep = bores ? lineDeep(bores, eye.eye[0], eye.eye[1], eye.eye[2]) : 0; view.ride = rideAt; }
-    else if (follow && lead && bores && tunnelEye(bores, run.swept, lead.at, lead.body.translation(), rideAt)) view.ride = rideAt;   // through a tunnel
-    else if (behind() && follow && lead && !lead.home && marbleEye(run.swept, lead.at, lead.body.translation(), lead.body.linvel(), rideAt)) view.ride = rideAt;   // behind the marble itself
+    if (riding ? rideEye(riding, eye) : trainRide(lead)) { rideAt.eye.fromArray(eye.eye); rideAt.look.fromArray(eye.look); rideAt.up.fromArray(eye.up); rideAt.deep = bores ? lineDeep(bores, eye.eye[0], eye.eye[1], eye.eye[2]) : 0; view.ride = rideAt; }
+    else if (follow && lead && bores && tunnelEye(bores, run.swept, placed, place.v, rideAt, behind())) view.ride = rideAt;   // through a tunnel
+    else if (behind() && follow && lead && !lead.home && marbleEye(run.swept, lead.at >= 0 ? placed : -1, lead.body.translation(), lead.body.linvel(), rideAt)) view.ride = rideAt;   // behind the marble itself
     else view.ride = null;
 
     // If built pieces stand between the camera and the marble it is following, swing round to a clear view.

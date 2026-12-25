@@ -155,7 +155,7 @@ export const REAL_SKINS: Partial<Record<SkinId, () => Promise<RealSkin>>> = {
 |---|---|
 | `dir` | The skin's own folder under public/ ('desert/'); the test checks nothing unlisted is in it. |
 | `files` | Every file by key: `file` (path under public/, may be another skin's folder: fetched and uploaded once if listed alike), `bytes`, `from` ('nice' or 'best'), `kind` ('sky', 'tile', 'atlas', or 'binary' for raw bytes such as decimated meshes), `w`/`h`, `srgb` (false for normal maps), `anisotropy`. Fetched in the order listed. All together under `REAL_BUDGET` (3 MB). |
-| `ground` | Four slots `grass`, `rock`, `sand`, `snow`, each `{ file, size, gain? }` (any file key, reused freely; `gain` is a per-channel multiplier, a gain and a tint in one); `grassN`/`rockN` normal maps for Best; `patch` (the two patchiness colors); `roughness`; `grid`. Same blend weights as the stylized ground. |
+| `ground` | Four slots `grass`, `rock`, `sand`, `snow`, each `{ file, size, gain? }` (any file key, reused freely; `gain` is a per-channel multiplier, a gain and a tint in one); `grassN`/`rockN` normal maps for Best; `patch` (the two patchiness colors), with `patchBaked: true` read from a small picture made in code instead of worked out per pixel (cheaper; use it for a new skin); `roughness`; `grid`. Same blend weights as the stylized ground. |
 | `sky` | The photo's numbers `{ file, sunU, sunUp, rows, lift }`, or `null` for none (the gradient dome stays: black on Moon). |
 | `light` | `sun` (sunlight color), `horizon` (fog and the photo's foot), `envGain`, `envGround` (below the horizon in the light), and optional `source(files)` returning a `THREE.Scene` or an equirectangular texture to make the light from (needed with `sky: null`). |
 | `fog` | Optional `{ near, far, color? }` while on (today's 140 to 560). |
@@ -393,3 +393,43 @@ Owner: "OK, let's improve those" (the realistic Meadow animals had only been che
   Test scenes (Meadow, Nice; tools/dev/shots/test_scenes.cjs), culling on vs off, triangles: Small 221k vs 258k, Medium 539k vs 544k, Large 935k vs 990k; draws 165/521/285 vs 164/519/287. Their frame times in SwiftShader are not a guide to an iPad.
 - **Pictures** (project files, terrain/motion3): `cull-on-off.jpg` (every case, on beside off), `cull-counts.txt` (all the numbers).
 - **Not done.** A far stand-in for realistic trees (a cheaper model past some distance): not built, so no measured win to show. Not checked on an iPad.
+
+### 2026-12-25: deer hooves planted, ears and tails flick
+
+- **Hooves.** Going down to graze, the deer's body tips about its hind hips; every leg used to tip with it (and the front
+  ones splayed), so hooves slid 0.13. Each leg now turns about its hoof as the body tips (`plantLeg` in src/life3d.ts), for
+  both looks: at most 0.0004 on Flat and 0.003 on Rolling hills over a whole graze (test/motion.test.ts). The splay is
+  gone: with planted hooves it would have needed a step.
+- **The faceted deer's neck** showed a gap at the chest when it grazed; it now reaches down inside the chest.
+- **Flicks.** src/flick3d.ts: while an animal stands (hold above 0), now and then an ear flicks or the tail wags, worked out
+  from its own clock and seed (no two together, nothing remembered). Ears and tail stay in the model they belong to: their
+  points are marked and turned in the vertex shader by three angles per figure, so no draw call and no triangles are added.
+  Deer and rabbit, both looks. The shadow does not flick. Another animal: build its geometry with `flickable`, its
+  material with `flicking`.
+
+### 2026-12-25: far stand-ins for the realistic trees: tried, not shipped
+
+Question: draw the leaf-card trees (694 triangles) and firs (596) beyond some distance as two crossed cards with a picture baked from the tree. Prototyped outside the game and measured; nothing in the game changed. The bar was 15% fewer triangles at the usual camera on a hilly map with no visible switch. It fails on the second half, and on the Mountain on both.
+
+- **Most it could save** (every tree farther than the distance costing nothing; share of the whole frame's triangles, shadow pass included; Meadow, Nice, 1080x810, passers-by hidden; "small" is a 5-piece run, "long" an 18-piece one):
+
+  | map, run (triangles a frame) | beyond 30 | 45 | 60 | 80 | 100 |
+  |---|---|---|---|---|---|
+  | Flat, small (146k) | 33% | 22% | 11% | 5% | 4% |
+  | Flat, long (184k) | 45% | 39% | 29% | 15% | 7% |
+  | Rolling hills, small (223k) | 27% | 17% | 6% | 2% | 2% |
+  | Rolling hills, long (245k) | 33% | 30% | 24% | 11% | 6% |
+  | Mountain, small (170k) | 9% | 9% | 9% | 9% | 7% |
+  | Mountain, long (411k) | 9% | 9% | 9% | 7% | 7% |
+
+  Close camera: 2 to 20% beyond 45. Far overview (110 away): 38% on Rolling hills, 48 to 50% on Flat, 9 to 18% on the Mountain. Draw calls would go up by one or two, not down. At Best the same trees also go through the shadow map: Rolling hills, small, 26% beyond 45.
+- **How visible the switch is** (the same tree and light, seen 32 degrees down, at 2 device pixels per page pixel). At 45 away a tree is still about 170 device pixels tall, at 100 about 75. Outline pixels that differ, as a share of the tree's: crossed cards 29% (tree) and 52 to 55% (fir), the same at every distance from 30 to 100, because they are a different shape seen from above (the fold shows). The real tree merely turned by 10 degrees, which is about the best a picture baked from many sides could do: 17% and 54%. A third as many, larger leaf cards (208 triangles): 24%. A difference under a pixel or two needs trees many times farther than the land reaches. A dithered fade would hide the moment, not the change.
+- **Whether it would help an iPad** is a guess, but the one measurement there is (above, "What the owner measured") had the page waiting on the graphics chip 20 to 24 ms a frame with 3 to 5 ms of drawing, and pointed at pixels, not triangles.
+- **If it is wanted anyway**, the far overview on Flat and Rolling hills is where it pays; the least bad version is fewer, larger leaf cards beyond 60, faded with a dither, per patch in `SceneryView.cull`.
+
+### 2026-12-25: the realistic Meadow's ground reads its patchiness from a small picture
+
+- **What:** the ground shader worked out two sizes of value noise for every pixel of ground (eight sin-hashes and six mixes). With `patchBaked: true` in a look's `ground` (src/real/types.ts) it reads the same two-size noise from one 512 x 512 one-channel picture, made once in code (`patchAt`, `patchTexture` in src/terrain3d.ts; no file, 0.35 MB on the chip with mipmaps), repeating every 400 units. Meadow uses it, at Nice and Best. Desert, Candy, Jupiter and the Moon keep the shader's noise (their pictures and shaders are unchanged); Snow has no patchiness. The building grid is as it was.
+- **Picture** (Rolling hills, Nice, 1080x810, time of day pinned, passers-by and Marblebot hidden, frame loop stopped). The patches are the same kind and strength but in other places, because the old ones came from the chip's own rounding of sin (so they already differed between devices): differences from before average 1.4 to 1.7 of 255, at most 10; 99 in 100 pixels within 6. With the picture filled from the old shader's own noise, so the patches are in the same places, at most 1 of 255 differs, in 2 to 2.5% of pixels: that is the whole error of baking it.
+- **Cost:** draw calls and triangles unchanged. Software rendering shows no gain worth the name (Rolling hills 336 and 342 ms a frame, Flat 250 and 246), which is no guide to a graphics chip either way. Fewer instructions a pixel for one more small texture read: the gain on an iPad is expected but **not measured**.
+- **Test:** test/real.test.ts (no seam, true to the noise within 0.02, the same spread; only looks that ask read it).

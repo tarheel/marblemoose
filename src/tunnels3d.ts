@@ -5,6 +5,7 @@ import { RAIL } from './core/rails';
 import { gridHeight, type Terrain } from './core/terrain';
 import type { Swept } from './core/sweep';
 import { plastic, kept } from './looks';
+import { trackPoint } from './ridePlace';
 
 /**
  * Drawing tunnels and cuttings (docs/handoffs/TUNNELS.md): a toy portal (a cream arch with a ring in the piece's paint)
@@ -22,10 +23,9 @@ export const TUNNEL3D = {
   /**
    * The portal: the arch's half-width, how far its top's middle is above the lining's middle, its foot below it, how
    * far its front stands out of the cut face and how far it is set into it, its rounded edge; the painted ring round
-   * the mouth (on the arch's front), and its tube. The cut face is a block of ground (`block` deep into the hill,
-   * `blockW` to each side) the arch is set into.
+   * the mouth (on the arch's front), and its tube.
    */
-  arch: 1.45, archUp: 0.25, foot: 1.25, front: 0.3, inset: 0.25, round: 0.1, ring: 1.07, ringTube: 0.12, block: 1.4, blockW: 2.0,
+  arch: 1.45, archUp: 0.25, foot: 1.25, front: 0.3, inset: 0.25, round: 0.1, ring: 1.07, ringTube: 0.14,
   /** The finer ground at a portal: how far it reaches behind (cutting side), ahead (into the hill) and to each side; its cells per grid cell. */
   back: 5, ahead: 5, across: 9.5, fine: 8,
   /** Ribs in the lining, this far apart, and how wide (they stand in 0.8 of that). */
@@ -40,23 +40,26 @@ export const TUNNEL3D = {
 };
 
 const T3 = TUNNEL3D;
+/** How far below an arch's outline the bank behind it stops, so the arch's rim stands proud. */
+const BANK = 0.1;
 /** The lining's dark inside, and the daylight it turns to at a portal. */
 const DARK = new THREE.Color(0x3a3129), DAY = new THREE.Color(0x9a9184), WHITE = new THREE.Color(0xffffff), RIB = new THREE.Color(0x6b5d4f), LAMP = new THREE.Color(0xffe9a8);
 
 /** The portal's arch with its round hole, extruded along +Z (front face at z = 0), the hole's middle at the origin. */
 function archGeometry(): THREE.BufferGeometry {
-  return kept('tunnel-arch2', () => {
+  return kept('tunnel-arch3', () => {
     // The outline and hole are drawn `round` inside the finished size: the rounded edge grows the outline and shrinks the hole by that much.
+    // (The hole is a little wider than the lining, which leans in it where the track slopes; the ring covers the gap.)
     const r = T3.round, a = T3.arch - r, foot = T3.foot - r, s = new THREE.Shape();
     s.moveTo(-a, -foot); s.lineTo(a, -foot); s.lineTo(a, T3.archUp);
     s.absarc(0, T3.archUp, a, 0, Math.PI, false); s.lineTo(-a, -foot);
-    const hole = new THREE.Path(); hole.absarc(0, 0, T3.lining + r, 0, Math.PI * 2, true); s.holes.push(hole);
+    const hole = new THREE.Path(); hole.absarc(0, 0, T3.lining + 0.1 + r, 0, Math.PI * 2, true); s.holes.push(hole);
     const g = new THREE.ExtrudeGeometry(s, { depth: T3.front + T3.inset - 2 * r, bevelEnabled: true, bevelThickness: r, bevelSize: r, bevelSegments: 4, curveSegments: 32 });
     g.translate(0, 0, r - T3.front);           // from its front (z = -front, out of the face) to its back (z = inset, in the hill)
     return g;
   });
 }
-const ringGeometry = () => kept('tunnel-ring2', () => new THREE.TorusGeometry(T3.ring, T3.ringTube, 12, 40));
+const ringGeometry = () => kept('tunnel-ring3', () => new THREE.TorusGeometry(T3.ring, T3.ringTube, 12, 40));
 
 /**
  * A line's portal (design step 6): a toy railway (or coaster) tunnel mouth, a horseshoe: round over the top, straight
@@ -65,7 +68,7 @@ const ringGeometry = () => kept('tunnel-ring2', () => new THREE.TorusGeometry(T3
  * middle is over the mouth's, how far its front stands out of the cut face and how far it is set into it; a painted
  * band round the mouth (`band` wide, `bandDeep` proud of the arch's front).
  */
-export const LINE_PORTAL = { arch: 0.6, archUp: 0.3, front: 0.45, inset: 0.3, round: 0.12, band: 0.26, bandDeep: 0.1, block: 1.8, blockW: 0.9, back: 7, ahead: 6, across: 12 };
+export const LINE_PORTAL = { arch: 0.6, archUp: 0.3, front: 0.45, inset: 0.3, round: 0.12, band: 0.26, bandDeep: 0.1, back: 7, ahead: 6, across: 12 };
 const LP = LINE_PORTAL;
 /** The mouth's floor under its middle: at the bottom of what is built under the rails, a little lower. */
 export const mouthFloor = (s: BoreSize) => s.lift + s.base + 0.15;
@@ -112,8 +115,8 @@ function lineBandGeometry(s: BoreSize): THREE.BufferGeometry {
 /** A portal's sizes for the drawing: plain track's (TUNNEL3D) or a line's (LINE_PORTAL with its BoreSize). */
 export function portalDims(p: { size: BoreSize }) {
   const s = p.size;
-  if (s.kind === 'track') return { ring: T3.lining, lift: T3.lift, foot: T3.foot, arch: T3.arch, front: T3.front, block: T3.block, blockW: T3.blockW, back: T3.back, ahead: T3.ahead, across: T3.across, line: false, size: s };
-  return { ring: s.ring, lift: s.lift, foot: mouthFloor(s), arch: s.ring + LP.arch, front: LP.front + LP.bandDeep, block: LP.block, blockW: s.ring + LP.blockW, back: LP.back, ahead: LP.ahead, across: LP.across, line: true, size: s };
+  if (s.kind === 'track') return { ring: T3.lining, lift: T3.lift, foot: T3.foot, arch: T3.arch, archUp: T3.archUp, front: T3.front, back: T3.back, ahead: T3.ahead, across: T3.across, line: false, size: s };
+  return { ring: s.ring, lift: s.lift, foot: mouthFloor(s), arch: s.ring + LP.arch, archUp: LP.archUp, front: LP.front + LP.bandDeep, back: LP.back, ahead: LP.ahead, across: LP.across, line: true, size: s };
 }
 /** The colors of a line's portal: a railway's in stone and brick (railways are not painted); the coaster's white, its band in the line's paint. */
 export const LINE_LOOK = { railArch: 0xcfc6b6, railBand: 0xa8432e, coasterArch: 0xf4f1e8, railGhost: 0xd9cbb8 };
@@ -524,19 +527,23 @@ export function portalPatches(tn: Tunnels, orig: Terrain, land: Terrain): { skip
     };
     // The drawn surface at (x, z), finer than the grid: the ground with the cuttings' trench, worked out at this point
     // rather than at grid points (so a cutting ends in a cut face square to the track), blended to the grid's own
-    // surface toward the patch's edge; and in front of each portal an apron the arch stands on, never above its foot
+    // surface toward the patch's edge; in front of each portal an apron the arch stands on, never above its foot
     // (so the ring is whole), rising 1 in 1 beyond its sides and further out (so a slope the track leaves at a slant
-    // never buries half the arch).
+    // never buries half the arch); and behind it the hill comes up to the arch where it falls away to one side (a bank
+    // hugging the arch's round top and sloping down from there), so the arch never stands clear of a steep side slope.
     const frames = tn.portals.map(frame);
     const height = (x: number, z: number) => {
       const coarse = gridHeight(g, land.outer, x, z);
       let fine = Math.min(orig.height(x, z), tn.drawnAt(orig, x, z, reach)), wgt = 0;
       tn.portals.forEach((p, pi) => {
-        const f = frames[pi], D = dims[pi], dx = x - p.x, dz = z - p.z, u = dx * f.ux + dz * f.uz, v = dx * f.vx + dz * f.vz;
-        const edge = Math.min(u + D.back, D.ahead - u, D.across - Math.abs(v));
+        const f = frames[pi], D = dims[pi], dx = x - p.x, dz = z - p.z, u = dx * f.ux + dz * f.uz, v = Math.abs(dx * f.vx + dz * f.vz);
+        const edge = Math.min(u + D.back, D.ahead - u, D.across - v);
         wgt = Math.max(wgt, Math.min(1, Math.max(0, (edge - 1.6) / 1.4)));
+        if (edge <= 0) return;
         // A line's track lies on the ground: its apron is level with the floor under the track for longer.
-        if (u < -0.02) fine = Math.min(fine, p.y + D.lift - D.foot - 0.05 + Math.max(0, Math.abs(v) - D.arch - 0.25) + Math.max(0, -u - (D.line ? D.back - 2 : 2.5)));
+        if (u < 0) fine = Math.min(fine, p.y + D.lift - D.foot - 0.05 + Math.max(0, v - D.arch - 0.25) + Math.max(0, -u - (D.line ? D.back - 2 : 2.5)));
+        // The bank: along the arch's round top, then on down at 45 degrees; falling away into the hill.
+        else fine = Math.max(fine, p.y + D.lift + D.archUp - BANK + (v < D.arch * Math.SQRT1_2 ? Math.sqrt(D.arch * D.arch - v * v) : D.arch * Math.SQRT2 - v) - 0.8 * Math.max(0, u - 0.8));
       });
       return coarse + (fine - coarse) * wgt * wgt * (3 - 2 * wgt);
     };
@@ -548,76 +555,95 @@ export function portalPatches(tn: Tunnels, orig: Terrain, land: Terrain): { skip
       if (gs) lerpAttr(gs, 4, x, z, splat);
       return pos.length / 3 - 1;
     };
-    // One finer grid over every portal's cells, its points shared between neighboring cells (and portals).
-    const at = new Map<number, number>(), FN = (n - 1) * F + 1;
-    const vert = (fi: number, fj: number) => {
-      const key = fj * FN + fi;
-      let k = at.get(key);
+    // One finer grid over every portal's cells, cut along each portal's plane: the ground steps there (the apron in
+    // front, the hill behind), so a triangle the plane crosses is split on it, and the points on it are made twice, one
+    // on each side at that side's height. The cut face is laid between those same points, so nothing shows between the
+    // hill, the face and the ground in front, however steep the side slope.
+    interface V { x: number; z: number; /** Names the place; the point is that and its sides. */ base: string; /** The portals whose planes it is on, and which side of each it belongs to (1 the hill's, -1 the front). */ on: [number, number][] }
+    const keyOf = (base: string, on: [number, number][]) => on.reduce((k, [pi, side]) => `${k}${side > 0 ? '+' : '-'}${pi}`, base);
+    /** Per portal, the points on its plane: how far along it, and the names of its points on the hill's side and in front. */
+    const at = new Map<string, number>(), FN = (n - 1) * F + 1, lineOf = tn.portals.map(() => new Map<string, { v: number; x: number; z: number; top: string; bot: string }>());
+    // The height a hair to the point's own side of each plane it is on.
+    const sided = (q: V, flip = 1) => { let x = q.x, z = q.z; for (const [pi, side] of q.on) { x += frames[pi].ux * 0.02 * side * flip; z += frames[pi].uz * 0.02 * side * flip; } return height(x, z); };
+    const index = (q: V): number => {
+      const key = keyOf(q.base, q.on), k = at.get(key);
       if (k !== undefined) return k;
-      const x = g.x0 + fi * step, z = g.z0 + fj * step;
-      k = point(x, height(x, z), z, x / 5, z / 5); at.set(key, k);
-      return k;
+      const y = sided(q);
+      if (q.on.length === 1) {
+        // Where the ground does not step at the plane (further out), one point for both sides, so no crease shows.
+        const other = sided(q, -1);
+        if (Math.abs(y - other) <= 0.1) {
+          const i = point(q.x, (y + other) / 2, q.z, q.x / 5, q.z / 5), [pi, side] = q.on[0];
+          at.set(key, i); at.set(keyOf(q.base, [[pi, -side]]), i);
+          return i;
+        }
+      }
+      const i = point(q.x, y, q.z, q.x / 5, q.z / 5); at.set(key, i);
+      return i;
     };
-    // Each portal's block: where the finer ground is left out for it (from just in front of the cut face to T3.block
-    // into the hill, T3.blockW to each side), seen from above.
-    const inBlock = (x: number, z: number) => tn.portals.some((p, pi) => {
-      const f = frames[pi], u = (x - p.x) * f.ux + (z - p.z) * f.uz, v = (x - p.x) * f.vx + (z - p.z) * f.vz;
-      return u > -0.3 && u < dims[pi].block && Math.abs(v) < dims[pi].blockW;
-    });
+    /** Splits the polygon `poly` on portal `pi`'s plane: the part in front, the part behind. */
+    const split = (poly: V[], pi: number): V[][] => {
+      const p = tn.portals[pi], f = frames[pi], us = poly.map(q => { const u = (q.x - p.x) * f.ux + (q.z - p.z) * f.uz; return Math.abs(u) < 1e-6 ? 1e-6 : u; });
+      if (us.every(u => u > 0) || us.every(u => u < 0)) return [poly];
+      const front: V[] = [], back: V[] = [];
+      poly.forEach((q, i) => {
+        const r = poly[(i + 1) % poly.length], a = us[i], b = us[(i + 1) % poly.length];
+        (a > 0 ? back : front).push(q);
+        if (a > 0 === b > 0) return;
+        // (From the lower name, so the two triangles that share this side get the very same point.)
+        const [A, B, ua, ub] = q.base < r.base ? [q, r, a, b] : [r, q, b, a], t = ua / (ua - ub), x = A.x + (B.x - A.x) * t, z = A.z + (B.z - A.z) * t, base = `${A.base}|${B.base}|${pi}`;
+        // This side may lie on another portal's plane already (two cut faces that cross): the point is then on both.
+        const both = q.on.filter(o => r.on.some(w => w[0] === o[0] && w[1] === o[1])), v = (x - p.x) * f.vx + (z - p.z) * f.vz;
+        const names = keyOf(base, both), nudge = (vi: number, o: [number, number]) => 1e-5 * Math.sign((frames[vi].vx * frames[o[0]].ux + frames[vi].vz * frames[o[0]].uz) * o[1]);
+        lineOf[pi].set(names, { v: v + (both.length ? nudge(pi, both[0]) : 0), x, z, top: keyOf(base, [...both, [pi, 1]]), bot: keyOf(base, [...both, [pi, -1]]) });
+        if (both.length === 1) for (const side of [1, -1]) {
+          const o = both[0][0], P0 = tn.portals[o], fo = frames[o];
+          lineOf[o].set(`${base}:${side}`, { v: (x - P0.x) * fo.vx + (z - P0.z) * fo.vz + nudge(o, [pi, side]), x, z, top: keyOf(base, [[o, 1], [pi, side]]), bot: keyOf(base, [[o, -1], [pi, side]]) });
+        }
+        front.push({ x, z, base, on: [...both, [pi, -1]] }); back.push({ x, z, base, on: [...both, [pi, 1]] });
+      });
+      return [front, back].filter(q => q.length > 2);
+    };
+    const grid = (fi: number, fj: number): V => ({ x: g.x0 + fi * step, z: g.z0 + fj * step, base: String(fj * FN + fi), on: [] });
     for (const list of cells) for (const cell of list) {
       const ci = cell % (n - 1), cj = Math.floor(cell / (n - 1));
       for (let b = 0; b < F; b++) for (let a = 0; a < F; a++) {
-        const fi = ci * F + a, fj = cj * F + b, A = vert(fi, fj), B = vert(fi + 1, fj), C = vert(fi, fj + 1), D = vert(fi + 1, fj + 1);
-        for (const tri of [[A, C, B], [B, C, D]]) {
-          if (!tri.some(k => inBlock(pos[3 * k], pos[3 * k + 2]))) idx.push(tri[0], tri[1], tri[2]);
+        const fi = ci * F + a, fj = cj * F + b, A = grid(fi, fj), B = grid(fi + 1, fj), C = grid(fi, fj + 1), E = grid(fi + 1, fj + 1);
+        for (const tri of [[A, C, B], [B, C, E]]) {
+          let polys = [tri];
+          for (let pi = 0; pi < tn.portals.length; pi++) polys = polys.flatMap(q => split(q, pi));
+          for (const q of polys) { const k = q.map(index); for (let i = 2; i < k.length; i++) idx.push(k[0], k[i - 1], k[i]); }
         }
       }
     }
-    // The blocks: the cut face square to the track with the round mouth in it (from under the ground in front up to the
-    // hill), the hill's surface over the block, and a strip of the ground in front; each a little wider than the gap left
-    // for it and a hair under the finer ground where they overlap, so no seam shows. Their own points (crisp edges).
-    const S = 0.25, M = 0.45, sink = 0.012;
+    // The cut faces, each in its portal's plane between the hill's edge and the ground's in front, with the round mouth
+    // (a circle of the lining's size, a horseshoe for a line). Their own points (crisp edges), facing out of the hill.
     tn.portals.forEach((p, pi) => {
-      const f = frames[pi], D = dims[pi], W = D.blockW + M, yc = p.y + D.lift;
-      const wx = (u: number, v: number) => p.x + f.ux * u + f.vx * v, wz = (u: number, v: number) => p.z + f.uz * u + f.vz * v;
-      const nv = Math.ceil((2 * W) / S), vs = (i: number) => -W + (2 * W * i) / nv;
-      // A sheet over (u, v) at the ground's height (less `sink`): rows from u0 to u1.
-      const sheet = (u0: number, u1: number) => {
-        const nu = Math.max(1, Math.ceil((u1 - u0) / S)), base = pos.length / 3;
-        for (let r = 0; r <= nu; r++) for (let i = 0; i <= nv; i++) {
-          const u = u0 + ((u1 - u0) * r) / nu, v = vs(i), x = wx(u, v), z = wz(u, v);
-          point(x, height(x, z) - sink, z, x / 5, z / 5);
-        }
-        for (let r = 0; r < nu; r++) for (let i = 0; i < nv; i++) {
-          const a0 = base + r * (nv + 1) + i, a1 = a0 + 1, b0 = a0 + nv + 1, b1 = b0 + 1;
-          idx.push(a0, a1, b0, a1, b1, b0);
-        }
-      };
-      sheet(0.02, D.block + M);            // the hill over the block
-      sheet(-0.3 - M, -0.02);              // the ground in front
-      // The cut face, in the portal's plane: from under the lower of the ground just in front and just behind, to the
-      // hill just behind; the mouth a circle of the lining's size (cut level where the ground in front comes over it).
-      const top: number[] = [], bot: number[] = [];
-      for (let i = 0; i <= nv; i++) {
-        const v = vs(i), hb = height(wx(0.02, v), wz(0.02, v)), hf = height(wx(-0.02, v), wz(-0.02, v));
-        top.push(hb - sink); bot.push(Math.min(hb, hf) - 0.5);
-      }
-      const outline: THREE.Vector2[] = [];
-      for (let i = 0; i <= nv; i++) outline.push(new THREE.Vector2(vs(i), bot[i] - yc));
-      for (let i = nv; i >= 0; i--) outline.push(new THREE.Vector2(vs(i), top[i] - yc));
-      const hole: THREE.Vector2[] = [], R = D.ring, low = Math.min(...bot) - yc + 0.05;
+      const D = dims[pi], yc = p.y + D.lift, R = D.ring;
+      const row = [...lineOf[pi].values()].map(q => ({ ...q, top: pos[3 * at.get(q.top)! + 1], bot: pos[3 * at.get(q.bot)! + 1] })).filter(q => Number.isFinite(q.top + q.bot)).sort((a, b) => a.v - b.v);
+      if (row.length < 2) return;
+      let lo = 0, hi = row.length - 1;
+      while (lo + 1 < row.length && row[lo + 1].v < -R - 0.05) lo++;
+      while (hi - 1 > lo && row[hi - 1].v > R + 0.05) hi--;
+      const wall = (q: { v: number; x: number; z: number }, y: number) => point(q.x, y, q.z, q.v / 5, y / 5);
+      const quad = (a: typeof row[0], b: typeof row[0]) => { const a0 = wall(a, a.bot), a1 = wall(a, a.top), b0 = wall(b, b.bot), b1 = wall(b, b.top); idx.push(a0, b0, b1, a0, b1, a1); };
+      for (let i = 0; i < row.length - 1; i++) if ((i < lo || i >= hi) && Math.max(Math.abs(row[i].top - row[i].bot), Math.abs(row[i + 1].top - row[i + 1].bot)) > 1e-4) quad(row[i], row[i + 1]);
+      // The middle, round the mouth (cut level where the ground in front comes over it).
+      const mid = row.slice(lo, hi + 1), low = Math.max(...mid.map(q => q.bot)) - yc + 0.01, outline: THREE.Vector2[] = [], hole: THREE.Vector2[] = [];
+      for (const q of mid) outline.push(new THREE.Vector2(q.v, q.bot - yc));
+      for (let i = mid.length - 1; i >= 0; i--) outline.push(new THREE.Vector2(mid[i].v, mid[i].top - yc));
       for (let k = 0; k < 40; k++) {
         const a = (k / 40) * Math.PI * 2, [hx, hy] = D.line ? mouthPoint(D.size, a) : [Math.cos(a) * R, Math.sin(a) * R];
         hole.push(new THREE.Vector2(hx, Math.max(low, hy)));
       }
       if (THREE.ShapeUtils.isClockWise(outline)) outline.reverse();
       if (!THREE.ShapeUtils.isClockWise(hole)) hole.reverse();
-      const tris = THREE.ShapeUtils.triangulateShape(outline, [hole]), all = [...outline, ...hole], base = pos.length / 3;
-      for (const q of all) { const x = wx(0, q.x), z = wz(0, q.x); point(x, yc + q.y, z, q.x / 5, (yc + q.y) / 5); }
-      // Wound to face out of the hill (toward -u).
+      const f = frames[pi], all = [...outline, ...hole], base = pos.length / 3;
+      const tris = THREE.ShapeUtils.triangulateShape(outline, [hole]);
+      for (const q of all) point(p.x + f.vx * q.x, yc + q.y, p.z + f.vz * q.x, q.x / 5, (yc + q.y) / 5);
+      // Counterclockwise in (v, y) faces -u, out of the hill (v is to the right of u seen from above, so v x up = -u).
       for (const [a, b, c] of tris) {
         const A = all[a], B = all[b], C = all[c], cross = (B.x - A.x) * (C.y - A.y) - (B.y - A.y) * (C.x - A.x);
-        // Counterclockwise in (v, y) faces -u (v is to the right of u seen from above, so v x up = -u).
         if (cross > 0) idx.push(base + a, base + b, base + c); else idx.push(base + a, base + c, base + b);
       }
     });
@@ -677,24 +703,27 @@ export function keepOut<T extends { swept: { n: number; P: Float32Array }; occlu
 }
 
 /**
- * The ride view through a tunnel: while the followed marble on track sample `at` (at `p`) is in a tunnel or about to go
- * in (5 behind the portal to 3 past the far one), an eye on the track a little behind and above it, looking down the track ahead.
+ * The ride view through a tunnel: while the followed marble, at place `s` on the track (RidePlace: fractional samples,
+ * moving `v` of them a second), is in a tunnel or about to go in, an eye on the track a little behind and above it,
+ * looking down the track ahead: on the track's own curve, so it is always inside the lining, however tight the turn. It
+ * begins a second ahead of the portal (5 units at least), so the camera has glided all the way down to the track before
+ * the hill. `behind`: as near the marble as the "from behind" view's eye (marbleEye), so the two meet without a step.
  * Writes `out` and returns true then; false otherwise. No allocations.
  */
-export function tunnelEye(tn: Tunnels, sw: Swept, at: number, _p: { x: number; y: number; z: number }, out: { eye: THREE.Vector3; look: THREE.Vector3; up: THREE.Vector3; deep: number }): boolean {
-  if (at < 0 || at >= sw.n) return false;
+export function tunnelEye(tn: Tunnels, sw: Swept, s: number, v: number, out: { eye: THREE.Vector3; look: THREE.Vector3; up: THREE.Vector3; deep: number }, behind = false): boolean {
+  if (s < 0 || s >= sw.n) return false;
+  const at = Math.round(s);
   let near = false;
-  for (let i = Math.max(0, at - 15); i <= Math.min(sw.n - 1, at + 25) && !near; i++) near = tn.kind[i] === BORE;
+  for (let i = Math.max(0, at - 15), to = Math.min(sw.n - 1, at + Math.max(25, Math.min(80, Math.ceil(v)))); i <= to && !near; i++) near = tn.kind[i] === BORE;
   if (!near) return false;
-  // The eye on the track itself 8 samples (1.6) behind the marble, so it stays inside the tube round a bend.
-  const b = 3 * Math.max(0, at - 8), a = 3 * Math.min(sw.n - 1, at + 16);
-  out.eye.set(sw.P[b], sw.P[b + 1] + 0.42, sw.P[b + 2]);
-  out.look.set(sw.P[a], sw.P[a + 1] + 0.15, sw.P[a + 2]);
+  const e = Math.max(0, s - (behind ? 6 : 8));
+  trackPoint(sw.P, sw.n, e, out.eye); out.eye.y += behind ? 0.45 : 0.42;
+  trackPoint(sw.P, sw.n, s + (behind ? 12 : 16), out.look); out.look.y += 0.15;
   out.up.set(0, 1, 0);
   // How far into the tunnel the eye is (0 at a portal or outside, 1 from T3.adapt in): the eye getting used to the dark.
-  const e = Math.max(0, at - 8);
+  const ei = Math.round(e);
   let gap = 0;
-  if (tn.kind[e] === BORE) { let lo = e, hi = e; while (lo > 0 && tn.kind[lo - 1] === BORE) lo--; while (hi < sw.n - 1 && tn.kind[hi + 1] === BORE) hi++; gap = Math.min(e - lo, hi - e) * 0.2; }
+  if (tn.kind[ei] === BORE) { let lo = ei, hi = ei; while (lo > 0 && tn.kind[lo - 1] === BORE) lo--; while (hi < sw.n - 1 && tn.kind[hi + 1] === BORE) hi++; gap = Math.max(0, Math.min(e - lo, hi - e)) * 0.2; }
   const k = Math.min(1, gap / T3.adapt);
   out.deep = k * k * (3 - 2 * k);
   return Number.isFinite(out.eye.x + out.eye.y + out.eye.z + out.look.x + out.look.y + out.look.z);
