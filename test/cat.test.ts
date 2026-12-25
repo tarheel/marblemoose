@@ -28,6 +28,12 @@ describe('the giant cat', () => {
       expect(rest(b, 'armAL')[1] - rest(b, 'armBL')[1], name).toBeGreaterThan(1.5); expect(rest(b, 'legAL')[1] - rest(b, 'legBL')[1], name).toBeGreaterThan(1.5);
     }
   });
+  it('hangs a pouch on a bone of its own', () => {
+    const c = Object.values(COATS).find(o => o.shape?.pouch)!, b = shaped(cat, c.shape!), w = b.geo.getAttribute('skinWeight'), ix = b.geo.getAttribute('skinIndex'), bone = b.bones.findIndex(o => o[0] === 'pouch'); let held = 0;
+    expect(bone).toBe(cat.bones.length);
+    for (let i = 0; i < w.count; i++) { let all = 0; for (let q = 0; q < 4; q++) { all += w.getComponent(i, q); if (ix.getComponent(i, q) === bone && w.getComponent(i, q) > 0.5) held++; } if (Math.abs(all - 1) > 0.02) expect(all).toBeCloseTo(1, 1); }
+    expect(held).toBeGreaterThan(50);
+  });
   it('is the same cat in no build at all', () => {
     const a = cat.geo.getAttribute('position').array, b = shaped(cat, {}).geo.getAttribute('position').array; let far = 0; for (let i = 0; i < a.length; i++) far = Math.max(far, Math.abs(a[i] - b[i])); expect(far).toBeLessThan(1e-4);
   });

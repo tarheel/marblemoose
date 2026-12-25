@@ -38,7 +38,7 @@ export function under(rough = 0.92, fat = 0): THREE.MeshStandardMaterial {
     s.vertexShader = s.vertexShader.replace('#include <common>', VERT).replace('#include <begin_vertex>', '#include <begin_vertex>\ncP = position; cF = aFlow; cFree = aFree; transformed += normal * fFat * aFree * aFree;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${HEAD}`)
       .replace('#include <color_fragment>', '#include <color_fragment>\nfloat hs = smoothstep(0.04, 0.2, cFree), h1 = hairs(0.24) * 0.5 + hairs(0.62) * 0.5;\ndiffuseColor.rgb *= 1.0 + (h1 - 0.5) * 0.75 * hs;')
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.42, roughnessFactor, hs);');   // bare skin (nose, lids) shines a little
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.55, roughnessFactor, hs);');   // bare skin (nose, lids) shines a little
   };
   m.customProgramCacheKey = () => 'cat-under';
   return m;

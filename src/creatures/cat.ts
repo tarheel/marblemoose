@@ -15,16 +15,16 @@ import { Sculpted, Soft, type Puppet } from './sculpted';
 
 const { sin, cos, PI, max, min, exp, sqrt, atan2 } = Math;
 
-/** The coats (their markings are in tools/creatures/cat.py) and what goes with each: eyes, lids, how long the longest fur is, and how rough (0.88) or sleek it looks; `scowl`: how far its lids hang; `fat`: how stout it is under its fur; `shape`: its own build; `plush`: a stuffed toy with a body of its own and button eyes. */
-export const COATS: Record<string, { iris: number; iris2: number; rim: number; lid: number; fur?: number; gloss?: number; slit?: boolean; scowl?: number; plush?: boolean; fat?: number; shape?: Shape }> = {
-  plume: { iris: 0x8f8546, iris2: 0xbcb074, rim: 0x3a3c18, lid: 0x6f6252, fur: 3.3, fat: 0.85,
-    shape: { size: 0.93, deep: 1.07, wide: 1.14, legs: 0.93, limbs: 0.04, head: 0.98, ears: 0.95 } },
-  black: { iris: 0xa89a48, iris2: 0xd2c680, rim: 0x4a4a18, lid: 0x121011, gloss: 0.6, fur: 1.5,
-    shape: { deep: 1.03, wide: 1.04, legs: 1.15, neck: 1.02, head: 0.98, ears: 1.1, tail: 1.06, belly: 0.5 } },
-  silver: { iris: 0x7fa06a, iris2: 0xb4cc98, rim: 0x2c4028, lid: 0x6a6664, slit: true,
-    shape: { size: 0.99, deep: 1.13, wide: 1.32, legs: 0.93, limbs: 0.05, face: 1.03, ears: 1.05, belly: 1.6 } },
-  lion: { iris: 0x8d9a48, iris2: 0xbcc47c, rim: 0x3c3a14, lid: 0x54452f, slit: true, fur: 3.41, scowl: 0.58, fat: 1,
-    shape: { size: 1.07, deep: 1.12, wide: 1.26, legs: 0.94, paws: 1.08, limbs: 0.14, head: 1.03, face: 1.07, ears: 0.96 } },
+/** The coats (their markings are in tools/creatures/cat.py) and what goes with each: eyes, lids, how long the longest fur is, and how rough (0.88) or sleek it looks; `scowl`: how far its lids hang; `fat`: how stout it is under its fur; `shape`: its own build and face; `ear`: how far its ears lean out; `frown`: how much its lids slant in; `whisker`: their color; `plush`: a stuffed toy with a body of its own and button eyes. */
+export const COATS: Record<string, { iris: number; iris2: number; rim: number; lid: number; fur?: number; gloss?: number; slit?: boolean; wide?: number; scowl?: number; plush?: boolean; fat?: number; shape?: Shape; ear?: number; whisker?: number; frown?: number }> = {
+  plume: { iris: 0x968344, iris2: 0xc0ab70, rim: 0x3a3c18, lid: 0x6f6252, fur: 3.3, fat: 0.85, scowl: 0.34, wide: 0.85,
+    shape: { size: 0.93, deep: 1.07, wide: 1.14, legs: 0.93, limbs: 0.04, head: 0.98, ears: 0.92, eyes: 1.12, apart: -0.12, muzzle: [0.84, 0.86, 0.9], nose: 0.85, cheeks: 0.15 }, ear: 0.2 },
+  black: { iris: 0xa89a48, iris2: 0xd2c680, rim: 0x4a4a18, lid: 0x121011, gloss: 0.6, fur: 1.5, wide: 0.62,
+    shape: { deep: 1.09, wide: 1.14, legs: 1.12, limbs: 0.05, neck: 1.02, throat: 0.08, head: 0.98, ears: 1.2, tail: 1.06, belly: 0.7, eyes: 1.1, apart: 0.08, slant: 0.12, muzzle: [1.02, 0.82, 0.88], cheeks: -0.35 }, ear: 0.22, whisker: 0x8d8884 },
+  silver: { iris: 0x90a684, iris2: 0xc2d4b4, rim: 0x2c4028, lid: 0x6a6664, slit: true, wide: 0.75, scowl: 0.48,
+    shape: { size: 0.99, deep: 1.13, wide: 1.32, legs: 0.93, limbs: 0.05, face: 1.06, ears: 1.1, belly: 1.2, eyes: 1.16, apart: 0.04, slant: 0.06, muzzle: [0.95, 1.04, 1], nose: 1.05, cheeks: 0.3, pouch: 1.0 }, ear: 0.12 },
+  lion: { iris: 0x8c9152, iris2: 0xb6ba84, rim: 0x3c3a14, lid: 0x54452f, slit: true, wide: 0.8, fur: 3.41, scowl: 0.57, fat: 1,
+    shape: { size: 1.07, deep: 1.12, wide: 1.26, legs: 0.94, paws: 1.08, limbs: 0.14, head: 1.05, face: 1.08, ears: 0.96, eyes: 0.94, slant: 0.16, muzzle: [1.08, 1.05, 1.05], nose: 1.02, cheeks: 0.4 }, ear: 0.3, frown: 0.2 },
   tiger: { iris: 0x0b0a0c, iris2: 0x0b0a0c, rim: 0x050506, lid: 0xc8452a, plush: true },
 };
 
@@ -39,15 +39,15 @@ export async function cat(q: Quality, luck = Math.random()): Promise<Puppet> {
 const TAIL = 9;
 class Cat extends Sculpted {
   private sat = new Soft(); private leanX = new Soft(); private leanZ = new Soft(); private drop = new Soft(); private headUp = new Soft(); private open = new Soft(); private run = new Soft(); private wash = new Soft();
-  private tail = Array.from({ length: TAIL }, (_, i) => new Soft(i ? 0.4 : 0.9)); private ear = [0, 0]; private eyes: THREE.Group[] = []; private lids: THREE.Mesh[] = []; private hang: number; private inside: THREE.Object3D[]; private blink = 0; private nextBlink = 2; private slide = [new Soft(), new Soft()];
+  private tail = Array.from({ length: TAIL }, (_, i) => new Soft(i ? 0.4 : 0.9)); private ear = [0, 0]; private eyes: THREE.Group[] = []; private lids: THREE.Mesh[] = []; private pouch = 0; private pouchV = 0; private hang: number; private lean: number; private inside: THREE.Object3D[]; private blink = 0; private nextBlink = 2; private slide = [new Soft(), new Soft()];
   constructor(rig: Rig, coat: string) {
-    super(rig); const c = COATS[coat], look: EyeLook = { iris: c.iris, iris2: c.iris2, rim: c.rim, white: c.plush ? 0x0b0a0c : 0x1b1712, pupil: c.slit ? 'slit' : 'oval', size: 0.74 }; this.hang = c.scowl ?? 0.42;
+    super(rig); const c = COATS[coat], look: EyeLook = { iris: c.iris, iris2: c.iris2, rim: c.rim, white: c.plush ? 0x0b0a0c : 0x1b1712, pupil: c.slit ? 'slit' : 'oval', wide: c.wide, size: 0.74 }; this.hang = c.scowl ?? 0.42; this.lean = c.ear ?? 0;
     const lid = new THREE.MeshStandardMaterial({ color: c.lid, roughness: 0.9 });
     for (const [i, s] of (['L', 'R'] as const).entries()) {
-      const mark = `eye${s}`, r = rig.body.marks[mark].r, e = eye(r, look), l = new THREE.Mesh(new THREE.SphereGeometry(r * 1.05, 24, 10, 0, PI * 2, 0, PI / 2), lid), out = new THREE.Group();
-      out.rotation.y = (i ? -1 : 1) * 0.26; out.add(e, l); rig.hang(mark, out); this.eyes.push(e); this.lids.push(l);
+      const mark = `eye${s}`, r = rig.body.marks[mark].r, e = eye(r, look), l = new THREE.Mesh(new THREE.SphereGeometry(r * 1.035, 24, 10, 0, PI * 2, 0, PI / 2), lid), out = new THREE.Group();
+      out.rotation.y = (i ? -1 : 1) * 0.26; l.rotation.set(0, 0, 0, 'XZY'); l.rotation.x = (i ? -1 : 1) * (c.frown ?? 0.1); out.add(e, l); rig.hang(mark, out); this.eyes.push(e); this.lids.push(l);
     }
-    this.inside = c.plush ? [] : face(rig); if (c.plush) for (const l of this.lids) l.visible = false;
+    this.inside = c.plush ? []  : face(rig, c.whisker); if (c.plush) for (const l of this.lids) l.visible = false;
   }
   update(c0: Creature, dt: number, eyeAt: THREE.Vector3) {
     const c = c0 as GiantCat; this.place(c);
@@ -75,7 +75,7 @@ class Cat extends Sculpted {
     const hu = this.headUp.to((lick ? -0.3 : walk * -0.2 - run * 0.5 + sit * -0.05 + clamp(this.pitch.v, -0.7, 0.3) * (lick ? 0 : 0.5)), dt, 6);
     p.set('neck', facing(this.yaw.v * 0.45, hu + 0.02 * sin(beat) * walk)); p.set('head', facing(this.yaw.v, lick ? -0.45 + 0.12 * sin(c.actT * 7) : clamp(this.pitch.v, -0.9, 0.5) + 0.25 * c.mouth).multiply(rotX(c.stare ? 0.12 * sin(t * 0.7) : 0)));
     const open = this.open.to(c.mouth, dt, 25); p.with('jaw', rotZ(0.24 - 0.75 * open)); for (const o of this.inside) o.visible = open > 0.05;
-    for (const i of [0, 1]) { if (Math.random() < dt * 0.4) this.ear[i] = 1; this.ear[i] *= exp(-dt * 9); p.with(`ear${i ? 'R' : 'L'}`, rotX((i ? 1 : -1) * (0.05 + 0.3 * this.ear[i] + 0.25 * run)).multiply(rotZ(0.1 * c.mouth + 0.45 * run))); }
+    for (const i of [0, 1]) { if (Math.random() < dt * 0.4) this.ear[i] = 1; this.ear[i] *= exp(-dt * 9); p.with(`ear${i ? 'R' : 'L'}`, rotX((i ? 1 : -1) * (0.05 + this.lean + 0.3 * this.ear[i] + 0.25 * run)).multiply(rotZ(0.1 * c.mouth + 0.45 * run))); }
     // Washing: the paw is brought to the tongue, wherever that has got to.
     this.wash.to(lick && c.feet[1].own ? 1 : 0, dt, 6); if (this.wash.v > 0.01) { const m = this.rig.body.marks.mouth.at; feet[1].lerp(V(...m).sub(p.rest('head')).add(V(0.75, -0.55 + 0.25 * sin(c.actT * 7), 0.25)).applyQuaternion(p.w.head).add(p.p.head), this.wash.v); }
     this.sight(c, dt, eyeAt, lick);
@@ -92,6 +92,7 @@ class Cat extends Sculpted {
         this.leg(`legA${s}`, `legB${s}`, `legC${s}`, p.at(`legA${s}`).clone(), hock, V(1, 0.3 * sit, k * (0.18 + 0.4 * sit))); p.set(`legC${s}`, rotZ(tilt)); p.set(`legD${s}`, toe);
       }
     });
+    if (p.rig.bones.pouch) { const to = 0.32 * walk * sin(beat - 0.7) + 0.2 * run * sin(ph), a = 40 * (to - this.pouch) - 5 * this.pouchV; this.pouchV += a * dt; this.pouch += this.pouchV * dt; p.with('pouch', rotX(this.pouch).multiply(rotZ(-0.25 * run * cos(ph)))); }
     this.wag(t, sit, run, dt);
   }
   /** Points a two-part leg from `from` so its wrist or hock comes to `end`; what is left over stretches the root a little rather than leave the paw behind. */
@@ -119,9 +120,9 @@ class Cat extends Sculpted {
 const breathe = (t: number) => 0.05 * sin(t * 2.2);
 
 /** Whiskers, brows, four small fangs and a tongue. */
-function face(rig: Rig): THREE.Object3D[] {
+function face(rig: Rig, white = 0xf6f2ea): THREE.Object3D[] {
   const size = rig.body.marks.mouth.r / 0.42, hang = (mark: string, o: THREE.Object3D) => { o.scale.setScalar(size); return rig.hang(mark, o); };
-  const k = 0.42 * 1.12, hair = new THREE.MeshStandardMaterial({ color: 0xf6f2ea, roughness: 0.5 }), geos: THREE.BufferGeometry[] = [];
+  const k = 0.42 * 1.12, hair = new THREE.MeshStandardMaterial({ color: white, roughness: 0.5 }), geos: THREE.BufferGeometry[] = [];
   const whisker = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3) => { const g = new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(a, b, c), 8, 0.013, 4), q = g.getAttribute('position'); const at = new THREE.QuadraticBezierCurve3(a, b, c); for (let i = 0; i <= 8; i++) { const o = at.getPointAt(i / 8), w = 1 - 0.8 * (i / 8); for (let j = 0; j <= 4; j++) { const n = i * 5 + j; q.setXYZ(n, o.x + (q.getX(n) - o.x) * w, o.y + (q.getY(n) - o.y) * w, o.z + (q.getZ(n) - o.z) * w); } } geos.push(g); };
   const P = (x: number, y: number, z: number) => V((x - 31.6) * k, (y - 27.9) * k, z * k), T = (x: number, y: number, z: number) => V((x - 29.2) * k, (y - 27.6) * k, z * k);
   for (const s of [-1, 1]) {

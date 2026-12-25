@@ -168,7 +168,7 @@ export const shells = (q: Quality, len: number, density: number, droop: number) 
 
 /* ---------- Eyes ---------- */
 
-export interface EyeLook { iris: number; rim: number; white: number; pupil: 'round' | 'oval' | 'slit' | 'bar'; size: number; glow?: number; iris2?: number }
+export interface EyeLook { iris: number; rim: number; white: number; pupil: 'round' | 'oval' | 'slit' | 'bar'; size: number; glow?: number; iris2?: number; /** How wide open an oval or slit pupil is (times). */ wide?: number }
 const eyeTex = new Map<string, THREE.Texture>();
 function eyeTexture(e: EyeLook): THREE.Texture {
   const key = JSON.stringify(e); let t = eyeTex.get(key);
@@ -186,7 +186,7 @@ function eyeTexture(e: EyeLook): THREE.Texture {
     g.beginPath(); g.moveTo(mid + Math.cos(a) * r0, mid + Math.sin(a) * r0); g.lineTo(mid + Math.cos(a) * r1, mid + Math.sin(a) * r1); g.stroke();
   }
   g.fillStyle = '#060505'; g.beginPath();
-  if (e.pupil === 'round') g.arc(mid, mid, r * 0.42, 0, 7); else if (e.pupil === 'oval') g.ellipse(mid, mid, r * 0.3, r * 0.48, 0, 0, 7); else if (e.pupil === 'slit') g.ellipse(mid, mid, r * 0.2, r * 0.82, 0, 0, 7); else g.ellipse(mid, mid, r * 0.7, r * 0.24, 0, 0, 7);
+  if (e.pupil === 'round') g.arc(mid, mid, r * 0.42, 0, 7); else if (e.pupil === 'oval') g.ellipse(mid, mid, r * 0.3 * (e.wide ?? 1), r * 0.48 * (e.wide ?? 1) ** 0.3, 0, 0, 7); else if (e.pupil === 'slit') g.ellipse(mid, mid, r * 0.2 * (e.wide ?? 1), r * 0.82, 0, 0, 7); else g.ellipse(mid, mid, r * 0.7, r * 0.24, 0, 0, 7);
   g.fill();
   t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; eyeTex.set(key, t); return t;
 }
