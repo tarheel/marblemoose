@@ -6,7 +6,7 @@ import { PIECES } from './core/pieces';
  * clock, so the replay can show them doing it again while the disaster plays out again from the same seed.
  */
 
-/** The pieces destroyed, in words: "Loop, Frog and 2 Straights" (most common first, then in run order). */
+/** The pieces destroyed, in words: "2 Straights, Loop, and Bullfrog" (most common first, then in run order). */
 export function destroyedWords(ids: string[], pieces: Iterable<number>): string {
   const count = new Map<string, number>();
   for (const p of [...new Set(pieces)].sort((a, b) => a - b)) {
@@ -16,7 +16,7 @@ export function destroyedWords(ids: string[], pieces: Iterable<number>): string 
   }
   const parts = [...count].sort((a, b) => b[1] - a[1]).map(([name, n]) => n === 1 ? name : `${n} ${plural(name)}`);
   if (parts.length < 2) return parts.join('');
-  return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+  return `${parts.slice(0, -1).join(', ')}${parts.length > 2 ? ',' : ''} and ${parts[parts.length - 1]}`;
 }
 function plural(name: string): string {
   if (/s$/i.test(name)) return name;
