@@ -130,6 +130,23 @@ export const FAR: Partial<Record<SkinId, FarSpec>> = {
     ],
     horizon: { style: 'rims', h: 40, low: [0x46464a, 0x525256], high: [0x66666a, 0x747478], haze: 0.5 },
   },
+  // Jupiter's cloud tops: puffs and banks of them, storm ovals and swirls lying in the cloud deck, towering storm clouds
+  // further out, and swells of cloud on the horizon.
+  jupiter: {
+    pictures: [
+      one('puff1', 'puff', 0.9, 1.6, 0), one('puff2', 'puff', 0.9, 1.6, 2.2),
+      one('oval1', 'oval', 0.2, 2.6, 0, { lie: true }), one('oval2', 'oval', 0.2, 2.6, 1.9, { lie: true }), one('eddy1', 'eddy', 0.15, 1.2, 0.7, { lie: true }),
+      one('storm1', 'thunderhead', 12, 4.7, 0), one('storm2', 'thunderhead', 12, 4.7, 2.4),
+      clump('bank', ['puff'], 7, 4.2, 1.6, [0.7, 1.6]),
+      clump('front', ['thunderhead', 'puff', 'puff'], 5, 9, 12, [0.5, 1.05]),
+    ],
+    layers: [
+      { count: 760, from: 56, to: 360, lean: 1.2, group: [1, 4], spread: 13, size: [0.85, 1.8], pics: [['puff1', 4], ['puff2', 4], ['bank', 5], ['eddy1', 1.5]] },
+      { count: 300, from: 75, to: 520, lean: 1.05, group: [1, 2], spread: 26, size: [1, 4.5], pics: [['oval1', 1], ['oval2', 1], ['eddy1', 0.6]] },
+      { count: 90, from: 130, to: 520, lean: 1, group: [1, 3], spread: 30, size: [0.9, 2.2], haze: 0.8, pics: [['storm1', 2], ['storm2', 2], ['front', 2]] },
+    ],
+    horizon: { style: 'clouds', h: 46, low: [0xc68a5c, 0xd8b088], high: [0xf3ecdc, 0xfbf8f0], haze: 0.7 },
+  },
   candy: {
     pictures: [
       one('pop1', 'lollipop', 3.2, 1, 0.3, { color: C.pink }), one('pop2', 'lollipop', 3.2, 1, -0.3, { color: C.purple }),
