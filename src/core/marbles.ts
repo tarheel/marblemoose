@@ -141,11 +141,19 @@ export function lineup(): Spec[] {
 }
 
 const KEY = 'marblemoose.lineup';
+/** When the lineup was last changed here: the account keeps the newer one. */
+const CHANGED_AT = 'marblemoose.lineupAt';
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
 /** Saves the lineup on this device. */
 export function saveLineup(store: Store | undefined = globalThis.localStorage) {
-  try { store?.setItem(KEY, JSON.stringify(lineup())); } catch { /* private mode or full: the lineup just is not kept */ }
+  try { store?.setItem(KEY, JSON.stringify(lineup())); store?.setItem(CHANGED_AT, String(Date.now())); } catch { /* private mode or full: the lineup just is not kept */ }
+  progressChanged();
+}
+
+/** Tells the account copy (src/cloud/progress.ts) that the player's progress changed on this device. */
+export function progressChanged() {
+  try { globalThis.dispatchEvent?.(new Event('marblemoose:progress')); } catch { /* no window (tests) */ }
 }
 
 /** Puts the saved lineup in place, if there is one (else the default). */

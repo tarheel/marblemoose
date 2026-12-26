@@ -18,6 +18,8 @@ class Profile(models.Model):
     username = models.CharField(max_length=40, unique=True)
     can_publish = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    # The player's game progress (gallery/progress.py): challenge stars, prizes won, marble lineup. Only the family sees it.
+    progress = models.JSONField(default=dict, blank=True)
 
     class Meta:
         ordering = ["created_at", "id"]

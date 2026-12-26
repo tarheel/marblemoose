@@ -48,7 +48,7 @@ export function parentCorner(game: ParentGame) {
 
     h('What the game keeps');
     p('Nothing leaves this iPad unless a grown-up signs in. Runs and settings are kept in the browser on this device.');
-    if (game.cloud) p('After a grown-up signs in, the server keeps: the grown-up\'s email (from Google), each player\'s name made from word lists (no real names, ages, or photos), and the runs saved or shared. No ads, no tracking, nothing sold.');
+    if (game.cloud) p('After a grown-up signs in, the server keeps: the grown-up\'s email (from Google), each player\'s name made from word lists (no real names, ages, or photos), the runs saved or shared, and each player\'s challenge stars, prize marbles, and lineup. No ads, no tracking, nothing sold.');
     p('The page loads its lettering from Google Fonts, so Google sees that the page was opened, as with most websites.');
 
     h('Sound');

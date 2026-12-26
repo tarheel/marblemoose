@@ -2,7 +2,7 @@
  * Prizes the player has won: prize designs, colors and materials (src/core/marbles.ts `prize`). Kept on this device for
  * now; the owner wants them in the account too once sign-in ships (marbles plan, step 4).
  */
-import type { Prize } from './core/marbles';
+import { progressChanged, type Prize } from './core/marbles';
 
 const KEY = 'marblemoose.unlocks';
 
@@ -17,6 +17,7 @@ export function isOpen(id: string, prize: Prize | undefined): boolean { return !
 export function unlock(id: string): boolean {
   const s = read(); if (s.has(id)) return false;
   s.add(id); try { localStorage.setItem(KEY, JSON.stringify([...s])); } catch { /* not kept */ }
+  progressChanged();
   return true;
 }
 
