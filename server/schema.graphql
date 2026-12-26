@@ -80,6 +80,7 @@ type Mutation {
   revokeDevice(deviceId: ID!): Result!
   createProfile(username: String!, canPublish: Boolean! = true): ProfileResult!
   updateProfile(profileId: ID!, canPublish: Boolean!): ProfileResult!
+  saveProgress(profileId: ID!, progress: JSON!): ProgressResult!
   deleteProfile(profileId: ID!): Result!
   deleteAccount(idToken: String!): Result!
   saveBuild(profileId: ID!, clientId: ID!, data: JSON!, format: Int!, gameVersion: String!): BuildResult!
@@ -104,6 +105,11 @@ type ProfileType {
   canPublish: Boolean!
   createdAt: DateTime!
   publishedBuilds: [BuildType!]!
+}
+
+type ProgressResult {
+  error: ErrorCode
+  progress: JSON
 }
 
 type Query {
