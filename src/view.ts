@@ -17,6 +17,7 @@ import { EYE_CLEAR, groundHit, zoomAbout } from './core/vantage';
 import { buildGround } from './terrain3d';
 import { skinOf, DEFAULT_SKIN, type SkinId } from './core/scenery';
 import { SceneryView, SHADOW_ONLY } from './scenery3d';
+import { FarView, type FarLight } from './far3d';
 import { SkyView, SKY_LOOKS } from './sky3d';
 import { LifeView } from './life3d';
 import { RareView } from './rare3d';
@@ -54,7 +55,7 @@ const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 
 /** Everything drawn: the ground, the track, marbles, and a camera that orbits a point it glides toward. */
 /** One thing left out of the picture, for the cost test (see View.probe). */
-export type Probe = 'none' | 'no-shadows' | 'no-scenery-shadows' | 'no-scenery' | 'no-sky' | 'no-pieces' | 'old-meadow' | 'soft-pixels' | 'small-shadow-map' | 'no-env' | 'no-tone' | 'half-shadows' | 'no-ghosts' | 'no-towers' | 'no-passers' | 'ground-plain' | 'ground-grass' | 'ground-depth' | 'ground-lambert' | 'ground-rock1' | 'ground-aniso1';
+export type Probe = 'none' | 'no-shadows' | 'no-scenery-shadows' | 'no-scenery' | 'no-far' | 'no-sky' | 'no-pieces' | 'old-meadow' | 'soft-pixels' | 'small-shadow-map' | 'no-env' | 'no-tone' | 'half-shadows' | 'no-ghosts' | 'no-towers' | 'no-passers' | 'ground-plain' | 'ground-grass' | 'ground-depth' | 'ground-lambert' | 'ground-rock1' | 'ground-aniso1';
 
 export class View {
   readonly renderer: THREE.WebGLRenderer;
@@ -121,6 +122,8 @@ export class View {
   get skinId(): SkinId { return this.skin; }
   private world: WorldName = 'earth';
   readonly scenery = new SceneryView();
+  /** What stands beyond the props: flat pictures of trees or sweets out to the haze, and the horizon's shapes (far3d.ts). */
+  readonly far: FarView;
   /** The sky: a gradient dome, the sun, and far things in it per skin (sky3d.ts). `sky.setStorm(0..1)` grays it; nothing calls that today. */
   readonly sky = new SkyView();
   private skyLook = new THREE.Vector3();
@@ -244,6 +247,8 @@ export class View {
     this.scene.add(this.ghosts.mesh, this.vehicleGhosts.mesh);
     this.scene.add(this.track, this.machineGroup, this.marker, this.scenery.group, this.sky.group, this.sky.world, this.nightSky.group, this.life.group, this.rare.group);
     this.real = new RealLook(this.renderer, this.camera, this.scene, () => this.applyReal());
+    this.far = new FarView(this.renderer, this.camera, this.scene);
+    this.scene.add(this.far.group);
     this.setWorld('earth');
     this.setQuality('simple');
   }
@@ -274,6 +279,7 @@ export class View {
     this.track.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && !Array.isArray(m.material)) m.material = relook(m.material); });
     this.resize();
     this.applyReal();
+    this.showFar();
   }
   get graphics(): Quality { return this.quality; }
   /** The most screen pixels per page pixel this level draws on this screen. */
@@ -388,8 +394,19 @@ export class View {
     this.showGround(this.terrain, true);
     this.scenery.setReal(on ? this.real : null, true);
     this.life.setReal(on ? this.real.life() : null);
-    this.scenery.group.visible = !(on && this.real.parts.props === 'none');
+    this.scenery.group.visible = this.far.group.visible = !(on && this.real.parts.props === 'none');
+    this.showFar();
   }
+  /** Asks for the far scenery of the land, look and level shown, with room for the run. */
+  private showFar() {
+    if (!this.shownRun) return;
+    const L = LIGHT[this.quality], B = this.dayBase, k = (c: THREE.Color, by: number) => c.clone().multiplyScalar(by);
+    this.far.update({
+      skin: this.skin, terrain: this.shownRun.terrain, run: this.shownRun, real: this.realOn ? this.real : null, lookKey: `${this.quality === 'simple' ? 'simple' : 'lit'}:${this.realOn && this.real.parts.props === 'real' ? 'real' : 'faceted'}`,
+      light: { hemi: k(B.hemi, L.hemi), bounce: k(B.bounce, L.hemi), sun: k(B.sun, L.sun), env: L.env, exposure: 1, night: 0 }, toned: this.quality !== 'simple', environment: this.quality === 'simple' ? null : this.env,
+    });
+  }
+  private farLight: FarLight = { hemi: new THREE.Color(), bounce: new THREE.Color(), sun: new THREE.Color(), env: 0, exposure: 1, night: 0 };
   private realKey = '';
   private noReal = false;
 
@@ -407,7 +424,8 @@ export class View {
       this.scenery.group.traverse(o => { if (o.castShadow) { o.castShadow = false; was.push(o); } });
       this.unprobe = () => { for (const o of was) o.castShadow = true; };
     }
-    else if (p === 'no-scenery') out(this.scenery.group, this.life.group, this.rare.group);
+    else if (p === 'no-scenery') out(this.scenery.group, this.far.group, this.life.group, this.rare.group);
+    else if (p === 'no-far') out(this.far.group);
     else if (p === 'no-passers') out(this.life.group, this.rare.group);
     else if (p === 'no-ghosts' || p === 'no-towers') {
       // Off every layer, so neither the picture nor the shadow map has them, whatever else turns them on and off.
@@ -501,7 +519,7 @@ export class View {
     this.applyReal();
     this.setWorld(this.world);
     if (this.terrain.grid) this.showGround(this.terrain, true);
-    if (this.shownRun) { const room = this.tunnels ? keepOut(this.shownRun, this.tunnels) : this.shownRun; this.scenery.update(id, room); this.life.update(id, room); this.rare.update(id, room); }
+    if (this.shownRun) { const room = this.tunnels ? keepOut(this.shownRun, this.tunnels) : this.shownRun; this.scenery.update(id, room); this.life.update(id, room); this.rare.update(id, room); this.showFar(); }
   }
 
   /** Rebuilds the drawn track from a run. */
@@ -522,7 +540,7 @@ export class View {
     if (run.terrain !== this.runGround) { this.runGround = run.terrain; this.showGround(run.terrain); }
     else if (bored) this.showGround(this.terrain, true);
     const room = tn ? keepOut(run, tn) : run, land = tn ? tn.drawn(run.terrain) : run.terrain;     // supports stand on a cutting's floor
-    this.shownRun = run; this.scenery.update(this.skin, room); this.life.update(this.skin, room); this.rare.update(this.skin, room);
+    this.shownRun = run; this.scenery.update(this.skin, room); this.life.update(this.skin, room); this.rare.update(this.skin, room); this.showFar();
     const ground = (x: number, z: number) => land.height(x, z);
 
     // The trough is see-through so marbles show inside it. Blending only looks right when the far
@@ -1237,6 +1255,10 @@ export class View {
     this.applyHaze();
     // At Nice and Best (tone mapped), the eye adapts to the dark: a night is shown a little brighter, so it stays easy to build in.
     this.renderer.toneMappingExposure = this.quality === 'simple' ? 1 : 1 + 0.6 * D.night;
+    // The far scenery's pictures and horizon follow the light as it is now (and are made, a few a frame, once the look's files are in).
+    const F = this.farLight; F.hemi.copy(this.hemi.color).multiplyScalar(this.hemi.intensity); F.bounce.copy(this.hemi.groundColor).multiplyScalar(this.hemi.intensity);
+    F.sun.copy(this.sun.color).multiplyScalar(this.sun.intensity); F.env = L.env ? this.scene.environmentIntensity : 0; F.exposure = this.renderer.toneMappingExposure; F.night = D.night;
+    this.far.tick(this.time > 0.5 && this.real.settled(), F, this.haze.k);
     if (this.shake > 0) { const k = this.shake; this.camera.position.x += (Math.random() - 0.5) * k; this.camera.position.y += (Math.random() - 0.5) * k; this.camera.position.z += (Math.random() - 0.5) * k; }
     const shade = this.rideView(dt);
     const sa = this.lightAt;

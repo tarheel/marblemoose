@@ -94,7 +94,7 @@ export const SCENE_SECS = 20;
 export const SETTLE_SECS = 1;
 
 /**
- * "What costs what": the Medium scene played fifteen times (and then the Tunnels scene seven, for what only it has), six seconds each, every other time with one thing left out of the picture
+ * "What costs what": the Medium scene played seventeen times (and then the Tunnels scene seven, for what only it has), six seconds each, every other time with one thing left out of the picture
  * each time (View.probe). The first is the picture as it is; the frame rate gained by leaving a thing out is what that
  * thing costs on this device.
  */
@@ -103,6 +103,7 @@ export const COSTS: { name: string; probe: Probe }[] = [
   { name: 'No shadows at all', probe: 'no-shadows' },
   { name: 'No scenery shadows', probe: 'no-scenery-shadows' },
   { name: 'No scenery', probe: 'no-scenery' },
+  { name: 'No far scenery', probe: 'no-far' },
   { name: 'No sky', probe: 'no-sky' },
   { name: 'Old look of the scenery', probe: 'old-meadow' },
   { name: 'No machines', probe: 'no-pieces' },

@@ -573,5 +573,8 @@ export class SceneryView {
   }
 }
 
+/** A kind's faceted model and material of its own, and the colors it comes in, for the far scenery's pictures (src/far3d.ts). The caller disposes them. */
+export const facetedModel = (kind: string, skin: SkinId) => ({ geo: MODELS[kind](), mat: new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: ROUGH[skin] ?? 0.85 }), tints: TINTS[kind] as number[] | undefined });
+
 /** Every model, built once, with its triangle count (for the notes and tests in the browser). */
 export const modelTriangles = () => Object.fromEntries(Object.entries(MODELS).map(([id, f]) => { const g = f(), n = g.getAttribute('position').count / 3; g.dispose(); return [id, n]; }));
